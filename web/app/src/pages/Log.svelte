@@ -1,0 +1,69 @@
+<!-- Log: every crossing, newest first: who asked, under which contract, what it was given and the
+     rule and level it was given by; refusals, card answers, collections and level changes too.
+     Read here alone: no caller can read or change it (PDA-43). What crossed is shown as text. -->
+<script>
+  import { onMount } from 'svelte';
+  import { loadLog } from '../lib/api.js';
+  import { callerName, clock } from '../lib/cards.js';
+
+  let { names } = $props();
+
+  let entries = $state([]);
+  let loading = $state(true);
+  let more = $state(true);
+  let problem = $state('');
+
+  async function load(before) {
+    try {
+      const found = await loadLog(before);
+      entries = before ? [...entries, ...found] : found;
+      more = found.length === 50;
+    } catch (error) {
+      problem = error.message;
+    } finally {
+      loading = false;
+    }
+  }
+
+  onMount(() => load());
+
+  const TOOL_WORDS = { get_details: 'records', ask: 'a question', get_answer: 'a ticket collected',
+    card: 'your answer to a card', levels: 'levels changed', switch: 'caller switched' };
+</script>
+
+<section class="log">
+  <h2>{names['pages.log']}</h2>
+  {#if loading}
+    <p class="quiet" aria-live="polite">Loading…</p>
+  {:else}
+    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    <ol class="entries">
+      {#each entries as entry (entry.log_id)}
+        <li class="entry {entry.status}" data-entry={entry.log_id}>
+          <div class="entry-head">
+            <span class="who">{callerName(names, entry.caller_id || 'unknown')}</span>
+            <span class="what">{TOOL_WORDS[entry.tool] || entry.tool}{entry.domain ? `: ${names[`domains.${entry.domain}`] || entry.domain}` : ''}</span>
+            <span class="status">{entry.status}{entry.reason ? ` (${entry.reason})` : ''}</span>
+          </div>
+          <div class="quiet small">
+            {clock(entry.at)}{entry.contract ? ` · ${entry.contract}` : ''}{entry.level ? ` · given at ${names[`levels.${entry.level}`] || entry.level}` : ''}
+          </div>
+          {#if entry.rule}<div class="rule small">Rule: <code>{entry.rule}</code></div>{/if}
+          {#if entry.purpose}<blockquote class="quoted purpose">{entry.purpose}</blockquote>{/if}
+          {#if entry.ticket_id}<div class="small">Ticket <code>{entry.ticket_id}</code></div>{/if}
+          {#if entry.crossed?.text}
+            <details>
+              <summary>What crossed</summary>
+              <pre class="crossed">{entry.crossed.text}</pre>
+            </details>
+          {/if}
+        </li>
+      {:else}
+        <li class="quiet">Nothing has crossed yet.</li>
+      {/each}
+    </ol>
+    {#if more && entries.length}
+      <button class="link" onclick={() => load(entries[entries.length - 1].log_id)}>Older</button>
+    {/if}
+  {/if}
+</section>

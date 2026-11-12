@@ -29,6 +29,19 @@ API:
     GET   /api/errands[?state=S]    every errand (or those in state S)
     POST  /api/errands              {title, notes?, due_on?}: a new open errand
     PATCH /api/errands/<id>         {title?, notes?, due_on?, state?}: an edit, a tick, an untick
+    GET   /api/cards[?state=S]      approval cards (waiting, answered, all), from the gateway
+    GET   /api/cards/<card>         one card (the page opens at it from a notification)
+    POST  /api/cards/<card>/answer  {answer: send-once | not-this-time}: the owner's one answer
+    GET   /api/domains              each caller's levels per domain; the connector's switch
+    PATCH /api/callers/<id>         {levels?: {domain: {level?, beyond?}}, on?}: a level change, a switch
+    GET   /api/log[?before=N]       the log, newest first
+    GET   /api/push                 whether notifications are set up, and the push key to subscribe with
+    POST  /api/push/subscribe       {endpoint, keys: {p256dh, auth}}: this device's subscription
+    POST  /api/push/unsubscribe     {endpoint}
+
+Cards, domains and the log are the gateway's: the server passes each request on to the gateway's
+page listener (web/gateway_client.py) and the gateway's answer back, after the same gate as
+every other request, so only the owner, from the page itself, answers a card (PDA-38).
     GET   /manifest.webmanifest     the installable page's manifest, named from the names file
     GET   /, /assets/..., /icons/..., /sw.js     the built page (web/app/dist)
 """
@@ -51,6 +64,8 @@ from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 
 from web import errands
+from web.gateway_client import GatewayError
+from web.notices import Invalid as BadSubscription
 
 IDENTITY_HEADER = "Tailscale-User-Login"
 REQUEST_HEADER = "X-Ark-Request"      # the page's own header on every write
@@ -76,6 +91,11 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 _ERRAND = re.compile(r"^/api/errands/(\d{1,12})$")
+_CARD = re.compile(r"^/api/cards/(c-[A-Za-z0-9_-]{16,40})(/answer)?$")
+_CALLER = re.compile(r"^/api/callers/([a-z][a-z0-9_-]{0,31})$")
+GATEWAY_WORDS = {"no-gateway": "the page cannot reach the gateway just now", "answered": "this card was answered already",
+                 "lapsed": "this card lapsed before it was answered", "not-found": "no such card or caller",
+                 "bad-request": "the gateway could not take that change"}
 NOT_BUILT = ("<!doctype html><meta charset='utf-8'><title>{title}</title><p>{title}: the page is not built "
              "yet. Run <code>npm ci</code> and <code>npm run build</code> in <code>web/app</code>, then reload.</p>")
 
@@ -92,6 +112,9 @@ class Config:
     hosts: tuple[str, ...] = ()              # the Host values answered (a `*` stands for one label); none: nobody
     dist: Path = DIST
     resolver: Callable = field(default=lambda name: [i[4][0] for i in socket.getaddrinfo(name, None)])
+    gateway: object | None = None            # web.gateway_client.GatewayClient: cards, levels, the log
+    push_key: str | None = None              # the VAPID public key a device subscribes with; None: no push
+    subscriptions: object | None = None      # web.notices.Subscriptions, on the volume the push sender reads
 
 
 class PageServer(ThreadingHTTPServer):
@@ -100,6 +123,10 @@ class PageServer(ThreadingHTTPServer):
     def __init__(self, address, config: Config):
         if config.dev and config.mode != "demo":
             raise ValueError("page: development mode serves the made-up life alone (--mode demo)")
+        if config.dev and config.gateway is not None and not getattr(config.gateway, "dev", False):
+            # Its every request must say it comes from a development page, which a gateway serving
+            # the user's own store refuses (DR-33).
+            raise ValueError("page: development mode reaches the gateway only as a development page")
         self.config = config
         self._peers: tuple[float, frozenset[str]] = (0.0, frozenset())
         self._lock = threading.Lock()
@@ -376,7 +403,71 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, found)
         if match or path == "/api/errands":
             raise Refused(405, "not-allowed", "not with this method")
-        raise Refused(404, "not-found", "no such address")
+        if path == "/api/push" or path.startswith("/api/push/"):
+            return self._push(method, path)
+        return self._gateway(method, path)
+
+    def _gateway(self, method: str, path: str) -> None:
+        """Cards, domains and the log: the gateway's page listener answers (gateway/page_api.py)."""
+        query = parse_qs(urlsplit(self.path).query)
+        card, caller = _CARD.match(path), _CALLER.match(path)
+        if path == "/api/cards" and method == "GET":
+            state = query.get("state", ["all"])[0]
+            upstream = ("GET", f"/v1/page/cards?state={state if state in ('waiting', 'answered') else 'all'}", None)
+        elif card and method == "GET" and not card.group(2):
+            upstream = ("GET", f"/v1/page/cards/{card.group(1)}", None)
+        elif card and method == "POST" and card.group(2):
+            self._check_write()
+            answer = self._body().get("answer")
+            if answer not in ("send-once", "not-this-time"):
+                raise Refused(400, "invalid", "the answer is send-once or not-this-time", "answer")
+            upstream = ("POST", f"/v1/page/cards/{card.group(1)}/answer", {"answer": answer})
+        elif path == "/api/domains" and method == "GET":
+            upstream = ("GET", "/v1/page/domains", None)
+        elif caller and method == "PATCH":
+            self._check_write()
+            upstream = ("PATCH", f"/v1/page/callers/{caller.group(1)}", self._body())
+        elif path == "/api/log" and method == "GET":
+            before = query.get("before", [""])[0]
+            if before and not (before.isascii() and before.isdigit() and len(before) <= 18):
+                raise Refused(400, "invalid", "before is a log entry's number", "before")
+            upstream = ("GET", "/v1/page/log?most=50" + (f"&before={before}" if before else ""), None)
+        elif path in ("/api/cards", "/api/domains", "/api/log") or card or caller:
+            raise Refused(405, "not-allowed", "not with this method")
+        else:
+            raise Refused(404, "not-found", "no such address")
+        client = self.server.config.gateway
+        if client is None:
+            raise Refused(503, "no-gateway", GATEWAY_WORDS["no-gateway"])
+        try:
+            found = client.request(*upstream)
+        except GatewayError as exc:
+            raise Refused(exc.status if exc.status in (400, 404, 409, 503) else 502, exc.code,
+                          GATEWAY_WORDS.get(exc.code, "the gateway could not do that")) from None
+        return self._json(200, found)
+
+    def _push(self, method: str, path: str) -> None:
+        """This device's notifications: the key to subscribe with, and its subscription kept or
+        dropped. Set up only when the push sender is (deploy/compose.push.yaml)."""
+        config = self.server.config
+        if path == "/api/push" and method == "GET":
+            ready = bool(config.push_key and config.subscriptions)
+            return self._json(200, {"available": ready, "key": config.push_key if ready else None})
+        if path not in ("/api/push/subscribe", "/api/push/unsubscribe"):
+            raise Refused(404, "not-found", "no such address")
+        if method != "POST":
+            raise Refused(405, "not-allowed", "not with this method")
+        self._check_write()
+        body = self._body()
+        if not (config.push_key and config.subscriptions):
+            raise Refused(503, "no-push", "notifications are not set up on this computer")
+        if path == "/api/push/unsubscribe":
+            return self._json(200, {"removed": config.subscriptions.remove(body.get("endpoint"))})
+        try:
+            config.subscriptions.add(body)
+        except BadSubscription as exc:
+            raise Refused(400, "invalid", str(exc), "endpoint") from None
+        return self._json(201, {"subscribed": True})
 
     def _static(self, path: str) -> None:
         config = self.server.config

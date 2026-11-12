@@ -2,7 +2,7 @@
 
 Where the rules are held, in code: callers, contracts, levels per caller and domain, placeholders, tickets, approval cards and the log, and the MCP tools a caller sees (`ask`, `get_details`, `get_answer`). Every answer to a caller passes through here and is logged before it leaves. See the [contract](../docs/contract/CONTRACT.md).
 
-**Status:** stage E built (the core: callers, contracts and levels in the store, placeholders, the records tool `get_details` over mail, calendar and errands, the log, the local stdio entry). Still to come ([roadmap](../docs/roadmap.md)): stage F (tickets collected with `get_answer`, approval cards, the Domains and Log pages); stage G (the `ask` path through the assistant); stage H (the connector's listener).
+**Status:** stages E and F built (the core: callers, contracts and levels in the store, placeholders, the records tool `get_details` over mail, calendar and errands, the log, the local stdio entry; then tickets and their approval cards, `get_answer`, and the page listener through which the user's own page answers cards, changes levels and reads the log). Still to come ([roadmap](../docs/roadmap.md)): stage G (the `ask` path through the assistant); stage H (the connector's listener and its kill switch).
 
 ## Run it
 
@@ -76,10 +76,49 @@ Beyond the level: with beyond `never`, `partial`, `beyond-never`, no ticket. Wit
 detail with its placeholder, or the fields the level asked adds to each record of the page, laid
 out with the session's own placeholders; where nothing was held back there is no ticket and the
 answer is `ok`. Every call (and a sweep each minute) lapses tickets past their hour and wipes the
-detail of every ticket lapsed, collected or declined. Stage F adds its card and `get_answer`
-(DR-27). `person` is refused (`bad-request`) for a domain the caller has at summary, and at
-basics matches only what the basics line shows. Until then `get_answer`, and `ask` until stage G, answer `unavailable`
-in fixed words (after the caller and, for `ask`, the purpose checks), and are logged.
+detail of every ticket lapsed, collected or declined. `person` is refused (`bad-request`) for a
+domain the caller has at summary, and at basics matches only what the basics line shows. `ask`
+answers `unavailable` in fixed words until stage G (after the caller and purpose checks), and is
+logged.
+
+### Tickets, cards and `get_answer` (stage F)
+
+Each ticket raises an approval card beside it (`gateway.cards`, kind `release`, in the same
+transaction as the ticket and the log entry): the caller, the contract, the domain, the level
+given and asked, what was held (`contacts` or `level`) and the caller's purpose. The card's value
+is read from the ticket's own stored detail, the same record the release reads (PDA-37). The user
+answers it on the page, once: **Send once** releases that ticket alone (the ticket `released`),
+**Not this time** declines it and wipes the detail; both are logged as they happen (tool `card`).
+No answer changes a level (PDA-38). An unanswered card lapses with its ticket after an hour.
+
+`get_answer(ticket)` gives, in fixed words (`words.TICKET`, `words.RELEASED`) and with the ticket in
+the footer: `waiting` (nothing yet), `released` (the detail, once, laid out on the caller's
+session: a person shown at release gets the session's own placeholder, the same letter as before),
+then `collected`; `declined`; `lapsed`; and `unknown` for a ticket that is not this caller's, the
+same words as one that never existed (PDA-30 to PDA-35). Each collection is logged; when the log
+write fails nothing is released and the ticket keeps waiting (PDA-40). A collection counts against
+no budget. A shorter lapse time can be injected for the conformance suite (`Config.lapse`).
+
+### The page listener (stage F, DR-29)
+
+`page_api.PageListener` is the one door through which the user's own page reaches the gateway.
+`python -m gateway serve --page-bind gateway-for-page` binds it (port 7411) to the gateway's
+address on the `gateway-page` network, which the gateway shares with the page's server alone; it
+answers a peer only when its address is the page's server's (`page-for-gateway`, resolved again
+every 30 seconds), and only with the token the gateway writes at each start to the
+`gateway-page-token` volume, which the two alone mount. No caller, connector, assistant or action
+agent is on that network, so none can answer a card, change a level or read the log (PDA-9,
+PDA-38, PDA-43, PDA-52).
+
+| Method and path | What it does |
+|---|---|
+| `GET /v1/page/cards[?state=waiting\|answered\|all]` | cards, newest first, each with its value read from its ticket |
+| `GET /v1/page/cards/<card>` | one card |
+| `POST /v1/page/cards/<card>/answer` | `{"answer": "send-once" \| "not-this-time"}`; 409 `answered` or `lapsed` |
+| `POST /v1/page/cards/claim` | the waiting cards no notice was sent for, each taken once (`notified_at`): the page's notifier hands their ids to the push sender |
+| `GET /v1/page/domains` | each caller: kind, on, contract, levels per domain; the connector's switch (`set_up: false` until stage H) |
+| `PATCH /v1/page/callers/<id>` | `{"levels"?: {domain: {level?, beyond?}}, "on"?: bool}`: `rules.change` (a new contract version, in force from the next call) or `rules.switch`; each logged (tools `levels`, `switch`, with the rule now in force) |
+| `GET /v1/page/log[?before=N][&most=N]` | the log, newest first (at most 200 at a time) |
 
 ## Modules
 
@@ -92,12 +131,14 @@ in fixed words (after the caller and, for `ask`, the purpose checks), and are lo
 | `records.py` | the read path: `silver.mail`, the calendar's occurrences, `errands.errands` |
 | `layouts.py` | summary, basics and full, per domain |
 | `words.py` | the fixed words and the footer |
-| `core.py` | the tools, budgets, tickets, the log |
+| `core.py` | the tools, budgets, tickets and `get_answer`, the lapse sweep, the log |
+| `cards.py` | approval cards: raised beside each ticket, their value from the ticket's detail, the user's answer, the notice claim |
 | `api.py` | the internal API and its local listener (DR-25) |
+| `page_api.py` | the page listener (DR-29): cards, callers' levels and switch, the log, for the page's server alone |
 | `stdio.py` | the local MCP entry (the MCP Python SDK, pinned below 2) |
 
-The internal API's other listeners, the connector's (stage H) and the page's (stage F), are
-sketched in DR-25.
+The connector's listener (stage H) is sketched in DR-25: a new listener class over the same
+`Gateway`, like the page's.
 
 ## Tests
 
@@ -117,4 +158,15 @@ ticket, no placeholder kept), refusals logged, the log append-only. `test_stdio.
 own client starts the entry as a subprocess, lists the tools and reads made-up records; the local
 listener's token, local callers and loopback. `test_compose_gateway.py`: the gateway in its
 container, the entry run by `docker compose exec`, no port, no way out, the token readable inside
-alone.
+alone. `test_tickets.py`: P3 (waiting before approval, the detail once after it, nothing on a
+second collection, never after a decline or a lapse), P2's ticket half (a contact detail becomes
+a placeholder with a ticket and a card), unknown and another caller's tickets alike, one approval
+for one ticket, placeholders at release, answers and collections logged, a failed log write
+releasing nothing. `test_page_api.py`: the page listener's token and trusted peer, cards answered
+once and claimed for notice once, [S2](../docs/scenarios.md)'s gateway half (a level change used by the next call, both
+answers in the log with their rules), a caller switched off.
+
+The whole suite runs twice (P9): once with the plain default names, once with a second theme file
+(the lighthouse sample) in place as `names.yaml` (`names_yaml` in `tests/conftest.py`). The
+gateway reads no display name today, so both runs pass unchanged: the second run is a guard
+against the gateway starting to read them, not a check of anything it does now.

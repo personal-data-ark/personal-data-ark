@@ -3,6 +3,8 @@
     python -m gateway serve [--mode own|demo] [--today D] [--local-port N] [--token-file F] [--test] ...
         the gateway: copies the settings' new callers in, then answers the local listener on the
         container's loopback (in compose: the `gateway` service, on the internal store network)
+        and, with --page-bind, the page listener (gateway/page_api.py) on the network it shares
+        with the page's server alone
     python -m gateway stdio --caller ID [--api URL] [--token-file F]
         the local MCP entry, run inside the gateway's container by a client on this machine
 
@@ -26,6 +28,8 @@ from zoneinfo import ZoneInfo
 LOCAL_PORT = 7410                                 # the local listener, on the container's loopback alone
 TOKEN_FILE = Path("/run/pda-gateway/local.token")  # a tmpfs only the gateway's user reads
 SWEEP_EVERY = 60                                  # seconds between lapse-and-wipe sweeps of the tickets
+PAGE_PORT = 7411                                  # the page listener, on the gateway-page network alone
+PAGE_TOKEN_FILE = Path("/run/pda-gateway-page/page.token")  # a volume the page's server alone also mounts
 
 
 class TargetRefused(ValueError):
@@ -109,6 +113,15 @@ def serve(args) -> int:
     threading.Thread(target=_sweeper, args=(gateway, stop), name="ticket-sweep", daemon=True).start()
     token = api.make_token(args.token_file)
     listener = api.LocalListener(("127.0.0.1", args.local_port), gateway, token, connect)
+    if args.page_bind:
+        from gateway import page_api
+
+        page = page_api.PageListener((page_api.bind_address(args.page_bind), args.page_port), gateway,
+                                     api.make_token(args.page_token_file), trusted_peers=args.page_peer or
+                                     (page_api.PAGE_PEER,), mode=mode)
+        threading.Thread(target=page.serve_forever, name="page-listener", daemon=True).start()
+        print(f"gateway: the page listener is on {args.page_bind}:{args.page_port} (the page's server alone)",
+              flush=True)
     print(f"gateway: serving the {mode} store on the local listener (127.0.0.1:{args.local_port}, "
           f"this container alone); today is {today.isoformat()}; callers added: {', '.join(added) or 'none'}",
           flush=True)
@@ -135,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--local-port", type=int, default=LOCAL_PORT)
     s.add_argument("--token-file", type=Path, default=TOKEN_FILE)
     s.add_argument("--test", action="store_true", help="the tests' store port (on this machine)")
+    s.add_argument("--page-bind", help="the page listener's address, or the gateway's name on the page's network")
+    s.add_argument("--page-port", type=int, default=PAGE_PORT)
+    s.add_argument("--page-token-file", type=Path, default=PAGE_TOKEN_FILE)
+    s.add_argument("--page-peer", action="append", help="the page's server's name there (default: page-for-gateway)")
     t = sub.add_parser("stdio", help="the local MCP entry, for a client on this machine")
     t.add_argument("--caller", required=True, help="the local caller this client is (its own contract and levels)")
     t.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")

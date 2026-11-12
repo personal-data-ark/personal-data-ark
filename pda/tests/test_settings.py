@@ -88,6 +88,13 @@ def test_callers_starting_levels(tmp_path):
     ("demo:\n  anchor: someday\n", "demo.anchor"),
     ("demo:\n  seed: -1\n", "demo.seed"),
     ("store: plain\n", "store"),
+    ("store:\n  roles:\n    page: {user: pda, password: my-own-page-password}\n", "store.roles"),
+    ("store:\n  roles:\n    page: {user: pda_sources, password: my-own-page-password}\n", "store.roles"),
+    ("store:\n  roles:\n    page: {user: pda_page, password: pda-demo-only}\n", "store.roles"),
+    ("store:\n  roles:\n    gateway: {user: pda_gateway, password: pda-page-demo-only}\n", "store.roles"),
+    ("store:\n  roles:\n    page: {user: Page, password: my-own-page-password}\n", "store.roles.page.user"),
+    ("store:\n  roles:\n    page: {user: pda_page, password: short}\n", "store.roles.page.password"),
+    ("store:\n  roles:\n    push: {user: pda_push, password: my-own-push-password}\n", "store.roles.push"),
     ("gateway:\n  named_organisations:\n    Not A Domain: Lamps\n", "gateway.named_organisations"),
     ("gateway:\n  named_organisations:\n    lamps.example: \"\"\n", "gateway.named_organisations"),
 ])
@@ -207,3 +214,38 @@ def test_the_page_settings_and_what_compose_reads_of_them(tmp_path):
 def test_bad_page_settings_are_refused_naming_the_key(tmp_path, text, key):
     with pytest.raises(settings.SettingsError, match=key.replace(".", r"\.")):
         settings.load(user_file(tmp_path, text))
+
+
+def test_the_push_contact_is_unset_by_default_and_given_to_compose(tmp_path):
+    assert settings.load(settings.EXAMPLE_FILE).compose_env()["PDA_PUSH_CONTACT"] == ""
+    s = settings.load(user_file(tmp_path, "push:\n  contact: https://push.personal-data-ark.org\n"))
+    assert s.compose_env()["PDA_PUSH_CONTACT"] == "https://push.personal-data-ark.org"
+
+
+@pytest.mark.parametrize("value", ["mailto:me@localhost", "mailto:me@example.com", "https://localhost",
+                                   "https://personal-data-ark.org/contact", "someone", "42"])
+def test_a_push_contact_the_push_services_would_refuse_is_refused(tmp_path, value):
+    with pytest.raises(settings.SettingsError, match=r"push\.contact"):
+        settings.load(user_file(tmp_path, f"push:\n  contact: '{value}'\n"))
+
+
+def test_the_services_are_handed_the_settings_without_a_password(tmp_path):
+    """DR-32: the gateway and sources-real mount the settings; never the superuser's password or a
+    role's (each service gets its own role's in its environment alone)."""
+    path = user_file(tmp_path, "store:\n  password: my-own-superuser-pw\n  database: mine\n  roles:\n"
+                               "    page: {user: my_page, password: my-own-page-pw}\n"
+                               "    gateway: {password: my-own-gateway-pw}\n"
+                               "callers:\n  scout:\n    mail: {level: basics}\n")
+    s = settings.load(path)
+    text = settings.service_settings_text(s)
+    for secret in ("my-own-superuser-pw", "my-own-page-pw", "my-own-gateway-pw", "password:"):
+        assert secret not in text
+    (tmp_path / "handed").mkdir()
+    handed = settings.load(user_file(tmp_path / "handed", text))
+    assert handed.get("store.database") == "mine" and handed.get("store.roles.page.user") == "my_page"
+    assert handed.start_level("scout", "mail")["level"] == "basics"
+    assert s.file_for_compose() == "./services.local.yaml"
+    assert settings.load(settings.EXAMPLE_FILE).file_for_compose() == "../settings.example.yaml"
+    env = s.compose_env()
+    assert env["PDA_STORE_PAGE_USER"] == "my_page" and env["PDA_STORE_PAGE_PASSWORD"] == "my-own-page-pw"
+    assert env["PDA_STORE_SOURCES_USER"] == "pda_sources"

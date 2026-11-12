@@ -33,3 +33,33 @@ def test_migrate_adds_what_is_missing_and_keeps_the_data(test_store, capsys):
             "Kept through a migration",)
         conn.execute("delete from errands.errands where errand_id = %s", (errand,))
     assert main(["migrate", "--test"]) == 0, "and again: idempotent"
+
+
+def test_migrate_makes_the_roles_of_a_store_made_before_them(test_store):
+    """A store made before the services' roles (DR-32): migrate makes the missing role, grants it
+    its own tables again, and leaves the rows alone."""
+    import psycopg
+    from psycopg import errors
+
+    settings = test_store.settings
+    page = settings.get("store.roles.page.user")
+    databases = (settings.get("store.database"), settings.get("store.demo_database"))
+    for db in databases:
+        with test_store.connect(db, autocommit=True) as conn:
+            conn.execute(f'drop owned by "{page}"')
+    with test_store.connect(databases[0], autocommit=True) as conn:
+        conn.execute(f'drop role "{page}"')
+        kept = conn.execute("select count(*) from errands.errands").fetchone()[0]
+    assert main(["migrate", "--test"]) == 0
+    for db in databases:
+        with psycopg.connect(host="127.0.0.1", port=settings.get("ports.store_test"), dbname=db, user=page,
+                             password=settings.get("store.roles.page.password"), connect_timeout=10) as conn:
+            conn.execute("select count(*) from errands.errands")
+            conn.rollback()
+            try:
+                conn.execute("select count(*) from gateway.cards")
+                raise AssertionError("the page's role reads the gateway's cards")
+            except errors.InsufficientPrivilege:
+                conn.rollback()
+    with test_store.connect(databases[0]) as conn:
+        assert conn.execute("select count(*) from errands.errands").fetchone()[0] == kept

@@ -134,6 +134,7 @@ def test_the_data_layer_is_the_only_writer_of_errands():
         "demo/files.py",                # the made-up life's loader: the demo database alone
         "gateway/records.py",           # the gateway's read path (stage E): it reads, never writes
         "sources/runner.py",            # its checksums read the durable tables, to prove it never writes them
+        "store/initdb/20_roles.sh",     # the services' roles: grants the page's role this table alone (DR-32)
         "store/schema/40_errands.sql",  # the table itself
         "web/errands.py",               # the one writer
     ], naming

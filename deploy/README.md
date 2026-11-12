@@ -16,12 +16,15 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `compose.real-sources.yaml` | **your own accounts only**: the `sources-real` service, the one with a way out (below) |
 | `compose.page-tailnet.yaml` | **the page on your phone**: the page's sidecar (`tailscale serve`, tailnet only), the threat model's exception 2 (below) |
 | `page-serve.json` | the sidecar's `tailscale serve` configuration: HTTPS on 443 to `http://page:8080`, Funnel off |
+| `compose.push.yaml` | **notifications on your phone** (stage F): the push sender, the threat model's exception 3, and the page's side of it (below) |
+| `push.Dockerfile` | the push sender's image: the pinned Python image plus `push/requirements.txt` (the code is mounted read-only) |
 | `compose.page-dev.yaml` | **development only, the made-up life only**: publishes the demo's page on `127.0.0.1`, trusting any peer |
 | `sources.Dockerfile` | the sources' image: the pinned Python image plus `requirements.txt` (the code is mounted read-only) |
 | `page.Dockerfile` | the page server's image: the same, for `web/` (the code and the built page are mounted read-only) |
 | `gateway.Dockerfile` | the gateway's image: the same, for `gateway/` (stage E; the code is mounted read-only) |
 | `demo-certs.sh` | makes the demo's own certificate authority and the fake IMAP server's certificate |
 | `.env` | gitignored; written from your settings file by `python -m pda.settings env --write` |
+| `services.local.yaml` | gitignored; your settings file without any password, written by the same command: what the gateway and `sources-real` mount |
 
 ```sh
 docker compose -f deploy/compose.yaml up -d                   # the data store, empty
@@ -41,7 +44,10 @@ alone, no port, no way out, serving your store (`gateway.mode: own`) or the made
 (`demo`). A client on this machine reaches it through the local stdio entry, run inside its
 container: `docker compose -f deploy/compose.yaml exec -T gateway python -m gateway stdio
 --caller desktop` ([gateway/README.md](../gateway/README.md)). It mounts the settings file you use
-(`PDA_SETTINGS_FILE`) to copy new callers' starting levels in.
+(`PDA_SETTINGS_FILE`) to copy new callers' starting levels in. From stage F it is also on
+`gateway-page`, an internal network it shares with the page's server alone: its page listener
+(cards, levels, the log) binds there and answers the page's server alone, with a token it writes
+at each start to the `gateway-page-token` volume, which the two alone mount.
 
 **The page's server** (`page`, stage D) starts with the store: on the internal `store` and
 `page` networks, no port published, admitting only requests from its sidecar that carry the
@@ -66,6 +72,18 @@ file: copy [`settings.example.yaml`](../settings.example.yaml) to `settings.yaml
 `deploy/.env`. Without a `.env`, the compose file uses the example values, which a test
 keeps equal to `settings.example.yaml`. The example's store password is **the demo's
 made-up password**, the same in every clone: set your own before the store holds your data.
+
+**Each service its own role in the store** (DR-32): the store's superuser (`store.user`) makes
+and migrates the store and loads the made-up life, and nothing else connects as it. The sources
+connect as `store.roles.sources` (the mail and calendar tables alone), the page's server as
+`store.roles.page` (the errands alone, nothing of the gateway's), the gateway as
+`store.roles.gateway` (it reads the domain tables and writes its own). The example's role
+passwords are the demo's made-up ones too: give each its own in `settings.yaml` (the settings
+refuse a password used twice), then `python -m pda.settings env --write`, which hands each
+service its own role alone and writes `deploy/services.local.yaml`, the settings without any
+password, for the containers that mount the settings. A store made before the roles gets them
+from `python -m store migrate` ([store/README.md](../store/README.md#a-store-made-by-an-earlier-stage)),
+which also sets each role's password to the settings' after you change one.
 The settings refuse port 5432 for any `ports.*` value (the standard Postgres port, most
 likely another database on this machine), and a demo database named like your own
 (`store.demo_database` equal to `store.database`). The `demo` profile cannot write your own
@@ -82,7 +100,7 @@ internal networks only (a test checks from inside that the sources container rea
 the internet nor this machine), and so is the page's server (tested the same way). The named
 exceptions of the [architecture](../docs/architecture.md#the-networks) arrive with the stages
 that need them: stage C brought the fourth (your own sources), stage D the second (the page's
-sidecar, above).
+sidecar, below), stage F the third (the push sender, below).
 
 **Your own mail and calendars** (the threat model's exception 4) are read by the
 `sources-real` service of an opt-in override, the only way a source gets a route out:
@@ -93,8 +111,9 @@ docker compose -f deploy/compose.yaml -f deploy/compose.real-sources.yaml up -d
 
 It adds that one service, on the internal `store` network and a second, ordinary network
 (`sources-egress`) to reach your IMAP and calendar hosts; it publishes no port and changes no
-other service. It reads your `settings.yaml` (it must exist; the override never creates it)
-and the secrets it names from the gitignored `secrets/` folder, one file per secret, mounted
+other service. It reads your settings as `python -m pda.settings env --write` copies them
+without a password (`deploy/services.local.yaml`, which must exist; the override never creates
+it), connects to the store as the sources' own role, and reads the secrets your settings name from the gitignored `secrets/` folder, one file per secret, mounted
 read-only at `/run/secrets`. Mail is read over IMAPS with the certificate checked, calendars
 over https; nothing is ever written to them ([sources/README.md](../sources/README.md)). A
 calendar given as a `file` is for runs on this machine; in the container, give its address.
@@ -140,6 +159,54 @@ For the demo's made-up errands instead of your own, set `page.mode: demo` and st
 `demo` profile as well. Anyone else on your tailnet who opens the address is refused (403); so is
 a request that does not come through the sidecar.
 
+## Notifications
+
+When a caller asks for more than its level allows and the rule says ask, an approval card waits
+on the page's Approvals page. With notifications on, your phone also shows fixed words (the
+names file's `notification.text`); a tap opens the page at the card, where you choose **Send
+once** or **Not this time** (an iPhone web app's notification has no buttons). The notification
+carries the card's id and nothing of the request.
+
+They are sent by **the push sender** (`push`, the threat model's exception 3), defined only in
+the opt-in override `compose.push.yaml`: on the internal `push` network, which it shares with the
+page's server alone (the page hands it a card's id, nothing else), and on its own ordinary network
+`push-egress`, its way out. Its code sends only to the push services' addresses (Apple's,
+Google's, Mozilla's, Microsoft's: `pda/push_services.py`), over HTTPS, following no redirect,
+each connection to an address checked as public at that moment (a push service's name that
+resolves to this machine, the store or another private address is refused). `push-egress` is an
+ordinary network, which compose cannot limit to some hosts: the sender's code is that limit. It
+mounts the private VAPID key alone; the page's server mounts the public half and keeps your
+devices' subscriptions (endpoints on those services and the browser's public values, nothing
+else) on the `push-subscriptions` volume, which the sender reads.
+
+What you need, once (after "The page on your phone" above works):
+
+1. **Your contact for the push services**: in `settings.yaml`, `push.contact:
+   mailto:you@your-domain` (an address of yours) or `https://your-domain`. It goes into the
+   signature of every push so a push service can reach whoever sends; Apple refuses a made-up one
+   (`example.com`, `localhost`), so there is no default. Then `python -m pda.settings env --write`.
+2. **The VAPID keys**, made once: `.venv/Scripts/python -m push keys` writes
+   `secrets/vapid_private.pem` (the sender's) and `secrets/vapid_public.txt` (the page's) into the
+   gitignored `secrets/` folder. It refuses to overwrite them (`--force` makes new ones; every
+   device must then turn notifications on again).
+3. **Start with the override as well**:
+
+   ```sh
+   docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml -f deploy/compose.push.yaml up -d
+   ```
+
+4. **On your phone**: open the page **from its home-screen icon** (on an iPhone notifications
+   reach only the installed page), go to Approvals and tap **Turn notifications on**; allow them
+   when the phone asks. The page says "Notifications are on for this device".
+5. **Try it**: from a local client, ask for a detail beyond a level whose rule is ask (for the
+   demo, `get_details` on errands at `basics` for a caller whose errands are at summary with
+   beyond ask). Your phone shows the notification; tap it; the page opens at the card; tap **Send
+   once**; the client's `get_answer` with the ticket gets the detail once, and a second
+   `get_answer` gets nothing more.
+
+Without the override the page works as before and its Approvals page says notifications are not
+set up; cards still wait there.
+
 **The dev override** (`compose.dev.yaml`) is for development and tests only:
 
 ```sh
@@ -156,4 +223,8 @@ run it for a store that holds your own data. The tests use it under their own pr
 page's server on `127.0.0.1` at `ports.page_dev` (7403) and makes it trust any peer, so you send
 the identity header yourself ([web/README.md](../web/README.md#development-on-this-machine-the-made-up-life-only)).
 It runs the demo's page alone (`--mode demo`; the server refuses development mode for any
-other database) and answers only requests addressed to `127.0.0.1` or `localhost`.
+other database) and answers only requests addressed to `127.0.0.1` or `localhost`. It never
+reaches the gateway (DR-33): the override takes the page off the gateway's network, with no
+address or token for it, so its Approvals, Domains and Log pages say the gateway is not there;
+and the server refuses development mode beside any gateway that does not answer that it serves
+the made-up life, which a gateway serving your own store also refuses on its side.

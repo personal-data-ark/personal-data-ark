@@ -401,10 +401,11 @@ listener with its own admission, so no client can pose as another:
   callers of kind `outside`, plus the three token-less calls connector.md lists (refused sign-in
   log entries, the enrolment-window query, the consent-card request) and the kill switch's
   refusal (`connector-off`, held here).
-- **page** (stage F, planned): on a network the gateway shares with the page's server alone,
+- **page** (stage F, built: DR-29): on a network the gateway shares with the page's server alone,
   for the user's own interface: cards and their answers, callers, contracts and levels
-  (`gateway.rules.change` and `switch`, the only writers of them), the log, the kill switch.
-  Nothing on it is a caller's tool, and no caller listener offers any of it (PDA-9).
+  (`gateway.rules.change` and `switch`, the only writers of them), the log; the kill switch's
+  control comes with the connector (stage H). Nothing on it is a caller's tool, and no caller
+  listener offers any of it (PDA-9).
 
 The stdio entry holds no rule: it forwards each tool call, as its caller and its own session (one
 process, one session), and returns the gateway's text. The assistant (stage G) reads through the
@@ -541,3 +542,131 @@ accepts what they over-remove:
 - **What still crosses:** a nickname or short form the store has never seen (`tobi` for Tobiah),
   a name the store does not hold at all, and look-alike letters outside the table (threat model,
   "What the scrubber cannot know").
+
+## DR-29: The page listener: the page's server alone, by network, address and token
+
+Stage F's writes from the user's page (a card's answer, a level change, a caller's switch) and
+its reads of the gateway (cards, domains, the log) go through one listener of the gateway's
+(`gateway/page_api.py`), never through the store directly and never through a caller's
+listener. Three things admit a request, all required: the listener is bound to the gateway's
+address on `gateway-page`, an internal network the gateway shares with the page's server alone
+(no caller, connector, assistant or action agent is on it, and the page's sidecar is not); it
+answers a peer only when its address is what the page's server's name on that network
+(`page-for-gateway`) resolves to, looked up again every 30 seconds; and it requires the token the
+gateway writes at each start to the `gateway-page-token` volume, which the two alone mount
+(0600, read again by the page's server at each request, so a restarted gateway's new token is
+used). The page's server, in front, admits the owner alone (its tailnet sign-in, web/README.md) and
+requires its own write header on every change (PDA-38). Each change is logged by the gateway
+like a crossing (tools `card`, `levels`, `switch`, with the rule now in force).
+
+Why not the store: the gateway holds the rules (`rules.change`, `rules.switch` are the only
+writers of contracts and levels; `cards.answer` the only writer of a card's state), so the page
+holds none; and a second writer of those tables would be a second place to check. Why a token as
+well as the address: an address on a shared bridge is easy to claim by a container started on
+the same network by mistake; the token makes that a refusal too. Bare HTTP errors with a short
+code: the page's server turns them into its own words.
+
+## DR-30: Web push: a sender container handed a card's id, fixed words to the push services alone
+
+Notifications (stage F) follow the design's finding that an iPhone web app's notification has
+no buttons: a notification opens the page at its card, where the answer is given. The pieces:
+
+- **The push sender** (`push/`, its own folder and image, `deploy/compose.push.yaml`): the one
+  container with a way out to the push services (the threat model's exception 3). It answers the
+  page's server alone (its address on the internal `push` network), takes `{"card": id}` and
+  nothing else, and sends the names file's fixed notification words, the app's title, the card's
+  id and the page's address of it (`/#/approvals/<card>`) to each subscribed device, signed with
+  VAPID (`py-vapid`) and encrypted to the device (`pywebpush`), pinned. It sends only to the
+  push services' hosts (`pda/push_services.py`: Apple's, Google's, Mozilla's, Microsoft's),
+  over HTTPS, with no redirect followed; tests alone name a fake push service on their internal
+  network. It mounts the private VAPID key alone.
+- **The contact** in the VAPID signature (`sub`) is the settings' `push.contact`, a `mailto:`
+  address or `https:` domain, required to start the sender, with no default: Apple's service
+  refuses a made-up one. The keys are made once on the user's machine (`python -m push keys`, into
+  the gitignored `secrets/`), never in an image.
+- **The page's server** keeps the subscriptions (endpoint on a listed push service, and the
+  browser's two public values; at most ten, newest kept) on a volume the sender reads, and runs
+  the notifier: every three seconds it claims the waiting cards no notice was sent for
+  (`gateway.cards.notified_at`, set as they are taken, so each is notified once) and hands each id
+  to the sender; endpoints the push service reports gone are dropped.
+- **The service worker** shows the push's words and, on a tap, opens or brings forward the page
+  at `/#/approvals/<card>`, an address it builds itself from a card id of the expected shape, so
+  no push can send the page elsewhere. Permission is asked from a tap on the page's own button
+  (on an iPhone, inside the installed page).
+
+A card claimed whose push then fails is not sent again (the card still waits on the page); a
+retry is left for later.
+
+## DR-31: Stage F's pages, and P9 for the gateway
+
+- **Approvals** lists the waiting cards first, then the ones answered lately (50 at most). Every
+  sentence on a card is a fixed template (`web/app/src/lib/cards.js`), filled with display names;
+  the value and the caller's purpose are shown as quoted text alone (PDA-39). An address
+  `#/approvals/<card>` marks that card and scrolls to it, fetching it alone when it is not among
+  those listed.
+- **Domains** saves a change as soon as it is chosen (one select per domain for the level, one for
+  beyond), so each change is one new contract version and one log entry, in force from the
+  caller's next call ([S2](scenarios.md)). A refused change shows the levels in force again. A caller's switch
+  is here too. The connector's kill switch is shown as it stands, with no control: its state is
+  held by the gateway from stage H, which adds the control with the connector (PDA-55).
+- **Log** reads the gateway's log newest first, 50 at a time, with the rule and the level each
+  answer used, card answers, level changes and switches, and what crossed as text; nothing else
+  reads it (PDA-43).
+- **P9** ("the gateway's and the web page's tests run unchanged on a second theme file"): the web
+  suite's themed tests already run once per theme (DR-23). The gateway suite now runs whole twice
+  in one session, through a session-scoped, autouse fixture (`names_yaml` in
+  `gateway/tests/conftest.py`): once with the plain default, once with the lighthouse sample copied
+  in as `names.yaml`, the file the loader reads when nothing else is named. No test changes; a
+  nested run of the suites in a second process was not chosen, since it would share (and tear
+  down) the tests' one store project. The gateway reads no display name today (its words are
+  fixed, the page's are its own), so for the gateway the second run checks nothing the first does
+  not: it is a guard, so that should the gateway ever start reading the names file, a result that
+  changed with the theme would fail there.
+
+## DR-32: Each service its own role in the store
+
+Until stage F's fix round every service connected to the store as its superuser, so a flaw in
+any one of them (the sources reading mail written by anyone, the page's server facing the
+tailnet) could rewrite the gateway's tickets, levels and log. Now:
+
+- **The superuser** (`store.user`) makes the store (its first start) and migrates it
+  (`python -m store migrate`), and loads the made-up life into the demo database (the loader,
+  on the store's network alone, reads only what the generator wrote). No other service is
+  handed its password.
+- **Three roles**, made by `store/initdb/20_roles.sh` at the store's first start and again by
+  `python -m store migrate` for a store made before them (it makes a missing role, sets each
+  password to the settings', takes back what each was granted and grants it again; it never
+  drops a role, a table or a row), in both databases, none a superuser, none able to make a
+  table, a schema or a role:
+  - `sources`: reads and writes the mail and calendar tables (bronze, silver, gold) alone;
+  - `page`: reads and writes `errands.errands` alone, nothing of the gateway's (it reaches
+    cards, levels and the log through the gateway's page listener, DR-29);
+  - `gateway`: reads the domain tables (mail, calendar, errands) and writes its own
+    (`gateway.*`), its log by insert alone.
+- **Names and passwords** are in the settings (`store.roles`), each different from the others
+  and from the superuser's (the settings refuse a repeat); the example's are the demo's made-up
+  passwords, the same in every clone, to be changed before the store holds the user's data.
+  `python -m pda.settings env --write` hands each service its own role alone, in its
+  environment, and writes the settings without any password (`deploy/services.local.yaml`,
+  gitignored) for the containers that mount the settings (the gateway, `sources-real`).
+
+Tests (`store/tests/test_roles.py`) connect as each role and check it is refused what it must
+not do (the sources cannot update `gateway.tickets`; the page cannot read `gateway.cards`), and
+that migrate makes a missing role on a store with data, leaving its rows alone.
+
+## DR-33: A development page never reaches a gateway serving the user's own store
+
+The page's dev override (`deploy/compose.page-dev.yaml`) trusts any peer on this machine. Had it
+kept the gateway, any local process could answer the user's real cards, raise a caller's levels
+and read the log. Three things stop it, each enough alone:
+
+- **The override** takes the page off the gateway's network (`gateway-page`), and gives it no
+  gateway address and no token volume (compose's `!override`, so the base file's lists are
+  replaced, not added to); a test reads `docker compose config` of the two files and finds no
+  route from the page to the gateway's page listener.
+- **The page's server** in development mode says so on every request to a gateway
+  (`X-Ark-Page-Dev: 1`), and refuses to start beside a gateway unless the gateway's health
+  answer says it serves the made-up life (`"mode": "demo"`); one serving the user's own store,
+  or one that cannot be asked, is refused.
+- **The gateway's page listener** refuses every request carrying that header but the health
+  check (403 `dev-page-refused`) unless it was started with `--mode demo`.

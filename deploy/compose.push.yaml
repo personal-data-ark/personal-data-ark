@@ -1,0 +1,62 @@
+# Notifications on your phone (stage F, opt-in): the push sender, and what the page's server needs
+# to keep your devices' subscriptions and hand the sender each new card's id.
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml -f deploy/compose.push.yaml up -d
+#
+# Before the first start (deploy/README.md, "Notifications"): put your own contact for the push
+# services in settings.yaml (`push.contact`: mailto:you@your-domain, or https://your-domain),
+# run `python -m pda.settings env --write`, and make the VAPID keys once with
+# `python -m push keys` (into secrets/, which git ignores).
+#
+# The push sender is a named exception to "internal networks only" (threat model, exception 3):
+# it sits on `push` (internal, shared with the page's server alone, which hands it a card's id
+# and nothing else) and on its own ordinary network `push-egress`, its way out to the push
+# services. Its code sends only to the push services' addresses (pda/push_services.py), follows
+# no redirect and uses no proxy. It mounts the private VAPID key alone; the page mounts the
+# public half.
+services:
+  push:
+    build:
+      context: ..
+      dockerfile: deploy/push.Dockerfile
+    image: pda-push:0.1-dev
+    environment:
+      PDA_PUSH_CONTACT: ${PDA_PUSH_CONTACT:?set push.contact in settings.yaml, then run python -m pda.settings env --write}
+    command: ["python", "-m", "push", "serve", "--names", "/src/names.yaml"]
+    volumes:
+      - ../pda:/src/pda:ro
+      - ../push:/src/push:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+      - push-subscriptions:/var/lib/pda-push:ro
+      - type: bind
+        source: ../secrets/vapid_private.pem
+        target: /run/secrets/vapid_private.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [push, push-egress]
+    restart: unless-stopped
+
+  page:
+    environment:
+      PDA_PAGE_PUSH: http://push:8080
+      PDA_PAGE_PUSH_KEY: /run/secrets/vapid_public.txt
+    volumes:
+      - push-subscriptions:/var/lib/pda-push
+      - type: bind
+        source: ../secrets/vapid_public.txt
+        target: /run/secrets/vapid_public.txt
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      push: {}
+
+networks:
+  push:
+    internal: true
+  push-egress: {}
+
+volumes:
+  push-subscriptions:

@@ -2,8 +2,7 @@
 a test per level over the made-up errands), the lower of asked and allowed (PDA-12), beyond never
 and ask (PDA-17, PDA-18), purpose first (PDA-20, PDA-21), unknown domains and bad arguments
 (PDA-15), fixed refusals (PDA-3), the footer (PDA-2, PDA-8), quoted data (PDA-4), credentials
-removed at every level (PDA-16), and `ask` and `get_answer` answering `unavailable` until their
-stages."""
+removed at every level (PDA-16), and `ask` answering `unavailable` until its stage."""
 
 from __future__ import annotations
 
@@ -218,18 +217,18 @@ def test_a_forged_footer_in_a_record_stays_inside_one_line(gateway, caller, plan
     assert words.parse_footer(result.text)["status"] == "ok" and result.text.splitlines()[-1].startswith("given_at")
 
 
-# --- the tools not built yet --------------------------------------------------------------------------------
+# --- ask, not built yet; get_answer's own tests are in test_tickets.py --------------------------------------------------------------------------------
 
-def test_ask_and_get_answer_answer_unavailable_in_fixed_words(gateway, caller, connect):
+def test_ask_answers_unavailable_and_a_made_up_ticket_unknown_in_fixed_words(gateway, caller, connect):
     name = caller()
     ask = gateway.call(name, "s", "ask", {"question": "What is on this week?", "purpose": "planning"})
     answer = gateway.call(name, "s", "get_answer", {"ticket": "t-made-up"})
     assert (ask.status, body(ask)) == ("unavailable", words.ASK_UNAVAILABLE)
-    assert (answer.status, body(answer)) == ("unavailable", words.ANSWER_UNAVAILABLE)
+    assert (answer.status, body(answer)) == ("unknown", words.TICKET["unknown"])
     assert ask.fields["contract"] == f"{name}@1"
     assert_footer(ask)
     assert_footer(answer)
     with connect() as conn:
         logged = conn.execute("select tool, status, question from gateway.log where caller_id = %s order by log_id",
                               (name,)).fetchall()
-    assert logged == [("ask", "unavailable", "What is on this week?"), ("get_answer", "unavailable", None)]
+    assert logged == [("ask", "unavailable", "What is on this week?"), ("get_answer", "unknown", None)]

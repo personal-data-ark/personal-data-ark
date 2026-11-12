@@ -153,7 +153,10 @@ and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.m
    name. It is the `page-sidecar` service of the opt-in override
    `deploy/compose.page-tailnet.yaml` (built in stage D), on a second network,
    `page-egress`.
-3. **The push sender**: to the push services (Apple's, Google's, Mozilla's) alone.
+3. **The push sender**: to the push services (Apple's, Google's, Mozilla's, Microsoft's)
+   alone. It is the `push` service of the opt-in override `deploy/compose.push.yaml`
+   (built in stage F), on the internal `push` network it shares with the page's server
+   alone (which hands it a card's id, nothing else) and a second network, `push-egress`.
 4. **The sources container, only when you configure real accounts**: to your IMAP
    and calendar hosts. It is the `sources-real` service of the opt-in override
    `deploy/compose.real-sources.yaml` (built in stage C), on a second network,
@@ -189,10 +192,12 @@ its **internal API** (JSON over HTTP, one request per tool call), on listeners t
 each admit one kind of client: the local entry's on the container's own loopback,
 with a token made at each start and readable inside the container alone (stage E);
 the connector's on their shared network with the shared secret (stage H); the page's
-for cards, levels and the log (stage F). The gateway holds the sessions'
-placeholders in its memory and reads the contract in force at every call; see
-[gateway/README.md](../gateway/README.md) and DR-25 to DR-27 in the
-[decision record](decisions.md).
+for cards, levels and the log (stage F), bound to the gateway's address on
+`gateway-page`, an internal network it shares with the page's server alone, admitting
+that server's address alone and a token made at each start on a volume the two alone
+mount. The gateway holds the sessions' placeholders in its memory and reads the
+contract in force at every call; see [gateway/README.md](../gateway/README.md) and
+DR-25 to DR-33 in the [decision record](decisions.md).
 
 ## What code holds, what the model does
 

@@ -583,13 +583,17 @@ class Scrubber:
         self.directory, self.session = directory, session
         self.contacts = 0          # contact details replaced by a placeholder in this result
         self.removed = 0           # credentials removed
-        self.held: list[dict] = []  # each contact detail held back: its record, placeholder and value
+        # each contact detail held back: its record, placeholder and value, and what labels it in
+        # whichever session collects it (`layouts.release`): its label and its owner's (kind, key)
+        self.held: list[dict] = []
         self.record: int | None = None
         self._numbers: dict[tuple[str, str | None], list[str]] = {}
 
-    def _hold(self, placeholder: str, value: str) -> str:
+    def _hold(self, placeholder: str, value: str, label: str, owner: str | None) -> str:
         self.contacts += 1
-        self.held.append({"record": self.record, "placeholder": placeholder, "value": value})
+        ref = self.session.lookup(owner) if owner else None
+        self.held.append({"record": self.record, "placeholder": placeholder, "value": value, "label": label,
+                          "of": list(ref) if ref else owner})
         return placeholder
 
     def _contact(self, what: str, owner: str | None, value: str, same: str | None = None) -> str:
@@ -601,7 +605,7 @@ class Scrubber:
             seen.append(key)
         n = seen.index(key) + 1
         label = what if n == 1 else f"{what} {n}"
-        return self._hold(f"[{label} of {owner}]" if owner else f"[{label}]", value)
+        return self._hold(f"[{label} of {owner}]" if owner else f"[{label}]", value, label, owner)
 
     def who(self, address: str | None, fallback_name: str | None = None) -> str:
         """A person as a caller below full sees them: a placeholder, "the user", or an

@@ -1,6 +1,6 @@
-"""The gateway's tools: `get_details` (records under the levels), and `ask` and `get_answer`, which
-answer `unavailable` in fixed words until stage G gives `ask` the assistant and stage F gives
-`get_answer` its tickets.
+"""The gateway's tools: `get_details` (records under the levels), `get_answer` (a ticket's state,
+and its detail once released), and `ask`, which answers `unavailable` in fixed words until stage G
+gives it the assistant.
 
 Every call, in this order: the caller's contract in force is read now (PDA-19); a caller unknown
 or switched off is refused (PDA-6); over its budget, refused (PDA-10; `get_answer` counts against
@@ -9,16 +9,24 @@ argument that cannot be read, refused (PDA-15, `bad-request`). Then the records 
 out by code at the lower of the level asked and the level allowed (PDA-12), on a fork of the
 session's placeholders. Beyond the level: with beyond `never`, the answer is `partial`,
 `beyond-never`, no ticket (PDA-17); with `ask`, `partial`, `beyond-ask`, and a ticket (PDA-18): in
-stage E the ticket is written to `gateway.tickets` holding only what was held back (each contact
-detail with the placeholder the caller was shown for it; or, for a level beyond, the fields the
-level asked adds to each record of the page, keyed by record), waiting, lapsing in an hour, and
-no card yet; stage F raises its card and serves `get_answer`. A level ticket from summary holds
+the ticket is written to `gateway.tickets` holding only what was held back (each contact detail
+with the placeholder the caller was shown for it; or, for a level beyond, the fields the level
+asked adds to each record of the page, keyed by record), waiting, lapsing in an hour, and its
+approval card is raised beside it (gateway/cards.py, PDA-37). A level ticket from summary holds
 its records laid out with marks, not placeholders: the caller was shown none of those people,
 so none enters the session's map until the detail is released (`layouts.release`, PDA-26,
 PDA-27). Where nothing was held back, no ticket is stored and the answer is `ok`. Every call
 first lapses the tickets past their hour (a released one an hour after its release, if not
 collected) and wipes the detail of every ticket lapsed, collected or declined (PDA-33, PDA-36);
 `serve` also runs that sweep every minute.
+
+`get_answer` (contract §8): a ticket of another caller, or none, is `unknown` (PDA-34); waiting,
+`waiting` (PDA-30); declined, `declined` (PDA-32); lapsed, `lapsed` (PDA-33); released by the
+user's card, `released` with the detail, once, under a row lock, and the detail wiped in the same
+transaction, so every later call is `collected` (PDA-31, PDA-36). A level ticket's people and
+places become placeholders of the caller's session at that moment (`layouts.release`); a contact
+ticket's detail names the placeholders the caller was shown with the ticket. Collecting counts
+against no budget and needs no purpose; every collection is logged (PDA-41).
 
 `person` selects only what the caller was shown: refused (`bad-request`, before anything is read
 and before the placeholder is looked up, so the refusal is the same whether it exists or not)
@@ -42,8 +50,8 @@ from dataclasses import dataclass, field
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from gateway import DOMAINS, LEVELS, rank, records, rules, words
-from gateway.layouts import beyond as held_beyond, lay
+from gateway import DOMAINS, LEVELS, cards, rank, records, rules, words
+from gateway.layouts import beyond as held_beyond, lay, release
 from gateway.periods import BadPeriod, parse as parse_period
 from gateway.placeholders import Session, Sessions
 from gateway.scrub import Scrubber
@@ -75,14 +83,14 @@ class Result:
         return self.fields["status"]
 
 
-def sweep(conn, now: dt.datetime) -> None:
+def sweep(conn, now: dt.datetime, lapse: dt.timedelta = LAPSE) -> None:
     """Lapse every waiting ticket past its hour and every released one not collected within the
     hour after its release, and wipe the detail of every ticket lapsed, collected or declined
     (PDA-33, PDA-36); lapse waiting cards past their time too."""
     conn.execute("update gateway.tickets set state = 'lapsed', detail = null "
                  "where state = 'waiting' and lapses_at <= %s", (now,))
     conn.execute("update gateway.tickets set state = 'lapsed', detail = null "
-                 "where state = 'released' and coalesce(released_at + %s, lapses_at) <= %s", (LAPSE, now))
+                 "where state = 'released' and coalesce(released_at + %s, lapses_at) <= %s", (lapse, now))
     conn.execute("update gateway.tickets set detail = null "
                  "where state in ('collected', 'declined', 'lapsed') and detail is not null")
     conn.execute("update gateway.cards set state = 'lapsed' "
@@ -107,6 +115,7 @@ class Config:
     clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc)
     log: Callable = write_log                 # tests replace it with one that fails (P8)
     named_organisations: dict = field(default_factory=dict)  # domain -> the label the user gave it
+    lapse: dt.timedelta = LAPSE               # a card unanswered this long lapses (short in conformance mode)
 
 
 def _short(value, most: int = 200):
@@ -126,7 +135,7 @@ class Gateway:
     def sweep(self) -> None:
         """The lapse and wipe on its own (serve runs it every minute)."""
         with self.config.connect() as conn:
-            sweep(conn, self.config.clock())
+            sweep(conn, self.config.clock(), self.config.lapse)
             conn.commit()
 
     def call(self, caller: str, session_id: str, tool: str, arguments: dict | None) -> Result:
@@ -155,7 +164,7 @@ class Gateway:
                  "level": None, "ticket_id": None,
                  "crossed": {"arguments": {k: _short(v) for k, v in list(arguments.items())[:10]}}}
         try:
-            sweep(conn, now)
+            sweep(conn, now, self.config.lapse)
             if contract is None or not contract.is_on:
                 raise Refusal("caller-off")
             if tool not in ARGUMENTS:
@@ -165,7 +174,7 @@ class Gateway:
             if tool in BUDGET_TOOLS and self._over_budget(conn, contract, now):
                 raise Refusal("over-budget")
             if tool == "get_answer":
-                return self._finish(conn, entry, session, None, words.ANSWER_UNAVAILABLE, "unavailable", contract, now)
+                return self._collect(conn, contract, session, arguments, entry, now)
             if purpose is None or (isinstance(purpose, str) and not purpose.strip()):
                 raise Refusal("no-purpose")
             if not isinstance(purpose, str) or len(purpose) > PURPOSE_MAX or set(arguments) - ARGUMENTS[tool]:
@@ -259,11 +268,56 @@ class Gateway:
         entry["crossed"].update(records=laid.records, total=laid.total, page=page, removed=laid.removed,
                                 text=text, placeholders={p: fork.lookup(p)[1] for p in used if fork.lookup(p)})
         if ticket:
+            lapses_at = now + self.config.lapse
             conn.execute("insert into gateway.tickets (ticket_id, caller_id, session_id, domain, detail, lapses_at) "
                          "values (%s, %s, %s, %s, %s, %s)",
-                         (ticket, contract.caller, entry["session_id"], domain, detail, now + LAPSE))
+                         (ticket, contract.caller, entry["session_id"], domain, detail, lapses_at))
+            card = cards.raise_card(conn, ticket=ticket, caller=contract.caller, contract=contract.name,
+                                    purpose=entry["purpose"], domain=domain, given=given,
+                                    asked=asked if beyond_level else "full", held=json.loads(detail)["kind"],
+                                    now=now, lapses_at=lapses_at)
+            entry["crossed"]["card"] = card
         return self._finish(conn, entry, session, fork, text, status, contract, now, reason=reason, level=given,
                             ticket=ticket)
+
+    # --- get_answer -------------------------------------------------------------------------------
+
+    def _collect(self, conn, contract, session: Session, args: dict, entry: dict, now) -> Result:
+        ticket = args.get("ticket")
+        if not isinstance(ticket, str) or not 1 <= len(ticket) <= 64 or set(args) - ARGUMENTS["get_answer"]:
+            raise Refusal("bad-request")
+        entry["crossed"]["arguments"] = {"ticket": ticket}
+        row = conn.execute("select state, detail, domain from gateway.tickets where ticket_id = %s and caller_id = %s "
+                           "for update", (ticket, contract.caller)).fetchone()
+        if row is None:  # a made-up ticket and another caller's are the same (PDA-34)
+            return self._finish(conn, entry, session, None, words.TICKET["unknown"], "unknown", contract, now)
+        state, detail, domain = row
+        entry["ticket_id"], entry["domain"] = ticket, domain
+        if state != "released" or detail is None:
+            shown = "collected" if state == "released" else state
+            return self._finish(conn, entry, session, None, words.TICKET[shown], shown, contract, now)
+        held = json.loads(detail)
+        fork = session.fork()
+        out = release(held, fork)
+        level = held.get("level") if held.get("kind") == "level" else "full"
+        lines = []
+        for item in out.get("contacts") or out.get("records") or []:
+            if "placeholder" in item:
+                text = f"{item['placeholder']}: {item['value']}"
+            elif "line" in item:
+                text = item["line"]
+            else:
+                text = " - ".join(f"{k}: {v}" for k, v in item.get("fields", {}).items())
+            lines.append(f"{item.get('record')}. {text}")
+        text = "\n".join([f"{DOMAIN_TITLE[domain]}, released at {level}. {words.QUOTED}", words.BEGIN, *lines,
+                          words.END, words.RELEASED])
+        conn.execute("update gateway.tickets set state = 'collected', collected_at = %s, detail = null "
+                     "where ticket_id = %s", (now, ticket))
+        used = sorted(set(PLACEHOLDER.findall(text)))
+        entry["level"] = level
+        entry["crossed"].update(text=text, records=len(lines),
+                                placeholders={p: fork.lookup(p)[1] for p in used if fork.lookup(p)})
+        return self._finish(conn, entry, session, fork, text, "released", contract, now, level=level)
 
     def _text(self, domain: str, level: str, period, lines: list[str], note: str | None) -> str:
         label = period.label if period else "every errand"

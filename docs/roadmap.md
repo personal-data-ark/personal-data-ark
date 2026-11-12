@@ -3,7 +3,8 @@
 v0.1 is built in stages, in this order. Each stage is one pull request and leaves
 something usable on its own. The folder READMEs and the other documents name the
 stage that builds a piece by its letter; this page is where the letters are
-defined. Until a stage is merged, what it delivers is a design, not code.
+defined. Until a stage is merged, what it delivers is a design, not code. The end-to-end
+scenarios the tests cite as S1 to S6 are defined in [scenarios.md](scenarios.md).
 
 | Stage | Name | What it delivers |
 |---|---|---|
@@ -12,7 +13,7 @@ defined. Until a stage is merged, what it delivers is a design, not code.
 | **C** | The sources | Real mail (IMAP, read-only: headers only, never a write) and calendars (an ICS file or https address, recurrences and time zones worked out) read into the data store, and the pipeline runner (`python -m sources run`) that turns what a source gave into clean records and the shapes the gateway reads, on a schedule in compose; the demo reads the made-up life through a fake IMAP server on the internal network, and your own accounts through an opt-in override, the sources' one way out |
 | **D** | Errands and the web page's shell | The user's own to-do list (add, edit, tick off, due dates), kept in the data store's durable errands table by the page's server, its one writer; the web page's shell (Svelte, phone-friendly, installable to the home screen, display names from the names file, the later pages as placeholders), served to the user's tailnet only by its sidecar (`tailscale serve`), which tells the server who is asking: it admits the one login the settings name |
 | **E** | The gateway's core | Callers, contracts, levels per domain, placeholders and the log; the records path (`get_details`), so a local MCP client gets answers held to its levels; the gateway's own container and internal API, and the local stdio entry run inside it (built: [gateway/README.md](../gateway/README.md)) |
-| **F** | Tickets, cards and approvals | Tickets, approval cards on the web page, the Domains and Log pages, and the push sender; a detail beyond a level released once, after approval |
+| **F** | Tickets, cards and approvals | Tickets, approval cards on the web page, the Domains and Log pages, and the push sender; a detail beyond a level released once, after approval (built: [gateway/README.md](../gateway/README.md), [web/README.md](../web/README.md), [deploy/README.md](../deploy/README.md#notifications)) |
 | **G** | The assistant | The local assistant on a local model: chat with your own data on the web page, and the worded path (`ask`) for callers, checked by the gateway |
 | **H** | The connector | The internet-facing remote MCP server: OAuth sign-in, guards, the kill switch, the internal port to the gateway (the local stdio entry came with stage E) |
 | **H2** | The conformance suite | A test suite that checks any build's connector against every *outside* requirement of the contract, on a made-up fixture life |

@@ -17,6 +17,16 @@ store:
   password: pda-demo-only
   database: store               # your own data
   demo_database: store_demo     # the made-up life; the demo's loader writes nowhere else
+  # Each service's own role (DR-32): the user above (the superuser) makes the store and migrates
+  # it, and nothing else connects as it. The sources write the mail and calendar tables alone,
+  # the page's server the errands alone, the gateway its own tables (and reads the rest).
+  # THE DEMO'S made-up passwords, the same in every clone: change each in your settings.yaml,
+  # each different, before the data store holds your own data. No container is handed this
+  # file: `python -m pda.settings env --write` hands each service its own role alone.
+  roles:
+    sources: {user: pda_sources, password: pda-sources-demo-only}
+    page: {user: pda_page, password: pda-page-demo-only}
+    gateway: {user: pda_gateway, password: pda-gateway-demo-only}
 
 ports:
   # Published on 127.0.0.1 only, and only by the dev override (deploy/compose.dev.yaml).
@@ -51,6 +61,14 @@ page:
   # any tailnet (<page_hostname>.*.ts.net). Anything else is refused, so a website that points
   # its own name at this machine cannot read the page.
   hosts: []
+
+# Notifications (stage F, opt-in: deploy/compose.push.yaml): a new approval card makes your phone
+# show fixed words; a tap opens the page at the card. The push services (Apple's, Google's,
+# Mozilla's) want a contact for whoever sends: your own address, as mailto:you@your-domain, or
+# https://your-domain (a domain alone). Required to start the push sender, with no default:
+# Apple refuses a made-up one (localhost, example.com). The VAPID keys are made once: python -m push keys.
+push:
+  contact: null
 
 # The gateway (stage E): the one part that answers callers, under their contracts and levels.
 gateway:

@@ -109,3 +109,6 @@ create table if not exists gateway.cards (
     answered_at  timestamptz
 );
 create index if not exists cards_waiting on gateway.cards (created_at) where state = 'waiting';
+-- `notified_at` came with stage F: when the page's server took the card to send its notification
+-- (fixed words and the card's id alone). Added at the end of an existing table, as `rule` above.
+alter table gateway.cards add column if not exists notified_at timestamptz;

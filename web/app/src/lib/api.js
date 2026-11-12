@@ -41,3 +41,15 @@ export const loadSession = () => api('GET', '/api/session');
 export const listErrands = () => api('GET', '/api/errands').then((data) => data.errands);
 export const addErrand = (fields) => api('POST', '/api/errands', fields);
 export const updateErrand = (id, fields) => api('PATCH', `/api/errands/${id}`, fields);
+
+// Stage F: approval cards, the callers' levels and the log (the gateway's, through the page's
+// server), and this device's notifications.
+export const listCards = (state = 'all') => api('GET', `/api/cards?state=${state}`).then((data) => data.cards);
+export const getCard = (id) => api('GET', `/api/cards/${encodeURIComponent(id)}`);
+export const answerCard = (id, answer) => api('POST', `/api/cards/${encodeURIComponent(id)}/answer`, { answer });
+export const loadDomains = () => api('GET', '/api/domains');
+export const changeCaller = (id, change) => api('PATCH', `/api/callers/${encodeURIComponent(id)}`, change);
+export const loadLog = (before) => api('GET', `/api/log${before ? `?before=${before}` : ''}`).then((data) => data.entries);
+export const pushInfo = () => api('GET', '/api/push');
+export const subscribePush = (subscription) => api('POST', '/api/push/subscribe', subscription);
+export const unsubscribePush = (endpoint) => api('POST', '/api/push/unsubscribe', { endpoint });

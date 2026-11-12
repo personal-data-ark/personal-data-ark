@@ -1,0 +1,219 @@
+// Stage F's pages in jsdom, against a fake page's server: Approvals (a card shows what would leave,
+// to whom, why as quoted text, and its ticket; Send once and Not this time go to the page's server
+// with its write header; a notification's address opens the page at its card), Domains (S2, docs/scenarios.md: Email
+// from basics to summary; the connector's switch shown, read-only), the Log (newest first, with
+// each answer's rule and level), and the service worker's push and tap.
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { mount, unmount } from 'svelte';
+import App from '../src/App.svelte';
+import { fakeServer, settle, testNames } from './helpers.js';
+
+const names = testNames();
+const CARD = 'c-madeUpCard0000000001';
+const OTHER_CARD = 'c-madeUpCard0000000002';
+let app;
+let target;
+
+beforeEach(() => {
+  window.location.hash = '';
+  target = document.createElement('div');
+  document.body.replaceChildren(target);
+});
+
+afterEach(() => {
+  if (app) unmount(app);
+  app = undefined;
+});
+
+async function open(hash, options = {}) {
+  window.location.hash = hash;
+  const server = fakeServer({ names, ...options });
+  app = mount(App, { target });
+  await settle();
+  return server;
+}
+
+function card(id, fields = {}) {
+  return {
+    card: id, kind: 'release', state: 'waiting', caller: 'claude', contract: 'claude@1', domain: 'errands',
+    given: 'basics', asked: 'basics', held: 'contacts', purpose: 'to book the plumber <b>today</b>',
+    ticket: `t-ticket-of-${id}`, ticket_state: 'waiting', wiped: false,
+    value: [{ record: 4, text: '[phone of Person A]: 555-0142' }],
+    created_at: '2026-10-05T09:00:00+00:00', lapses_at: '2026-10-05T10:00:00+00:00', answered_at: null, ...fields,
+  };
+}
+
+const CALLER = {
+  caller: 'claude', kind: 'outside', on: true, contract: 'claude@1',
+  levels: { mail: { level: 'basics', beyond: 'ask' }, calendar: { level: 'summary', beyond: 'ask' },
+    errands: { level: 'summary', beyond: 'never' } },
+};
+
+describe('approvals', () => {
+  test('a card shows what would leave, to whom, why (quoted, as text) and its ticket', async () => {
+    await open('#/approvals', { cards: [card(CARD)] });
+    expect(target.querySelector('h2').textContent).toBe(names['pages.approvals']);
+    const shown = target.querySelector(`[data-card="${CARD}"]`);
+    expect(shown.querySelector('.value').textContent).toContain('[phone of Person A]: 555-0142');
+    expect(shown.querySelector('.card-title').textContent).toContain(names['callers.claude']);
+    expect(shown.querySelector('.card-title').textContent).toContain(names['domains.errands']);
+    expect(shown.querySelector('.purpose').textContent).toBe('to book the plumber <b>today</b>');
+    expect(shown.querySelector('b')).toBeNull();
+    expect(shown.textContent).toContain('claude@1');
+    expect(shown.textContent).toContain(`t-ticket-of-${CARD}`);
+    const buttons = [...shown.querySelectorAll('.answers button')].map((b) => b.textContent);
+    expect(buttons).toEqual([names['cards.send_once'], names['cards.not_this_time']]);
+  });
+
+  test('Send once goes to the page server once, with the write header, and the card says so', async () => {
+    const server = await open('#/approvals', { cards: [card(CARD)] });
+    target.querySelector(`[data-card="${CARD}"] .answers button.primary`).click();
+    await settle();
+    const sent = server.requests.filter((r) => r.method === 'POST');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ path: `/api/cards/${CARD}/answer`, body: { answer: 'send-once' } });
+    expect(sent[0].headers['X-Ark-Request']).toBe('page');
+    const shown = target.querySelector(`[data-card="${CARD}"]`);
+    expect(shown.querySelector('.answers')).toBeNull();
+    expect(shown.querySelector('.state').textContent).toContain('Sent once');
+    expect(target.querySelector('[data-section="waiting"] .empty')).not.toBeNull();
+  });
+
+  test('Not this time is sent as not-this-time', async () => {
+    const server = await open('#/approvals', { cards: [card(CARD)] });
+    [...target.querySelectorAll('.answers button')].at(-1).click();
+    await settle();
+    expect(server.requests.at(-1).body).toEqual({ answer: 'not-this-time' });
+    expect(target.querySelector(`[data-card="${CARD}"] .state`).textContent).toContain('Not sent');
+  });
+
+  test("a notification's address opens the page at its card, marked, even when it is not listed", async () => {
+    const server = await open(`#/approvals/${CARD}`, { cards: [card(OTHER_CARD)], unlisted: [card(CARD)] });
+    expect(target.querySelector('nav a[aria-current="page"]').textContent).toBe(names['pages.approvals']);
+    expect(server.requests.some((r) => r.path === `/api/cards/${CARD}`)).toBe(true);
+    expect(target.querySelector('.card.focused')?.dataset.card).toBe(CARD);
+  });
+
+  test('following a second notification while the page is open marks the new card', async () => {
+    await open('#/approvals', { cards: [card(CARD), card(OTHER_CARD)] });
+    expect(target.querySelector('.card.focused')).toBeNull();
+    window.location.hash = `#/approvals/${OTHER_CARD}`;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await settle();
+    expect(target.querySelector('.card.focused').dataset.card).toBe(OTHER_CARD);
+  });
+
+  test('without notifications set up, the page says so and offers no switch', async () => {
+    await open('#/approvals', { cards: [] });
+    expect(target.querySelector('.push').dataset.push).toBe('not-set-up');
+    expect(target.querySelector('.push button')).toBeNull();
+    expect(target.querySelector('.empty')).not.toBeNull();
+  });
+});
+
+describe('domains (S2)', () => {
+  test('shows each domain under its own name with what the caller may see, and changes Email to summary', async () => {
+    const server = await open('#/domains', { callers: [CALLER] });
+    const rows = [...target.querySelectorAll('[data-caller="claude"] tbody tr')];
+    expect(rows.map((r) => r.querySelector('th').textContent)).toEqual(
+      ['mail', 'calendar', 'errands'].map((d) => names[`domains.${d}`]));
+    const mail = target.querySelector('[data-domain="mail"] select.level');
+    expect(mail.value).toBe('basics');
+    expect([...mail.options].map((o) => o.textContent)).toEqual(
+      ['summary', 'basics', 'full'].map((l) => names[`levels.${l}`]));
+    expect(target.querySelector('[data-domain="errands"] select.beyond').value).toBe('never');
+    mail.value = 'summary';
+    mail.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    const change = server.requests.at(-1);
+    expect(change).toMatchObject({ method: 'PATCH', path: '/api/callers/claude',
+      body: { levels: { mail: { level: 'summary' } } } });
+    expect(change.headers['X-Ark-Request']).toBe('page');
+    expect(target.querySelector('[data-domain="mail"] select.level').value).toBe('summary');
+    expect(target.querySelector('.hint').textContent).toContain('claude@2');
+  });
+
+  test("the connector's switch is shown as it stands, with no control before the connector exists", async () => {
+    await open('#/domains', { callers: [CALLER] });
+    const connector = target.querySelector('.connector');
+    expect(connector.dataset.connector).toBe('not-set-up');
+    expect(connector.querySelector('h3').textContent).toBe(names['pages.connector']);
+    expect(connector.querySelector('button, input, select')).toBeNull();
+  });
+});
+
+describe('log', () => {
+  test('every crossing newest first, with the rule and level each used, and what crossed as text', async () => {
+    const entries = [
+      { log_id: 9, at: '2026-10-05T09:05:00+00:00', caller_id: 'claude', contract: 'claude@2', tool: 'get_details',
+        domain: 'mail', purpose: 'who waits on me', status: 'ok', reason: null, rule: 'mail: summary, beyond ask',
+        level: 'summary', ticket_id: null, crossed: { text: 'Email, this week, at summary. <i>12</i> messages' } },
+      { log_id: 8, at: '2026-10-05T09:04:00+00:00', caller_id: 'claude', contract: 'claude@2', tool: 'levels',
+        domain: null, purpose: null, status: 'changed', reason: null, rule: 'mail: summary, beyond ask', level: null,
+        ticket_id: null, crossed: { levels: { mail: { level: 'summary' } } } },
+      { log_id: 7, at: '2026-10-05T09:00:00+00:00', caller_id: 'claude', contract: 'claude@1', tool: 'get_details',
+        domain: 'mail', purpose: 'who waits on me', status: 'ok', reason: null, rule: 'mail: basics, beyond ask',
+        level: 'basics', ticket_id: null, crossed: { text: 'Email, this week, at basics.' } },
+    ];
+    await open('#/log', { log: entries });
+    expect(target.querySelector('h2').textContent).toBe(names['pages.log']);
+    const shown = [...target.querySelectorAll('[data-entry]')];
+    expect(shown.map((e) => e.dataset.entry)).toEqual(['9', '8', '7']);
+    expect(shown[0].querySelector('.rule').textContent).toContain('mail: summary, beyond ask');
+    expect(shown[0].textContent).toContain(names['levels.summary']);
+    expect(shown[2].querySelector('.rule').textContent).toContain('mail: basics, beyond ask');
+    expect(shown[2].textContent).toContain(names['levels.basics']);
+    expect(shown[0].querySelector('.crossed').textContent).toContain('<i>12</i>');
+    expect(shown[0].querySelector('i')).toBeNull();
+    expect(target.querySelector('button, select, input')).toBeNull();
+  });
+});
+
+describe('the service worker', () => {
+  function worker({ open = [] } = {}) {
+    const listeners = {};
+    const self = {
+      location: new URL('https://page.example.ts.net/sw.js'),
+      addEventListener: (kind, fn) => { listeners[kind] = fn; },
+      registration: { showNotification: vi.fn(() => Promise.resolve()) },
+      clients: { matchAll: vi.fn(() => Promise.resolve(open)), openWindow: vi.fn(() => Promise.resolve(null)) },
+    };
+    new Function('self', readFileSync('public/sw.js', 'utf8'))(self);
+    const fire = async (kind, event) => {
+      let waited;
+      listeners[kind]({ ...event, waitUntil: (p) => { waited = p; } });
+      await waited;
+    };
+    return { self, fire };
+  }
+
+  const pushed = (data) => ({ data: { json: () => data } });
+  const tapped = (url) => ({ notification: { close: vi.fn(), data: { url } } });
+
+  test('a push shows its fixed words and keeps the card address alone', async () => {
+    const { self, fire } = worker();
+    await fire('push', pushed({ title: names['app.title'], body: 'fixed words', card: CARD, url: `/#/approvals/${CARD}` }));
+    expect(self.registration.showNotification).toHaveBeenCalledWith(names['app.title'], {
+      body: 'fixed words', tag: CARD, data: { url: `https://page.example.ts.net/#/approvals/${CARD}` },
+    });
+  });
+
+  test('a tap opens the page at the card; an address elsewhere is never followed', async () => {
+    const { self, fire } = worker();
+    await fire('notificationclick', tapped(`https://page.example.ts.net/#/approvals/${CARD}`));
+    expect(self.clients.openWindow).toHaveBeenCalledWith(`https://page.example.ts.net/#/approvals/${CARD}`);
+    await fire('push', pushed({ title: 't', body: 'b', card: 'https://collector.example/x', url: 'https://collector.example/x' }));
+    expect(self.registration.showNotification.mock.calls[0][1].data.url).toBe('https://page.example.ts.net/#/approvals');
+  });
+
+  test('a tap with the page already open takes it to the card', async () => {
+    const page = { url: 'https://page.example.ts.net/#/errands', focus: vi.fn(() => Promise.resolve()) };
+    page.navigate = vi.fn(() => Promise.resolve(page));
+    const { self, fire } = worker({ open: [page] });
+    await fire('notificationclick', tapped(`https://page.example.ts.net/#/approvals/${CARD}`));
+    expect(page.navigate).toHaveBeenCalledWith(`https://page.example.ts.net/#/approvals/${CARD}`);
+    expect(page.focus).toHaveBeenCalled();
+    expect(self.clients.openWindow).not.toHaveBeenCalled();
+  });
+});

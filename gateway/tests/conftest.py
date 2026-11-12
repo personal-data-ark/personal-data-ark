@@ -1,20 +1,24 @@
 """The gateway's tests: the made-up life loaded into the tests' demo database (the `pda-test`
 project's `store_demo`, which carries the demo's mark), its silver and gold rebuilt by the sources'
 own code, and a gateway over it with the life's anchor as "today" and its zone. Each test makes
-its own callers (fresh ids), since the log is append-only and budgets count it."""
+its own callers (fresh ids), since the log is append-only and budgets count it. The suite runs
+once per theme file (P9, `names_yaml`)."""
 
 from __future__ import annotations
 
 import datetime as dt
 import json
 import secrets
+import shutil
 from functools import partial
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from demo import files, life
 from gateway import core, rules
+from pda import names
 from sources.calendar_ics import pipeline as calendar_pipeline
 from sources.mail_imap import patterns
 from store import db, testing
@@ -23,6 +27,30 @@ ANCHOR = dt.date(2026, 10, 5)      # a Monday: the made-up life's "today"
 ZONE = ZoneInfo("Etc/GMT+7")
 NOW = dt.datetime(2026, 10, 5, 16, 0, tzinfo=dt.timezone.utc)
 ALL = "2026-08-01/2026-11-30"      # every message and the calendar around the anchor
+
+
+REPO = Path(__file__).resolve().parents[2]
+THEMES = {"default": None, "lighthouse": REPO / "names.lighthouse.example.yaml"}
+
+
+@pytest.fixture(scope="session", params=sorted(THEMES), autouse=True)
+def names_yaml(request, tmp_path_factory):
+    """P9: the whole gateway suite runs twice, unchanged: with the plain default, then with a
+    second theme file (the lighthouse sample) in place as the user's `names.yaml`, the file
+    `names.load()` reads when nothing else is named. The gateway reads no display name today, so
+    every test passes alike: the second run guards against the gateway starting to read them."""
+    source = THEMES[request.param]
+    with pytest.MonkeyPatch.context() as patch:
+        if source is not None:
+            copy = tmp_path_factory.mktemp("theme") / "names.yaml"
+            shutil.copyfile(source, copy)
+            patch.setattr(names, "THEME_FILE", copy)
+            assert names.load().source == "names.yaml"
+            assert names.load()["app.title"] == names.load(source)["app.title"]
+        else:
+            patch.setattr(names, "THEME_FILE", REPO / "no-theme" / "names.yaml")
+            assert names.load().source == "the plain default"
+        yield request.param
 
 
 @pytest.fixture(scope="session")

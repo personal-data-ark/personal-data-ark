@@ -201,7 +201,9 @@ def test_a_contact_ticket_holds_the_contact_details_alone_with_the_sessions_plac
     held = json.loads(detail)
     assert state == "waiting" and held["kind"] == "contacts" and held["contacts"]
     for item in held["contacts"]:
-        assert set(item) == {"record", "placeholder", "value"} and item["placeholder"] in _body(result)
+        # Its label and its owner's (kind, key), so the collecting session labels it (never sent as such).
+        assert set(item) == {"record", "placeholder", "value", "label", "of"} and item["placeholder"] in _body(result)
+        assert item["placeholder"].startswith(f"[{item['label']}")
     values = {item["value"] for item in held["contacts"]}
     assert {"555 0145", CORISANDE} <= values, values
     assert "Ring" not in detail and "PIN" not in detail and "lives at" not in detail, "no title, no notes"
@@ -209,6 +211,8 @@ def test_a_contact_ticket_holds_the_contact_details_alone_with_the_sessions_plac
     for item in held["contacts"]:
         for given in re.findall(r"(?:Person|Place) [A-Z]+", item["placeholder"]):
             assert session.lookup(given) is not None, "the ticket's placeholders are the session's own"
+            if f"of {given}]" in item["placeholder"]:
+                assert tuple(item["of"]) == session.lookup(given), "its owner, as the session knows them"
 
 
 def test_a_level_ticket_from_summary_gives_no_placeholder_until_released(adversarial, gateway, caller, connect):

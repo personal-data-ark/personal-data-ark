@@ -1,18 +1,22 @@
 # The web page
 
-The user's own page, phone-friendly and installable to the home screen: Errands now, and in
-later stages the approval cards, the Domains page (what each caller may see), the chat with the
-assistant, the log and the connector's switch. Served to the user's tailnet only, never to the
-internet. Built in stage D of the [roadmap](../docs/roadmap.md) (the shell, the server, the
-sign-in, Errands); stage F adds Approvals (with web push), Domains and Log, stage G the Chat.
+The user's own page, phone-friendly and installable to the home screen: Errands, the approval
+cards (with web push), the Domains page (what each caller may see) and the log; in later stages
+the chat with the assistant and the connector's switch. Served to the user's tailnet only, never
+to the internet. Built in stage D of the [roadmap](../docs/roadmap.md) (the shell, the server, the
+sign-in, Errands) and stage F (Approvals with web push, Domains, Log); stage G adds the Chat.
 
 | Folder or file | What it is |
 |---|---|
 | `server.py` | the page's server: the built page and a JSON API, standard library only; the sign-in gate |
 | `errands.py` | the errands data layer: the one code that writes `errands.errands`, with its input checks |
+| `gateway_client.py` | the server's way to the gateway's page listener (cards, levels, the log), with the token the gateway left for it |
+| `notices.py` | web push on the page's side: this device's subscriptions (push services alone) and the notifier that hands the push sender each new card's id |
 | `__main__.py` | `python -m web serve` (the server) and `python -m web names` (the names the page is given) |
 | `app/` | the page itself: Svelte 5, built with Vite (`npm ci`, `npm run build` -> `app/dist/`, not in git) |
 | `app/src/lib/pages.js` | the navigation: each page's key and component (later stages plug theirs in here) |
+| `app/src/pages/` | Errands, Approvals (with `components/Card.svelte`), Domains, Log; `Later.svelte` for the Chat until stage G |
+| `app/src/lib/cards.js`, `push.js` | the cards' fixed words; this device's notifications (subscribe, unsubscribe) |
 | `app/public/` | the service worker (`sw.js`) and the icons (drawn by `tools/make_icons.py`) |
 | `tests/` | the server's tests (Python); `app/tests/` holds the page's own (Node, jsdom) |
 
@@ -49,6 +53,14 @@ the method, the path and the refusal's kind, never a login, a header or a body.
 | `GET /api/errands[?state=open\|done\|dropped]` | every errand (or those in one state), oldest first |
 | `POST /api/errands` | `{title, notes?, due_on?}`: a new open errand, `source` page; 201 with the errand |
 | `PATCH /api/errands/<id>` | any of `{title, notes, due_on, state}`: an edit, a tick (`done`, which sets `done_at`), an untick (`open`, which clears it), or a drop (`dropped`) |
+| `GET /api/cards[?state=waiting\|answered\|all]` | approval cards, newest first, each read from its ticket's stored detail (the gateway's) |
+| `GET /api/cards/<card>` | one card (the page opens at it from a notification) |
+| `POST /api/cards/<card>/answer` | `{answer: send-once \| not-this-time}`: the owner's one answer; 409 `answered` or `lapsed` after that |
+| `GET /api/domains` | each caller: kind, on or off, the contract in force, and per domain its level and what happens beyond it; the connector's switch (`set_up: false` until stage H) |
+| `PATCH /api/callers/<id>` | `{levels?: {domain: {level?, beyond?}}, on?}`: a level change (a new contract version, in force from the caller's next call) or a switch; logged |
+| `GET /api/log[?before=N]` | the log, newest first, 50 at a time: who, contract, tool, domain, purpose, status, the rule and the level given, the ticket, what crossed |
+| `GET /api/push` | whether notifications are set up here, and the push key (VAPID public key) to subscribe with |
+| `POST /api/push/subscribe`, `/api/push/unsubscribe` | `{endpoint, keys: {p256dh, auth}}` or `{endpoint}`: this device's subscription, kept only when the endpoint is on a push service over HTTPS |
 | `GET /manifest.webmanifest` | the installable page's manifest, named from the names file |
 | `GET /`, `/assets/...`, `/icons/...`, `/sw.js` | the built page; nothing outside `app/dist` is ever served |
 
@@ -58,6 +70,13 @@ between the years 1900 and 2200; a state of open, done or dropped; any other fie
 refusal is a 400 naming the field. Statements are parameterised, and column names come from a
 fixed list, never from the request. The page shows every user word as text: Svelte escapes it,
 and no component uses `{@html}`.
+
+Cards, domains and the log are the gateway's: the server checks the owner (the same gate), a
+write's own header and the request's shape, then passes it to the gateway's page listener
+(`gateway_client.py`, on the `gateway-page` network the two share alone, with the token the gateway
+writes at each start to a volume the two alone mount). No caller can reach that listener, so no
+caller can answer a card, change a level or read the log (PDA-9, PDA-38, PDA-43). Without the
+gateway these routes answer 503 `no-gateway`.
 
 ## The errands data layer, and who may write errands
 
@@ -83,13 +102,40 @@ runs `npm test` once per theme: the P9 hook).
 ## The page's pages, and how later stages plug in
 
 `app/src/lib/pages.js` lists the pages in the navigation's order: Approvals, Errands, Domains,
-Chat, Log. Each has a `key` (its label is `names["pages.<key>"]`) and a `component`; the pages not
-built yet use `Later.svelte`, which says what the page will be and which stage brings it. A
-later stage writes its own component under `app/src/pages/`, puts it in place of `Later` in
+Chat, Log. Each has a `key` (its label is `names["pages.<key>"]`) and a `component`; the Chat,
+not built yet, uses `Later.svelte`, which says what the page will be and which stage brings it.
+Stage G writes its own component under `app/src/pages/`, puts it in place of `Later` in
 `pages.js`, and adds its routes to `server.py` (behind the same gate) with its tests. The route is
-the address's hash (`#/errands`), so a notification can open the page at `#/approvals` (stage F).
-The service worker (`app/public/sw.js`) keeps a copy of the page's own files, never an API
-answer; stage F adds web push there.
+the address's hash (`#/errands`); `#/approvals/<card>` opens Approvals at one card, marked.
+
+- **Approvals**: the waiting cards, then the ones answered lately. A card shows what would leave
+  (the value, read from the same stored detail the release reads), to whom (the caller and its
+  contract), why (the caller's purpose, as quoted text), the ticket and when it lapses, and two
+  buttons: **Send once** and **Not this time** (their words from the names file). An answer is for
+  that ticket alone and changes no level. Below them, this device's notifications: on or off.
+- **Domains**: each caller, its contract version and its switch; for Email, Calendar and Errands
+  what it may see (summary, basics, full) and what happens beyond (ask: a card for you; never).
+  A change is saved at once and in force from the caller's next call. The connector's switch is
+  shown as it stands (not set up until stage H, which brings its control).
+- **Log**: every crossing, newest first: who, under which contract, the tool and domain, the
+  purpose (quoted), the status, the rule and the level it was given by, any ticket, and what
+  crossed (as text); card answers, level changes and switches too. It is read here alone.
+
+Every sentence on a card is a fixed template (`lib/cards.js`); caller text and values are shown
+as text, never markup. The service worker (`app/public/sw.js`) keeps a copy of the page's own
+files, never an API answer. It shows a push as its fixed words, and a tap on the notification
+opens (or brings forward) the page at `/#/approvals/<card>`: it builds that address itself from a
+card id of the expected shape, so a push can never send the page elsewhere.
+
+### Notifications
+
+A new card makes the page's server hand its id to the push sender (`push/`, its own container,
+`deploy/compose.push.yaml`), which sends fixed words and the card's id to each subscribed device's
+push service, signed with the VAPID key (contact: the settings' `push.contact`) and encrypted to
+the device. A phone shows the notification; a tap opens the page at the card; you answer there
+(a web app's notification on an iPhone has no buttons). On an iPhone this works only in the page
+installed to the home screen, and the page asks for permission when you tap **Turn notifications
+on** on Approvals. Setting it up: [deploy/README.md](../deploy/README.md#notifications).
 
 ## Build and run
 
@@ -126,7 +172,11 @@ cd web/app && PDA_DEV_LOGIN=you@example.org npm run dev     # then open http://1
 
 `--dev` (or `PDA_PAGE_DEV=1`, which `deploy/compose.page-dev.yaml` sets) makes the server trust
 any peer; the owner's login is still required. Neither the default start nor the sidecar's
-override ever sets it. Outside development the server answers only the host names in
+override ever sets it. In development the server never reaches a gateway serving your own
+store (DR-33): the dev override gives the page no gateway, and the server refuses to start with
+`--dev` and `--gateway` unless that gateway's health answer says it serves the made-up life
+(`gateway serve --mode demo`); it marks each of its requests as a development page's, which a
+gateway serving your own store refuses. Outside development the server answers only the host names in
 `page.hosts` (by default `<tunnel.page_hostname>.<any tailnet>.ts.net`): the `Host` header must
 be on that list, and an `X-Forwarded-Host`, when sent, must be one header and on it too
 (`tailscale serve` keeps the browser's `Host` and sets `X-Forwarded-Host` to the same, replacing
@@ -150,4 +200,13 @@ writer. `test_page.py`: the built page with the names in it, the manifest, nothi
 `web/app`, unless `PDA_SKIP_NODE_TESTS=1` says to skip them knowingly). `test_compose_page.py`: the server in
 its container in the tests' project, with a stand-in sidecar on the `page` network: the owner
 admitted, others refused, the owner's login refused from the store's network, errands in the
-store, no port and no way out. Each test using the `page` fixture runs under both themes.
+store, no port and no way out. `test_approvals_api.py`: a card raised by a ticket listed with
+its value, caller, purpose and ticket; only the owner answers it, from the page, once; approving
+releases the detail once and declining never; [S2](../docs/scenarios.md) (Email from basics to summary through the API,
+the next `get_details` at summary, the log showing both answers with their rules); a device's
+subscription kept on the push services alone; a new card reaching a fake push service as fixed
+words and its id (VAPID signature and encryption checked). The page's own
+`app/tests/approvals.test.js`: the cards, Send once and Not this time, a notification's address
+opening the page at its card, the Domains page's change, the connector's switch shown read-only,
+the log, and the service worker's push and tap. Each test using the `page` or `theme` fixture runs
+under both themes (P9).

@@ -6,6 +6,13 @@
     python -m web names [--names FILE]
         the display names the page is given, as JSON (what /api/session hands the page)
 
+With --gateway (compose: `http://gateway-for-page:7411`) the page's Approvals, Domains and Log
+pages reach the gateway's page listener with the token the gateway left on their shared volume;
+with --push and --push-key too (deploy/compose.push.yaml) the page keeps this device's push
+subscription and hands each new card's id to the push sender. In development mode (--dev, which
+trusts any peer on this machine) it starts beside a gateway only when that gateway answers that it
+serves the made-up life (DR-33); deploy/compose.page-dev.yaml gives the page no gateway at all.
+
 Values come from the flags, then the environment the compose file sets (PDA_PAGE_*), then the
 settings file. The server writes one database: the user's own (`own`, which must carry the
 user's store mark) or the made-up life's (`demo`, which must carry the demo's mark and is never
@@ -19,7 +26,12 @@ import datetime as dt
 import json
 import os
 import sys
+import threading
 from functools import partial
+from pathlib import Path
+
+TOKEN_FILE = "/run/pda-gateway-page/page.token"   # the gateway's token for the page, on their shared volume
+PUSH_DIR = "/var/lib/pda-push"                    # the subscriptions, on the volume the push sender reads
 
 
 class TargetRefused(ValueError):
@@ -65,6 +77,21 @@ def page_hosts(settings, *, dev: bool, port: int, hosts: list[str] | None = None
     return (f"{_env('PDA_PAGE_HOSTNAME') or settings.get('tunnel.page_hostname')}.*.ts.net",)
 
 
+def check_gateway(client, *, dev: bool) -> str | None:
+    """Why this page's server must not start beside this gateway, or None (DR-33). Development
+    trusts any peer on this machine, so it may reach a gateway only when that gateway answers that
+    it serves the made-up life; one serving the user's own store, or one that cannot be asked, is
+    refused. (The gateway refuses a development page's every request too, should it change.)"""
+    if not dev:
+        return None
+    mode = client.mode()
+    if mode != "demo":
+        return ("development mode (--dev, PDA_PAGE_DEV) reaches a gateway only when it serves the made-up "
+                f"life, and this one answers {mode or 'nothing'}: drop --gateway (PDA_PAGE_GATEWAY), or "
+                "point it at a gateway started with --mode demo")
+    return None
+
+
 def serve(args) -> int:
     from pda import names as names_module
     from pda import settings as settings_module
@@ -101,9 +128,35 @@ def serve(args) -> int:
     except (TargetRefused, db.StoreRefused) as exc:
         print(f"page: refused: {exc}", file=sys.stderr, flush=True)
         return 2
+    gateway_url = args.gateway or _env("PDA_PAGE_GATEWAY")
+    client = None
+    if gateway_url:
+        from web.gateway_client import GatewayClient
+
+        client = GatewayClient(gateway_url, args.gateway_token_file or Path(_env("PDA_PAGE_GATEWAY_TOKEN") or TOKEN_FILE),
+                               dev=dev)
+        refusal = check_gateway(client, dev=dev)
+        if refusal:
+            print(f"page: refused: {refusal}", file=sys.stderr, flush=True)
+            return 2
+    push_url, push_key, subscriptions = args.push or _env("PDA_PAGE_PUSH"), None, None
+    key_file = args.push_key or (Path(_env("PDA_PAGE_PUSH_KEY")) if _env("PDA_PAGE_PUSH_KEY") else None)
+    if push_url and key_file and client:
+        from web import notices
+
+        try:
+            push_key = key_file.read_text(encoding="ascii").strip()
+        except OSError:
+            print("page: refused: the push key file cannot be read (python -m push keys makes it)", file=sys.stderr,
+                  flush=True)
+            return 2
+        subscriptions = notices.Subscriptions(args.push_dir or Path(_env("PDA_PAGE_PUSH_DIR") or PUSH_DIR))
+        notifier = notices.Notifier(client, push_url, subscriptions)
+        threading.Thread(target=notifier.run, name="notifier", daemon=True).start()
     config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
-                           dist=args.dist or server.DIST, hosts=hosts)
+                           dist=args.dist or server.DIST, hosts=hosts, gateway=client, push_key=push_key,
+                           subscriptions=subscriptions)
     httpd = server.PageServer((args.listen, port), config)
     print(f"page: serving the {mode} page on {args.listen}:{port}"
           f"{' (DEV: any peer is trusted; send the identity header yourself)' if dev else ''}"
@@ -147,6 +200,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--host", action="append", help="a host name the page answers to (default: page.hosts)")
     s.add_argument("--test", action="store_true", help="the tests' store port (on this machine)")
     s.add_argument("--dist", type=Path, help="the built page (default: web/app/dist)")
+    s.add_argument("--gateway", help="the gateway's page listener, http://name:port (default: PDA_PAGE_GATEWAY)")
+    s.add_argument("--gateway-token-file", type=Path, help=f"the gateway's token for the page (default: {TOKEN_FILE})")
+    s.add_argument("--push", help="the push sender, http://name:port (default: PDA_PAGE_PUSH; none: no notifications)")
+    s.add_argument("--push-key", type=Path, help="the VAPID public key file (default: PDA_PAGE_PUSH_KEY)")
+    s.add_argument("--push-dir", type=Path, help=f"where subscriptions are kept (default: {PUSH_DIR})")
     n = sub.add_parser("names", help="the display names the page is given, as JSON")
     n.add_argument("--names", type=Path)
     args = parser.parse_args(argv)

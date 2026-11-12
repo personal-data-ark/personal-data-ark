@@ -6,7 +6,8 @@ import { flushSync } from 'svelte';
 
 const KEYS = ['app.title', 'app.short_title', 'assistant.name', 'assistant.greeting', 'pages.approvals',
   'pages.domains', 'pages.errands', 'pages.chat', 'pages.log', 'pages.connector', 'domains.mail',
-  'domains.calendar', 'domains.errands', 'levels.summary', 'levels.basics', 'levels.full'];
+  'domains.calendar', 'domains.errands', 'levels.summary', 'levels.basics', 'levels.full', 'beyond.ask',
+  'beyond.never', 'cards.send_once', 'cards.not_this_time', 'callers.claude'];
 
 export function testNames() {
   if (process.env.PDA_TEST_NAMES) return JSON.parse(readFileSync(process.env.PDA_TEST_NAMES, 'utf8'));
@@ -15,8 +16,10 @@ export function testNames() {
 
 /** An in-memory stand-in for the page's server, installed as `fetch`: it keeps errands, answers
  *  like the real API, and records every request the page sends. */
-export function fakeServer({ names = testNames(), today = '2026-10-05', errands = [], status = 200, mode = 'own' } = {}) {
-  const server = { names, today, errands: errands.map((e) => ({ ...e })), requests: [], nextId: 100 };
+export function fakeServer({ names = testNames(), today = '2026-10-05', errands = [], status = 200, mode = 'own',
+  cards = [], unlisted = [], callers = [], log = [], connector = { set_up: false, switch: null }, push = { available: false, key: null } } = {}) {
+  const server = { names, today, errands: errands.map((e) => ({ ...e })), requests: [], nextId: 100,
+    cards: cards.map((c) => ({ ...c })), unlisted: unlisted.map((c) => ({ ...c })), callers: structuredClone(callers), log, connector, push };
   const reply = (code, body) => Promise.resolve(new Response(JSON.stringify(body), {
     status: code, headers: { 'Content-Type': 'application/json' },
   }));
@@ -33,6 +36,30 @@ export function fakeServer({ names = testNames(), today = '2026-10-05', errands 
       server.errands.push(made);
       return reply(201, made);
     }
+    const card = /^\/api\/cards\/(c-[A-Za-z0-9_-]+)(\/answer)?$/.exec(path);
+    if (path.startsWith('/api/cards?') && method === 'GET') return reply(200, { cards: server.cards });
+    if (card && method === 'GET' && !card[2]) {
+      const found = [...server.cards, ...server.unlisted].find((c) => c.card === card[1]);
+      return found ? reply(200, found) : reply(404, { error: 'not-found' });
+    }
+    if (card && method === 'POST' && card[2]) {
+      const found = server.cards.find((c) => c.card === card[1]);
+      if (found.state !== 'waiting') return reply(409, { error: 'answered', message: 'that card is answered already' });
+      Object.assign(found, { state: body.answer === 'send-once' ? 'approved' : 'declined', answered_at: '2026-10-05T09:30:00+00:00' });
+      return reply(200, { ...found });
+    }
+    if (path === '/api/domains' && method === 'GET') return reply(200, { callers: server.callers, connector: server.connector });
+    const caller = /^\/api\/callers\/([a-z0-9_-]+)$/.exec(path);
+    if (caller && method === 'PATCH') {
+      const found = server.callers.find((c) => c.caller === caller[1]);
+      for (const [domain, rule] of Object.entries(body.levels || {})) Object.assign(found.levels[domain], rule);
+      if ('on' in body) found.on = body.on;
+      const version = Number(found.contract.split('@')[1]) + 1;
+      found.contract = `${found.caller}@${version}`;
+      return reply(200, structuredClone(found));
+    }
+    if (path.startsWith('/api/log') && method === 'GET') return reply(200, { entries: server.log });
+    if (path === '/api/push' && method === 'GET') return reply(200, server.push);
     const match = /^\/api\/errands\/(\d+)$/.exec(path);
     if (match && method === 'PATCH') {
       const errand = server.errands.find((e) => e.errand_id === Number(match[1]));

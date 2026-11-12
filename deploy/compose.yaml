@@ -26,6 +26,14 @@ services:
       POSTGRES_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
       POSTGRES_DB: ${PDA_STORE_DATABASE:-store}
       PDA_DEMO_DATABASE: ${PDA_DEMO_DATABASE:-store_demo}
+      # Each service's own role (DR-32), made by the init (store/initdb/20_roles.sh) and by
+      # `python -m store migrate`; the demo's made-up passwords, changed with the one above.
+      PDA_STORE_SOURCES_USER: ${PDA_STORE_SOURCES_USER:-pda_sources}
+      PDA_STORE_SOURCES_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-pda-sources-demo-only}
+      PDA_STORE_PAGE_USER: ${PDA_STORE_PAGE_USER:-pda_page}
+      PDA_STORE_PAGE_PASSWORD: ${PDA_STORE_PAGE_PASSWORD:-pda-page-demo-only}
+      PDA_STORE_GATEWAY_USER: ${PDA_STORE_GATEWAY_USER:-pda_gateway}
+      PDA_STORE_GATEWAY_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-pda-gateway-demo-only}
     volumes:
       - store-data:/var/lib/postgresql/data
       - ../store/initdb:/docker-entrypoint-initdb.d:ro
@@ -57,7 +65,9 @@ services:
       - ../demo:/src/demo:ro
       - demo-life:/life
 
-  # Loads the generated rows into the demo database, and only that database. The generator
+  # Loads the generated rows into the demo database, and only that database. It connects as the
+  # store's superuser, the one service that does (the made-up life's own loader, on the store's
+  # network alone, reading what the generator wrote: no outside input; DR-32). The generator
   # refuses a demo database named like the user's own, and the SQL itself refuses any database
   # but the demo's: one named like the user's, or one without the mark the store's init script
   # puts on the demo database alone (so a stale or mistyped variable cannot reach your data).
@@ -130,8 +140,8 @@ services:
       fake-imap: {condition: service_healthy}
     environment:
       PDA_STORE_HOST: store
-      PDA_STORE_USER: ${PDA_STORE_USER:-pda}
-      PDA_STORE_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      PDA_STORE_USER: ${PDA_STORE_SOURCES_USER:-pda_sources}
+      PDA_STORE_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-pda-sources-demo-only}
     command: ["python", "-m", "sources", "run", "--demo", "--every", "${PDA_SOURCES_INTERVAL:-30}",
               "--database", "${PDA_DEMO_DATABASE:-store_demo}", "--user-database", "${PDA_STORE_DATABASE:-store}",
               "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}", "--account", "${PDA_DEMO_ACCOUNT:-demo}",
@@ -152,7 +162,8 @@ services:
   # port: it believes the identity header only from its sidecar (`page-sidecar`, defined in the
   # opt-in override deploy/compose.page-tailnet.yaml), and refuses every other request. It
   # writes the errands of your own store (mode own, the default) or of the made-up life (mode
-  # demo: settings page.mode), each only when the database carries its mark.
+  # demo: settings page.mode), each only when the database carries its mark. Cards, levels and
+  # the log it reaches through the gateway's page listener (stage F), on `gateway-page`.
   page:
     build:
       context: ..
@@ -162,13 +173,14 @@ services:
       store: {condition: service_healthy}
     environment:
       PDA_STORE_HOST: store
-      PDA_STORE_USER: ${PDA_STORE_USER:-pda}
-      PDA_STORE_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      PDA_STORE_USER: ${PDA_STORE_PAGE_USER:-pda_page}
+      PDA_STORE_PASSWORD: ${PDA_STORE_PAGE_PASSWORD:-pda-page-demo-only}
       PDA_PAGE_OWNER: ${PDA_PAGE_OWNER:-}
       PDA_PAGE_TODAY: ${PDA_PAGE_TODAY:-}
       PDA_PAGE_TRUSTED_PEERS: page-sidecar
       PDA_PAGE_HOSTNAME: ${PDA_PAGE_HOSTNAME:-pda-page}
       PDA_PAGE_HOSTS: ${PDA_PAGE_HOSTS:-}
+      PDA_PAGE_GATEWAY: http://gateway-for-page:7411
     command: ["python", "-m", "web", "serve", "--mode", "${PDA_PAGE_MODE:-own}", "--listen", "0.0.0.0",
               "--port", "8080", "--names", "/src/names.yaml",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
@@ -181,7 +193,12 @@ services:
       - ../settings.example.yaml:/src/settings.example.yaml:ro
       - ../names.example.yaml:/src/names.example.yaml:ro
       - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
-    networks: [store, page]
+      - gateway-page-token:/run/pda-gateway-page:ro
+    networks:
+      store: {}
+      page: {}
+      gateway-page:
+        aliases: [page-for-gateway]
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
       interval: 2s
@@ -190,9 +207,11 @@ services:
     restart: unless-stopped
 
   # The gateway (stage E): the one part that answers callers, under their contracts and levels. On
-  # the internal store network alone, no port, no way out. Its local listener is on the container's
-  # own loopback, admitting the token it writes at each start to a tmpfs only its user reads; the
-  # local stdio entry runs inside it:
+  # internal networks alone (the store's; and `gateway-page`, shared with the page's server alone),
+  # no port, no way out. Its local listener is on the container's own loopback, admitting the token
+  # it writes at each start to a tmpfs only its user reads; its page listener (stage F) is bound to
+  # its address on `gateway-page`, admitting the page's server with a token left on a volume the two
+  # alone mount. The local stdio entry runs inside it:
   #   docker compose -f deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop
   gateway:
     build:
@@ -203,24 +222,28 @@ services:
       store: {condition: service_healthy}
     environment:
       PDA_STORE_HOST: store
-      PDA_STORE_USER: ${PDA_STORE_USER:-pda}
-      PDA_STORE_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      PDA_STORE_USER: ${PDA_STORE_GATEWAY_USER:-pda_gateway}
+      PDA_STORE_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-pda-gateway-demo-only}
       PDA_GATEWAY_TODAY: ${PDA_GATEWAY_TODAY:-}
       PDA_SETTINGS: /src/settings.yaml
     command: ["python", "-m", "gateway", "serve", "--mode", "${PDA_GATEWAY_MODE:-own}",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
-              "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}"]
+              "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}", "--page-bind", "gateway-for-page"]
     volumes:
       - ../pda:/src/pda:ro
       - ../store:/src/store:ro
       - ../demo:/src/demo:ro
       - ../sources:/src/sources:ro
       - ../gateway:/src/gateway:ro
+      - gateway-page-token:/run/pda-gateway-page
       - ../settings.example.yaml:/src/settings.example.yaml:ro
       - ${PDA_SETTINGS_FILE:-../settings.example.yaml}:/src/settings.yaml:ro
     tmpfs:
       - /run/pda-gateway:uid=10001,gid=10001,mode=0700
-    networks: [store]
+    networks:
+      store: {}
+      gateway-page:
+        aliases: [gateway-for-page]
     healthcheck:
       test: ["CMD", "python", "-c", "import os, socket; os.stat('/run/pda-gateway/local.token'); socket.create_connection(('127.0.0.1', 7410), 2).close()"]
       interval: 2s
@@ -235,8 +258,14 @@ networks:
     internal: true
   page:
     internal: true
+  # The gateway's page listener and the page's server alone (stage F, DR-29): the gateway binds
+  # its page listener to its address here (`gateway-for-page`) and answers `page-for-gateway` alone.
+  gateway-page:
+    internal: true
 
 volumes:
+  # The token the gateway makes at each start for its page listener; the page's server reads it.
+  gateway-page-token:
   store-data:
   demo-life:
   demo-ca:

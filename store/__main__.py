@@ -2,13 +2,17 @@
 
     python -m store migrate [--test]
         apply the schema files again to the running store's two databases (the user's and the
-        demo's), inside the store's own container (`docker compose exec`): no port, no copy.
+        demo's), inside the store's own container (`docker compose exec`): no port, no copy;
+        then make each service's own role where it is missing and grant it what it needs
+        (store/initdb/20_roles.sh, DR-32), with the passwords of the settings.
 
 The schema files are idempotent (`create ... if not exists`, and an `alter table ... add column
 if not exists` for each column added after stores were first made), so migrating is safe on a
 store that holds your data: it adds what is missing and changes nothing that is there. A fresh
 store gets the schemas from its first start; a store made by an earlier stage gets the newer
-columns from this command. Never delete the store's volume (`down -v`) to bring it up to date.
+columns from this command, and its services' roles. Never delete the store's volume (`down -v`)
+to bring it up to date. The roles' names and passwords are handed to the container by name
+(`exec -e NAME`, the value from this command's environment), never on a command line.
 """
 
 from __future__ import annotations
@@ -24,11 +28,15 @@ COMPOSE_FILE = REPO / "deploy" / "compose.yaml"
 # Run inside the store's container, where the init script's variables are set.
 APPLY = ('set -eu; for db in "$POSTGRES_DB" "$PDA_DEMO_DATABASE"; do '
          'for f in /pda/schema/*.sql; do psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$db" -f "$f"; done; '
-         'echo "data store: schemas applied to $db"; done')
+         'echo "data store: schemas applied to $db"; done; sh /docker-entrypoint-initdb.d/20_roles.sh')
+ROLE_VARIABLES = tuple(f"PDA_STORE_{name}_{key}" for name in ("SOURCES", "PAGE", "GATEWAY")
+                       for key in ("USER", "PASSWORD"))
 
 
 def migrate_command(project: str) -> list[str]:
-    return ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), "exec", "-T", "store", "sh", "-c", APPLY]
+    handed = [arg for name in ROLE_VARIABLES for arg in ("-e", name)]
+    return ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), "exec", "-T", *handed, "store",
+            "sh", "-c", APPLY]
 
 
 def migrate(args) -> int:

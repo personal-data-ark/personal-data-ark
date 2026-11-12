@@ -128,6 +128,29 @@ here names the contract version a code release implements.
   (container loopback, a token per start), and the local stdio entry (`python -m gateway stdio
   --caller ID`, run by `docker compose exec`; MCP Python SDK `mcp==1.30.0`). Decisions DR-24 to
   DR-27.
+- Tickets, cards and approvals (stage F): each ticket raises an approval card (`gateway.cards`,
+  `gateway/cards.py`) whose value is read from the ticket's own stored detail; the user answers
+  it on the page, once, Send once or Not this time, logged; `get_answer` gives waiting, released
+  (the detail once, on the caller's session), collected, declined, lapsed and unknown in fixed
+  words (PDA-30 to PDA-35). The gateway's page listener (`gateway/page_api.py`, DR-29): on the
+  internal `gateway-page` network shared with the page's server alone, admitting its address and
+  a token made at each start; cards, callers' levels and switch (`rules.change`, `rules.switch`,
+  each change logged), the log. The page: Approvals (cards, opened at one by
+  `#/approvals/<card>`), Domains (each caller's level and beyond per domain; the connector's
+  switch shown read-only until stage H), Log (newest first, the rule and level of each answer).
+  Web push (DR-30): the push sender (`push/`, `deploy/compose.push.yaml`, the threat model's
+  exception 3: VAPID with `py-vapid` and `pywebpush`, to the push services alone), the page's
+  subscriptions and notifier, the service worker's notification and tap; settings `push.contact`
+  (required, no default), `python -m push keys`. P9: the gateway's suite runs once per theme
+  file, the web suite's themed tests under both. Decisions DR-29 to DR-31.
+- After stage F's review (DR-32, DR-33): each service connects to the store as its own role
+  (`store.roles`, made by `store/initdb/20_roles.sh` and by `python -m store migrate`; the
+  superuser makes and migrates the store alone), and the containers that mount the settings get
+  them without a password (`deploy/services.local.yaml`); a development page never reaches a
+  gateway serving the user's own store; the push sender connects only to addresses vetted as
+  public at connect time; a card's answer takes the ticket's lock and then the card's and changes
+  waiting rows alone; a contact ticket collected in another session is labelled in that
+  session; the scenarios S1 to S6 are defined (`docs/scenarios.md`).
 
-Implements contract: v0.1 (`get_details` and the log; `ask`, tickets, cards and the connector
-are later stages).
+Implements contract: v0.1 (`get_details`, tickets, cards, `get_answer` and the log; `ask` and
+the connector are later stages).

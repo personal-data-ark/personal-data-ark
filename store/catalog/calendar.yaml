@@ -1,5 +1,6 @@
 # The calendar domain's tables: from the calendar file (ICS) to days.
 # Examples are from the made-up life (demo/).
+# Roles (DR-32, store/initdb/20_roles.sh): written by the sources' role alone; read by the gateway's.
 
 datasets:
   - id: bronze.calendar_events

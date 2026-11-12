@@ -85,7 +85,9 @@ was shown in this session (PDA-27). Fast: seconds.
 ### `get_answer(ticket)`
 
 Collects a ticket: `waiting`, then `released` with the detail once, then
-`collected`; or `declined`, `lapsed` or `unknown` (PDA-30 to PDA-34).
+`collected`; or `declined`, `lapsed` or `unknown` (PDA-30 to PDA-34). Built in stage F,
+for the local entry first: the gateway answers it the same way for every caller, so the
+connector forwards it unchanged.
 
 ### What a result looks like
 
@@ -131,7 +133,8 @@ given_at: 2026-11-11T10:16:02Z
   **ask**, the answer comes at once at the allowed level with a **ticket**; an
   approval card appears on the user's page, with a notification. The caller carries
   on with what it has and calls `get_answer` later. An approval releases the detail
-  once; an unanswered card lapses after an hour.
+  once; an unanswered card lapses after an hour. (Built in stage F: the cards, the
+  Domains page and the notification; see [web/README.md](../web/README.md).)
 - A ticket answers only the caller it was issued to; a placeholder means something
   only within the session it was given in.
 
@@ -206,7 +209,9 @@ Three ways to shut the door, from the most to the least convenient:
 3. **Turning Funnel off** in Tailscale's admin console, which works from a phone
    even when the user is away from the machine.
 
-A caller can also be switched off alone (PDA-6), leaving the others served.
+A caller can also be switched off alone (PDA-6), leaving the others served: that
+switch is on the Domains page from stage F. The connector's own switch is shown there
+as it stands (not set up) until stage H brings the connector and the switch's control.
 
 ## The internal port
 

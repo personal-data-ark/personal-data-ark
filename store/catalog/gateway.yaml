@@ -2,6 +2,8 @@
 # Durable. Stage B makes them; the gateway's stages (E, F) give them their behaviour.
 # The connector's registered clients and hashed tokens are not here: they live outside
 # Postgres, in the connector's own file on its own volume.
+# Roles (DR-32, store/initdb/20_roles.sh): the gateway's role alone reads and writes them (the
+# log by insert alone); the page's and the sources' roles are refused every one.
 
 datasets:
   - id: gateway.callers
@@ -213,3 +215,6 @@ datasets:
       - name: answered_at
         description: When the user answered it.
         null_means: Not answered.
+      - name: notified_at
+        description: When the page's server took it to send its notification (fixed words and the card's id alone).
+        null_means: No notification was sent for it yet.

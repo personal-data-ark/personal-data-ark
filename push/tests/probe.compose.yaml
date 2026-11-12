@@ -1,0 +1,82 @@
+# The push sender's container test (push/tests/test_compose_push.py), in the tests' project only,
+# never in `pda`. Added after deploy/compose.yaml and deploy/compose.push.yaml, it makes three
+# changes and adds two services (paths are relative to deploy/, the first file's folder):
+#  - the push sender loses its way out (`push-egress`): in the tests it reaches the fake push
+#    service alone, on the internal `push` network, and is told that one service's address
+#    (PDA_PUSH_TEST_SERVICE, which nothing else sets);
+#  - its VAPID keys are made at the test's start into a volume of the tests' project
+#    (`test-push-keys`), never the secrets/ folder: the push sender mounts the folder with the
+#    private key, the page's server reads the public half from the same volume;
+#  - `fake-push` keeps every request it gets (push/tests/fakepush.py) for the test to check;
+#  - `push-egress-probe` is the push sender's image and code on the real sender's way out
+#    (`push-egress`) and on the store's network, with a push service's name pointed at the host's
+#    gateway: the test runs the sender's own connection code there and checks it refuses both.
+services:
+  push-keys:
+    profiles: [push-probe]
+    image: pda-push:0.1-dev
+    user: "0"
+    network_mode: none
+    entrypoint: ["sh", "-c", "test -f /keys/vapid_private.pem || python -m push keys --out /keys; chown -R 10001:10001 /keys"]
+    volumes:
+      - ../pda:/src/pda:ro
+      - ../push:/src/push:ro
+      - test-push-keys:/keys
+
+  push:
+    depends_on:
+      push-keys: {condition: service_completed_successfully}
+    environment:
+      PDA_PUSH_TEST_SERVICE: fake-push:8443
+    command: ["python", "-m", "push", "serve", "--names", "/src/names.yaml", "--key", "/keys/vapid_private.pem"]
+    volumes: !override
+      - ../pda:/src/pda:ro
+      - ../push:/src/push:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+      - push-subscriptions:/var/lib/pda-push:ro
+      - test-push-keys:/keys:ro
+    networks: !override [push]
+
+  page:
+    depends_on:
+      push-keys: {condition: service_completed_successfully}
+    environment:
+      PDA_PAGE_PUSH_KEY: /keys/vapid_public.txt
+      PDA_PUSH_TEST_SERVICE: fake-push:8443
+    volumes: !override
+      - ../pda:/src/pda:ro
+      - ../store:/src/store:ro
+      - ../demo:/src/demo:ro
+      - ../web:/src/web:ro
+      - ../settings.example.yaml:/src/settings.example.yaml:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+      - gateway-page-token:/run/pda-gateway-page:ro
+      - push-subscriptions:/var/lib/pda-push
+      - test-push-keys:/keys:ro
+
+  fake-push:
+    profiles: [push-probe]
+    image: python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    command: ["python", "/fake/fakepush.py", "8443", "/tmp/kept.json"]
+    volumes:
+      - ../push/tests/fakepush.py:/fake/fakepush.py:ro
+    networks: [push]
+
+  push-egress-probe:
+    profiles: [push-egress-probe]
+    image: pda-push:0.1-dev
+    entrypoint: ["python"]
+    extra_hosts:
+      - "fcm.googleapis.com:host-gateway"
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ../pda:/src/pda:ro
+      - ../push:/src/push:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - test-push-keys:/keys:ro
+    networks: [push-egress, store]
+
+volumes:
+  test-push-keys:

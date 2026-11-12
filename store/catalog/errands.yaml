@@ -1,5 +1,6 @@
 # The errands domain: the user's own to-do list, kept by the Ark itself.
 # Examples are from the made-up life (demo/).
+# Roles (DR-32, store/initdb/20_roles.sh): written by the page's role alone; read by the gateway's.
 
 datasets:
   - id: errands.errands

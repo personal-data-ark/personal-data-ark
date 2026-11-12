@@ -30,6 +30,14 @@ own file on its own volume.
   the user's own (the comment `USER_DATABASE_MARK` in `store/__init__.py`: the sources' own run
   and the page's server write only a database carrying it), and applies the schemas to both. It
   refuses a demo database named like the user's own.
+- `initdb/20_roles.sh`: each service's own role (DR-32), made at the first start and again by
+  `python -m store migrate`: `sources` (the mail and calendar tables alone), `page`
+  (`errands.errands` alone, nothing of the gateway's), `gateway` (reads the domain tables,
+  writes `gateway.*`, its log by insert alone), in both databases, none a superuser or able to
+  make a table. Their names and passwords come from the settings (`store.roles`); it makes a
+  missing role, sets each password to the settings', and grants each its tables again, never
+  dropping a role, a table or a row. The superuser makes and migrates the store and loads the
+  made-up life; no other service connects as it.
 - `__main__.py`: `python -m store migrate`, which applies the schema files again to a running
   store (below).
 - `catalog/*.yaml`: **a catalog entry for every table**, column by column: its grain,
@@ -53,8 +61,9 @@ docker compose -f deploy/compose.yaml down           # stop (add -v to delete th
 own data (errands live nowhere else). Two non-destructive steps instead, each safe to run again:
 
 ```sh
-# 1. Add what newer stages added to the schemas (columns, tables), changing nothing that is there:
-python -m store migrate                 # runs the schema files inside the store's own container
+# 1. Add what newer stages added to the schemas (columns, tables), changing nothing that is there,
+#    and the services' roles (DR-32) with the passwords of your settings:
+python -m store migrate                 # runs the schema files and the roles' script inside the store's own container
 # 2. A store made before stage D lacks the user's store mark; give it once (one line, no data touched):
 docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "comment on database store is 'personal-data-ark: the user''s own database'"
 ```
@@ -62,7 +71,8 @@ docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "com
 `migrate` applies `store/schema/*.sql` to both databases with `docker compose exec` (no port
 needed); the schema files are idempotent and add a column that came later with `alter table
 ... add column if not exists` (stage C's `start_tzid` and `exdates`, for instance). A test drops
-those columns in the tests' store, migrates, and finds them back with an errand untouched. Until
+those columns in the tests' store, migrates, and finds them back with an errand untouched; another
+drops the page's role, migrates, and finds it made again, refused the gateway's cards. Until
 step 2, your own sources' run and the page's server refuse the database, saying why; use your
 own names if you changed `store.user` or `store.database` in the settings.
 

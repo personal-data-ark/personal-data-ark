@@ -29,7 +29,15 @@ REFUSED = {
 UNAVAILABLE = "The gateway could not answer just now, and nothing was given. Try again later."
 ASK_UNAVAILABLE = ("The assistant is not available yet, and nothing was given. "
                    "Use get_details for the records themselves.")
-ANSWER_UNAVAILABLE = "Tickets cannot be collected yet, and nothing was given."
+# get_answer (contract §8): the same words for the same state, naming nothing of the detail.
+TICKET = {
+    "waiting": "This ticket is waiting for the user's answer; nothing was given. Ask again later.",
+    "collected": "This ticket's detail was given once already; nothing more is given for it.",
+    "declined": "The user declined this ticket; its detail is not given.",
+    "lapsed": "This ticket lapsed before it was answered or collected; its detail is not given.",
+    "unknown": "There is no such ticket for this caller; nothing was given.",
+}
+RELEASED = "The user released this ticket's detail once; it is not given again."
 BEYOND_NEVER = "More than this is beyond this caller's level for {domain}, and the user's rule says never."
 BEYOND_ASK = ("More than this is beyond this caller's level for {domain}: the ticket below holds it for the "
               "user's approval. Carry on with what is here; collect it later with get_answer.")

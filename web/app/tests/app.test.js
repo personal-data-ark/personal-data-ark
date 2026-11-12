@@ -1,5 +1,5 @@
 // The page in jsdom, against a fake page's server: the shell shows the names it is given and
-// nothing else; S3's first half on the page (add "pick up dry cleaning, Friday", see it, tick one
+// nothing else; S3's first half (docs/scenarios.md) on the page (add "pick up dry cleaning, Friday", see it, tick one
 // off, edit one), unticking; and the user's words shown as text, never as markup.
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
@@ -46,7 +46,7 @@ describe('the shell', () => {
 
   test('later pages say what they will be, under their own names', async () => {
     await open();
-    for (const page of PAGES.filter((p) => p.key !== 'errands')) {
+    for (const page of PAGES.filter((p) => p.stage)) {
       window.location.hash = `#/${page.key}`;
       window.dispatchEvent(new HashChangeEvent('hashchange'));
       flushSync();

@@ -92,7 +92,7 @@ def test_a_caller_over_its_budget_is_refused_until_the_period_ends(caller, conne
     clock = {"now": NOW}
     gateway = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: clock["now"]))
     assert details(gateway, name, domain="errands").status == "ok"
-    assert gateway.call(name, "s", "get_answer", {"ticket": "t-x"}).status == "unavailable", "counts against none"
+    assert gateway.call(name, "s", "get_answer", {"ticket": "t-x"}).status == "unknown", "counts against none"
     assert details(gateway, name, domain="mail").status == "ok"
     over = details(gateway, name, domain="calendar")
     assert (over.status, over.fields["reason"]) == ("refused", "over-budget")

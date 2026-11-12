@@ -20,9 +20,11 @@ reference implementation, and a conformance suite will test any build against it
 
 **Status:** v0.1 is being built in stages (the [roadmap](docs/roadmap.md)). The
 front door (the design, the threat model, the contract, the repository's hooks), the
-data store with its made-up life, the sources (mail and calendars, read-only), and
-your errands on the web page's shell (tailnet only) are built; nothing answers a
-caller yet. The
+data store with its made-up life, the sources (mail and calendars, read-only), your
+errands on the web page (tailnet only), the gateway's core with its local entry for a
+client on this machine, and tickets with their approval cards, the Domains and Log
+pages and notifications on your phone are built; the assistant and the internet-facing
+connector are not yet. The
 [demo](demo/README.md)
 comes with the later stages.
 

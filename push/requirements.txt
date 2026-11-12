@@ -1,0 +1,9 @@
+# The push sender's packages (pinned), for its image (deploy/push.Dockerfile) and for this
+# machine's .venv (requirements-dev.txt includes this file: the tests, and `python -m push keys`).
+# PyYAML reads the names file for the notification's fixed words.
+PyYAML==6.0.3
+pywebpush==2.5.0
+py-vapid==1.9.6
+http-ece==1.2.1
+cryptography==50.0.2
+requests==2.34.2

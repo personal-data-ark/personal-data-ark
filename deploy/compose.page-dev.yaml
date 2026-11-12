@@ -11,6 +11,12 @@
 # at its own ports. The default start publishes nothing. A port published on an internal network
 # is not reachable, so this also puts the page's server on an ordinary network while it runs (the
 # threat model names it among the development-only exceptions).
+#
+# It never reaches the gateway (DR-33): the page here is off the gateway's network (`gateway-page`),
+# without its address or its token (`!override` replaces the base file's lists rather than adding
+# to them), so the Approvals, Domains and Log pages say the gateway is not there. The server
+# itself also refuses to start in development mode beside a gateway that does not answer that it
+# serves the made-up life, and such a gateway refuses a development page's every request.
 
 services:
   page:
@@ -19,11 +25,20 @@ services:
     environment:
       PDA_PAGE_DEV: "1"
       PDA_PAGE_PORT: ${PDA_PAGE_PORT:-7403}
+      PDA_PAGE_GATEWAY: ""
     command: ["python", "-m", "web", "serve", "--mode", "demo", "--listen", "0.0.0.0",
               "--port", "8080", "--names", "/src/names.yaml",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
               "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}"]
-    networks: [store, page, page-dev]
+    volumes: !override
+      - ../pda:/src/pda:ro
+      - ../store:/src/store:ro
+      - ../demo:/src/demo:ro
+      - ../web:/src/web:ro
+      - ../settings.example.yaml:/src/settings.example.yaml:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+    networks: !override [store, page, page-dev]
 
 networks:
   page-dev: {}

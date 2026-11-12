@@ -169,10 +169,12 @@ def test_in_a_persons_record_an_address_is_theirs_and_each_held_detail_is_kept_f
     scrub.record = 3
     out = scrub.text("Moved to Mill Lane, Fernhollow; call 555-0142 or 555-0143", owner="tobiah.fellgate@example.net")
     assert out == "Moved to [address of Person A]; call [phone of Person A] or [phone 2 of Person A]"
+    of = ["person", "tobiah.fellgate@example.net"]
     assert scrub.held == [
-        {"record": 3, "placeholder": "[address of Person A]", "value": "Mill Lane, Fernhollow"},
-        {"record": 3, "placeholder": "[phone of Person A]", "value": "555-0142"},
-        {"record": 3, "placeholder": "[phone 2 of Person A]", "value": "555-0143"}]
+        {"record": 3, "placeholder": "[address of Person A]", "value": "Mill Lane, Fernhollow", "label": "address",
+         "of": of},
+        {"record": 3, "placeholder": "[phone of Person A]", "value": "555-0142", "label": "phone", "of": of},
+        {"record": 3, "placeholder": "[phone 2 of Person A]", "value": "555-0143", "label": "phone 2", "of": of}]
 
 
 def test_an_email_is_labelled_by_its_own_owner_not_the_records(scrub):

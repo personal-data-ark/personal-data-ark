@@ -7,7 +7,8 @@ variable PDA_SETTINGS may name another file.
 
     python -m pda.settings check                  validate, and say which file was read
     python -m pda.settings env [--test]           the values the compose file reads, KEY=VALUE
-    python -m pda.settings env --write            the same, into deploy/.env (gitignored)
+    python -m pda.settings env --write            the same, into deploy/.env (gitignored), and the
+                                                  settings without a password into deploy/services.local.yaml
 """
 
 from __future__ import annotations
@@ -43,6 +44,8 @@ _PROJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _CALLER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+ROLES = ("sources", "page", "gateway")                     # each service's own role in the store (DR-32)
+SERVICE_SETTINGS_FILE = REPO / "deploy" / "services.local.yaml"  # settings.yaml without a password (gitignored)
 _PASSWORD = re.compile(r"^[A-Za-z0-9._~+=-]{8,128}$")
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")         # a mailbox's, calendar's or secret's short name
 _IMAP_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
@@ -125,6 +128,22 @@ def _validate(s: dict) -> None:
     _need(st["database"] != st["demo_database"], "store.demo_database", "must differ from store.database")
     _need(isinstance(st["password"], str) and bool(_PASSWORD.match(st["password"])), "store.password",
           "must be 8 to 128 characters of letters, digits and ._~+=-")
+    # Each service's own role (DR-32): never the superuser, and each its own name and password.
+    roles = st["roles"]
+    _need(isinstance(roles, dict) and set(roles) == set(ROLES), "store.roles", f"must name {', '.join(ROLES)}")
+    for name in ROLES:
+        role = roles[name]
+        _need(isinstance(role, dict) and set(role) == {"user", "password"}, f"store.roles.{name}",
+              "must have a user and a password")
+        _need(isinstance(role["user"], str) and bool(_IDENT.match(role["user"])), f"store.roles.{name}.user",
+              "must be a lower-case identifier")
+        _need(isinstance(role["password"], str) and bool(_PASSWORD.match(role["password"])),
+              f"store.roles.{name}.password", "must be 8 to 128 characters of letters, digits and ._~+=-")
+    users = [st["user"]] + [roles[n]["user"] for n in ROLES]
+    _need(len(set(users)) == len(users), "store.roles", "must name a user of its own for each, none the store.user")
+    passwords = [st["password"]] + [roles[n]["password"] for n in ROLES]
+    _need(len(set(passwords)) == len(passwords), "store.roles",
+          "must give each a password of its own, none the store.password")
 
     ports = s["ports"]
     for key, value in ports.items():
@@ -159,6 +178,13 @@ def _validate(s: dict) -> None:
           "page.hosts", "must be a list of host names (lower-case labels; a '*' may stand for one label)")
     _need(pg["mode"] in PAGE_MODES, "page.mode", f"must be one of {', '.join(PAGE_MODES)}")
     pg["today"] = _date_or_none(pg["today"], "page.today")
+
+    contact = s["push"]["contact"]
+    if contact is not None:
+        from pda.push_services import contact_problem
+
+        problem = contact_problem(contact)
+        _need(problem is None, "push.contact", problem or "")
 
     for caller, domains in s["callers"].items():
         _need(isinstance(caller, str) and bool(_CALLER.match(caller)), f"callers.{caller}",
@@ -364,6 +390,7 @@ class Settings:
             "PDA_PAGE_PORT": str(self.data["ports"]["page_dev"]),
             "PDA_PAGE_HOSTNAME": self.data["tunnel"]["page_hostname"],
             "PDA_PAGE_HOSTS": ",".join(pg["hosts"]),
+            "PDA_PUSH_CONTACT": self.data["push"]["contact"] or "",
             "PDA_GATEWAY_MODE": self.data["gateway"]["mode"],
             "PDA_GATEWAY_TODAY": self.data["gateway"]["today"].isoformat() if self.data["gateway"]["today"] else "",
             "PDA_NAMES_FILE": _names().file_for_compose(self),
@@ -372,6 +399,8 @@ class Settings:
             "PDA_STORE_DATABASE": st["database"],
             "PDA_DEMO_DATABASE": st["demo_database"],
             "PDA_STORE_PORT": str(self.data["ports"]["store_test" if test else "store_dev"]),
+            **{f"PDA_STORE_{name.upper()}_{key.upper()}": st["roles"][name][key]
+               for name in ROLES for key in ("user", "password")},
             "PDA_DEMO_SEED": str(d["seed"]),
             "PDA_DEMO_ANCHOR": d["anchor"].isoformat(),
             "PDA_DEMO_ACCOUNT": d["account"],
@@ -381,11 +410,13 @@ class Settings:
         }
 
     def file_for_compose(self) -> str:
-        """The settings file a container mounts (the gateway, for the callers' starting values),
-        as the compose file in deploy/ sees it: the file these settings were read from."""
-        if self.path_read is None:
+        """The settings file a container mounts (the gateway, for the callers' starting values;
+        sources-real, for the accounts), as the compose file in deploy/ sees it: the example's, or
+        for a settings file of the user's, its copy without a password (`service_settings_text`,
+        written beside deploy/.env), so no container reads another service's role or the superuser's."""
+        if self.path_read is None or self.path_read in (EXAMPLE_FILE, Path(EXAMPLE_FILE.name)):
             return "../" + EXAMPLE_FILE.name
-        return self.path_read.as_posix() if self.path_read.is_absolute() else "../" + self.path_read.as_posix()
+        return "./" + SERVICE_SETTINGS_FILE.name
 
 
 def load(path: str | os.PathLike | None = None) -> Settings:
@@ -412,6 +443,24 @@ def env_text(settings: Settings, test: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+def service_settings_text(settings: Settings) -> str:
+    """The user's settings file as the services read it: every store password taken out (each
+    service is handed its own role's in its environment alone, DR-32)."""
+    path = settings.path_read
+    if path is not None and not path.is_absolute():
+        path = REPO / path
+    raw = _read(path) if path is not None else {}
+    store = raw.get("store")
+    if isinstance(store, dict):
+        store.pop("password", None)
+        for role in (store.get("roles") or {}).values():
+            if isinstance(role, dict):
+                role.pop("password", None)
+    header = ("# Written by `python -m pda.settings env --write` from the settings file, without its passwords:\n"
+              "# what the gateway and sources-real are handed. Edit the settings file, not this.\n")
+    return header + yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m pda.settings", description="The Ark's settings file.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -429,7 +478,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"settings: read {settings.source}; valid")
     elif args.write:
         ENV_FILE.write_text(env_text(settings, args.test), encoding="utf-8", newline="\n")
-        print(f"settings: wrote deploy/.env from {settings.source}")
+        SERVICE_SETTINGS_FILE.write_text(service_settings_text(settings), encoding="utf-8", newline="\n")
+        print(f"settings: wrote deploy/.env and deploy/{SERVICE_SETTINGS_FILE.name} from {settings.source}")
     else:
         sys.stdout.write(env_text(settings, args.test))
     return 0

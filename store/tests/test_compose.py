@@ -18,8 +18,17 @@ DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 BASE = yaml.safe_load((DEPLOY / "compose.yaml").read_text(encoding="utf-8"))
 DEV = yaml.safe_load((DEPLOY / "compose.dev.yaml").read_text(encoding="utf-8"))
 REAL = yaml.safe_load((DEPLOY / "compose.real-sources.yaml").read_text(encoding="utf-8"))
-PAGE_DEV = yaml.safe_load((DEPLOY / "compose.page-dev.yaml").read_text(encoding="utf-8"))
+
+
+class _Loader(yaml.SafeLoader):
+    """Compose's own tags too: `!override` replaces the base file's value instead of merging."""
+
+
+_Loader.add_constructor("!override", lambda loader, node: (
+    loader.construct_sequence(node) if isinstance(node, yaml.SequenceNode) else loader.construct_mapping(node)))
+PAGE_DEV = yaml.load((DEPLOY / "compose.page-dev.yaml").read_text(encoding="utf-8"), Loader=_Loader)
 TAILNET = yaml.safe_load((DEPLOY / "compose.page-tailnet.yaml").read_text(encoding="utf-8"))
+PUSH = yaml.safe_load((DEPLOY / "compose.push.yaml").read_text(encoding="utf-8"))
 PINNED = re.compile(r"^[a-z0-9./-]+:v?\d+(\.\d+)+(-[a-z0-9.]+)?@sha256:[0-9a-f]{64}$")
 
 
@@ -74,6 +83,28 @@ def test_a_built_image_starts_from_a_pinned_image_and_copies_no_code():
         assert re.findall(r"^COPY\s+(\S+)", dockerfile, re.M) == ["requirements.txt"]
 
 
+def test_the_push_sender_is_the_one_way_out_it_adds_and_holds_the_private_key_alone():
+    assert set(PUSH["services"]) == {"push", "page"}
+    push = PUSH["services"]["push"]
+    assert push["networks"] == ["push", "push-egress"]
+    assert PUSH["networks"] == {"push": {"internal": True}, "push-egress": {}}
+    assert "ports" not in push and "expose" not in push
+    assert push["environment"]["PDA_PUSH_CONTACT"].startswith("${PDA_PUSH_CONTACT:?"), "required, no default"
+    keys = [v["source"] for v in push["volumes"] if isinstance(v, dict)]
+    assert keys == ["../secrets/vapid_private.pem"]
+    assert all(v["read_only"] and not v["bind"]["create_host_path"] for v in push["volumes"] if isinstance(v, dict))
+    assert all(v.endswith(":ro") for v in push["volumes"] if isinstance(v, str)), "it reads the subscriptions"
+    page = PUSH["services"]["page"]
+    assert page["networks"] == {"push": {}}, "the page reaches the sender; no way out for it"
+    assert [v["source"] for v in page["volumes"] if isinstance(v, dict)] == ["../secrets/vapid_public.txt"]
+    assert "push-subscriptions:/var/lib/pda-push" in page["volumes"]
+    dockerfile = (DEPLOY.parent / push["build"]["dockerfile"]).read_text(encoding="utf-8")
+    assert all(PINNED.match(b) for b in re.findall(r"^FROM\s+(\S+)", dockerfile, re.M))
+    assert re.findall(r"^COPY\s+(\S+)", dockerfile, re.M) == ["push/requirements.txt"]
+    for line in (DEPLOY.parent / "push" / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        assert not line.strip() or line.startswith("#") or re.match(r"^[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*$", line), line
+
+
 def test_the_real_sources_override_gives_one_service_a_way_out_and_nothing_else():
     assert set(REAL["services"]) == {"sources-real"}, "it adds the real sources and touches nothing else"
     svc = REAL["services"]["sources-real"]
@@ -99,12 +130,15 @@ def test_the_demos_sources_stay_internal_and_write_the_demo_database():
 def test_compose_defaults_are_the_example_settings():
     text = "".join((DEPLOY / name).read_text(encoding="utf-8")
                    for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml",
-                                "compose.page-dev.yaml", "compose.page-tailnet.yaml"))
+                                "compose.page-dev.yaml", "compose.page-tailnet.yaml", "compose.push.yaml"))
     defaults: dict[str, set[str]] = {}
     for var, value in re.findall(r"\$\{(PDA_[A-Z_]+):-([^}]*)\}", text):
         defaults.setdefault(var, set()).add(value)
+    # A value with no default: compose stops with the message until the user sets it.
+    required = set(re.findall(r"\$\{(PDA_[A-Z_]+):\?[^}]+\}", text))
     expected = settings.load(settings.EXAMPLE_FILE).compose_env(test=False)
-    assert set(defaults) == set(expected)
+    assert required == {"PDA_PUSH_CONTACT"} and expected["PDA_PUSH_CONTACT"] == ""
+    assert set(defaults) | required == set(expected) and not set(defaults) & required
     # The names file is the one value that depends on this machine (a names.yaml of your own, if
     # there is one); its default is the plain default's file.
     assert defaults.pop("PDA_NAMES_FILE") == {"../names.example.yaml"}
@@ -121,11 +155,13 @@ def test_default_ports_are_in_the_arks_range():
 
 def test_the_page_server_is_internal_and_believes_its_sidecar_alone():
     page = BASE["services"]["page"]
-    assert page["networks"] == ["store", "page"] and "profiles" not in page
-    assert "ports" not in page and "expose" not in page
+    assert page["networks"] == {"store": {}, "page": {}, "gateway-page": {"aliases": ["page-for-gateway"]}}
+    assert "profiles" not in page and "ports" not in page and "expose" not in page
     assert page["environment"]["PDA_PAGE_TRUSTED_PEERS"] == "page-sidecar"
+    assert page["environment"]["PDA_PAGE_GATEWAY"] == "http://gateway-for-page:7411"
     assert "PDA_PAGE_DEV" not in page["environment"]
-    assert all(v.endswith(":ro") for v in page["volumes"])
+    assert all(v.endswith(":ro") for v in page["volumes"]), "the gateway's token too: read, never written"
+    assert "gateway-page-token:/run/pda-gateway-page:ro" in page["volumes"]
     command = page["command"]
     assert command[command.index("--mode") + 1] == "${PDA_PAGE_MODE:-own}"
 
@@ -134,7 +170,9 @@ def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
     assert set(PAGE_DEV["services"]) == {"page"}
     page = PAGE_DEV["services"]["page"]
     assert page["ports"] == ["127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"]
-    assert page["environment"] == {"PDA_PAGE_DEV": "1", "PDA_PAGE_PORT": "${PDA_PAGE_PORT:-7403}"}
+    assert page["environment"] == {"PDA_PAGE_DEV": "1", "PDA_PAGE_PORT": "${PDA_PAGE_PORT:-7403}",
+                                   "PDA_PAGE_GATEWAY": ""}
+    assert "!override [store, page, page-dev]" in (DEPLOY / "compose.page-dev.yaml").read_text(encoding="utf-8")
     assert PAGE_DEV["networks"] == {"page-dev": {}}
     # Development trusts any peer: it serves the made-up life alone, whatever PDA_PAGE_MODE says.
     command = page["command"]
@@ -174,10 +212,76 @@ def test_the_pages_dev_server_ports_are_the_settings():
 
 def test_the_gateway_is_internal_with_no_port_and_its_local_listener_inside():
     gateway = BASE["services"]["gateway"]
-    assert gateway["networks"] == ["store"] and "profiles" not in gateway
-    assert "ports" not in gateway and "expose" not in gateway
-    assert all(v.endswith(":ro") for v in gateway["volumes"])
+    assert gateway["networks"] == {"store": {}, "gateway-page": {"aliases": ["gateway-for-page"]}}
+    assert "profiles" not in gateway and "ports" not in gateway and "expose" not in gateway
+    # Its code and settings read-only; the one volume it writes holds the page's token, which the
+    # page's server alone also mounts (DR-29).
+    assert [v for v in gateway["volumes"] if not v.endswith(":ro")] == ["gateway-page-token:/run/pda-gateway-page"]
+    users = [n for n, svc in BASE["services"].items() if any("gateway-page-token" in v for v in svc.get("volumes", []))]
+    assert sorted(users) == ["gateway", "page"]
+    members = [n for n, svc in BASE["services"].items() if "gateway-page" in (svc.get("networks") or [])]
+    assert sorted(members) == ["gateway", "page"], "the page listener's network: the two alone"
+    command = gateway["command"]
+    assert command[command.index("--page-bind") + 1] == "gateway-for-page"
     assert gateway["tmpfs"] == ["/run/pda-gateway:uid=10001,gid=10001,mode=0700"], "the token: its user alone"
     assert gateway["image"] == "pda-gateway:0.1-dev" and gateway["build"]["dockerfile"] == "deploy/gateway.Dockerfile"
     for override in (DEV, PAGE_DEV):
         assert "gateway" not in override["services"], "no override publishes the gateway"
+
+
+def test_the_page_dev_overrides_page_has_no_route_to_the_gateway():
+    """DR-33: compose's own merge of the two files (`docker compose config`, no daemon needed). The
+    development page is off the gateway's page network, without its address or its token; the one
+    network it shares with the gateway is the store's, where the gateway listens on nothing (its local
+    listener is on its own loopback, its page listener on its address on `gateway-page` alone)."""
+    import json
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if shutil.which("docker") is None:
+        pytest.skip("docker is not installed")
+    merged = subprocess.run(["docker", "compose", "-p", "pda-config-check", "-f", str(DEPLOY / "compose.yaml"),
+                             "-f", str(DEPLOY / "compose.page-dev.yaml"), "--profile", "demo", "config",
+                             "--format", "json"], capture_output=True, text=True, timeout=60, check=True)
+    services = json.loads(merged.stdout)["services"]
+    page, gateway = services["page"], services["gateway"]
+    assert set(page["networks"]) == {"store", "page", "page-dev"}
+    assert set(page["networks"]) & set(gateway["networks"]) == {"store"}
+    assert not page["environment"].get("PDA_PAGE_GATEWAY"), "no gateway address"
+    assert not any(v.get("source") == "gateway-page-token" for v in page["volumes"]), "no gateway token"
+    assert page["environment"]["PDA_PAGE_DEV"] == "1"
+    command = gateway["command"]
+    assert command[command.index("--page-bind") + 1] == "gateway-for-page"
+    assert gateway["networks"]["gateway-page"]["aliases"] == ["gateway-for-page"]
+    assert "ports" not in gateway
+
+
+def test_each_service_connects_with_its_own_role_and_no_container_reads_a_password_file():
+    """DR-32: the superuser makes and migrates the store, and loads the made-up life; every other
+    service connects as its own role, handed its own password alone; the settings a container
+    mounts are the copy without a password."""
+    own = {"sources": "SOURCES", "page": "PAGE", "gateway": "GATEWAY"}
+    services = {**BASE["services"], **REAL["services"]}
+    own["sources-real"] = "SOURCES"
+    for name, svc in services.items():
+        env = svc.get("environment") or {}
+        text = yaml.safe_dump(env)
+        if name in own:
+            role = own[name]
+            assert env["PDA_STORE_USER"].startswith("${PDA_STORE_%s_USER:-" % role), name
+            assert env["PDA_STORE_PASSWORD"].startswith("${PDA_STORE_%s_PASSWORD:-" % role), name
+            others = [r for r in ("SOURCES", "PAGE", "GATEWAY") if r != role]
+            assert not any(f"PDA_STORE_{r}_" in text for r in others), name
+        elif name == "store":
+            assert all(f"PDA_STORE_{r}_PASSWORD" in env for r in ("SOURCES", "PAGE", "GATEWAY"))
+        elif name == "demo-load":
+            assert env["PGUSER"] == "${PDA_STORE_USER:-pda}", "the made-up life's own loader"
+        else:
+            assert "PASSWORD" not in text, name
+    for path in DEPLOY.glob("compose*.yaml"):
+        assert "../settings.yaml" not in path.read_text(encoding="utf-8"), path.name
+    mounts = [m for m in REAL["services"]["sources-real"]["volumes"] if isinstance(m, dict)]
+    assert any(m["source"] == "./services.local.yaml" and m["target"] == "/src/settings.yaml" for m in mounts)
+    assert "${PDA_SETTINGS_FILE:-../settings.example.yaml}:/src/settings.yaml:ro" in BASE["services"]["gateway"]["volumes"]

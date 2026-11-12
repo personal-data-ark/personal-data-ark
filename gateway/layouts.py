@@ -276,19 +276,26 @@ def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, 
 
 
 def release(held: dict, session: Session) -> dict:
-    """A ticket's detail as it leaves once the user released it (stage F): the marks of a level
-    ticket from summary become the session's own placeholders, given now in order of appearance;
-    every other detail leaves as it was held."""
+    """A ticket's detail as it leaves once the user released it (`get_answer`): the marks of a level
+    ticket from summary become the session's own placeholders, given now in order of appearance; a
+    contact ticket's labels are given again in the collecting session (the same as shown, when that
+    is the session that asked; in another session of the caller, that session's own letters, never
+    the asking session's); every other detail leaves as it was held."""
+    if held.get("kind") == "contacts":
+        return held | {"contacts": [_relabel(c, session) for c in held.get("contacts") or []]}
     refs = [tuple(r) for r in held.get("refs") or []]
     if held.get("kind") != "level" or not refs:
         return held
     records = [{**r, "line": fill(r["line"], refs, session)} if "line" in r else r for r in held["records"]]
     return {k: v for k, v in held.items() if k != "refs"} | {"records": records}
-    shown = Lines(given, directory, Scrubber(directory, session), zone, today)
-    more = Lines(asked, directory, None, zone, today)
-    for i, r in enumerate(chosen):
-        was, now = shown.fields(domain, r), more.fields(domain, r)
-        added = {k: v for k, v in now.items() if was.get(k) != v}
-        if added:
-            out.append({"record": first + i, "fields": added})
-    return out
+
+
+def _relabel(item: dict, session: Session) -> dict:
+    """A held contact detail's placeholder as the collecting session labels it (a detail held
+    before labels were kept in tickets keeps the one it was held with)."""
+    if "label" not in item:
+        return item
+    of = item.get("of")
+    owner = session.placeholder(*of) if isinstance(of, list) and len(of) == 2 else of
+    placeholder = f"[{item['label']} of {owner}]" if owner else f"[{item['label']}]"
+    return {"record": item.get("record"), "placeholder": placeholder, "value": item["value"]}

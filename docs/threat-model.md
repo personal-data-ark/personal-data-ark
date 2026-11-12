@@ -242,7 +242,20 @@ serve`, tailnet only): the `page-sidecar` service of the opt-in override
 `deploy/compose.page-tailnet.yaml`, on the internal `page` network and one ordinary network
 (`page-egress`), publishing no port, which a test keeps to that one service (the page's
 server itself is internal only, and a test checks from inside that it reaches neither the
-internet nor the machine); (3) the push sender, to the push services alone;
+internet nor the machine); (3) the push sender, to the push services alone: the `push`
+service of the opt-in override `deploy/compose.push.yaml` (stage F), on the internal `push`
+network it shares with the page's server alone and one ordinary network (`push-egress`),
+publishing no port; its code sends only to the push services' hosts over HTTPS (a fixed list,
+`pda/push_services.py`), follows no redirect and answers only the page's server, and the
+page's server keeps a subscription only when its endpoint is on that list; each connection
+goes to an address vetted at that moment (`pda/addresses.py`, as the calendar fetcher's), so a
+push service's name that resolves to this machine, the host's gateway, the store or any other
+private, local or shared address is refused before a byte is sent (a test runs the sender's
+code on `push-egress` itself, beside the store, with a push service's name pointed at the
+host's gateway). **Left over:** compose cannot limit an ordinary network to some hosts, so
+`push-egress` itself would carry the sender anywhere, this machine's localhost included; the
+sender's code is the only limit there, and a flaw in it or in its pinned packages would get
+that route;
 (4) the sources container, only when the user configures real mail and calendar
 accounts: the `sources-real` service of the opt-in override
 `deploy/compose.real-sources.yaml`, on a second, ordinary network (`sources-egress`),
@@ -258,8 +271,12 @@ network: while it runs, the store has a route out. It is never part of the defau
 start and is not for a store holding real data. Likewise, for development only, the
 page's dev override (`deploy/compose.page-dev.yaml`) publishes the page's server on
 `127.0.0.1` and puts it on an ordinary network (`page-dev`) while it runs; it serves the
-made-up life alone (the server refuses development mode on any other database) and
-answers only requests addressed to `127.0.0.1` or `localhost` at its own ports.
+made-up life alone (the server refuses development mode on any other database),
+answers only requests addressed to `127.0.0.1` or `localhost` at its own ports, and never
+reaches a gateway serving the user's own store: the override gives it no gateway network,
+address or token, the server refuses to start in development mode beside a gateway that does
+not answer that it serves the made-up life, and such a gateway refuses a development page's
+every request (DR-33).
 
 ### T6b. The sources' credentials and the mail they read
 
@@ -286,6 +303,26 @@ UIDs) fails or skips that source alone, and errors are reported by kind, never b
 holds the credential (a compromised host, §4). Use an app password the provider lets
 you revoke, scoped to IMAP where it allows.
 
+### T6c. A flaw in one service, and the store
+
+**Threat:** every service reads or writes the one data store. Were they all to connect as its
+superuser, a flaw in any one (the sources read mail written by anyone; the page's server faces
+the tailnet) would reach every table: rewrite the gateway's tickets, levels and log, or read
+the mail from the page's side.
+
+**Defences:** each service connects as its own role, handed its own password alone (DR-32): the
+sources write the mail and calendar tables alone; the page's server writes the errands alone
+and reads nothing of the gateway's; the gateway reads the domain tables and writes its own, its
+log by insert alone. None is a superuser or may make a table, a schema or a role. The superuser
+makes and migrates the store and loads the made-up life; no long-running service is handed its
+password, and the containers that mount the settings get them without any password. Tests
+connect as each role and check each refusal.
+
+**Left over:** a role still does all of its own work: a flaw in the sources can rewrite the
+mail tables, one in the page's server the errands, one in the gateway its own tables and every
+domain it reads. The made-up life's loader connects as the superuser (on the store's network
+alone, reading what the generator wrote).
+
 ### T7. The user's own page
 
 **Threat:** someone else on the network opens the page that answers cards.
@@ -305,18 +342,30 @@ never granted), and Origin and Sec-Fetch-Site, when sent, must be the page's; an
 carry a strict Content-Security-Policy and are never framed. The page shows the user's
 words as text, never markup. The sidecar's auth key is a gitignored secret file, read at
 start and never put in the environment; its machine name must differ from the server's.
-The gateway's internal API trusts only the page's server on the internal network. A
-notification carries fixed words and a card's id, never the request's text (PDA-39).
+The gateway's internal API trusts only the page's server on the internal network: its page
+listener (cards, levels, the log) binds to the gateway's address on `gateway-page`, a network
+the two share alone, answers that server's address alone and requires the token the gateway
+writes at each start to a volume the two alone mount (tests: a wrong token, no token and an
+untrusted peer refused; in the containers, a container on the store's network cannot reach
+it). So no caller can answer a card, change a level or read the log (PDA-9, PDA-38, PDA-43),
+and every such change from the page is logged. A card shows a caller's purpose and the value
+as quoted text, never markup, beside fixed template words. A notification carries fixed words
+and a card's id, never the request's text (PDA-39); the service worker opens only the page's
+own address of a card, built from an id of the expected shape, whatever a push says.
 
 **Left over:** anyone holding the owner's unlocked phone, or signed in to the tailnet as
 the owner on another device, is the owner to the page. The dev override
 (`deploy/compose.page-dev.yaml`) trusts any peer on this machine; it is for development
-only, and the server refuses it except for the made-up life. Against DNS rebinding (a
+only, the server refuses it except for the made-up life, and it never reaches a gateway
+serving the user's own store (DR-33), so a local process cannot answer a real card, change a
+level or read the log through it. Against DNS rebinding (a
 website pointing its own name at this machine), the server answers only requests
 addressed to its own names: the sidecar's tailnet name (`page.hosts`), or in development
 `127.0.0.1` and `localhost` at its own ports; Origin must be one of them too. Each
 connection has a socket timeout and a deadline, and the number served at once is
-bounded, so a peer cannot hold the server's threads before the sign-in check.
+bounded, so a peer cannot hold the server's threads before the sign-in check. The push
+services see when a notification is sent to the owner's devices, and the contact address in
+its signature; they see no content (the fixed words are encrypted to the device anyway).
 
 ## 4. What it does not defend against
 
