@@ -51,6 +51,23 @@ def check_target(conn, *, mode: str, database: str, user_database: str) -> None:
         raise TargetRefused(f"gateway: {current} does not carry the user's store mark (see store/README.md)")
 
 
+def served_mode(conn) -> str:
+    """What the database this connection serves is, by its mark: `demo` (the made-up life's),
+    `own` (the user's) or `unmarked`. The page listener reports this, never the flag it was given."""
+    from demo.files import DEMO_DATABASE_MARK
+    from store import USER_DATABASE_MARK
+
+    mark = conn.execute("select coalesce(shobj_description((select oid from pg_database "
+                        "where datname = current_database()), 'pg_database'), '')").fetchone()[0]
+    return {DEMO_DATABASE_MARK: "demo", USER_DATABASE_MARK: "own"}.get(mark, "unmarked")
+
+
+def page_bind_address(name: str) -> str:
+    from gateway import page_api
+
+    return page_api.bind_address(name)
+
+
 def _env(name: str) -> str | None:
     value = os.environ.get(name)
     return value if value not in (None, "") else None
@@ -103,12 +120,40 @@ def serve(args) -> int:
     try:
         with connect() as conn:
             check_target(conn, mode=mode, database=database, user_database=user_database)
+            reported = served_mode(conn)
+            if reported != mode:
+                raise TargetRefused(f"gateway: {database} is marked {reported}, not {mode}")
+            refusal = db.own_store_refusal(conn, settings, "gateway") if mode == "own" else None
+            if refusal:
+                print(refusal, file=sys.stderr, flush=True)
+                return 2
             added = rules.seed(conn, settings)
+            seeded = rules.seed_assistant(conn) if args.assistant_bind else None
+            if seeded == "added":
+                added.append(rules.ASSISTANT)
+            elif seeded == "repaired":
+                print(f"gateway: the caller {rules.ASSISTANT} was an outside or local caller from before the "
+                      "assistant; it is the assistant's own now (its levels kept), and never admitted at a door",
+                      file=sys.stderr, flush=True)
     except (TargetRefused, db.StoreRefused) as exc:
         print(f"gateway: refused: {exc}", file=sys.stderr, flush=True)
         return 2
+    assistant = chat = None
+    if args.assistant_bind:
+        from assistant.client import API_PORT, HermesClient
+        from gateway import assistant_api
+
+        assistant = HermesClient(f"http://{args.assistant_ask_host}:{API_PORT}", args.assistant_keys / "ask" / "api.key")
+        chat = HermesClient(f"http://{args.assistant_chat_host}:{API_PORT}", args.assistant_keys / "chat" / "api.key")
     gateway = core.Gateway(core.Config(connect=connect, today=today, zone=zone,
-                                       named_organisations=named_organisations(settings, mode)))
+                                       named_organisations=named_organisations(settings, mode),
+                                       assistant=assistant, chat=chat))
+    if args.assistant_bind:
+        bind = page_bind_address(args.assistant_bind)
+        for identity in ("chat", "ask"):
+            # Closed until Hermes says it runs nothing: a run from before this start reads as no one.
+            gateway.leases.hold(identity)
+            assistant_api.serve(gateway, identity, bind, key_dir=args.assistant_keys)
     stop = threading.Event()
     threading.Thread(target=_sweeper, args=(gateway, stop), name="ticket-sweep", daemon=True).start()
     token = api.make_token(args.token_file)
@@ -118,7 +163,7 @@ def serve(args) -> int:
 
         page = page_api.PageListener((page_api.bind_address(args.page_bind), args.page_port), gateway,
                                      api.make_token(args.page_token_file), trusted_peers=args.page_peer or
-                                     (page_api.PAGE_PEER,), mode=mode)
+                                     (page_api.PAGE_PEER,), mode=reported)
         threading.Thread(target=page.serve_forever, name="page-listener", daemon=True).start()
         print(f"gateway: the page listener is on {args.page_bind}:{args.page_port} (the page's server alone)",
               flush=True)
@@ -152,6 +197,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--page-port", type=int, default=PAGE_PORT)
     s.add_argument("--page-token-file", type=Path, default=PAGE_TOKEN_FILE)
     s.add_argument("--page-peer", action="append", help="the page's server's name there (default: page-for-gateway)")
+    s.add_argument("--assistant-bind", help="the assistant's doors' address, or the gateway's name on the assistant's "
+                   "network (deploy/compose.assistant.yaml); without it, ask answers unavailable and there is no chat")
+    s.add_argument("--assistant-keys", type=Path, default=Path("/run/pda-assistant"))
+    s.add_argument("--assistant-chat-host", default="assistant")
+    s.add_argument("--assistant-ask-host", default="assistant-ask")
     t = sub.add_parser("stdio", help="the local MCP entry, for a client on this machine")
     t.add_argument("--caller", required=True, help="the local caller this client is (its own contract and levels)")
     t.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")

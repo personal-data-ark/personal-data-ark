@@ -150,6 +150,29 @@ def connect(settings: Settings, database: str, *, test: bool = False, **kwargs):
                            connect_timeout=10, **kwargs)
 
 
+TESTS_SETTING = "pda.tests"    # set on the tests' project's own database alone (store/testing.py)
+
+
+def own_store_refusal(conn, settings: Settings, service: str) -> str | None:
+    """Fixed words when a service is about to serve the user's own store with a password every
+    clone shares (one of the example's, whichever role it was the example's for), else None. The
+    tests' own project, whose "own" database holds made-up rows alone, is marked by its superuser
+    (TESTS_SETTING) and keeps the example's passwords."""
+    from pda.settings import example_passwords
+
+    inside = os.environ.get(HOST_VARIABLE)        # as connect_service: the service's own role's, in compose
+    password = (os.environ.get("PDA_STORE_PASSWORD") if inside else None) or settings.get("store.password")
+    if password not in example_passwords():
+        return None
+    if conn.execute("select current_setting(%s, true)", (TESTS_SETTING,)).fetchone()[0] == "on":
+        return None
+    return (f"{service}: refused: it would serve your own store (mode own) with one of the example's demo "
+            "passwords, which every clone shares. For the made-up life, set gateway.mode and page.mode to demo "
+            "(the example's); for your own data, give the store and each role in settings.yaml a password of "
+            "your own, then `python -m pda.settings env --write` and `python -m store migrate` "
+            "(deploy/README.md, Settings)")
+
+
 def connect_service(settings: Settings, database: str, *, test: bool = False):
     """The store as a service sees it: inside compose, the host PDA_STORE_HOST names (the `store`
     service on its internal network, never this machine); on this machine, `connect()` above.

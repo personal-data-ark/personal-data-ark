@@ -34,7 +34,7 @@ REFUSED = {
                 "truncate gateway.log"],
 }
 EVERY = ["create table bronze.planted (x int)", "create table public.planted (x int)",
-         "create schema planted", "set role pda", "alter role current_user superuser"]
+         "create schema planted", "set role {superuser}", "alter role current_user superuser"]
 
 
 def connect(test_store, role: str, database: str):
@@ -58,11 +58,14 @@ def test_each_role_may_do_its_own_work_and_is_refused_the_rest(test_store, datab
         for statement in MAY[role]:
             with conn.transaction(force_rollback=True):
                 conn.execute(statement)
-        for statement in REFUSED[role] + EVERY:
+        superuser = test_store.settings.get("store.user")   # whatever the settings name it
+        assert conn.execute("select count(*) from pg_roles where rolname = %s and rolsuper",
+                            (superuser,)).fetchone()[0] == 1, "the superuser exists, so `set role` is a real check"
+        for statement in REFUSED[role] + [e.format(superuser=superuser) for e in EVERY]:
             with pytest.raises((errors.InsufficientPrivilege, errors.UndefinedObject)) as refused:
                 with conn.transaction():
                     conn.execute(statement)
-            assert refused.type is errors.InsufficientPrivilege or statement.startswith("set role"), statement
+            assert refused.type is errors.InsufficientPrivilege, statement
 
 
 def test_the_superusers_password_is_none_of_the_roles(test_store):
@@ -72,3 +75,34 @@ def test_the_superusers_password_is_none_of_the_roles(test_store):
             psycopg.connect(host=LOOPBACK, port=settings.get("ports.store_test"),
                             dbname=settings.get("store.database"), user=settings.get("store.user"),
                             password=settings.get(f"store.roles.{role}.password"), connect_timeout=10).close()
+
+
+def test_the_development_pages_role_reaches_the_made_up_lifes_errands_alone(test_store):
+    """The development page (deploy/compose.page-dev.yaml) connects as its own role: the made-up
+    life's errands, and nothing at all in the user's own database, the errands included."""
+    settings = test_store.settings
+    with connect(test_store, "page_dev", settings.get("store.demo_database")) as conn:
+        with conn.transaction(force_rollback=True):
+            conn.execute("select count(*) from errands.errands")
+            conn.execute("insert into errands.errands (title, source) values ('Made-up role check', 'page')")
+        for statement in REFUSED["page"]:
+            with pytest.raises(errors.InsufficientPrivilege):
+                with conn.transaction():
+                    conn.execute(statement)
+    with pytest.raises(psycopg.OperationalError, match="permission denied for database"):
+        connect(test_store, "page_dev", settings.get("store.database")).close()
+
+
+def test_no_one_connects_to_either_database_by_default(test_store):
+    """CONNECT is granted to the roles that work in a database, never to PUBLIC: a role made later,
+    or one of the Ark's with no business there (the development page's, in the user's own), cannot
+    even connect."""
+    settings = test_store.settings
+    with test_store.connect(autocommit=True) as conn:
+        for database in (settings.get("store.database"), settings.get("store.demo_database")):
+            acl = conn.execute("select datacl::text[] from pg_database where datname = %s", (database,)).fetchone()[0]
+            assert acl and not any(entry.split("/")[0].startswith("=") and "c" in entry.split("/")[0] for entry in acl), acl
+        allowed = {role: conn.execute("select has_database_privilege(%s, %s, 'connect')",
+                                      (settings.get(f"store.roles.{role}.user"), settings.get("store.database"))).fetchone()[0]
+                   for role in ("sources", "page", "gateway", "page_dev")}
+    assert allowed == {"sources": True, "page": True, "gateway": True, "page_dev": False}

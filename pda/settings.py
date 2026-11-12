@@ -5,7 +5,9 @@ values of `settings.example.yaml`: a key the user leaves out takes the example's
 unknown key or a bad value stops the start-up with a message naming the key. The environment
 variable PDA_SETTINGS may name another file.
 
-    python -m pda.settings check                  validate, and say which file was read
+    python -m pda.settings check                  validate, and say which file was read; refuse the
+                                                  example's passwords for your own data, and a
+                                                  Docker Compose older than 2.24.4
     python -m pda.settings env [--test]           the values the compose file reads, KEY=VALUE
     python -m pda.settings env --write            the same, into deploy/.env (gitignored), and the
                                                   settings without a password into deploy/services.local.yaml
@@ -17,6 +19,7 @@ import argparse
 import datetime as dt
 import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +38,8 @@ LEVELS = ("summary", "basics", "full")
 BEYOND = ("ask", "never")
 START = {"level": "summary", "beyond": "ask"}  # PDA-11: a caller not listed starts here
 CALLER_KINDS = ("outside", "local")             # the assistant (stage G) is the gateway's own, not set here
+RESERVED_CALLERS = ("assistant",)               # the gateway's own caller for the user's chat (DR-35)
+MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}(?::[a-z0-9][a-z0-9._-]{0,63})?$")
 BUDGET = {"requests": 500, "minutes": 1440}     # a caller's budget unless set: 500 requests a day
 GATEWAY_MODES = ("own", "demo")
 POSTGRES_PORT = 5432  # refused for every ports.* value: it is very likely another database's
@@ -44,7 +49,7 @@ _PROJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _CALLER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
-ROLES = ("sources", "page", "gateway")                     # each service's own role in the store (DR-32)
+ROLES = ("sources", "page", "gateway", "page_dev")         # each service's own role in the store (DR-32)
 SERVICE_SETTINGS_FILE = REPO / "deploy" / "services.local.yaml"  # settings.yaml without a password (gitignored)
 _PASSWORD = re.compile(r"^[A-Za-z0-9._~+=-]{8,128}$")
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")         # a mailbox's, calendar's or secret's short name
@@ -105,6 +110,49 @@ def _merge(base: dict, over: dict, where: str = "") -> dict:
     return out
 
 
+def _example_store() -> dict:
+    return _read(EXAMPLE_FILE)["store"]
+
+
+def example_passwords() -> frozenset[str]:
+    """Every password the example holds (the store's and each role's): the same in every clone."""
+    example = _example_store()
+    return frozenset([example["password"], *(example["roles"][name]["password"] for name in ROLES)])
+
+
+def demo_password_problem(settings: "Settings") -> str | None:
+    """Why these settings must not run with the example's demo passwords, or None. They are the
+    same in every clone, so they are for the made-up life alone: settings that serve your own store
+    (gateway.mode or page.mode `own`) or read your own accounts, from a file of yours or not, must
+    give the store and every role a password of its own: none may be any of the example's (a role
+    given another role's example password is no better)."""
+    st, examples = settings.data["store"], example_passwords()
+    own = [key for key in ("gateway.mode", "page.mode") if settings.get(key) == "own"]
+    if settings.get("sources.mail") or settings.get("sources.calendars"):
+        own.append("sources (your own accounts)")
+    if not own:
+        return None
+    kept = (["store.password"] if st["password"] in examples else []) + [
+        f"store.roles.{name}.password" for name in ROLES if st["roles"][name]["password"] in examples]
+    if not kept:
+        return None
+    return (f"settings: {', '.join(kept)} still hold the example's demo passwords, which every clone shares, while "
+            f"{', '.join(own)} serve your own data: set a password of your own for each (8 to 128 of "
+            "letters, digits and ._~+=-), then `python -m store migrate`; for the made-up life alone, set "
+            "gateway.mode and page.mode to demo")
+
+
+SERVICE_VARIABLE = "PDA_SETTINGS_SERVICE"  # set by compose for a container that mounts the settings
+
+
+def _holds_a_password(data) -> bool:
+    if isinstance(data, dict):
+        return any(key == "password" or _holds_a_password(value) for key, value in data.items())
+    if isinstance(data, list):
+        return any(_holds_a_password(value) for value in data)
+    return False
+
+
 def _need(cond: bool, key: str, why: str) -> None:
     if not cond:
         raise SettingsError(f"settings: {key} {why}")
@@ -144,6 +192,14 @@ def _validate(s: dict) -> None:
     passwords = [st["password"]] + [roles[n]["password"] for n in ROLES]
     _need(len(set(passwords)) == len(passwords), "store.roles",
           "must give each a password of its own, none the store.password")
+    # The example's role passwords are the demo's, the same in every clone: a store password of
+    # your own says the store is yours, and then no service may keep a password anyone can read.
+    if st["password"] not in example_passwords():
+        for name in ROLES:
+            _need(roles[name]["password"] not in example_passwords(),
+                  f"store.roles.{name}.password",
+                  "is still the example's demo password: with a store.password of your own, give each "
+                  "role in store.roles a password of its own too (then `python -m store migrate`)")
 
     ports = s["ports"]
     for key, value in ports.items():
@@ -189,6 +245,8 @@ def _validate(s: dict) -> None:
     for caller, domains in s["callers"].items():
         _need(isinstance(caller, str) and bool(_CALLER.match(caller)), f"callers.{caller}",
               "is not a caller id (lower-case letters, digits, '-' or '_', 32 at most)")
+        _need(caller not in RESERVED_CALLERS, f"callers.{caller}",
+              "is the gateway's own caller for the assistant: set its levels on the Domains page")
         _need(isinstance(domains, dict), f"callers.{caller}", "must be a mapping of domains")
         for domain, rule in domains.items():
             key = f"callers.{caller}.{domain}"
@@ -223,6 +281,10 @@ def _validate(s: dict) -> None:
           "gateway.named_organisations", "each label must be a short line of text (1 to 60 characters)")
 
     _validate_sources(s["sources"])
+
+    model = s["assistant"]["model"]
+    _need(isinstance(model, str) and bool(MODEL_NAME.match(model)), "assistant.model",
+          "must be a model's name in Ollama's library, like qwen3.5:9b")
 
     d = s["demo"]
     _need(isinstance(d["seed"], int) and not isinstance(d["seed"], bool) and d["seed"] >= 0, "demo.seed",
@@ -407,6 +469,7 @@ class Settings:
             "PDA_DEMO_TIMEZONE": d["timezone"],
             "PDA_SOURCES_INTERVAL": str(self.data["sources"]["interval_minutes"]),
             "PDA_SETTINGS_FILE": self.file_for_compose(),
+            "PDA_ASSISTANT_MODEL": self.data["assistant"]["model"],
         }
 
     def file_for_compose(self) -> str:
@@ -430,7 +493,14 @@ def load(path: str | os.PathLike | None = None) -> Settings:
         chosen = Path(chosen)
         if not chosen.is_file():
             raise SettingsError(f"settings: the settings file {chosen.name} does not exist")
-        merged, source = _merge(base, _read(chosen)), chosen.name
+        raw = _read(chosen)
+        # A service is handed the settings without any password (deploy/services.local.yaml): a
+        # mounted file that holds one (a stale .env naming settings.yaml itself) stops it here.
+        if os.environ.get(SERVICE_VARIABLE) == "1" and _holds_a_password(raw) and raw != base:
+            raise SettingsError(f"settings: the mounted settings file holds a password; a service mounts only "
+                                f"deploy/{SERVICE_SETTINGS_FILE.name} (run `python -m pda.settings env --write`, "
+                                "which also sets PDA_SETTINGS_FILE in deploy/.env)")
+        merged, source = _merge(base, raw), chosen.name
     _validate(merged)
     read = None if chosen is None else (Path(chosen).resolve() if Path(chosen).resolve().parent != REPO
                                         else Path(Path(chosen).name))
@@ -461,6 +531,32 @@ def service_settings_text(settings: Settings) -> str:
     return header + yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
 
 
+COMPOSE_AT_LEAST = (2, 24, 4)   # the override files replace a list with `!override`, which older compose ignores
+
+
+COMPOSE_UNREAD = ("settings: Docker Compose did not say its version, so whether it can run the override files "
+                  "(2.24.4 or later, for `!override`) is not known: check `docker compose version` before using them")
+
+
+def compose_problem(run=subprocess.run, *, unread: str | None = None) -> str | None:
+    """Why this machine's Docker Compose cannot run the override files, or None. Older than
+    2.24.4 it reads `!override` as a plain list and ADDS it to the base file's: a development page
+    would keep the gateway's network and token. With no compose to ask, or no version in its
+    answer: `unread` (None: no refusal)."""
+    try:
+        out = run(["docker", "compose", "version", "--short"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return unread
+    found = re.match(r"v?(\d+)\.(\d+)\.(\d+)", (out.stdout or "").strip())
+    if out.returncode != 0 or not found:
+        return unread
+    version = tuple(int(part) for part in found.groups())
+    if version < COMPOSE_AT_LEAST:
+        return (f"settings: Docker Compose {'.'.join(map(str, version))} is older than "
+                f"{'.'.join(map(str, COMPOSE_AT_LEAST))}, which the override files need (`!override`): update Docker")
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m pda.settings", description="The Ark's settings file.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -474,6 +570,19 @@ def main(argv: list[str] | None = None) -> int:
     except SettingsError as exc:
         print(exc, file=sys.stderr)
         return 2
+    problem = demo_password_problem(settings) if args.command == "check" or args.write else None
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
+    if args.command == "check" or args.write:
+        # The compose file and its overrides are about to be used: an old compose stops here; one
+        # that cannot be asked is said, not passed over.
+        compose = compose_problem(unread=COMPOSE_UNREAD)
+        if compose == COMPOSE_UNREAD:
+            print(compose, file=sys.stderr)
+        elif compose:
+            print(compose, file=sys.stderr)
+            return 2
     if args.command == "check":
         print(f"settings: read {settings.source}; valid")
     elif args.write:

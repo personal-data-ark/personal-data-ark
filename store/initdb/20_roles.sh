@@ -6,15 +6,23 @@
 # It never drops a role, a table or a row. The superuser (POSTGRES_USER) makes and migrates the
 # store; no service connects as it.
 #
-#   sources  writes the mail and calendar tables (bronze, silver, gold) and reads nothing else
-#   page     writes errands.errands alone; nothing of the gateway's (cards, levels and the log
-#            it reaches through the gateway's page listener)
-#   gateway  reads the domain tables (mail, calendar, errands) and writes its own (gateway.*;
-#            gateway.log by insert alone)
+#   sources   writes the mail and calendar tables (bronze, silver, gold) and reads nothing else
+#   page      writes errands.errands alone; nothing of the gateway's (cards, levels and the log
+#             it reaches through the gateway's page listener)
+#   gateway   reads the domain tables (mail, calendar, errands) and writes its own (gateway.*;
+#             gateway.log by insert alone)
+#   page_dev  the development page's (deploy/compose.page-dev.yaml): errands.errands in the
+#             made-up life's database alone; it cannot even connect to the user's own
+#
+# Connecting is a grant too: no one may connect to either database by default (PUBLIC), each role
+# only to the databases it works in.
+#
+# Each database's revokes and grants run as one transaction: a failure part way leaves the grants
+# as they were, never a role stripped of its rights and not given them back.
 set -eu
 
 demo="${PDA_DEMO_DATABASE:-store_demo}"
-for name in "$PDA_STORE_SOURCES_USER" "$PDA_STORE_PAGE_USER" "$PDA_STORE_GATEWAY_USER"; do
+for name in "$PDA_STORE_SOURCES_USER" "$PDA_STORE_PAGE_USER" "$PDA_STORE_GATEWAY_USER" "$PDA_STORE_PAGE_DEV_USER"; do
     case "$name" in
         "" | [!a-z_]* | *[!a-z0-9_]*)
             echo "data store: a role's name '$name' is not a plain lower-case identifier" >&2
@@ -28,6 +36,7 @@ done
 : "${PDA_STORE_SOURCES_PASSWORD:?data store: no password for the sources role (store.roles in settings.yaml)}"
 : "${PDA_STORE_PAGE_PASSWORD:?data store: no password for the page role (store.roles in settings.yaml)}"
 : "${PDA_STORE_GATEWAY_PASSWORD:?data store: no password for the gateway role (store.roles in settings.yaml)}"
+: "${PDA_STORE_PAGE_DEV_PASSWORD:?data store: no password for the development page role (store.roles in settings.yaml)}"
 
 role() {  # name password: made when missing, its password the settings', never a superuser
     psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d postgres -v name="$1" -v pass="$2" <<'SQL'
@@ -39,14 +48,24 @@ SQL
 role "$PDA_STORE_SOURCES_USER" "$PDA_STORE_SOURCES_PASSWORD"
 role "$PDA_STORE_PAGE_USER" "$PDA_STORE_PAGE_PASSWORD"
 role "$PDA_STORE_GATEWAY_USER" "$PDA_STORE_GATEWAY_PASSWORD"
+role "$PDA_STORE_PAGE_DEV_USER" "$PDA_STORE_PAGE_DEV_PASSWORD"
 
 for db in "$POSTGRES_DB" "$demo"; do
+    if [ "$db" = "$demo" ]; then dev_errands=on; else dev_errands=off; fi
     psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$db" -v sources="$PDA_STORE_SOURCES_USER" \
-        -v page="$PDA_STORE_PAGE_USER" -v gateway="$PDA_STORE_GATEWAY_USER" <<'SQL'
+        -v page="$PDA_STORE_PAGE_USER" -v gateway="$PDA_STORE_GATEWAY_USER" -v database="$db" \
+        -v page_dev="$PDA_STORE_PAGE_DEV_USER" -v dev_errands="$dev_errands" <<'SQL'
+begin;
+-- Who may connect at all: the roles that work in this database, never anyone by default.
+revoke connect on database :"database" from public;
+grant connect on database :"database" to :"sources", :"page", :"gateway";
+revoke connect on database :"database" from :"page_dev";
 -- What each role was granted before is taken back first, so a grant removed here is removed in the store.
-revoke all on all tables in schema bronze, silver, gold, errands, gateway from :"sources", :"page", :"gateway";
-revoke all on all sequences in schema bronze, silver, gold, errands, gateway from :"sources", :"page", :"gateway";
-revoke all on schema bronze, silver, gold, errands, gateway from :"sources", :"page", :"gateway";
+revoke all on all tables in schema bronze, silver, gold, errands, gateway
+    from :"sources", :"page", :"gateway", :"page_dev";
+revoke all on all sequences in schema bronze, silver, gold, errands, gateway
+    from :"sources", :"page", :"gateway", :"page_dev";
+revoke all on schema bronze, silver, gold, errands, gateway from :"sources", :"page", :"gateway", :"page_dev";
 
 grant usage on schema bronze, silver, gold to :"sources";
 grant select, insert, update, delete, truncate on bronze.mail_messages, bronze.calendar_events, silver.mail,
@@ -62,6 +81,14 @@ grant select on bronze.mail_messages, bronze.calendar_events, silver.mail, gold.
 grant select, insert, update, delete on all tables in schema gateway to :"gateway";
 revoke update, delete on gateway.log from :"gateway";
 grant usage, select on all sequences in schema gateway to :"gateway";
+
+\if :dev_errands
+grant connect on database :"database" to :"page_dev";
+grant usage on schema errands to :"page_dev";
+grant select, insert, update, delete on errands.errands to :"page_dev";
+grant usage, select on all sequences in schema errands to :"page_dev";
+\endif
+commit;
 SQL
     echo "data store: roles granted in $db"
 done

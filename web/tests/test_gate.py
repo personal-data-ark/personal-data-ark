@@ -61,6 +61,20 @@ def test_development_mode_is_refused_for_the_users_own_store(make_page, theme):
     assert web_main(["serve", "--dev", "--mode", "own"]) == 2
 
 
+def test_development_mode_is_refused_where_the_gateways_token_for_the_page_is(tmp_path, monkeypatch, capsys):
+    """An old Docker Compose adds the dev override's volumes to the page's instead of replacing them:
+    the gateway's token volume would still be there. Development mode refuses to start then."""
+    from web import __main__ as page_main
+
+    token = tmp_path / "page.token"
+    assert page_main.gateway_token_mounted(str(token)) is False
+    token.write_text("made-up", encoding="ascii")
+    assert page_main.gateway_token_mounted(str(token)) is True
+    monkeypatch.setattr(page_main, "gateway_token_mounted", lambda token_file=None: True)
+    assert web_main(["serve", "--dev", "--mode", "demo"]) == 2
+    assert "added the dev override's lists" in capsys.readouterr().err
+
+
 def test_development_mode_answers_loopback_names_at_its_own_ports_alone(make_page, theme):
     client = make_page(theme, dev=True, mode="demo", trusted_peers=("10.9.9.9",))
     port = client.port

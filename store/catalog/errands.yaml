@@ -14,7 +14,9 @@ datasets:
       Written by the web page's server through web/errands.py, the table's one writer (stage D),
       as the user adds, edits, ticks off and unticks errands; the demo's rows by the made-up
       life's loader, in the demo database alone. The assistant and callers read it through the
-      gateway, under the levels (stage E).
+      gateway, under the levels (stage E). An errand the assistant proposes in the chat is added
+      by the user on the page, so its source is page (stage G, DR-37); `assistant` is not written
+      in v0.1.
     fields:
       - name: errand_id
         description: The errand's number.

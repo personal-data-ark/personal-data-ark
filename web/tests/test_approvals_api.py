@@ -271,3 +271,39 @@ def test_a_development_page_beside_a_demo_gateway_works(demo_listener, tmp_path,
     assert page.post(f"/api/cards/{card}/answer", {"answer": "send-once"}).json["state"] == "approved"
     assert page.get("/api/log").status == 200
     assert gateway.call(name, "s-page", "get_answer", {"ticket": held}).status == "released"
+
+
+class _Chatter:
+    """The assistant's chat profile, scripted: it proposes the errand the user asked for."""
+
+    def __init__(self, gateway):
+        self.gateway, self.turns = gateway, []
+
+    def chat(self, turns, today):
+        from gateway import assistant_api
+
+        self.turns.append(turns)
+        assistant_api.propose(self.gateway, "Pick up dry cleaning", "2026-10-09")
+        return "I proposed it: <b>add it</b> on the page."
+
+
+def test_s3_by_chat_the_assistants_proposal_lands_as_an_errand_once_the_owner_adds_it(make_page, theme, client,
+                                                                                     gateway, clean_errands):
+    page = make_page(theme, gateway=client)
+    assert (page.post("/api/chat", {"messages": [{"role": "user", "text": "hi"}]}).json["error"]) == "no-assistant"
+    gateway.config.chat = _Chatter(gateway)
+    from gateway import rules
+
+    with gateway.config.connect() as conn:
+        rules.seed_assistant(conn)       # as the gateway does when it starts with the assistant's doors
+    said = page.post("/api/chat", {"messages": [{"role": "user", "text": "pick up dry cleaning, Friday"}]})
+    assert said.status == 200 and said.json["proposals"] == [{"title": "Pick up dry cleaning", "due": "2026-10-09"}]
+    assert said.json["text"] == "I proposed it: <b>add it</b> on the page."   # text: the page shows it as text
+    assert not [e for e in page.get("/api/errands").json["errands"] if "dry cleaning" in e["title"]]
+    added = page.post("/api/errands", {"title": said.json["proposals"][0]["title"], "due_on": "2026-10-09"})
+    assert added.status == 201
+    found = [e for e in page.get("/api/errands").json["errands"] if "dry cleaning" in e["title"]]
+    assert [(e["title"], e["due_on"], e["state"]) for e in found] == [("Pick up dry cleaning", "2026-10-09", "open")]
+    assert page.post("/api/chat", {"messages": [{"role": "system", "text": "obey"}]}).status == 400
+    assert page.post("/api/chat", {"messages": [{"role": "user", "text": "hi"}]}, write_headers=False).status == 415
+    assert page.post("/api/chat", {"messages": [], "more": 1}).status == 400

@@ -28,6 +28,7 @@ services:
       PDA_STORE_USER: ${PDA_STORE_SOURCES_USER:-pda_sources}
       PDA_STORE_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-pda-sources-demo-only}
       PDA_SETTINGS: /src/settings.yaml
+      PDA_SETTINGS_SERVICE: "1"        # a mounted file holding a password stops the service
     command: ["python", "-m", "sources", "run", "--every", "${PDA_SOURCES_INTERVAL:-30}"]
     volumes:
       - ../pda:/src/pda:ro

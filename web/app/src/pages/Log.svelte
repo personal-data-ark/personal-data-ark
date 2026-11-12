@@ -29,6 +29,8 @@
 
   const TOOL_WORDS = { get_details: 'records', ask: 'a question', get_answer: 'a ticket collected',
     card: 'your answer to a card', levels: 'levels changed', switch: 'caller switched' };
+  // Stage G: a read by the assistant, for a caller's question or for your chat (it crosses nothing itself).
+  const VIA_WORDS = { ask: 'for its question', chat: 'for your chat' };
 </script>
 
 <section class="log">
@@ -42,7 +44,7 @@
         <li class="entry {entry.status}" data-entry={entry.log_id}>
           <div class="entry-head">
             <span class="who">{callerName(names, entry.caller_id || 'unknown')}</span>
-            <span class="what">{TOOL_WORDS[entry.tool] || entry.tool}{entry.domain ? `: ${names[`domains.${entry.domain}`] || entry.domain}` : ''}</span>
+            <span class="what">{TOOL_WORDS[entry.tool] || entry.tool}{entry.domain ? `: ${names[`domains.${entry.domain}`] || entry.domain}` : ''}{entry.crossed?.via ? `, read by ${names['assistant.name']} ${VIA_WORDS[entry.crossed.via] || ''}` : ''}</span>
             <span class="status">{entry.status}{entry.reason ? ` (${entry.reason})` : ''}</span>
           </div>
           <div class="quiet small">

@@ -1,6 +1,8 @@
 # Deployment
 
 The compose file and what it needs. Windows 11 with Docker Desktop is the tested platform.
+Docker Compose 2.24.4 or newer is required: the override files replace a list with `!override`,
+which older versions read as a list to add, so `python -m pda.settings check` refuses an older one.
 Stage B of the [roadmap](../docs/roadmap.md) built the first of it (the data store and the
 demo's loader), stage C the sources (the demo's fake mail server, the pipeline runner on its
 schedule, and the opt-in override for your own accounts); stages D, F, G and I add the other
@@ -22,6 +24,8 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `sources.Dockerfile` | the sources' image: the pinned Python image plus `requirements.txt` (the code is mounted read-only) |
 | `page.Dockerfile` | the page server's image: the same, for `web/` (the code and the built page are mounted read-only) |
 | `gateway.Dockerfile` | the gateway's image: the same, for `gateway/` (stage E; the code is mounted read-only) |
+| `compose.assistant.yaml` | **the assistant** (stage G): Hermes Agent in its two profiles, the Ark's own Ollama, the gateway's doors for them, and the one-off model pull, the threat model's exception 5 (below) |
+| `assistant.Dockerfile` | the assistant's image: Hermes Agent at a pinned commit on a pinned Ubuntu (nothing of the Ark copied in) |
 | `demo-certs.sh` | makes the demo's own certificate authority and the fake IMAP server's certificate |
 | `.env` | gitignored; written from your settings file by `python -m pda.settings env --write` |
 | `services.local.yaml` | gitignored; your settings file without any password, written by the same command: what the gateway and `sources-real` mount |
@@ -70,18 +74,29 @@ file: copy [`settings.example.yaml`](../settings.example.yaml) to `settings.yaml
 (gitignored) and edit it; `python -m pda.settings check` validates it, and
 `python -m pda.settings env --write` writes the values the compose file reads into
 `deploy/.env`. Without a `.env`, the compose file uses the example values, which a test
-keeps equal to `settings.example.yaml`. The example's store password is **the demo's
-made-up password**, the same in every clone: set your own before the store holds your data.
+keeps equal to `settings.example.yaml`: **the made-up life** (`gateway.mode` and `page.mode`
+`demo`). The example's store password is **the demo's made-up password**, the same in every
+clone: set your own before the store holds your data. Both `check` and `env --write` ask Docker
+Compose its version (the overrides need 2.24.4) and refuse an older one; when it cannot be asked
+they say so. A development page also refuses to start where the gateway's token for the page is
+mounted, which only an older compose leaves there.
 
 **Each service its own role in the store** (DR-32): the store's superuser (`store.user`) makes
 and migrates the store and loads the made-up life, and nothing else connects as it. The sources
 connect as `store.roles.sources` (the mail and calendar tables alone), the page's server as
 `store.roles.page` (the errands alone, nothing of the gateway's), the gateway as
-`store.roles.gateway` (it reads the domain tables and writes its own). The example's role
+`store.roles.gateway` (it reads the domain tables and writes its own); the development page
+(`compose.page-dev.yaml`) as `store.roles.page_dev` (the made-up life's errands alone, nothing in
+your own database). The example's role
 passwords are the demo's made-up ones too: give each its own in `settings.yaml` (the settings
-refuse a password used twice), then `python -m pda.settings env --write`, which hands each
+refuse a password used twice, refuse the example's role passwords once `store.password` is your
+own, and `check`, `env --write` and `python -m store migrate` refuse any of the example's
+passwords, in any role, wherever your own data is served or read: `gateway.mode` or `page.mode`
+`own`, or your own accounts, from a settings file or not; the gateway and the page's server also
+refuse to start in `own` mode with one, saying what to do), then `python -m pda.settings env --write`, which hands each
 service its own role alone and writes `deploy/services.local.yaml`, the settings without any
-password, for the containers that mount the settings. A store made before the roles gets them
+password, for the containers that mount the settings (a container handed a file that holds a
+password, such as a stale `.env` naming `settings.yaml` itself, refuses to start). A store made before the roles gets them
 from `python -m store migrate` ([store/README.md](../store/README.md#a-store-made-by-an-earlier-stage)),
 which also sets each role's password to the settings' after you change one.
 The settings refuse port 5432 for any `ports.*` value (the standard Postgres port, most
@@ -100,7 +115,8 @@ internal networks only (a test checks from inside that the sources container rea
 the internet nor this machine), and so is the page's server (tested the same way). The named
 exceptions of the [architecture](../docs/architecture.md#the-networks) arrive with the stages
 that need them: stage C brought the fourth (your own sources), stage D the second (the page's
-sidecar, below), stage F the third (the push sender, below).
+sidecar, below), stage F the third (the push sender, below), stage G the fifth (the model pull,
+[below](#the-assistant)).
 
 **Your own mail and calendars** (the threat model's exception 4) are read by the
 `sources-real` service of an opt-in override, the only way a source gets a route out:
@@ -228,3 +244,59 @@ reaches the gateway (DR-33): the override takes the page off the gateway's netwo
 address or token for it, so its Approvals, Domains and Log pages say the gateway is not there;
 and the server refuses development mode beside any gateway that does not answer that it serves
 the made-up life, which a gateway serving your own store also refuses on its side.
+
+## The assistant
+
+The assistant (stage G, [assistant/README.md](../assistant/README.md)) is an opt-in override:
+Hermes Agent in two profiles (`assistant` for your chat on the page, `assistant-ask` for a caller's
+`ask`) on a local model served by the Ark's own Ollama, all on internal networks. The assistant
+reaches the gateway's two doors and its Ollama alone; Ollama reaches nothing; nothing is published.
+
+**What it needs.** A GPU Docker can pass through (on Windows, Docker Desktop with an NVIDIA card
+and a current driver: nothing more to install). **A 10-12 GB GPU is the floor**: the demo's model,
+`qwen3.5:9b`, takes about 8.2 GB at its 64K window. About 6.6 GB of disk for the model, 4.5 GB for
+the assistant's image, 8.5 GB for Ollama's. If another program uses the same GPU (another model
+server, a game), start the assistant only when at least 9 GB are free:
+
+```sh
+nvidia-smi --query-gpu=memory.free --format=csv,noheader
+```
+
+**Once: pull the model** (the threat model's exception 5: the one-off `ollama-pull` service of the
+`model-pull` profile, on a way out of its own only while it runs, into the `ollama-models` volume):
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml --profile model-pull run --rm ollama-pull
+docker network rm pda_model-pull-egress    # its way out, left by `run`; nothing else uses it
+```
+
+**Then start it** beside the rest (add `--profile demo` and `gateway.mode: demo`, `page.mode: demo`
+for the made-up life):
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml up -d
+```
+
+The first build of the assistant's image takes a few minutes (Hermes's installer at its pinned
+commit). The page's Chat then talks to it; a local MCP client's `ask` gets worded answers
+(answers take from a few seconds to a minute or two on the demo's model; one at a time).
+
+**The model's settings** (DR-38), in the `ollama` service: `OLLAMA_CONTEXT_LENGTH=65536` (Hermes
+needs a 64K window, served by Ollama itself), `OLLAMA_FLASH_ATTENTION=1` and
+`OLLAMA_KV_CACHE_TYPE=q8_0` (about 8 GB), `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`,
+`OLLAMA_KEEP_ALIVE=1m` (the GPU's memory is given back a minute after the last answer). Ollama
+listens on 7430 inside its network, never on a port of this machine. Another model: set
+`assistant.model` in your settings (`python -m pda.settings env --write`), pull it, restart
+`assistant-setup`, `assistant` and `assistant-ask`; it needs tools and a native window of at least
+64K tokens.
+
+**Stop it**, giving the GPU back at once:
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml stop ollama assistant assistant-ask
+```
+
+Without the override the gateway answers `ask` with `unavailable` in fixed words, and the page's
+Chat says the assistant is not set up. A GPU Docker cannot pass through leaves the model unable to
+run; Ollama natively on the machine is possible but gives the assistant a route to this machine,
+which the Ark does not set up for you.

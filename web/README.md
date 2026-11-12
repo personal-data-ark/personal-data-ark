@@ -1,10 +1,10 @@
 # The web page
 
 The user's own page, phone-friendly and installable to the home screen: Errands, the approval
-cards (with web push), the Domains page (what each caller may see) and the log; in later stages
-the chat with the assistant and the connector's switch. Served to the user's tailnet only, never
-to the internet. Built in stage D of the [roadmap](../docs/roadmap.md) (the shell, the server, the
-sign-in, Errands) and stage F (Approvals with web push, Domains, Log); stage G adds the Chat.
+cards (with web push), the Domains page (what each caller may see), the log and the chat with the
+assistant; in a later stage the connector's switch. Served to the user's tailnet only, never to the
+internet. Built in stage D of the [roadmap](../docs/roadmap.md) (the shell, the server, the
+sign-in, Errands), stage F (Approvals with web push, Domains, Log) and stage G (the Chat).
 
 | Folder or file | What it is |
 |---|---|
@@ -15,7 +15,7 @@ sign-in, Errands) and stage F (Approvals with web push, Domains, Log); stage G a
 | `__main__.py` | `python -m web serve` (the server) and `python -m web names` (the names the page is given) |
 | `app/` | the page itself: Svelte 5, built with Vite (`npm ci`, `npm run build` -> `app/dist/`, not in git) |
 | `app/src/lib/pages.js` | the navigation: each page's key and component (later stages plug theirs in here) |
-| `app/src/pages/` | Errands, Approvals (with `components/Card.svelte`), Domains, Log; `Later.svelte` for the Chat until stage G |
+| `app/src/pages/` | Errands, Approvals (with `components/Card.svelte`), Domains, Chat, Log; `Later.svelte` for a page a later stage brings |
 | `app/src/lib/cards.js`, `push.js` | the cards' fixed words; this device's notifications (subscribe, unsubscribe) |
 | `app/public/` | the service worker (`sw.js`) and the icons (drawn by `tools/make_icons.py`) |
 | `tests/` | the server's tests (Python); `app/tests/` holds the page's own (Node, jsdom) |
@@ -59,6 +59,7 @@ the method, the path and the refusal's kind, never a login, a header or a body.
 | `GET /api/domains` | each caller: kind, on or off, the contract in force, and per domain its level and what happens beyond it; the connector's switch (`set_up: false` until stage H) |
 | `PATCH /api/callers/<id>` | `{levels?: {domain: {level?, beyond?}}, on?}`: a level change (a new contract version, in force from the caller's next call) or a switch; logged |
 | `GET /api/log[?before=N]` | the log, newest first, 50 at a time: who, contract, tool, domain, purpose, status, the rule and the level given, the ticket, what crossed |
+| `POST /api/chat` | `{messages: [{role: user \| assistant, text}]}` (20 at most, 2,000 characters each, the last the user's): one turn of the chat, through the gateway, which holds the assistant (stage G): `{text, proposals: [{title, due}], reads}`; 503 `no-assistant` or `assistant-unavailable`, 409 `busy` |
 | `GET /api/push` | whether notifications are set up here, and the push key (VAPID public key) to subscribe with |
 | `POST /api/push/subscribe`, `/api/push/unsubscribe` | `{endpoint, keys: {p256dh, auth}}` or `{endpoint}`: this device's subscription, kept only when the endpoint is on a push service over HTTPS |
 | `GET /manifest.webmanifest` | the installable page's manifest, named from the names file |
@@ -76,7 +77,10 @@ write's own header and the request's shape, then passes it to the gateway's page
 (`gateway_client.py`, on the `gateway-page` network the two share alone, with the token the gateway
 writes at each start to a volume the two alone mount). No caller can reach that listener, so no
 caller can answer a card, change a level or read the log (PDA-9, PDA-38, PDA-43). Without the
-gateway these routes answer 503 `no-gateway`.
+gateway these routes answer 503 `no-gateway`. The chat goes the same way: the page never reaches
+the assistant itself (the assistant is on no network of the page's). Its connection's deadline
+(60 seconds) is extended to five and a half minutes once a chat's request has been read whole, for
+the local model's answer alone.
 
 ## The errands data layer, and who may write errands
 
@@ -86,9 +90,10 @@ made-up life's loader aside, which writes the demo database alone; a test lists 
 names the table). The assistant and outside callers never get this route: stage E's gateway reads
 errands through its own records tool, under the levels, and anything that later adds errands for
 the assistant goes through the gateway too. The server writes one database: your own
-(`page.mode: own`, the default; only a database carrying the user's store mark) or the made-up
-life's (`page.mode: demo`; only the database carrying the demo's mark, never yours), and it
-refuses to start otherwise.
+(`page.mode: own`; only a database carrying the user's store mark, and never with one of the
+example's passwords) or the made-up life's (`page.mode: demo`, the example's and so a fresh
+clone's; only the database carrying the demo's mark, never yours), and it refuses to start
+otherwise.
 
 ## Display names
 
@@ -102,11 +107,11 @@ runs `npm test` once per theme: the P9 hook).
 ## The page's pages, and how later stages plug in
 
 `app/src/lib/pages.js` lists the pages in the navigation's order: Approvals, Errands, Domains,
-Chat, Log. Each has a `key` (its label is `names["pages.<key>"]`) and a `component`; the Chat,
-not built yet, uses `Later.svelte`, which says what the page will be and which stage brings it.
-Stage G writes its own component under `app/src/pages/`, puts it in place of `Later` in
-`pages.js`, and adds its routes to `server.py` (behind the same gate) with its tests. The route is
-the address's hash (`#/errands`); `#/approvals/<card>` opens Approvals at one card, marked.
+Chat, Log. Each has a `key` (its label is `names["pages.<key>"]`) and a `component`; a page a later
+stage brings would use `Later.svelte` (what it will be, and which stage brings it) until that stage
+writes its own component, puts it in `pages.js` and adds its routes to `server.py` (behind the same
+gate) with its tests. The route is the address's hash (`#/errands`); `#/approvals/<card>` opens
+Approvals at one card, marked.
 
 - **Approvals**: the waiting cards, then the ones answered lately. A card shows what would leave
   (the value, read from the same stored detail the release reads), to whom (the caller and its
@@ -117,9 +122,17 @@ the address's hash (`#/errands`); `#/approvals/<card>` opens Approvals at one ca
   what it may see (summary, basics, full) and what happens beyond (ask: a card for you; never).
   A change is saved at once and in force from the caller's next call. The connector's switch is
   shown as it stands (not set up until stage H, which brings its control).
+- **Chat** (stage G): you talk with the assistant (its name and greeting from the names file); each
+  turn is answered whole (a local model can take a minute), shown as text, never markup. The
+  conversation lives in the page alone (the last 20 turns are sent with each one) and is gone when
+  you leave the page. When you ask it to add an errand ("pick up dry cleaning, Friday"), it
+  proposes one: the page shows its title and day with **Add to Errands** and **Not now**, and only
+  your Add posts it to `/api/errands`, through the errands' own rules (DR-37). It cannot add,
+  change or send anything itself.
 - **Log**: every crossing, newest first: who, under which contract, the tool and domain, the
   purpose (quoted), the status, the rule and the level it was given by, any ticket, and what
-  crossed (as text); card answers, level changes and switches too. It is read here alone.
+  crossed (as text); card answers, level changes and switches too; a read the assistant made for
+  a caller's question or for your chat says so. It is read here alone.
 
 Every sentence on a card is a fixed template (`lib/cards.js`); caller text and values are shown
 as text, never markup. The service worker (`app/public/sw.js`) keeps a copy of the page's own
@@ -208,5 +221,9 @@ subscription kept on the push services alone; a new card reaching a fake push se
 words and its id (VAPID signature and encryption checked). The page's own
 `app/tests/approvals.test.js`: the cards, Send once and Not this time, a notification's address
 opening the page at its card, the Domains page's change, the connector's switch shown read-only,
-the log, and the service worker's push and tap. Each test using the `page` or `theme` fixture runs
+the log, and the service worker's push and tap. `app/tests/chat.test.js`: a chat turn sent with the
+page's header, the assistant's words and a proposal's title as text, S3 by chat (the proposal
+added only by the user's Add, or not), the assistant missing. `test_approvals_api.py` also runs
+S3's chat path through the server and an in-process gateway with a scripted chat profile. Each
+test using the `page` or `theme` fixture runs
 under both themes (P9).

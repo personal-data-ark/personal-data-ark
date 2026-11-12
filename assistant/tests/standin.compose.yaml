@@ -1,0 +1,14 @@
+# The assistant's chain in the tests' project (assistant/tests/test_compose_assistant.py), never in
+# `pda`, added after deploy/compose.yaml and deploy/compose.assistant.yaml (paths relative to deploy/).
+# The model server is the stand-in (assistant/tests/standin.py) in Ollama's place: the same name and
+# port on the internal `model` network, no GPU, scripted tool calls and answers, every request kept
+# in /tmp/requests.jsonl for the test to read. Everything else is the real thing: Hermes Agent in
+# its two profiles, the gateway's doors, the page.
+services:
+  ollama:
+    image: python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    command: ["python", "/standin/standin.py", "7430", "/tmp/requests.jsonl"]
+    environment: !reset {}
+    volumes: !override
+      - ../assistant/tests/standin.py:/standin/standin.py:ro
+    deploy: !reset {}

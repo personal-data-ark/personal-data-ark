@@ -50,7 +50,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from gateway import DOMAINS, LEVELS, cards, rank, records, rules, words
+from gateway import DOMAINS, LEVELS, ask, cards, rank, records, rules, words
 from gateway.layouts import beyond as held_beyond, lay, release
 from gateway.periods import BadPeriod, parse as parse_period
 from gateway.placeholders import Session, Sessions
@@ -116,6 +116,9 @@ class Config:
     log: Callable = write_log                 # tests replace it with one that fails (P8)
     named_organisations: dict = field(default_factory=dict)  # domain -> the label the user gave it
     lapse: dt.timedelta = LAPSE               # a card unanswered this long lapses (short in conformance mode)
+    assistant: object | None = None           # the assistant's ask profile (assistant/client.py); None: ask unavailable
+    chat: object | None = None                # its chat profile, for the user's page; None: no chat
+    ask_wait: float = ask.ASK_WAIT            # seconds a question waits for the assistant to be free
 
 
 def _short(value, most: int = 200):
@@ -129,6 +132,10 @@ class Gateway:
     def __init__(self, config: Config, sessions: Sessions | None = None):
         self.config = config
         self.sessions = sessions or Sessions()
+        # What the assistant may read while a question or a chat is open, and its profile closed
+        # until Hermes says the run is over (ask.Leases): Hermes is asked through the profile's client.
+        self.leases = ask.Leases(probes={"ask": lambda: ask.idle_of(self.config.assistant),
+                                         "chat": lambda: ask.idle_of(self.config.chat)})
 
     # --- the one entry ---------------------------------------------------------------------------
 
@@ -138,8 +145,10 @@ class Gateway:
             sweep(conn, self.config.clock(), self.config.lapse)
             conn.commit()
 
-    def call(self, caller: str, session_id: str, tool: str, arguments: dict | None) -> Result:
-        """Answer one tool call of `caller` in its session. Never raises: a failure is `unavailable`."""
+    def call(self, caller: str, session_id: str, tool: str, arguments: dict | None, *, via: str | None = None) -> Result:
+        """Answer one tool call of `caller` in its session. Never raises: a failure is `unavailable`.
+        `via` marks the assistant's own reads while it answers this caller's question (`ask`) or
+        the user's chat (`chat`): get_details alone, at the level allowed (assistant_api.py)."""
         now = self.config.clock()
         arguments = arguments if isinstance(arguments, dict) else {}
         contract = None
@@ -150,25 +159,39 @@ class Gateway:
                 session = (self.sessions.get(caller, session_id) if contract is not None and contract.is_on
                            else Session())
                 with session.guard:
-                    return self._answer(conn, contract, session, caller, session_id, tool, arguments, now)
+                    result = self._answer(conn, contract, session, caller, session_id, tool, arguments, now, via)
+            if isinstance(result, ask.Pending):   # the model works with no lock and no connection held
+                return ask.complete(self, result, caller, session_id, session, contract)
+            return result
         except Exception:  # noqa: BLE001 - the store or the log failed: nothing goes out (PDA-40)
             return Result(words.UNAVAILABLE + "\n" + words.footer(
                 status="unavailable", now=now, contract=contract.name if contract else None),
                 {"status": "unavailable", **({"contract": contract.name} if contract else {}),
                  "given_at": words.given_at(now)})
 
-    def _answer(self, conn, contract, session: Session, caller, session_id, tool, arguments, now) -> Result:
+    def _answer(self, conn, contract, session: Session, caller, session_id, tool, arguments, now, via=None):
         entry = {"at": now, "caller_id": caller, "contract": contract.name if contract else None,
                  "session_id": session_id, "tool": tool if tool in ARGUMENTS else "unknown",
                  "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
                  "level": None, "ticket_id": None,
-                 "crossed": {"arguments": {k: _short(v) for k, v in list(arguments.items())[:10]}}}
+                 "crossed": {"arguments": {k: _short(v) for k, v in list(arguments.items())[:10]},
+                             **({"via": via} if via else {})}}
         try:
             sweep(conn, now, self.config.lapse)
             if contract is None or not contract.is_on:
                 raise Refusal("caller-off")
-            if tool not in ARGUMENTS:
+            # The assistant's own caller (DR-35) is read as by the chat alone, never at a door; a
+            # door caller is never read as by the chat (an `assistant` from before the assistant).
+            if via == "chat":
+                admitted = caller == rules.ASSISTANT and contract.kind == "assistant"
+            else:
+                admitted = caller != rules.ASSISTANT and contract.kind != "assistant"
+            if not admitted:
+                raise Refusal("caller-off")
+            if tool not in ARGUMENTS or (via and tool != "get_details"):
                 raise Refusal("bad-request")
+            if via:   # the assistant reads at the level allowed: never more, never a level of its asking
+                arguments = {k: v for k, v in arguments.items() if k != "level"}
             purpose = arguments.get("purpose")
             entry["purpose"] = _short(purpose, PURPOSE_MAX) if isinstance(purpose, str) else None
             if tool in BUDGET_TOOLS and self._over_budget(conn, contract, now):
@@ -184,7 +207,10 @@ class Gateway:
                 if not isinstance(question, str) or not question.strip() or len(question) > QUESTION_MAX:
                     raise Refusal("bad-request")
                 entry["question"] = question
-                return self._finish(conn, entry, session, None, words.ASK_UNAVAILABLE, "unavailable", contract, now)
+                if self.config.assistant is None:
+                    return self._finish(conn, entry, session, None, words.ASK_UNAVAILABLE, "unavailable", contract,
+                                        now)
+                return ask.Pending(entry, question, purpose, now)
             return self._details(conn, contract, session, arguments, entry, now)
         except Refusal as refusal:
             entry.update(status="refused", reason=refusal.reason)
@@ -334,7 +360,8 @@ class Gateway:
         start = EPOCH + ((now - EPOCH) // period) * period
         used = conn.execute(
             "select count(*) from gateway.log where caller_id = %s and at >= %s and tool = any(%s) "
-            "and coalesce(reason, '') <> 'over-budget'", (contract.caller, start, list(BUDGET_TOOLS))).fetchone()[0]
+            "and coalesce(reason, '') <> 'over-budget' and coalesce(crossed->>'via', '') <> 'ask'",
+            (contract.caller, start, list(BUDGET_TOOLS))).fetchone()[0]
         return used >= contract.budget_requests
 
     def _finish(self, conn, entry, session: Session, fork: Session | None, text: str, status: str, contract, now,

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -24,7 +25,7 @@ PAGE_PROBE = Path(__file__).resolve().parents[2] / "web" / "tests" / "probe.comp
 PUSH_FILE = Path(__file__).resolve().parents[2] / "deploy" / "compose.push.yaml"
 OWNER = "owner@example.org"
 ENV = {"PDA_PAGE_OWNER": OWNER, "PDA_PAGE_TODAY": "2026-10-05", "PDA_PUSH_CONTACT": CONTACT,
-       "PDA_GATEWAY_TODAY": "2026-10-05"}
+       "PDA_GATEWAY_TODAY": "2026-10-05", "PDA_PAGE_MODE": "own", "PDA_GATEWAY_MODE": "own"}
 FILES = ["-f", str(PUSH_FILE), "-f", str(PROBE), "-f", str(PAGE_PROBE), "--profile", "push-probe",
          "--profile", "probe"]
 SERVICES = ["push-keys", "fake-push", "push", "page", "page-sidecar", "gateway"]
@@ -146,18 +147,25 @@ def test_only_the_page_reaches_the_gateways_page_listener(chain):
              "    print('unreachable')\n")
     assert run_in(chain, "page-sidecar", probe).strip() == "unreachable", "the sidecar is not on that network"
     assert run_in(chain, "page", probe).strip() == "401", "the page's network, but no token: refused"
-    # From the store's network, where the gateway has an address too: its page listener is on its
-    # address on `gateway-page` alone, so neither the page's name nor the gateway's own is answered.
-    store_side = ("import http.client\n"
-                  "for host in ('gateway-for-page', 'gateway'):\n"
+    # From the store's network, where the gateway has an address too: its page listener is bound
+    # to its address on `gateway-page` alone. The probe tries the gateway's store-side name and that
+    # very address (read from Docker: its alias resolves on `gateway-page` alone): neither answers.
+    gateway_id = chain.compose(*FILES, "ps", "-q", "gateway", env=ENV).stdout.strip()
+    networks = json.loads(subprocess.run(["docker", "inspect", "-f", "{{json .NetworkSettings.Networks}}", gateway_id],
+                                         capture_output=True, text=True, timeout=60, check=True).stdout)
+    page_side = [n["IPAddress"] for name, n in networks.items() if name.endswith("_gateway-page")]
+    assert len(page_side) == 1 and page_side[0], networks
+    store_side = ("import http.client, sys\n"
+                  "for host in sys.argv[1:]:\n"
                   "    c = http.client.HTTPConnection(host, 7411, timeout=5)\n"
                   "    try:\n"
                   "        c.request('GET', '/v1/health'); print('answered', host, c.getresponse().status)\n"
                   "    except OSError:\n"
                   "        print('unreachable', host)\n")
     out = chain.compose(*FILES, "run", "--rm", "--no-deps", "--entrypoint", "python", "probe-store-side", "-c",
-                        store_side, env=ENV, timeout=120).stdout
+                        store_side, "gateway", page_side[0], env=ENV, timeout=120).stdout
     assert "answered" not in out and out.count("unreachable") == 2, out
+    assert f"unreachable {page_side[0]}" in out, "the listener's own address, tried from the store's side"
 
 
 EGRESS_PROBE = """
@@ -183,6 +191,11 @@ made = sender.Sender("/keys/vapid_private.pem", "mailto:push-tests@example.org",
                      names.load("/src/names.example.yaml"), allow_reserved_for_tests=True)
 print("RESOLVED", json.dumps(sorted({i[4][0] for i in socket.getaddrinfo("fcm.googleapis.com", 443)})))
 print("SEND", json.dumps(made.send("c-" + "p" * 22)))
+try:   # the Sender's own session, as send() uses it: refused by the vetting before any byte is sent
+    made.session.post("https://fcm.googleapis.com/fcm/send/probe", data=b"x", timeout=5)
+    print("OWN-SESSION reached")
+except requests.ConnectionError as exc:
+    print("OWN-SESSION", "refused" if "push: refused" in str(exc) else "failed")
 session = requests.Session()
 session.trust_env = False
 session.mount("https://", sender.vetted_adapter())
@@ -208,10 +221,11 @@ def test_the_push_senders_own_code_refuses_the_host_and_the_store_from_its_way_o
         chain.compose(*FILES, "--profile", "push-egress-probe", "rm", "-s", "-f", "push-egress-probe", env=ENV,
                       timeout=60, check=False)
     lines = dict(line.split(" ", 1) for line in out.splitlines()
-                 if line.split(" ", 1)[0] in ("RESOLVED", "SEND", "STORE-ROUTE"))
+                 if line.split(" ", 1)[0] in ("RESOLVED", "SEND", "STORE-ROUTE", "OWN-SESSION"))
     resolved = json.loads(lines["RESOLVED"])
     assert resolved and all(not ipaddress.ip_address(a).is_global for a in resolved), "pointed at the host's gateway"
     assert json.loads(lines["SEND"]) == {"sent": 0, "gone": [], "failed": 1}
+    assert lines["OWN-SESSION"] == "refused", "the failure is the vetting's refusal, not any failure"
     assert "REACHED" not in out and "FAILED" not in out, out
     assert out.count("REFUSED") == 2, out
     assert lines["STORE-ROUTE"] == "open", "the network would carry it: the refusal is the code's"

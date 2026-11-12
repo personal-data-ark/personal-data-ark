@@ -122,6 +122,15 @@ mail, calendar and errands): you ask Claude a question, an approval card arrives
 on your phone, you approve it, and Claude finishes the answer. It is described in
 [demo/README.md](demo/README.md) and arrives with the later stages of v0.1.
 
+**A fresh clone serves the made-up life.** The example settings (`settings.example.yaml`, and the
+compose file's defaults, which equal them) set `gateway.mode` and `page.mode` to `demo`: with no
+settings file of your own, the gateway and the page serve the made-up life's database. Their
+passwords are the example's, the same in every clone, so they are for the made-up life alone. To
+serve your own data, set both modes to `own` **and** give the store and every role a password of
+your own in `settings.yaml` ([deploy/README.md, Settings](deploy/README.md#settings)): with any of
+the example's passwords left (in any role), `python -m pda.settings check`, `env --write` and
+`python -m store migrate` refuse, and so do the gateway and the page themselves.
+
 ## Documents
 
 - [Architecture](docs/architecture.md): the components, the networks, the paths

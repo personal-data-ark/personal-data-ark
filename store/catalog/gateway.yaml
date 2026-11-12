@@ -133,7 +133,10 @@ datasets:
           (below full, with placeholders as the caller saw them), the records given and in the
           period, the page, the credentials removed, and each placeholder the result used with the
           address or place it stands for (the map stays inside, PDA-28; the user's log page shows
-          it). Never a released detail's value.
+          it). Never a released detail's value. A read the assistant made while answering a
+          caller's question or the user's chat carries `via` (ask or chat); an `ask` carries the
+          reads it was answered from, the assistant's time (and its failure, if any), and the
+          answer as sent (stage G).
         personal: true
 
   - id: gateway.tickets

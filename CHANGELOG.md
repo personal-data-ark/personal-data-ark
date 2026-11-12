@@ -151,6 +151,50 @@ here names the contract version a code release implements.
   public at connect time; a card's answer takes the ticket's lock and then the card's and changes
   waiting rows alone; a contact ticket collected in another session is labelled in that
   session; the scenarios S1 to S6 are defined (`docs/scenarios.md`).
+- Before stage G (stage F's second review): a `store.password` of your own refuses the
+  example's role passwords, and `python -m pda.settings check`, `env --write` and
+  `python -m store migrate` refuse every example password in a settings file that serves your
+  own data; a service refuses a mounted settings file that holds a password
+  (`PDA_SETTINGS_SERVICE`); the development page connects as its own role
+  (`store.roles.page_dev`: the made-up life's errands alone); the roles' grants run as one
+  transaction per database; `check` refuses a Docker Compose older than 2.24.4 (`!override`);
+  the gateway's page listener reports the mode read from the served database's own mark; the
+  tests name no registrable domain, probe the page listener's own address from the store's
+  side and the push sender's own session from its way out.
+- The assistant (stage G): Hermes Agent pinned at commit `952c941` (Hermes 0.21.5) in an image of
+  the Ark's own, in two profiles (`assistant` for the user's chat, `assistant-ask` for a caller's
+  `ask`), on the Ark's own Ollama (0.40.16, pinned) serving `qwen3.5:9b` with a 64K window
+  (settings `assistant.model`), in the opt-in override `deploy/compose.assistant.yaml`, every
+  container internal; the one-off model pull (`--profile model-pull`, exception 5). The profiles
+  have the gateway's tools alone (every built-in toolset off, checked at use; tool search, memory
+  off; approvals manual), written by `python -m assistant profile` from the names file. The
+  gateway's two MCP doors (`gateway/assistant_api.py`: 7412 chat, 7413 ask; each its container's
+  address and token). The caller `assistant` (full everywhere, beyond never, DR-35). `ask`
+  answered in words (`gateway/ask.py`, DR-36): the model reads as the caller who asked, at its
+  levels and purpose, then the gateway places placeholders on the answer with the same scrubber,
+  names no one where nothing past summary was read, logs and sends it. The page's Chat (answers
+  whole, as text) through the gateway's page listener (`/api/chat`, `/v1/page/chat`), and "add an
+  errand" by chat as a proposal the user adds (DR-37). A stand-in model server for the tests
+  (`assistant/tests/standin.py`) and the chain's tests with real Hermes, the stand-in or, under
+  `-m model`, the real model. Decisions DR-34 to DR-38.
+- Stage G's review: a Hermes run the gateway stopped waiting for can no longer read as the next
+  caller: a profile stays closed (its reads given fixed words) until Hermes's API server says the
+  run is over, at start too, and each profile bounds a run by its own limits (one attempt per model
+  call, timeouts, no automatic recovery; DR-36 amended). Every wait on the assistant's path in one
+  place (`pda/deadlines.py`), each outer one longer than the work inside it; chats have slots of
+  their own on the page listener. Every kind of line break is one before markers are looked for
+  (the answer, the chat, the question and purpose, whose marker-like lines are indented); at
+  summary a placeholder however written and a name the question held are taken out, and a bracket
+  a phone number closes stays. A fresh clone serves the made-up life (`gateway.mode`, `page.mode`
+  `demo` in the example); none of the example's passwords, in any role, serves your own data,
+  with a settings file or without, and the gateway and the page refuse to start so. CONNECT on
+  both databases is the working roles' alone (the development page cannot connect to your own).
+  The caller `assistant` is admitted at no door, and one from before stage G is made the
+  assistant's own. The assistant's containers and setup run without capabilities and with
+  `no-new-privileges` (the setup read-only); the lock-down check runs at each use; the network
+  test probes from both profiles' containers. `env --write` and `check` say when Docker Compose
+  cannot be asked its version, and a development page refuses to start beside the gateway's
+  token.
 
-Implements contract: v0.1 (`get_details`, tickets, cards, `get_answer` and the log; `ask` and
-the connector are later stages).
+Implements contract: v0.1 (`ask`, `get_details`, tickets, cards, `get_answer` and the log; the
+connector is a later stage).

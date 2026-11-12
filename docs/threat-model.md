@@ -54,7 +54,9 @@ after the connector is built), and this document will change with it.
 - **The gateway to the data store**: code only. No model and no caller reaches the
   data store.
 - **The assistant**: inside, but it reads outside-written content (mail), so its
-  words are checked by code before they cross.
+  words are checked by code before they cross. It reaches the gateway's two doors (one per
+  profile, each answering its own container with its own token) and its own Ollama, nothing
+  else: not the data store, the page, the page listener or the internet (stage G, DR-34).
 - **The action agent**: treated as hostile. It lives in its own VM and reads the
   web all day. The route runs one way: the gateway's side drives a host-side door
   into the VM; the action agent opens no route to the gateway or the data store.
@@ -101,7 +103,26 @@ model might follow, to make it leak data, raise a level or act.
   gateway's tools, which apply the caller's level, and its answer passes the
   gateway's placeholder and level checks by code before it is logged and sent
   (PDA-23, PDA-24, PDA-58). A model can be talked into saying something; it cannot
-  be talked into being given more.
+  be talked into being given more. As built (stage G, DR-36): while a caller's question
+  is open, the assistant's ask profile reads **as that caller**, at its levels and with its
+  purpose (the model sets neither); its answer is then run through the same scrubber as the
+  records (names, personal places and contact details as the session's placeholders,
+  credentials out), and where nothing past summary was read no person is named at all, not by a
+  placeholder however written nor by a name the question held. A profile gets no second question
+  while a run of the first may still read: a run the gateway stopped waiting for reads fixed words
+  until the assistant's own API server says it is over (Hermes sends nothing per request that
+  would bind a read to its question). The
+  question and purpose reach the model between quoted markers, the records inside the
+  gateway's quoted-data markers (and Hermes's own untrusted-data wrapper). The tests plant a
+  stranger's instruction in a mail's subject and run a test model that obeys it and repeats
+  every made-up person's details: none crosses at summary or basics.
+- **The assistant has nothing to act with**: no tool that writes the store, answers a card,
+  changes a level or reads the log; no shell, files, web, memory or skills (every built-in
+  toolset of its agent off, checked at each use). Its two containers and its setup run with no
+  capabilities and `no-new-privileges`; the profiles' roots are not read-only, since Hermes
+  writes through its own home and install (DR-34). An errand it is asked to add is a proposal the
+  user adds on the page, or not (DR-37). Its chat reads as a caller of its own, which the user
+  sets like any other (DR-35).
 - **Nothing a model says can raise a level, answer a card or skip the log**
   (PDA-52). Levels change only in the user's own interface (PDA-9); cards are
   answered only on the user's page (PDA-38).
@@ -263,7 +284,16 @@ which a test keeps to that one service with no published port (the demo's source
 are files and a fake mail server on internal networks, and a test checks from inside
 the demo's sources container that neither the internet nor the machine is reachable);
 (5) the one-off model pull at setup, after which Ollama runs internal
-alone. Running Ollama natively instead (for a GPU Docker cannot pass through)
+alone: the `ollama-pull` service of `deploy/compose.assistant.yaml` (stage G), in the
+`model-pull` profile, on an ordinary network of its own (`model-pull-egress`) only while it runs,
+into the model's volume; the running `ollama` is on the internal `model` network alone, with the
+assistant's two containers, which are also on the internal `assistant` network with the gateway
+and nothing else (a test probes each of the two from inside: it reaches its own gateway door and
+the model alone, not this machine nor the internet, the other profile's door refuses it and the
+other profile's API server wants that profile's key; the model reaches nothing). The assistant's
+image is built from Hermes's own installer at a pinned commit, which fetches Hermes's dependencies
+at build time unpinned beyond that commit (it has no lock to pin them by): a build is a moment of
+trust in what it fetches, and the built image is kept. Running Ollama natively instead (for a GPU Docker cannot pass through)
 reopens a route from the assistant to the machine; that option is documented as
 such. For development and tests only, an opt-in override (`deploy/compose.dev.yaml`)
 publishes the data store on `127.0.0.1` and, to do so, puts it on a second, ordinary
@@ -315,8 +345,13 @@ sources write the mail and calendar tables alone; the page's server writes the e
 and reads nothing of the gateway's; the gateway reads the domain tables and writes its own, its
 log by insert alone. None is a superuser or may make a table, a schema or a role. The superuser
 makes and migrates the store and loads the made-up life; no long-running service is handed its
-password, and the containers that mount the settings get them without any password. Tests
-connect as each role and check each refusal.
+password, and the containers that mount the settings get them without any password, and refuse
+a mounted file that holds one. The example's passwords are the demo's, known to every clone: a
+`store.password` of the user's own refuses the example's role passwords, and a settings file
+serving the user's own data (an `own` mode, or the user's accounts) refuses every example
+password at `check`, `env --write` and `migrate`. The development page has a role of its own,
+granted the made-up life's errands alone and nothing in the user's database. Tests connect as
+each role and check each refusal.
 
 **Left over:** a role still does all of its own work: a flaw in the sources can rewrite the
 mail tables, one in the page's server the errands, one in the gateway its own tables and every

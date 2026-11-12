@@ -82,7 +82,7 @@ flowchart TB
 | **Gateway** | callers, contracts, levels, placeholders (per session), tickets, approval cards, the log | the data store (by code), the assistant; the action agent's VM through the host-side door | E, F, G |
 | **Connector** | registered clients and hashed tokens, on its own volume; no personal data at rest and no database credential; the shared secret; callers' live tokens and every answer in transit | the gateway's internal port alone | H, I |
 | **Funnel sidecar** | its Tailscale node key | the internet (Tailscale), the connector | I |
-| **Assistant** (Hermes Agent) | its profile; no memory of outside callers' questions | the gateway's read tools, Ollama | G |
+| **Assistant** (Hermes Agent, two profiles: the user's chat and a caller's `ask`) | its profiles; no memory, no tool of its own; the chat reads as the caller `assistant`, `ask` as the caller who asked | the gateway's two doors (its read tool; the chat's errand proposal), Ollama | G |
 | **Ollama** | the local model | nothing after the one-off model pull at setup | G |
 | **Web page** and its server | nothing of its own; the user's view of the gateway, and the one writer of errands | the data store's errands table, directly (its narrow data layer, DR-21); the gateway's internal API and the push sender (stage F) | D, F |
 | **Page sidecar** | its Tailscale node key | your tailnet, the page server | D |
@@ -102,7 +102,9 @@ model is on the path.
   gateway's read tools, which apply the caller's levels. Then the gateway runs its
   placeholder and level checks over the answer, by code, before it is logged and
   sent. The model can word an answer; it cannot widen what the tools gave it, and
-  its words pass the same checks. It takes tens of seconds.
+  its words pass the same checks. It takes tens of seconds. While a question is open the
+  gateway answers the assistant's reads **as the caller who asked**, at its levels and with
+  its purpose, one question at a time (stage G, DR-36).
 
 ## One question, end to end
 
@@ -163,7 +165,10 @@ and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.m
    `sources-egress`. The demo's mailbox and calendar are files and a fake IMAP
    server on the internal network, so the demo's sources stay internal.
 5. **The model pull**: a one-off `ollama pull` at setup, through a setup profile
-   with a way out; after it, Ollama runs on the internal network alone.
+   with a way out; after it, Ollama runs on the internal network alone. It is the
+   `ollama-pull` service of the opt-in override `deploy/compose.assistant.yaml` (built in
+   stage G), in the `model-pull` profile, on a second network, `model-pull-egress`, only
+   while it runs.
 
 For development and tests only, an opt-in override (`deploy/compose.dev.yaml`)
 publishes the data store on `127.0.0.1`; since Docker does not forward a port into an
@@ -195,9 +200,13 @@ the connector's on their shared network with the shared secret (stage H); the pa
 for cards, levels and the log (stage F), bound to the gateway's address on
 `gateway-page`, an internal network it shares with the page's server alone, admitting
 that server's address alone and a token made at each start on a volume the two alone
-mount. The gateway holds the sessions' placeholders in its memory and reads the
-contract in force at every call; see [gateway/README.md](../gateway/README.md) and
-DR-25 to DR-33 in the [decision record](decisions.md).
+mount. The page's chat with the assistant goes the same way (the page never reaches the
+assistant). The assistant (stage G) reaches the gateway through two MCP doors on the internal
+`assistant` network, one per profile, each admitting its own profile's container and token;
+the assistant and Ollama share the internal `model` network, and the assistant is on no other
+(not the store's, the page's or `gateway-page`). The gateway holds the sessions' placeholders
+in its memory and reads the contract in force at every call; see
+[gateway/README.md](../gateway/README.md) and DR-25 to DR-38 in the [decision record](decisions.md).
 
 ## What code holds, what the model does
 

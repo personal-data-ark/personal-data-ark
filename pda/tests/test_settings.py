@@ -31,8 +31,17 @@ def test_the_example_values_load():
     assert s.path("demo_life") == REPO / "demo" / "life"
 
 
+OWN_ROLES = ("  roles:\n    sources: {user: pda_sources, password: my-own-sources-1}\n"
+             "    page: {user: pda_page, password: my-own-page-1}\n"
+             "    gateway: {user: pda_gateway, password: my-own-gateway-1}\n"
+             "    page_dev: {user: pda_page_dev, password: my-own-page-dev-1}\n")
+DEMO_MODES = "gateway:\n  mode: demo\npage:\n  mode: demo\n"
+OWN_MODES = "gateway:\n  mode: own\npage:\n  mode: own\n"
+
+
 def test_a_users_file_overrides_key_by_key(tmp_path):
-    s = settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\nports:\n  store_dev: 7450\n"))
+    s = settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + OWN_ROLES
+                                + "ports:\n  store_dev: 7450\n"))
     assert s.get("store.password") == "my-own-password-1"
     assert s.get("store.user") == "pda"                      # left out: the example's
     assert s.get("ports.store_dev") == 7450 and s.get("ports.store_test") == 7402
@@ -124,10 +133,15 @@ def test_env_text_is_what_compose_reads():
 
 
 def test_the_command_line_checks(tmp_path):
-    env = {**os.environ, "PDA_SETTINGS": str(user_file(tmp_path, "demo:\n  seed: 3\n"))}
+    env = {**os.environ, "PDA_SETTINGS": str(user_file(tmp_path, "demo:\n  seed: 3\n" + DEMO_MODES))}
     result = subprocess.run([sys.executable, "-m", "pda.settings", "check"], cwd=REPO, env=env,
                             capture_output=True, text=True)
     assert result.returncode == 0 and "read settings.yaml; valid" in result.stdout
+    user_file(tmp_path, "demo:\n  seed: 3\n" + OWN_MODES)   # your own store, the example's passwords
+    for command in ("check", "env --write"):
+        result = subprocess.run([sys.executable, "-m", "pda.settings", *command.split()], cwd=REPO, env=env,
+                                capture_output=True, text=True)
+        assert result.returncode == 2 and "store.roles.gateway.password" in result.stderr, command
     user_file(tmp_path, "demo:\n  seed: x\n")
     result = subprocess.run([sys.executable, "-m", "pda.settings", "env"], cwd=REPO, env=env,
                             capture_output=True, text=True)
@@ -186,7 +200,7 @@ def test_bad_sources_are_refused_naming_the_key(tmp_path, text, key):
 
 def test_the_page_settings_and_what_compose_reads_of_them(tmp_path):
     s = settings.load(settings.EXAMPLE_FILE)
-    assert (s.get("page.owner_login"), s.get("page.mode"), s.get("page.today")) == (None, "own", None)
+    assert (s.get("page.owner_login"), s.get("page.mode"), s.get("page.today")) == (None, "demo", None)
     assert s.compose_env()["PDA_PAGE_OWNER"] == "" and s.compose_env()["PDA_PAGE_TODAY"] == ""
     s = settings.load(user_file(tmp_path, "page:\n  owner_login: Me@Example.org\n  mode: demo\n  today: 2026-10-05\n"
                                           "paths:\n  names: themes/mine.yaml\n"))
@@ -216,14 +230,18 @@ def test_bad_page_settings_are_refused_naming_the_key(tmp_path, text, key):
         settings.load(user_file(tmp_path, text))
 
 
-def test_the_push_contact_is_unset_by_default_and_given_to_compose(tmp_path):
+def test_the_push_contact_is_unset_by_default_and_given_to_compose(tmp_path, monkeypatch):
+    from pda import push_services
+
     assert settings.load(settings.EXAMPLE_FILE).compose_env()["PDA_PUSH_CONTACT"] == ""
-    s = settings.load(user_file(tmp_path, "push:\n  contact: https://push.personal-data-ark.org\n"))
-    assert s.compose_env()["PDA_PUSH_CONTACT"] == "https://push.personal-data-ark.org"
+    # example.org stands for a domain of the user's here: no test names a domain someone may own.
+    monkeypatch.setattr(push_services, "NOT_REAL", tuple(d for d in push_services.NOT_REAL if d != "example.org"))
+    s = settings.load(user_file(tmp_path, "push:\n  contact: https://push.example.org\n"))
+    assert s.compose_env()["PDA_PUSH_CONTACT"] == "https://push.example.org"
 
 
 @pytest.mark.parametrize("value", ["mailto:me@localhost", "mailto:me@example.com", "https://localhost",
-                                   "https://personal-data-ark.org/contact", "someone", "42"])
+                                   "https://push.example.org/contact", "someone", "42"])
 def test_a_push_contact_the_push_services_would_refuse_is_refused(tmp_path, value):
     with pytest.raises(settings.SettingsError, match=r"push\.contact"):
         settings.load(user_file(tmp_path, f"push:\n  contact: '{value}'\n"))
@@ -235,6 +253,8 @@ def test_the_services_are_handed_the_settings_without_a_password(tmp_path):
     path = user_file(tmp_path, "store:\n  password: my-own-superuser-pw\n  database: mine\n  roles:\n"
                                "    page: {user: my_page, password: my-own-page-pw}\n"
                                "    gateway: {password: my-own-gateway-pw}\n"
+                               "    sources: {password: my-own-sources-pw}\n"
+                               "    page_dev: {password: my-own-page-dev-pw}\n"
                                "callers:\n  scout:\n    mail: {level: basics}\n")
     s = settings.load(path)
     text = settings.service_settings_text(s)
@@ -249,3 +269,141 @@ def test_the_services_are_handed_the_settings_without_a_password(tmp_path):
     env = s.compose_env()
     assert env["PDA_STORE_PAGE_USER"] == "my_page" and env["PDA_STORE_PAGE_PASSWORD"] == "my-own-page-pw"
     assert env["PDA_STORE_SOURCES_USER"] == "pda_sources"
+
+
+def test_a_store_password_of_your_own_refuses_the_example_role_passwords(tmp_path):
+    """Changing the store's password alone used to leave every role at the example's, which any
+    clone knows: now each role left at its example password is refused by name."""
+    for role in ("sources", "page", "gateway", "page_dev"):
+        word = role.replace("_", "-")
+        kept = OWN_ROLES.replace(f"password: my-own-{word}-1", f"password: pda-{word}-demo-only")
+        assert kept != OWN_ROLES
+        with pytest.raises(settings.SettingsError, match=f"store[.]roles[.]{role}[.]password is still the example"):
+            settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + kept))
+    settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + OWN_ROLES))
+
+
+def test_the_example_passwords_serve_the_made_up_life_alone(tmp_path):
+    example = settings.load(settings.EXAMPLE_FILE)
+    assert (example.get("gateway.mode"), example.get("page.mode")) == ("demo", "demo"), "a fresh clone: the made-up life"
+    assert settings.demo_password_problem(example) is None
+    # No file of the user's is no exemption: the example's own values set to serve your own store.
+    example.data["gateway"]["mode"] = "own"
+    assert "gateway.mode" in settings.demo_password_problem(example)
+    own = settings.load(user_file(tmp_path, "page:\n  owner_login: someone@example.org\n  mode: own\n"))
+    problem = settings.demo_password_problem(own)
+    assert problem and "store.password" in problem and "store.roles.page.password" in problem
+    assert "while page.mode serve your own data" in problem
+    assert settings.demo_password_problem(settings.load(user_file(tmp_path, DEMO_MODES))) is None
+    real = DEMO_MODES + "sources:\n  calendars:\n    - {calendar: home, file: /data/home.ics}\n"
+    assert "your own accounts" in settings.demo_password_problem(settings.load(user_file(tmp_path, real)))
+    mine = settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + OWN_ROLES + OWN_MODES))
+    assert settings.demo_password_problem(mine) is None
+
+
+def test_the_example_passwords_swapped_between_roles_are_still_the_examples(tmp_path):
+    swapped = ("store:\n  password: my-own-store-pass-1\n  roles:\n"
+               "    sources: {password: pda-page-demo-only}\n    page: {password: pda-gateway-demo-only}\n"
+               "    gateway: {password: pda-page-dev-demo-only}\n    page_dev: {password: pda-sources-demo-only}\n")
+    with pytest.raises(settings.SettingsError, match="still the example"):
+        settings.load(user_file(tmp_path, swapped))
+    one = ("store:\n  password: pda-gateway-demo-only\n  roles:\n    gateway: {password: pda-demo-only}\n"
+           + OWN_MODES)
+    problem = settings.demo_password_problem(settings.load(user_file(tmp_path, one)))
+    assert "store.password" in problem and "store.roles.gateway.password" in problem
+    assert settings.example_passwords() == {"pda-demo-only", "pda-sources-demo-only", "pda-page-demo-only",
+                                            "pda-gateway-demo-only", "pda-page-dev-demo-only"}
+
+
+def test_a_service_refuses_your_own_store_with_an_example_password(monkeypatch):
+    from store import db
+
+    class Conn:
+        def __init__(self, tests):
+            self.tests = tests
+
+        def execute(self, sql, args):
+            assert args == (db.TESTS_SETTING,)
+            return type("R", (), {"fetchone": lambda _: ("on" if self.tests else None,)})()
+
+    example = settings.load(settings.EXAMPLE_FILE)
+    monkeypatch.setenv(db.HOST_VARIABLE, "store")
+    for password in sorted(settings.example_passwords()):
+        monkeypatch.setenv("PDA_STORE_PASSWORD", password)
+        refusal = db.own_store_refusal(Conn(False), example, "gateway")
+        assert refusal.startswith("gateway: refused:") and "demo" in refusal and password not in refusal
+        assert db.own_store_refusal(Conn(True), example, "gateway") is None, "the tests' own project"
+    monkeypatch.setenv("PDA_STORE_PASSWORD", "my-own-gateway-1")
+    assert db.own_store_refusal(Conn(False), example, "gateway") is None
+
+
+def test_a_service_refuses_a_mounted_file_holding_a_password(tmp_path, monkeypatch):
+    monkeypatch.setenv(settings.SERVICE_VARIABLE, "1")
+    with pytest.raises(settings.SettingsError, match="holds a password"):
+        settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + OWN_ROLES))
+    with pytest.raises(settings.SettingsError, match="holds a password"):
+        settings.load(user_file(tmp_path, "store:\n  roles:\n    page: {password: my-own-page-1}\n"))
+    assert settings.load(user_file(tmp_path, "store:\n  database: mine\n")).get("store.database") == "mine"
+    assert settings.load(settings.EXAMPLE_FILE).source == settings.EXAMPLE_FILE.name   # the demo's own values
+    monkeypatch.delenv(settings.SERVICE_VARIABLE)
+    settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + OWN_ROLES))
+
+
+@pytest.mark.parametrize("out, code, refused", [
+    ("2.24.3\n", 0, True), ("2.24.4\n", 0, False), ("v2.30.1-desktop.1\n", 0, False), ("5.6.1\n", 0, False),
+    ("1.29.2\n", 0, True), ("", 1, False), ("not a version", 0, False),
+])
+def test_an_old_docker_compose_is_refused(out, code, refused):
+    def run(*args, **kwargs):
+        return subprocess.CompletedProcess(args, code, stdout=out, stderr="")
+    assert (settings.compose_problem(run) is not None) is refused
+
+
+def test_no_docker_compose_to_ask_is_no_refusal():
+    def run(*args, **kwargs):
+        raise FileNotFoundError("docker")
+    assert settings.compose_problem(run) is None
+
+
+def test_the_assistants_model_and_its_reserved_caller(tmp_path):
+    example = settings.load(settings.EXAMPLE_FILE)
+    assert example.get("assistant.model") == "qwen3.5:9b"
+    assert example.compose_env()["PDA_ASSISTANT_MODEL"] == "qwen3.5:9b"
+    assert settings.load(user_file(tmp_path, "assistant:\n  model: llama3.3:70b-instruct\n")).get(
+        "assistant.model") == "llama3.3:70b-instruct"
+    for bad in ("Qwen 9B", "qwen;rm", "", "a:b:c"):
+        with pytest.raises(settings.SettingsError, match=r"assistant\.model"):
+            settings.load(user_file(tmp_path, f"assistant:\n  model: '{bad}'\n"))
+    with pytest.raises(settings.SettingsError, match=r"callers\.assistant"):
+        settings.load(user_file(tmp_path, "callers:\n  assistant:\n    mail: {level: full}\n"))
+
+
+def test_where_the_overrides_are_about_to_be_used_a_compose_that_cannot_be_asked_is_said(monkeypatch, capsys,
+                                                                                         tmp_path):
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("docker")
+
+    assert settings.compose_problem(missing, unread=settings.COMPOSE_UNREAD) == settings.COMPOSE_UNREAD
+    asked = []
+    real = settings.compose_problem
+
+    def counted(run=missing, **kwargs):
+        asked.append(kwargs)
+        return real(missing, **kwargs)
+
+    monkeypatch.setattr(settings, "compose_problem", counted)
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(user_file(tmp_path, DEMO_MODES)))
+    monkeypatch.setattr(settings, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setattr(settings, "SERVICE_SETTINGS_FILE", tmp_path / "services.local.yaml")
+    for command in (["check"], ["env", "--write"]):
+        assert settings.main(command) == 0, command
+        assert "did not say its version" in capsys.readouterr().err, command
+    assert len(asked) == 2 and (tmp_path / ".env").is_file()
+
+    def old(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout="2.20.0\n", stderr="")
+
+    monkeypatch.setattr(settings, "compose_problem", lambda run=old, **kwargs: real(old, **kwargs))
+    (tmp_path / ".env").unlink()
+    assert settings.main(["env", "--write"]) == 2 and not (tmp_path / ".env").exists()
+    assert "older than 2.24.4" in capsys.readouterr().err

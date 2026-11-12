@@ -108,3 +108,71 @@ def test_a_caller_switched_off_on_the_page_is_refused_next_and_bad_changes_are_r
 def test_the_bind_address_of_a_name_is_what_it_resolves_to():
     assert page_api.bind_address("127.0.0.1") == "127.0.0.1"
     assert page_api.bind_address("gateway-for-page", resolver=lambda name: "172.30.0.2") == "172.30.0.2"
+
+
+def test_the_mode_the_page_listener_reports_is_the_database_the_gateway_serves(life_store, gateway):
+    """DR-33 rests on the health answer's mode: it is read from the served database's own mark
+    (`served_mode`, what `serve` hands the listener), for each mode as `configure` picks it."""
+    import argparse
+
+    from gateway import __main__ as entry
+    from store import db
+
+    settings = life_store.settings
+    for mode, key in (("demo", "store.demo_database"), ("own", "store.database")):
+        args = argparse.Namespace(mode=mode, database=None, demo_database=None, today=None, anchor=None,
+                                  timezone=None)
+        chosen, database, user_database, _, _ = entry.configure(args, settings)
+        assert database == settings.get(key)
+        with db.connect_service(settings, database, test=True) as conn:
+            entry.check_target(conn, mode=chosen, database=database, user_database=user_database)
+            reported = entry.served_mode(conn)
+        assert reported == mode
+        server = page_api.PageListener(("127.0.0.1", 0), gateway, TOKEN, trusted_peers=("127.0.0.1",), mode=reported)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            assert call(server, "GET", "/v1/health") == (200, {"ok": True, "mode": mode})
+        finally:
+            server.shutdown()
+            server.server_close()
+    with db.connect_service(settings, settings.get("store.database"), test=True) as conn:
+        with pytest.raises(entry.TargetRefused):
+            entry.check_target(conn, mode="demo", database=settings.get("store.database"),
+                               user_database=settings.get("store.database"))
+
+
+def test_chats_have_slots_of_their_own_and_the_other_pages_are_answered_meanwhile(gateway, connect, listener):
+    from gateway import rules
+
+    with connect() as conn:
+        rules.seed_assistant(conn)
+    release, started = threading.Event(), threading.Semaphore(0)
+
+    class Slow:
+        def idle(self):
+            return True
+
+        def chat(self, turns, today):
+            started.release()
+            release.wait(20)
+            return "Done."
+
+    gateway.config.chat, gateway.config.ask_wait = Slow(), 20
+    body = {"messages": [{"role": "user", "text": "hello"}]}
+    chats = [threading.Thread(target=call, args=(listener, "POST", "/v1/page/chat", body)) for _ in range(2)]
+    for chat in chats:
+        chat.start()
+    assert started.acquire(timeout=10)             # one chat answering, the other waiting for the profile
+    try:
+        assert call(listener, "POST", "/v1/page/chat", body) == (409, {"error": "busy"})
+        held = [http.client.HTTPConnection("127.0.0.1", listener.server_address[1], timeout=10)
+                for _ in range(page_api.MAX_CONNECTIONS - 1)]
+        for conn in held:
+            conn.connect()
+        assert call(listener, "GET", "/v1/page/domains")[0] == 200   # the eighth at once, beside two chats
+        for conn in held:
+            conn.close()
+    finally:
+        release.set()
+        for chat in chats:
+            chat.join(30)

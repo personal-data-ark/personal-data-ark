@@ -35,6 +35,8 @@ API:
     GET   /api/domains              each caller's levels per domain; the connector's switch
     PATCH /api/callers/<id>         {levels?: {domain: {level?, beyond?}}, on?}: a level change, a switch
     GET   /api/log[?before=N]       the log, newest first
+    POST  /api/chat                 {messages: [{role, text}]}: one turn of the chat with the assistant,
+                                    through the gateway (which holds the assistant): {text, proposals}
     GET   /api/push                 whether notifications are set up, and the push key to subscribe with
     POST  /api/push/subscribe       {endpoint, keys: {p256dh, auth}}: this device's subscription
     POST  /api/push/unsubscribe     {endpoint}
@@ -63,6 +65,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 
+from pda import deadlines
 from web import errands
 from web.gateway_client import GatewayError
 from web.notices import Invalid as BadSubscription
@@ -73,6 +76,10 @@ REQUEST_VALUE = "page"
 MAX_BODY = 16_384
 SOCKET_TIMEOUT = 10                   # seconds a connection may stay silent
 CONNECTION_DEADLINE = 60              # seconds a connection may last, whatever it sends
+CHAT_DEADLINE = deadlines.PAGE_CHAT_DEADLINE   # a chat's answer (a local model), once its request is read
+CHAT_TIMEOUT = deadlines.PAGE_CHAT_WAIT          # how long the page waits for the gateway's chat answer
+MAX_CHAT_BODY = 100_000               # a chat's turns (20 of 2,000 characters at most)
+_deadline = threading.local()         # the handler's own connection deadline, for a chat to extend
 MAX_CONNECTIONS = 32                  # connections served at once; more are closed unanswered
 PEER_TTL = 30                         # seconds a resolved sidecar address is kept
 DIST = Path(__file__).resolve().parent / "app" / "dist"
@@ -95,7 +102,10 @@ _CARD = re.compile(r"^/api/cards/(c-[A-Za-z0-9_-]{16,40})(/answer)?$")
 _CALLER = re.compile(r"^/api/callers/([a-z][a-z0-9_-]{0,31})$")
 GATEWAY_WORDS = {"no-gateway": "the page cannot reach the gateway just now", "answered": "this card was answered already",
                  "lapsed": "this card lapsed before it was answered", "not-found": "no such card or caller",
-                 "bad-request": "the gateway could not take that change"}
+                 "bad-request": "the gateway could not take that change",
+                 "no-assistant": "the assistant is not set up (deploy/README.md, \"The assistant\")",
+                 "assistant-unavailable": "the assistant could not answer just now",
+                 "busy": "the assistant is answering something else; try again in a minute"}
 NOT_BUILT = ("<!doctype html><meta charset='utf-8'><title>{title}</title><p>{title}: the page is not built "
              "yet. Run <code>npm ci</code> and <code>npm run build</code> in <code>web/app</code>, then reload.</p>")
 
@@ -152,10 +162,11 @@ class PageServer(ThreadingHTTPServer):
         timer = threading.Timer(CONNECTION_DEADLINE, _shut, (request,))
         timer.daemon = True
         timer.start()
+        _deadline.timer, _deadline.request = timer, request
         try:
             super().process_request_thread(request, client_address)
         finally:
-            timer.cancel()
+            _deadline.timer.cancel()
             self._slots.release()
 
     def trusted(self, peer: str) -> bool:
@@ -175,6 +186,18 @@ class PageServer(ThreadingHTTPServer):
                 self._peers = (time.monotonic(), frozenset(found))
                 known = self._peers[1]
         return address in known
+
+
+def extend_deadline(seconds: float) -> None:
+    """This connection's deadline, from now: a chat's request is read whole before it is extended,
+    so a slow sender gains nothing; only the wait for the assistant's answer is longer."""
+    timer = getattr(_deadline, "timer", None)
+    if timer is None:
+        return
+    timer.cancel()
+    _deadline.timer = threading.Timer(seconds, _shut, (_deadline.request,))
+    _deadline.timer.daemon = True
+    _deadline.timer.start()
 
 
 def _shut(sock) -> None:
@@ -288,13 +311,13 @@ class Handler(BaseHTTPRequestHandler):
         if origin is not None and not host_allowed(urlsplit(origin).netloc, self.server.config.hosts):
             raise Refused(403, "not-from-the-page", "a change must come from the page itself")
 
-    def _body(self) -> dict:
+    def _body(self, most: int = MAX_BODY) -> dict:
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             raise Refused(400, "bad-request", "a body of unknown length") from None
-        if length > MAX_BODY:
-            raise Refused(413, "too-large", f"a body of at most {MAX_BODY} bytes")
+        if length > most:
+            raise Refused(413, "too-large", f"a body of at most {most} bytes")
         raw = self.rfile.read(length) if length > 0 else b""
         try:
             return json.loads(raw.decode("utf-8")) if raw else {}
@@ -432,7 +455,14 @@ class Handler(BaseHTTPRequestHandler):
             if before and not (before.isascii() and before.isdigit() and len(before) <= 18):
                 raise Refused(400, "invalid", "before is a log entry's number", "before")
             upstream = ("GET", "/v1/page/log?most=50" + (f"&before={before}" if before else ""), None)
-        elif path in ("/api/cards", "/api/domains", "/api/log") or card or caller:
+        elif path == "/api/chat" and method == "POST":
+            self._check_write()
+            body = self._body(MAX_CHAT_BODY)
+            if not isinstance(body, dict) or set(body) != {"messages"}:
+                raise Refused(400, "invalid", "a chat is its messages", "messages")
+            upstream = ("POST", "/v1/page/chat", {"messages": body["messages"]})
+            extend_deadline(CHAT_DEADLINE)
+        elif path in ("/api/cards", "/api/domains", "/api/log", "/api/chat") or card or caller:
             raise Refused(405, "not-allowed", "not with this method")
         else:
             raise Refused(404, "not-found", "no such address")
@@ -440,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
         if client is None:
             raise Refused(503, "no-gateway", GATEWAY_WORDS["no-gateway"])
         try:
-            found = client.request(*upstream)
+            found = client.request(*upstream, **({"timeout": CHAT_TIMEOUT} if path == "/api/chat" else {}))
         except GatewayError as exc:
             raise Refused(exc.status if exc.status in (400, 404, 409, 503) else 502, exc.code,
                           GATEWAY_WORDS.get(exc.code, "the gateway could not do that")) from None

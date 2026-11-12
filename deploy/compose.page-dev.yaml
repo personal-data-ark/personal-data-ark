@@ -23,6 +23,9 @@ services:
     ports:
       - "127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"
     environment:
+      # Its own role (store.roles.page_dev): the made-up life's errands alone, nothing in your database.
+      PDA_STORE_USER: ${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}
+      PDA_STORE_PASSWORD: ${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}
       PDA_PAGE_DEV: "1"
       PDA_PAGE_PORT: ${PDA_PAGE_PORT:-7403}
       PDA_PAGE_GATEWAY: ""

@@ -29,6 +29,7 @@ _Loader.add_constructor("!override", lambda loader, node: (
 PAGE_DEV = yaml.load((DEPLOY / "compose.page-dev.yaml").read_text(encoding="utf-8"), Loader=_Loader)
 TAILNET = yaml.safe_load((DEPLOY / "compose.page-tailnet.yaml").read_text(encoding="utf-8"))
 PUSH = yaml.safe_load((DEPLOY / "compose.push.yaml").read_text(encoding="utf-8"))
+ASSISTANT = yaml.safe_load((DEPLOY / "compose.assistant.yaml").read_text(encoding="utf-8"))
 PINNED = re.compile(r"^[a-z0-9./-]+:v?\d+(\.\d+)+(-[a-z0-9.]+)?@sha256:[0-9a-f]{64}$")
 
 
@@ -130,7 +131,8 @@ def test_the_demos_sources_stay_internal_and_write_the_demo_database():
 def test_compose_defaults_are_the_example_settings():
     text = "".join((DEPLOY / name).read_text(encoding="utf-8")
                    for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml",
-                                "compose.page-dev.yaml", "compose.page-tailnet.yaml", "compose.push.yaml"))
+                                "compose.page-dev.yaml", "compose.page-tailnet.yaml", "compose.push.yaml",
+                                "compose.assistant.yaml"))
     defaults: dict[str, set[str]] = {}
     for var, value in re.findall(r"\$\{(PDA_[A-Z_]+):-([^}]*)\}", text):
         defaults.setdefault(var, set()).add(value)
@@ -163,7 +165,7 @@ def test_the_page_server_is_internal_and_believes_its_sidecar_alone():
     assert all(v.endswith(":ro") for v in page["volumes"]), "the gateway's token too: read, never written"
     assert "gateway-page-token:/run/pda-gateway-page:ro" in page["volumes"]
     command = page["command"]
-    assert command[command.index("--mode") + 1] == "${PDA_PAGE_MODE:-own}"
+    assert command[command.index("--mode") + 1] == "${PDA_PAGE_MODE:-demo}"   # a fresh clone: the made-up life
 
 
 def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
@@ -171,7 +173,10 @@ def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
     page = PAGE_DEV["services"]["page"]
     assert page["ports"] == ["127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"]
     assert page["environment"] == {"PDA_PAGE_DEV": "1", "PDA_PAGE_PORT": "${PDA_PAGE_PORT:-7403}",
-                                   "PDA_PAGE_GATEWAY": ""}
+                                   "PDA_PAGE_GATEWAY": "",
+                                   # its own role: the made-up life's errands alone (store/tests/test_roles.py)
+                                   "PDA_STORE_USER": "${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}",
+                                   "PDA_STORE_PASSWORD": "${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}"}
     assert "!override [store, page, page-dev]" in (DEPLOY / "compose.page-dev.yaml").read_text(encoding="utf-8")
     assert PAGE_DEV["networks"] == {"page-dev": {}}
     # Development trusts any peer: it serves the made-up life alone, whatever PDA_PAGE_MODE says.
@@ -285,3 +290,47 @@ def test_each_service_connects_with_its_own_role_and_no_container_reads_a_passwo
     mounts = [m for m in REAL["services"]["sources-real"]["volumes"] if isinstance(m, dict)]
     assert any(m["source"] == "./services.local.yaml" and m["target"] == "/src/settings.yaml" for m in mounts)
     assert "${PDA_SETTINGS_FILE:-../settings.example.yaml}:/src/settings.yaml:ro" in BASE["services"]["gateway"]["volumes"]
+    for svc in (BASE["services"]["gateway"], REAL["services"]["sources-real"]):
+        assert svc["environment"]["PDA_SETTINGS_SERVICE"] == "1", "a mounted file with a password is refused"
+
+
+def test_the_assistant_is_internal_and_its_model_pull_the_one_way_out():
+    """Stage G: the assistant reaches the gateway and its Ollama alone, Ollama reaches nothing, and the
+    model pull (the threat model's exception 5) is the one way out, in a profile of its own."""
+    assert ASSISTANT["networks"] == {"assistant": {"internal": True}, "model": {"internal": True},
+                                     "model-pull-egress": {}}
+    s = ASSISTANT["services"]
+    assert set(s) == {"gateway", "assistant-setup", "assistant", "assistant-ask", "ollama", "ollama-pull"}
+    assert s["ollama"]["networks"] == ["model"]
+    for name in ("assistant", "assistant-ask"):
+        assert s[name]["networks"] == ["assistant", "model"], name
+        assert all(v.endswith(":ro") for v in s[name]["volumes"]), "the profile and its secrets, read-only"
+        assert not any("store" in v or "gateway-page" in v for v in s[name]["volumes"])
+    assert s["assistant"]["environment"] == {"PDA_ASSISTANT_ROLE": "chat"}
+    assert s["assistant-ask"]["environment"] == {"PDA_ASSISTANT_ROLE": "ask"}
+    assert "assistant-chat-keys:/run/pda-assistant:ro" in s["assistant"]["volumes"]
+    assert "assistant-ask-keys:/run/pda-assistant:ro" in s["assistant-ask"]["volumes"]
+    assert s["gateway"]["networks"] == {"assistant": {"aliases": ["gateway-for-assistant"]}}
+    assert s["gateway"]["command"][-2:] == ["--assistant-bind", "gateway-for-assistant"]
+    assert s["gateway"]["command"][:-2] == BASE["services"]["gateway"]["command"]
+    assert s["assistant-setup"]["network_mode"] == "none"
+    # No capabilities and no privilege gained, for each container that runs the assistant or writes
+    # its profiles; the setup's root is read-only too (Hermes cannot run that way: DR-34).
+    for name in ("assistant-setup", "assistant", "assistant-ask"):
+        assert s[name]["cap_drop"] == ["ALL"] and s[name]["security_opt"] == ["no-new-privileges:true"], name
+    assert s["assistant-setup"]["read_only"] is True and s["assistant-setup"]["tmpfs"] == ["/tmp"]
+    assert s["ollama-pull"]["profiles"] == ["model-pull"] and s["ollama-pull"]["networks"] == ["model-pull-egress"]
+    for name, svc in s.items():
+        assert "ports" not in svc, name
+        if name != "ollama-pull":
+            assert "model-pull-egress" not in (svc.get("networks") or []), name
+    for name in ("ollama", "ollama-pull"):
+        assert PINNED.match(s[name]["image"]), name
+    assert s["ollama"]["environment"] == {
+        "OLLAMA_HOST": "0.0.0.0:7430", "OLLAMA_CONTEXT_LENGTH": "65536", "OLLAMA_FLASH_ATTENTION": "1",
+        "OLLAMA_KV_CACHE_TYPE": "q8_0", "OLLAMA_KEEP_ALIVE": "1m", "OLLAMA_MAX_LOADED_MODELS": "1",
+        "OLLAMA_NUM_PARALLEL": "1"}
+    dockerfile = (DEPLOY / "assistant.Dockerfile").read_text(encoding="utf-8")
+    assert all(PINNED.match(b) for b in re.findall(r"^FROM\s+(\S+)", dockerfile, re.M))
+    assert "ARG HERMES_PIN=952c941e741e922a9be8fc403c8944c6e96318bb" in dockerfile
+    assert not re.findall(r"^COPY", dockerfile, re.M), "no code in the image: it is mounted"

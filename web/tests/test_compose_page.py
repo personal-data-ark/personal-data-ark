@@ -14,7 +14,7 @@ import pytest
 
 PROBE_FILE = Path(__file__).with_name("probe.compose.yaml")
 OWNER = "owner@example.org"
-ENV = {"PDA_PAGE_OWNER": OWNER, "PDA_PAGE_TODAY": "2026-10-05"}
+ENV = {"PDA_PAGE_OWNER": OWNER, "PDA_PAGE_TODAY": "2026-10-05", "PDA_PAGE_MODE": "own"}   # the tests' own database
 
 
 @pytest.fixture(scope="module")

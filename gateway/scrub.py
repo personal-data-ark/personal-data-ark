@@ -65,6 +65,16 @@ SOMEONE = "someone"
 _INVISIBLE = frozenset("ᅟᅠㅤﾠ⠀͏")
 
 
+# Every character str.splitlines() breaks a line at, "\r\n" first: a reader may split on any of them.
+_LINE_BREAKS = re.compile("\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
+def plain_lines(text: str | None) -> str:
+    """The text with every line break one "\\n", so a line is a line to every reader (a marker or
+    footer line is found however the lines were broken)."""
+    return _LINE_BREAKS.sub("\n", text or "")
+
+
 def normalise(text: str | None) -> str:
     """NFKC, without format characters (zero-width, bidi marks, soft hyphens) or invisible fillers."""
     text = unicodedata.normalize("NFKC", text or "")
@@ -329,12 +339,18 @@ FLAT = re.compile(r"\b(?i:flat|apartment|apt|unit|suite|lot)\b\.?[ \t]*#?\d{1,4}
 POSTCODE = re.compile(rf"(?<![\w-]){_POSTCODE}(?![\w-])")
 
 
+def _closing(value: str) -> str:
+    """A ")" the match took that closes a bracket opened before it ("(..., +1 415 555 0134)"): it
+    stays in the text, after the placeholder."""
+    return ")" if value.endswith(")") and value.count(")") > value.count("(") else ""
+
+
 def _keep_or_number(m: _Found, text: str) -> str:
     """Digit groups of seven digits or more in all are a number, unless every run is a year."""
     value = m.group()
     runs = re.findall(r"\d+", m.folded())
     if sum(len(r) for r in runs) >= 7 and not all(len(r) == 4 and 1900 <= int(r) <= 2100 for r in runs):
-        return NUMBER
+        return NUMBER + _closing(value)
     return value
 
 
@@ -680,7 +696,8 @@ class Scrubber:
             value = m.group()
             if ISO_DATE.match(value) or not 7 <= _digits(m.folded()) <= 15:
                 return value
-            return self._contact("phone", whose(), value)
+            tail = _closing(value)
+            return self._contact("phone", whose(), value[:len(value) - len(tail)]) + tail
 
         def address(m: _Found, text: str) -> str:
             # In a person's own record, a street address is their contact detail; anywhere else, a

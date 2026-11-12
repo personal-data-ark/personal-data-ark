@@ -40,7 +40,7 @@ class GatewayClient:
         mode = found.get("mode") if isinstance(found, dict) else None
         return mode if mode in ("own", "demo") else None
 
-    def request(self, method: str, path: str, body: dict | None = None):
+    def request(self, method: str, path: str, body: dict | None = None, *, timeout: float | None = None):
         """The gateway's JSON answer; GatewayError with its status and code otherwise (503
         `no-gateway` when it cannot be reached or its token cannot be read)."""
         try:
@@ -53,7 +53,7 @@ class GatewayClient:
             headers["X-Ark-Page-Dev"] = "1"
         if data is not None:
             headers["Content-Type"] = "application/json"
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout or self.timeout)
         try:
             conn.request(method, path, body=data, headers=headers)
             resp = conn.getresponse()

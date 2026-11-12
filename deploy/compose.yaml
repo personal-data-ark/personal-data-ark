@@ -34,6 +34,8 @@ services:
       PDA_STORE_PAGE_PASSWORD: ${PDA_STORE_PAGE_PASSWORD:-pda-page-demo-only}
       PDA_STORE_GATEWAY_USER: ${PDA_STORE_GATEWAY_USER:-pda_gateway}
       PDA_STORE_GATEWAY_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-pda-gateway-demo-only}
+      PDA_STORE_PAGE_DEV_USER: ${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}
+      PDA_STORE_PAGE_DEV_PASSWORD: ${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}
     volumes:
       - store-data:/var/lib/postgresql/data
       - ../store/initdb:/docker-entrypoint-initdb.d:ro
@@ -181,7 +183,7 @@ services:
       PDA_PAGE_HOSTNAME: ${PDA_PAGE_HOSTNAME:-pda-page}
       PDA_PAGE_HOSTS: ${PDA_PAGE_HOSTS:-}
       PDA_PAGE_GATEWAY: http://gateway-for-page:7411
-    command: ["python", "-m", "web", "serve", "--mode", "${PDA_PAGE_MODE:-own}", "--listen", "0.0.0.0",
+    command: ["python", "-m", "web", "serve", "--mode", "${PDA_PAGE_MODE:-demo}", "--listen", "0.0.0.0",
               "--port", "8080", "--names", "/src/names.yaml",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
               "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}"]
@@ -226,7 +228,8 @@ services:
       PDA_STORE_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-pda-gateway-demo-only}
       PDA_GATEWAY_TODAY: ${PDA_GATEWAY_TODAY:-}
       PDA_SETTINGS: /src/settings.yaml
-    command: ["python", "-m", "gateway", "serve", "--mode", "${PDA_GATEWAY_MODE:-own}",
+      PDA_SETTINGS_SERVICE: "1"        # a mounted file holding a password stops the service
+    command: ["python", "-m", "gateway", "serve", "--mode", "${PDA_GATEWAY_MODE:-demo}",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
               "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}", "--page-bind", "gateway-for-page"]
     volumes:

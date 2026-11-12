@@ -19,14 +19,18 @@ store:
   demo_database: store_demo     # the made-up life; the demo's loader writes nowhere else
   # Each service's own role (DR-32): the user above (the superuser) makes the store and migrates
   # it, and nothing else connects as it. The sources write the mail and calendar tables alone,
-  # the page's server the errands alone, the gateway its own tables (and reads the rest).
+  # the page's server the errands alone, the gateway its own tables (and reads the rest);
+  # page_dev is the development page's (deploy/compose.page-dev.yaml): the made-up life's errands
+  # alone, nothing in your own database.
   # THE DEMO'S made-up passwords, the same in every clone: change each in your settings.yaml,
-  # each different, before the data store holds your own data. No container is handed this
+  # each different, before the data store holds your own data (a store.password of your own, or
+  # a settings file serving your own data, refuses them). No container is handed this
   # file: `python -m pda.settings env --write` hands each service its own role alone.
   roles:
     sources: {user: pda_sources, password: pda-sources-demo-only}
     page: {user: pda_page, password: pda-page-demo-only}
     gateway: {user: pda_gateway, password: pda-gateway-demo-only}
+    page_dev: {user: pda_page_dev, password: pda-page-dev-demo-only}
 
 ports:
   # Published on 127.0.0.1 only, and only by the dev override (deploy/compose.dev.yaml).
@@ -52,7 +56,8 @@ page:
   # The one Tailscale login the page admits: yours, as your tailnet shows it (you@example.org,
   # or name@github for a GitHub sign-in). null: the page admits nobody until you set it.
   owner_login: null
-  mode: own                     # own: your store (store.database); demo: the made-up life (store.demo_database)
+  mode: demo                    # demo: the made-up life (store.demo_database); own: your store (store.database),
+                                # once the store and every role have passwords of your own (store above)
   # The day the page counts "today" and "overdue" from. null: your phone's own date (the demo
   # uses its anchor, demo.anchor); a date (YYYY-MM-DD) pins it, as the tests do.
   today: null
@@ -72,7 +77,8 @@ push:
 
 # The gateway (stage E): the one part that answers callers, under their contracts and levels.
 gateway:
-  mode: own                     # own: your store (store.database); demo: the made-up life (store.demo_database)
+  mode: demo                    # demo: the made-up life (store.demo_database); own: your store (store.database),
+                                # once the store and every role have passwords of your own (store above)
   # The day "today", "week" and "month" are counted from. null: this machine's date (the demo
   # uses its anchor, demo.anchor); a date (YYYY-MM-DD) pins it, as the tests do.
   today: null
@@ -92,6 +98,12 @@ gateway:
 #   kind: outside (an AI that signs in through the connector) or local (the stdio entry, run
 #         inside the gateway's container by a client on this machine); default outside
 #   budget: {requests: N, minutes: M}, N requests per M minutes; default 500 a day
+assistant:
+  # The local model the assistant runs on (deploy/compose.assistant.yaml), pulled once into the
+  # Ark's own Ollama by the model-pull profile. The demo's: about 6.6 GB to download, 8.2 GB of
+  # GPU memory at its 64K window (a 10-12 GB GPU is the floor; deploy/README.md, "The assistant").
+  model: qwen3.5:9b
+
 callers:
   claude:
     mail: {level: summary, beyond: ask}

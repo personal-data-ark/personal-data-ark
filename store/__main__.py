@@ -29,7 +29,7 @@ COMPOSE_FILE = REPO / "deploy" / "compose.yaml"
 APPLY = ('set -eu; for db in "$POSTGRES_DB" "$PDA_DEMO_DATABASE"; do '
          'for f in /pda/schema/*.sql; do psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$db" -f "$f"; done; '
          'echo "data store: schemas applied to $db"; done; sh /docker-entrypoint-initdb.d/20_roles.sh')
-ROLE_VARIABLES = tuple(f"PDA_STORE_{name}_{key}" for name in ("SOURCES", "PAGE", "GATEWAY")
+ROLE_VARIABLES = tuple(f"PDA_STORE_{name}_{key}" for name in ("SOURCES", "PAGE", "GATEWAY", "PAGE_DEV")
                        for key in ("USER", "PASSWORD"))
 
 
@@ -43,6 +43,10 @@ def migrate(args) -> int:
     from pda import settings as settings_module
 
     settings = settings_module.load()
+    problem = settings_module.demo_password_problem(settings)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
     project = settings.get("compose.test_project" if args.test else "compose.project")
     env = {**os.environ, **settings.compose_env(test=args.test)}
     result = subprocess.run(migrate_command(project), env=env, cwd=REPO, text=True, capture_output=True, timeout=300)

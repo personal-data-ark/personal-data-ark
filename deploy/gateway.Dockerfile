@@ -3,7 +3,8 @@
 # compose file, never copied in. The running container is on the internal store network alone,
 # publishes no port and has no way out; the local entry runs inside it (`docker compose exec`).
 # /run/pda-gateway-page is the mount point of the volume where it leaves the page's token: made
-# here, owned by its user, so the volume starts owned by it too.
+# here, owned by its user, so the volume starts owned by it too; /run/pda-assistant/{chat,ask} the
+# same for the assistant's two profiles' secrets (deploy/compose.assistant.yaml).
 FROM python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -14,7 +15,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.txt /opt/pda/requirements.txt
 RUN python -m pip install --no-compile -r /opt/pda/requirements.txt \
     && useradd --system --uid 10001 --no-create-home pda \
-    && install -d -o pda -g pda -m 0700 /run/pda-gateway-page
+    && install -d -o pda -g pda -m 0700 /run/pda-gateway-page /run/pda-assistant \
+       /run/pda-assistant/chat /run/pda-assistant/ask
 
 USER pda
 WORKDIR /src

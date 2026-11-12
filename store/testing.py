@@ -61,9 +61,19 @@ class TestStore:
         return result
 
     def fresh_up(self) -> None:
-        """From nothing: the project's containers and volumes removed, then the store up."""
+        """From nothing: the project's containers and volumes removed, then the store up, its own
+        database marked as the tests' (made-up rows alone): there the services serve it with the
+        example's passwords (store.db.own_store_refusal)."""
         self.down()
         self.compose("up", "-d", "--wait", "store")
+        self.mark_tests()
+
+    def mark_tests(self) -> None:
+        from store.db import TESTS_SETTING
+
+        database = self.settings.get("store.database")
+        self.compose("exec", "-T", "store", "psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", self.settings.get("store.user"),
+                     "-d", "postgres", "-c", f"alter database \"{database}\" set {TESTS_SETTING} = 'on'")
 
     def down(self) -> None:
         self.compose("--profile", "demo", "down", "-v", "--remove-orphans", timeout=120)

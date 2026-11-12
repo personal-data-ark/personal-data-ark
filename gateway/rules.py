@@ -64,6 +64,28 @@ def add_caller(conn, caller: str, *, kind: str, levels: dict | None = None, budg
     return True
 
 
+# The assistant's own caller (DR-35): it serves the user alone, on the user's own page, so it starts
+# at full in every domain, with beyond never (nothing is beyond full: no ticket, no card from a
+# model). The user lowers or switches it on the Domains page like any caller. An outside caller's
+# question (`ask`) never reads as this caller: it reads as that caller, at that caller's levels.
+ASSISTANT = "assistant"
+ASSISTANT_LEVELS = {d: {"level": "full", "beyond": "never"} for d in DOMAINS}
+ASSISTANT_BUDGET = {"requests": 2000, "minutes": 1440}
+
+
+def seed_assistant(conn) -> str | None:
+    """The assistant's caller with its starting contract, unless it is there already: "added"; a
+    caller of that name from before the assistant (an outside or local one) is made the assistant's
+    own, keeping the levels the user gave it: "repaired" (it is never admitted at a door again,
+    core.py); else None."""
+    with conn.transaction():
+        if add_caller(conn, ASSISTANT, kind="assistant", levels=ASSISTANT_LEVELS, budget=ASSISTANT_BUDGET):
+            return "added"
+        cur = conn.execute("update gateway.callers set kind = 'assistant' where caller_id = %s and kind <> 'assistant'",
+                           (ASSISTANT,))
+        return "repaired" if cur.rowcount else None
+
+
 def seed(conn, settings) -> list[str]:
     """Copy each caller the settings list into the gateway's tables, if it is not there yet, with
     its starting contract. Callers already there are left as the user set them."""

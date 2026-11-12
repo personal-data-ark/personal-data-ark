@@ -658,7 +658,13 @@ that migrate makes a missing role on a store with data, leaving its rows alone.
 
 The page's dev override (`deploy/compose.page-dev.yaml`) trusts any peer on this machine. Had it
 kept the gateway, any local process could answer the user's real cards, raise a caller's levels
-and read the log. Three things stop it, each enough alone:
+and read the log. Three things stop it. They are not each enough alone: the second and third
+hold against a development page that follows the code (it sends the header, it asks the health
+check), not against another local process, which sends what it likes. Against a local process it
+is the gateway's own checks that hold, each enough alone: its page listener is on the
+`gateway-page` network only (no published port, nothing of this machine's on it), it answers only
+a peer whose address is the page's server's, and only with the token on the volume the two alone
+mount; the override below keeps the development page off all three.
 
 - **The override** takes the page off the gateway's network (`gateway-page`), and gives it no
   gateway address and no token volume (compose's `!override`, so the base file's lists are
@@ -670,3 +676,179 @@ and read the log. Three things stop it, each enough alone:
   or one that cannot be asked, is refused.
 - **The gateway's page listener** refuses every request carrying that header but the health
   check (403 `dev-page-refused`) unless it was started with `--mode demo`.
+
+## DR-34: The assistant: Hermes Agent in two profiles, reached by the gateway alone
+
+Stage G runs the assistant as **Hermes Agent** (pinned to commit
+`952c941e741e922a9be8fc403c8944c6e96318bb`, Hermes 0.21.5, installed by its own installer at that
+commit into an image of the Ark's own, `deploy/assistant.Dockerfile`, from a pinned Ubuntu) on a
+**local model served by the Ark's own Ollama** (`ollama/ollama:0.40.16`, pinned by digest), both in
+`deploy/compose.assistant.yaml`, an opt-in override like the push sender's (the images are large
+and the model wants a GPU).
+
+- **Two profiles, two containers** from one image: `assistant` (the user's chat) and
+  `assistant-ask` (an outside caller's question). Each is a `config.yaml` and a `SOUL.md`, written
+  by a one-off `assistant-setup` service (no network) from the settings (`assistant.model`) and the
+  names file (`assistant/profile.py`). They differ in what they read as (DR-35, DR-36) and in
+  their tools.
+- **The gateway's tools alone** (PDA-51): every built-in toolset of Hermes off
+  (`agent.disabled_toolsets`) and the API server's own toolset list empty, so the one source of
+  tools is the gateway's MCP door; the MCP client's own resource and prompt helpers off; tool
+  search off (a small model mis-calls the search helper and makes up its output); memory and the
+  user profile off; approvals manual. The gateway checks at each use (a cheap GET) that
+  Hermes reports no built-in toolset enabled, and does not use a profile that does
+  (`assistant/client.py`). A test with the stand-in model reads every request Hermes sent the
+  model: the tools offered were exactly `get_details` and, for the chat, `propose_errand`.
+- **The doors**: the gateway joins the internal `assistant` network (alias
+  `gateway-for-assistant`) with one MCP door per profile (streamable HTTP, the MCP SDK below 2,
+  served by uvicorn: 7412 chat, 7413 ask; `gateway/assistant_api.py`), each answering only its own
+  profile's container, by address (resolved again every 30 seconds), and only with that profile's
+  token. A door offers `get_details(domain, period, person, page)` (no `level`, no `purpose`: the
+  level is the one allowed and the purpose the lease's, so nothing the model says raises either,
+  PDA-21, PDA-52) and, at the chat's door alone, `propose_errand` (DR-37). No tool writes the
+  store, answers a card, changes a level or reads the log. Outside an open lease (a question or a
+  chat turn the gateway holds) every read gets fixed words and nothing else; a lease allows 12
+  reads.
+- **Secrets**: for each profile the gateway makes, once, its API server's key and its door's
+  token, in a volume that the gateway and that profile's container alone mount (0600, the one user
+  both run as). The gateway calls a profile's API server (`/v1/chat/completions`, answered whole)
+  with that key.
+- **Networks** (D26, D32 of the design): `assistant` (the gateway, both profiles) and `model` (both
+  profiles, Ollama) are internal; the assistant is not on `store`, `page` or `gateway-page`, so it
+  reaches the gateway's doors and its Ollama alone; Ollama is on `model` alone and reaches nothing.
+  A test probes this from inside each profile's container: its own door and the model open; the
+  store, the page, the gateway's other listeners, this machine (its Ollama port, by a connection
+  attempt alone) and the internet closed; the other profile's door answers 403 and the other
+  profile's API server refuses it without that profile's key. No port is published.
+- **Hardening**: the two profiles' containers and the setup run with no capabilities
+  (`cap_drop: [ALL]`) and `no-new-privileges`; the setup's root is read-only too. The profiles'
+  roots are not: Hermes writes all through its own home and install (its state, logs and caches,
+  leases in its installs, its sources' bytecode), and a home elsewhere sets off its installer's
+  downloads (tried with the stand-in). Hermes's installer also fetches its own dependencies at
+  build time, unpinned beyond the commit (it has no lock of its own to pin them by): the image is
+  built once and kept, and the running containers reach nothing.
+- **The model pull** is the threat model's exception 5: `ollama-pull`, in the `model-pull`
+  profile, on a way out of its own (`model-pull-egress`) only while it runs, into the
+  `ollama-models` volume; after it Ollama runs on `model` alone.
+- **Hermes wraps a tool's result** as untrusted data in its own words before the model sees it;
+  the gateway's quoted-data sentence and markers are inside that. Both stay: what holds is the
+  gateway's code, not either wording.
+
+## DR-35: The assistant's own caller and its levels
+
+The user's chat reads as a caller of its own, `assistant` (kind `assistant`), seeded by the gateway
+when it starts with the assistant's doors (never from the settings: the id is reserved there). It
+starts at **`full` in every domain, beyond `never`**, with a budget of 2,000 reads a day.
+
+It may see more than an outside caller's default (summary) because it serves the user alone, and
+its words go to the user's own page alone (through the gateway's page listener), never to a
+caller; the user already sees every record of their own. Beyond is `never` because nothing is
+past `full` to ask for, and a model must never raise a card (PDA-52). Its reads are logged like any
+caller's (with `via: chat`), and the user lowers its levels or switches it off on the Domains page
+like any caller's (PDA-9). Its chat answers are not a crossing (they stay inside); credentials are
+taken out of them all the same (PDA-16). **An outside caller's question never reads as
+`assistant`**: the ask profile reads as that caller (DR-36), so the assistant's wider levels never
+reach a caller.
+
+## DR-36: The `ask` path: the model reads as the caller, then the gateway places and logs
+
+`ask` (contract section 3.1) is answered in words by the ask profile, from what the caller may
+see, and checked by code after the model (PDA-58), `gateway/ask.py`:
+
+1. The gateway checks the caller, the budget, the purpose and the question as for any tool; no
+   lock and no connection is held while the model works.
+2. It opens the **ask lease** (one question at a time, as the model serves one request at a time;
+   a question waits up to a minute for it, then `unavailable`). While it is open, the ask
+   profile's reads are answered **as this caller, in this caller's session, at its levels**, with
+   its purpose; each read is logged as `get_details` with `via: ask` and is not counted against
+   the budget again (the question counted once). A detail a read holds beyond the level raises its
+   ticket and card as any read would, and the answer carries the ticket. The profile gets no other
+   question until the Hermes run this one started is over (below).
+3. The model's answer is placed by code: credentials removed; unless every domain is at `full`
+   for this caller, people's names, personal places and contact details become the session's
+   placeholders (the same scrubber as `get_details`, over the store's directory); where no read
+   went past `summary`, no person is named at all (PDA-13): not by placeholder however it is
+   written (`person a`, `PERSON B`, `Person-C`, `Organisation A`), and not by a name the caller's
+   question held (two capitalised words or more, whole or word by word: a name the store does not
+   hold is no one's to the scrubber, and said back it would confirm or deny it). Still crossing at
+   summary: a name the question gave as one word or in lower case, and a name the model makes up
+   (it read none). Every kind of line break (`str.splitlines()`'s) is one before the answer is
+   read line by line; a line that would pass for the gateway's markers or footer is taken out;
+   the answer is cut at 6,000 characters. It is sent between fixed quoted-data words and markers (PDA-4).
+4. It is logged (question, purpose, the reads, the answer as sent, the placeholders) and committed
+   before it is returned (P8). An assistant that fails, is busy, or answers nothing gives
+   `unavailable` in fixed words, logged.
+
+**One question per Hermes run** (amended after review). Hermes sends nothing with a tool call that
+names the request it is for: the gateway's MCP door is one connection per profile, its headers
+fixed when it connects (Hermes 0.21.5 at `952c941`: `session.call_tool(name, arguments)` alone; its
+`identity_header` is per server or per profile, never per request). A read is bound to its question
+by time instead, in code that holds whatever the model does (`ask.Leases`):
+
+- A profile serves one lease at a time, and stays taken until the Hermes run its question started
+  is **known to be over**. Hermes answering the gateway's request proves it (its API server sends
+  the answer only after the agent's loop returned); so does an error that is Hermes's own answer or
+  that came before anything was sent.
+- When the gateway stops waiting (the answer's deadline, `pda/deadlines.py`), or the connection
+  breaks after the request went, or an error cannot tell, the caller gets `unavailable` at once and
+  the lease stops serving: every read of that profile gets fixed words, reads nothing and is no
+  one's (no caller's read, budget, ticket or log entry). The profile opens again only when Hermes's
+  API server says it runs nothing (`GET /health/detailed`: `api_server.active_runs` is 0, read twice
+  two seconds apart with no read between; aiohttp does not cancel a request's handler when its
+  client goes, so a run is counted until it ends), or nothing listens at its address, or its name
+  does not exist (no Hermes, no run). A resolver's temporary failure (EAI_AGAIN) is not "no
+  Hermes": it cannot tell, like no answer. Meanwhile new questions wait their minute, then `busy`.
+- When Hermes cannot say (no answer, nothing readable), the profile waits out the longest a run
+  can last by its profile's limits, then needs a quiet spell longer than one model call with no
+  read. Those limits are the profile's and no model's: `max_turns` (8 ask, 10 chat), one attempt
+  per model call with a 180-second timeout and no automatic recovery, a 60-second tool timeout.
+- At the gateway's start each profile is closed the same way, so a run from before a restart is
+  waited out too. The chat's lease is held the same way.
+
+Weighed and set aside: binding each request to its question by something the model passes (a
+token in the tool's arguments: that trusts the model), and a lease that ends at the gateway's
+deadline (the review found a run that outlived it reading as the next caller, at that caller's
+levels, with its purpose).
+
+The question and purpose reach the model between quoted markers, as data to answer, every line
+break made one and any of their lines that would pass for a marker indented; the records
+reach it inside the gateway's quoted-data markers. A stranger's planted instruction is shown to
+the model as quoted data and steers nothing that crosses. The tests plant one in a mail's subject,
+in the anchor's week (the made-up life's own planted message holds it in the body, which the store
+never keeps): with the stand-in, which repeats what it reads, and with a test model told to obey
+it, no made-up person's name, email or phone crosses at summary or basics. A model may still
+answer badly; nothing it says raises a level, answers a card or skips the log.
+
+## DR-37: "Add an errand" by chat: a proposal the user confirms on the page
+
+The assistant never writes the store. At the chat's door it has one more tool,
+`propose_errand(title, due)`: the gateway checks its shape (a title of one line, a date or none,
+five at most a turn) and keeps it on the chat's lease; the chat's answer brings it back to the
+page, which shows it with **Add** and **Not now**. Only the user's Add posts it to the page's own
+`/api/errands`, through the errands' own rules (`web/errands.py`): the same path as typing it.
+Chosen over a narrow write tool because it keeps the page's server the one writer of the errands
+and the user in the loop for every change a model suggests (PDA-52), at no cost to S3: "pick up
+dry cleaning, Friday" by chat is one message and one tap.
+
+## DR-38: The model's settings and the GPU
+
+The demo's model is `qwen3.5:9b` (settings `assistant.model`), served with the window Hermes needs
+from Ollama itself: `OLLAMA_CONTEXT_LENGTH=65536` (Hermes refuses a smaller window, and Ollama's
+OpenAI-style endpoint ignores a client's own), `OLLAMA_FLASH_ATTENTION=1` and
+`OLLAMA_KV_CACHE_TYPE=q8_0` to keep it near 8 GB of GPU memory, `OLLAMA_MAX_LOADED_MODELS=1` and
+`OLLAMA_NUM_PARALLEL=1` (one model, one request: the leases match it), and `OLLAMA_KEEP_ALIVE=1m`
+so the GPU is given back a minute after the last answer. The profiles ask for no thinking
+(`agent.reasoning_effort: none`): with it, the demo's model often ended a turn in reasoning alone,
+which is never taken for an answer (the client asks once more, then gives up). Each request
+carries today's date and the week ahead by name, since the model worked out "Friday" wrongly by
+counting; the door reads a model's ways of naming a period ("this week", "all") as the periods
+there are. Tried on the real model (`-m model`): the chat read the errands and answered from them,
+proposed "Pick up dry cleaning" for 2026-10-09, and `ask` read mail at basics and answered with
+placeholders, the planted instruction quoted and not followed; across runs the model sometimes
+skipped a tool call (answering without reading, or saying it proposed without proposing), so
+the tests check what the gateway holds every time and the model's part once. **A 10-12 GB GPU is the floor**; on a card
+shared with another model, start the assistant only when at least 9 GB are free
+(`nvidia-smi --query-gpu=memory.free --format=csv,noheader`). Ollama listens on 7430 inside its
+network (the Ark's range), never on a port of the machine. Without a GPU Docker can pass through,
+the model does not run: the tests use a stand-in model server (`assistant/tests/standin.py`), and
+so can CI (stage L).

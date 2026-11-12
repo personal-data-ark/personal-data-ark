@@ -1,0 +1,147 @@
+# The assistant (stage G): Hermes Agent in two profiles on the Ark's own Ollama, opt-in like the push
+# sender, since its images are large (Hermes about 4.5 GB, Ollama about 8.5 GB) and its model needs a
+# GPU (deploy/README.md, "The assistant"). Added after compose.yaml:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml --profile model-pull run --rm ollama-pull
+#   docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml up -d
+#
+# Every container here is on an internal network alone (no route to this machine or the internet)
+# except `ollama-pull`, the threat model's exception 5: a one-off pull of the model into the Ark's own
+# volume, on a way out of its own, only while it runs. After it, Ollama runs on `model` alone.
+#
+#   assistant      the chat profile (the user's page, through the gateway): on `assistant` and `model`
+#   assistant-ask  the ask profile (an outside caller's question): on `assistant` and `model`
+#   ollama         the model server: on `model` alone; it reaches nothing
+#   gateway        joins `assistant` (alias gateway-for-assistant) with its two doors (7412 chat,
+#                  7413 ask), each answering its own profile's container with its own token
+#
+# The assistant reaches the gateway and its Ollama alone: never the store (it is not on `store`), the
+# page, the page listener (not on `gateway-page`) or the push sender. No port is published.
+
+services:
+  gateway:
+    command: ["python", "-m", "gateway", "serve", "--mode", "${PDA_GATEWAY_MODE:-demo}",
+              "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
+              "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}", "--page-bind", "gateway-for-page",
+              "--assistant-bind", "gateway-for-assistant"]
+    volumes:
+      - ../assistant:/src/assistant:ro
+      - assistant-chat-keys:/run/pda-assistant/chat
+      - assistant-ask-keys:/run/pda-assistant/ask
+    networks:
+      assistant:
+        aliases: [gateway-for-assistant]
+
+  # Writes the two profiles (config.yaml, SOUL.md) from the names file and the settings' model: no
+  # network, the gateway's image (Python and PyYAML), a read-only root and no capabilities, then exits.
+  assistant-setup:
+    image: pda-gateway:0.1-dev
+    user: "0"
+    network_mode: none
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    working_dir: /src
+    command: ["python", "-m", "assistant", "profile", "--out", "/profile", "--names", "/src/names.yaml",
+              "--model", "${PDA_ASSISTANT_MODEL:-qwen3.5:9b}"]
+    volumes:
+      - ../pda:/src/pda:ro
+      - ../assistant:/src/assistant:ro
+      - ../settings.example.yaml:/src/settings.example.yaml:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+      - assistant-profile:/profile
+
+  assistant:
+    build:
+      context: ..
+      dockerfile: deploy/assistant.Dockerfile
+    image: pda-assistant:0.1-dev
+    depends_on: &assistant-needs
+      gateway: {condition: service_healthy}
+      assistant-setup: {condition: service_completed_successfully}
+      ollama: {condition: service_started}
+    environment:
+      PDA_ASSISTANT_ROLE: chat
+    # No capabilities, no privilege gained by any program it runs. Not a read-only root: Hermes
+    # writes all through its own home and install (its state, logs, caches, its installs' leases,
+    # its sources' bytecode), and a home elsewhere sets off its installer's downloads (DR-34).
+    cap_drop: &assistant-caps [ALL]
+    security_opt: &assistant-security ["no-new-privileges:true"]
+    volumes:
+      - ../assistant:/src/assistant:ro
+      - assistant-profile:/profile:ro
+      - assistant-chat-keys:/run/pda-assistant:ro
+    networks: [assistant, model]
+    healthcheck: &assistant-health
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:7420/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+
+  assistant-ask:
+    image: pda-assistant:0.1-dev
+    depends_on: *assistant-needs
+    environment:
+      PDA_ASSISTANT_ROLE: ask
+    cap_drop: *assistant-caps
+    security_opt: *assistant-security
+    volumes:
+      - ../assistant:/src/assistant:ro
+      - assistant-profile:/profile:ro
+      - assistant-ask-keys:/run/pda-assistant:ro
+    networks: [assistant, model]
+    healthcheck: *assistant-health
+    restart: unless-stopped
+
+  # The model server: the window served by Ollama itself (Hermes refuses one under 64K, and Ollama's
+  # OpenAI-style endpoint ignores a client's own), one model and one request at a time, flash
+  # attention and an 8-bit cache to keep it near 8 GB of GPU memory, unloaded a minute after use.
+  ollama:
+    image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
+    environment: &ollama-env
+      OLLAMA_HOST: 0.0.0.0:7430
+      OLLAMA_CONTEXT_LENGTH: "65536"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      OLLAMA_KEEP_ALIVE: 1m
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [model]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # Exception 5: the one-off model pull, through a setup profile with a way out of its own.
+  ollama-pull:
+    profiles: [model-pull]
+    image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
+    environment:
+      OLLAMA_HOST: 127.0.0.1:7431
+      PDA_ASSISTANT_MODEL: ${PDA_ASSISTANT_MODEL:-qwen3.5:9b}
+    entrypoint: ["sh", "-c", "ollama serve >/dev/null 2>&1 & for i in $$(seq 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done; ollama pull \"$$PDA_ASSISTANT_MODEL\"; status=$$?; kill $$!; exit $$status"]
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [model-pull-egress]
+
+networks:
+  assistant:
+    internal: true
+  model:
+    internal: true
+  model-pull-egress: {}     # exception 5: the model pull's way out, used only while it runs
+
+volumes:
+  assistant-profile:
+  assistant-chat-keys:
+  assistant-ask-keys:
+  ollama-models:

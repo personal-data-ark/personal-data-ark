@@ -19,6 +19,8 @@ Only the page's server may use it, and two things say so, both required on every
     GET   /v1/page/domains                             each caller: kind, on/off, contract, levels
     PATCH /v1/page/callers/<id> {"levels"?: {domain: {level?, beyond?}}, "on"?: bool}
     GET   /v1/page/log[?before=N][&most=N]             log entries, newest first
+    POST  /v1/page/chat {"messages": [{role, text}]}   one turn of the user's chat with the assistant
+                                                       (ask.converse): {"text", "proposals", "reads"}
 
 A level change makes a new contract version (rules.change), in force from the caller's next call
 (PDA-19); a level change and a switch are logged like any crossing. Refusals are bare HTTP errors
@@ -44,12 +46,15 @@ from typing import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from gateway import cards, rules
+from gateway import ask, cards, rules
 from gateway.core import Gateway
+from pda import deadlines
 
 MAX_BODY = 16_384
+MAX_CHAT_BODY = 120_000      # a chat's turns (ask.MOST_MESSAGES of ask.MOST_MESSAGE characters at most)
 SOCKET_TIMEOUT = 15
-MAX_CONNECTIONS = 8
+MAX_CONNECTIONS = 8          # requests served at once, chats apart
+CHAT_SLOTS = deadlines.CHAT_SLOTS   # chats served at once (one answering, one waiting); more: 409 busy
 PEER_TTL = 30
 PAGE_PEER = "page-for-gateway"
 _CARD = re.compile(r"^/v1/page/cards/(c-[A-Za-z0-9_-]{16,40})(/answer)?$")
@@ -87,7 +92,10 @@ class PageListener(ThreadingHTTPServer):
         self.mode = mode
         self._peers: tuple[float, frozenset[str]] = (0.0, frozenset())
         self._lock = threading.Lock()
-        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        # A chat holds its connection for minutes: chats have slots of their own on top, so the
+        # Approvals, Domains and Log pages are answered whatever the chats do.
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS + CHAT_SLOTS)
+        self.chats = threading.BoundedSemaphore(CHAT_SLOTS)
         super().__init__(address, _Handler)
 
     def process_request(self, request, client_address):
@@ -162,12 +170,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _body(self) -> dict:
+    def _body(self, most: int = MAX_BODY) -> dict:
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             raise _Refused(400, "bad-request") from None
-        if length > MAX_BODY:
+        if length > most:
             raise _Refused(413, "too-large")
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
@@ -245,6 +253,20 @@ class _Handler(BaseHTTPRequestHandler):
         match = _CALLER.match(path)
         if match and method == "PATCH":
             return self._reply(200, self._change(match.group(1), self._body(), now, log))
+        if path == "/v1/page/chat" and method == "POST":
+            body = self._body(MAX_CHAT_BODY)
+            if set(body) != {"messages"}:
+                raise _Refused(400, "bad-request")
+            if not self.server.chats.acquire(blocking=False):
+                raise _Refused(409, "busy")
+            try:
+                return self._reply(200, ask.converse(gateway, body["messages"]))
+            except ValueError:
+                raise _Refused(400, "bad-request") from None
+            except ask.ChatUnavailable as exc:
+                raise _Refused(409 if exc.code == "busy" else 503, exc.code) from None
+            finally:
+                self.server.chats.release()
         if path == "/v1/page/log" and method == "GET":
             try:
                 before = int(query["before"][0]) if "before" in query else None
@@ -322,7 +344,7 @@ def log_entries(conn, *, before: int | None = None, most: int = 50) -> list[dict
         entry["at"] = entry["at"].isoformat()
         crossed = entry["crossed"] if isinstance(entry["crossed"], dict) else json.loads(entry["crossed"] or "{}")
         entry["crossed"] = {k: crossed[k] for k in ("text", "records", "total", "page", "removed", "placeholders",
-                                                    "arguments", "card", "answer", "levels") if k in crossed}
+                                                    "arguments", "card", "answer", "levels", "via") if k in crossed}
         out.append(entry)
     return out
 

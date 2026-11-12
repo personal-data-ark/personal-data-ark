@@ -34,6 +34,12 @@ TOKEN_FILE = "/run/pda-gateway-page/page.token"   # the gateway's token for the 
 PUSH_DIR = "/var/lib/pda-push"                    # the subscriptions, on the volume the push sender reads
 
 
+def gateway_token_mounted(token_file: str = TOKEN_FILE) -> bool:
+    """Whether the gateway's token for the page is here, or its volume mounted (it may not be
+    written yet): never in development mode (deploy/compose.page-dev.yaml takes the volume away)."""
+    return Path(token_file).exists() or os.path.ismount(os.path.dirname(token_file))
+
+
 class TargetRefused(ValueError):
     """A database the page's server will not write."""
 
@@ -117,6 +123,14 @@ def serve(args) -> int:
         print("page: refused: development mode (--dev, PDA_PAGE_DEV) serves the made-up life alone; "
               "add --mode demo", file=sys.stderr, flush=True)
         return 2
+    if dev and gateway_token_mounted():
+        # The dev override replaces the page's volumes (`!override`); a Docker Compose older than
+        # 2.24.4 adds them instead, and the gateway's token for the page would be here.
+        print(f"page: refused: development mode found the gateway's token for the page ({TOKEN_FILE}): "
+              "this Docker Compose added the dev override's lists instead of replacing them (it needs 2.24.4 "
+              "or later; `python -m pda.settings check` says which you have): update Docker",
+              file=sys.stderr, flush=True)
+        return 2
     port = args.port or settings.get("ports.page_dev")
     hosts = page_hosts(settings, dev=dev, port=port, hosts=args.host)
     shown = names_module.load(args.names, settings=settings)
@@ -125,8 +139,12 @@ def serve(args) -> int:
     try:
         with connect() as conn:
             check_target(conn, mode=mode, database=database, user_database=user_database)
+            refusal = db.own_store_refusal(conn, settings, "page") if mode == "own" else None
     except (TargetRefused, db.StoreRefused) as exc:
         print(f"page: refused: {exc}", file=sys.stderr, flush=True)
+        return 2
+    if refusal:
+        print(refusal, file=sys.stderr, flush=True)
         return 2
     gateway_url = args.gateway or _env("PDA_PAGE_GATEWAY")
     client = None

@@ -84,13 +84,18 @@ def test_the_keys_are_made_once(keys, tmp_path):
 
 
 @pytest.mark.parametrize("value, ok", [
-    ("https://lamplight-works.org", True), (CONTACT, False),
-    ("https://personal-data-ark.org/contact", False), (None, False), ("", False),
+    ("https://push.example.org", True), ("mailto:someone@example.org", True), ("mailto:me@example.net", False),
+    ("https://push.example.org/contact", False), (None, False), ("", False),
     ("mailto:someone@localhost", False), ("mailto:someone@example.com", False), ("mailto:me@host.test", False),
-    ("someone@example.org", False), ("http://personal-data-ark.org", False), ("mailto:@nowhere.org", False),
+    ("someone@example.org", False), ("http://push.example.org", False), ("mailto:@example.org", False),
     ("mailto:me@host.localhost", False), ("mailto:me@intranet", False), ("https://printer.local/x", False),
 ])
-def test_the_contact_is_required_and_real_looking(value, ok):
+def test_the_contact_is_required_and_real_looking(value, ok, monkeypatch):
+    """No test names a domain someone may own: example.org stands for a real one here, the check's
+    list of made-up domains taken without it for this test alone (example.com stays refused)."""
+    from pda import push_services
+
+    monkeypatch.setattr(push_services, "NOT_REAL", tuple(d for d in push_services.NOT_REAL if d != "example.org"))
     assert (contact_problem(value) is None) is ok
 
 

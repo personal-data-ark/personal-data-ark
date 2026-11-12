@@ -253,3 +253,22 @@ def test_normalising_drops_format_characters_and_folds_compatibility_forms():
     assert normalise("A​B‎C⁦D﻿E­FㅤG") == "ABCDEFG"
     assert normalise("Ａ①") == "A1"
     assert fold("Łukaszewski Corísande ٤٨٢١") == "Lukaszewski Corisande 4821"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Call him (+1 415 555 0134) today.", "Call him ([phone]) today."),
+    ("(a note, +44 20 7946 0958) waits", "(a note, [phone]) waits"),
+    ("(+1 (415) 555-0134)", "([phone])"),
+    ("ref (x 1234 5678 9012 3456) kept apart", "ref (x [number]) kept apart"),
+])
+def test_a_bracket_a_number_closes_stays_after_its_placeholder(scrub, text, expected):
+    assert scrub.text(text) == expected
+
+
+def test_every_line_break_is_one():
+    from gateway.scrub import plain_lines
+
+    breaks = [chr(13) + chr(10), chr(13), chr(11), chr(12), chr(0x1C), chr(0x1D), chr(0x1E), chr(0x85),
+              chr(0x2028), chr(0x2029)]
+    text = "a" + "b".join(breaks) + "c"
+    assert plain_lines(text).split(chr(10)) == text.splitlines() == ["a", *["b"] * (len(breaks) - 1), "c"]

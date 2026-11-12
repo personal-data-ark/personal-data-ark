@@ -17,9 +17,11 @@ export function testNames() {
 /** An in-memory stand-in for the page's server, installed as `fetch`: it keeps errands, answers
  *  like the real API, and records every request the page sends. */
 export function fakeServer({ names = testNames(), today = '2026-10-05', errands = [], status = 200, mode = 'own',
-  cards = [], unlisted = [], callers = [], log = [], connector = { set_up: false, switch: null }, push = { available: false, key: null } } = {}) {
+  cards = [], unlisted = [], callers = [], log = [], connector = { set_up: false, switch: null }, push = { available: false, key: null },
+  chat = [] } = {}) {
   const server = { names, today, errands: errands.map((e) => ({ ...e })), requests: [], nextId: 100,
-    cards: cards.map((c) => ({ ...c })), unlisted: unlisted.map((c) => ({ ...c })), callers: structuredClone(callers), log, connector, push };
+    cards: cards.map((c) => ({ ...c })), unlisted: unlisted.map((c) => ({ ...c })), callers: structuredClone(callers), log, connector, push,
+    chat: [...chat] };
   const reply = (code, body) => Promise.resolve(new Response(JSON.stringify(body), {
     status: code, headers: { 'Content-Type': 'application/json' },
   }));
@@ -60,6 +62,11 @@ export function fakeServer({ names = testNames(), today = '2026-10-05', errands 
     }
     if (path.startsWith('/api/log') && method === 'GET') return reply(200, { entries: server.log });
     if (path === '/api/push' && method === 'GET') return reply(200, server.push);
+    if (path === '/api/chat' && method === 'POST') {
+      // Each answer the test scripted, in turn: {status?, body}.
+      const next = server.chat.shift() || { body: { text: 'Nothing scripted.', proposals: [], reads: 0 } };
+      return reply(next.status || 200, next.body);
+    }
     const match = /^\/api\/errands\/(\d+)$/.exec(path);
     if (match && method === 'PATCH') {
       const errand = server.errands.find((e) => e.errand_id === Number(match[1]));

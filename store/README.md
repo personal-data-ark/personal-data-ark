@@ -33,8 +33,11 @@ own file on its own volume.
 - `initdb/20_roles.sh`: each service's own role (DR-32), made at the first start and again by
   `python -m store migrate`: `sources` (the mail and calendar tables alone), `page`
   (`errands.errands` alone, nothing of the gateway's), `gateway` (reads the domain tables,
-  writes `gateway.*`, its log by insert alone), in both databases, none a superuser or able to
-  make a table. Their names and passwords come from the settings (`store.roles`); it makes a
+  writes `gateway.*`, its log by insert alone), in both databases, and `page_dev` (the
+  development page's: `errands.errands` in the made-up life's database alone; it cannot even
+  connect to the user's own), none a superuser or able to make a table; no one connects to
+  either database by default (CONNECT is revoked from PUBLIC and granted to the roles that work
+  there); each database's grants in one transaction. Their names and passwords come from the settings (`store.roles`); it makes a
   missing role, sets each password to the settings', and grants each its tables again, never
   dropping a role, a table or a row. The superuser makes and migrates the store and loads the
   made-up life; no other service connects as it.
