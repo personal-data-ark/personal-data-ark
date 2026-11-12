@@ -1,0 +1,32 @@
+#!/bin/sh
+# Pre-commit hook: gitleaks on the staged changes, then the privacy check on the staged files.
+# It fails closed: if gitleaks or Python is missing, the commit is refused.
+# Installed with: git config core.hooksPath .githooks   (see CONTRIBUTING.md)
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-commit: gitleaks was not found, so the commit is refused." >&2
+    echo "  Install gitleaks 8.x: 'winget install Gitleaks.Gitleaks' (Windows), 'brew install gitleaks' (macOS)," >&2
+    echo "  or a release from https://github.com/gitleaks/gitleaks/releases ; then open a new shell." >&2
+    exit 1
+fi
+
+. "$root/.githooks/_find_python.sh"
+if [ -z "$PDA_PYTHON" ]; then
+    echo "pre-commit: Python 3.9 or newer was not found, so the commit is refused." >&2
+    echo "  Install it from https://www.python.org/downloads/ (or your package manager); then open a new shell." >&2
+    exit 1
+fi
+
+if ! gitleaks git --pre-commit --staged --redact --no-banner --log-level warn "$root"; then
+    echo "pre-commit: gitleaks found a secret in the staged changes; the commit is refused." >&2
+    exit 1
+fi
+
+if ! "$PDA_PYTHON" "$root/scripts/privacy_check.py" --staged; then
+    echo "pre-commit: the privacy check refused the commit (see above)." >&2
+    exit 1
+fi
+exit 0

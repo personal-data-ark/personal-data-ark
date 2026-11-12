@@ -1,0 +1,20 @@
+Personal Data Ark
+Copyright 2026 The Personal Data Ark authors
+
+The source code in this repository is licensed under the Apache License,
+Version 2.0 (see LICENSE).
+
+The documentation and diagrams (the Markdown files, everything under docs/,
+and the diagrams drawn in them, ASCII or Mermaid) are licensed under the
+Creative Commons Attribution 4.0 International License (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+Code samples and configuration examples inside the documentation may also be
+used under the Apache License, Version 2.0, so they can be copied into code.
+
+This repository contains no third-party code at this time. Postgres, Ollama,
+Hermes Agent, Tailscale, Docker, the Model Context Protocol and Claude are
+named because the reference implementation uses or works with them; the names
+belong to their owners, and naming them implies no endorsement.
+
+All people, places, addresses, numbers and messages in this repository, its
+tests, its demo and its fixtures are made up.

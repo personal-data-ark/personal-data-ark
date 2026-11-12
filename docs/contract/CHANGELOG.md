@@ -1,0 +1,45 @@
+# The Personal Data Ark contract: changelog
+
+The contract is versioned apart from the code. A version changes when the meaning
+of a requirement changes; wording fixes that change no meaning are noted as such
+and keep the version. Requirement numbers are never reused.
+
+## 0.1 (draft, 2026-11-11)
+
+The first version. Requirements PDA-1 to PDA-58:
+
+- The caller's interface: three tools (`ask`, `get_details`, `get_answer`) and the
+  footer every result ends with (PDA-1 to PDA-4).
+- Callers and contracts, with budgets and a starting level of `summary`
+  (PDA-5 to PDA-11).
+- Levels `summary`, `basics` and `full`, and what happens beyond them: `ask` or
+  `never` (PDA-12 to PDA-19).
+- A purpose with every question, which never raises a level (PDA-20 to PDA-22).
+- Placeholders, stable within a session and never derived from the value
+  (PDA-23 to PDA-28, PDA-57, PDA-58).
+- Tickets, released once and only after the user's approval (PDA-29 to PDA-36).
+- Approval cards (PDA-37 to PDA-39).
+- The log, written before any answer leaves (PDA-40 to PDA-43).
+- The connector's sign-in, guards and kill switch (PDA-44 to PDA-50, PDA-55,
+  PDA-56).
+- The assistant and the action agent (PDA-51 to PDA-54).
+
+Of these, 33 are marked **outside** and are listed for the conformance suite in
+section 13; 25 are marked **operator**.
+
+Revised in review, before release (still the draft 0.1):
+
+- Requirements whose clauses a caller cannot observe were split, keeping their
+  numbers for the outside part and adding new numbers for the operator part:
+  PDA-23's "checked by code after any model" became PDA-58; PDA-26's "never derived
+  from the value" became PDA-57; PDA-46's "both are logged" became PDA-55;
+  PDA-47's "before anything reaches the gateway" became PDA-56.
+- PDA-33 (`lapsed`) is marked **outside**: a caller sees it; the suite needs a
+  short lapse time in the build's conformance mode.
+- PDA-5 and section 11 are scoped to the internet-facing HTTP connector; a local
+  stdio entry, run inside the gateway's own container and signed in as a named
+  local caller, is described in section 11.
+- PDA-48 says the connector stores no personal data, which passes through it in
+  transit only.
+- PDA-53 says the route to the action agent runs one way: the gateway's side
+  drives a host-side door; the action agent opens no route inward.

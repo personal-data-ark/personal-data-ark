@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Binary files: never touched
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

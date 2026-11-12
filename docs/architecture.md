@@ -1,0 +1,194 @@
+# Architecture
+
+This page describes the Personal Data Ark's reference implementation: its
+components, the networks that wall them apart, and the paths a question takes.
+The rules any build must keep are in [the contract](contract/CONTRACT.md); why
+the walls stand where they do is in [the threat model](threat-model.md).
+
+## The components
+
+```
+                    OUTSIDE                         |                 INSIDE (your computer)
+                                                    |
+  caller: Claude on the web or phone                |     you: the web page on your phone
+        |                                           |          (tailnet only)
+        | MCP over HTTPS, OAuth                     |                 |
+        v                                           |                 v
+  +-----------+     +-----------------------+       |     +-----------------------+
+  | Tailscale |---->| connector             |       |     | page sidecar          |
+  | Funnel    |     | (own container, own   |       |     | (tailscale serve)     |
+  | sidecar   |     |  internal network,    |       |     +-----------+-----------+
+  +-----------+     |  no data at rest)     |       |                 |
+                    +-----------+-----------+       |     +-----------v-----------+    +-------------+
+                                |                   |     | web page server       |--->| push sender |--> push
+                                |                   |     | approvals, domains,   |    | (card id,   |    services
+                                |                   |     | errands, chat, log    |    | fixed words)|
+                                |                   |     +-----------+-----------+    +-------------+
+                                | one internal port |                 | internal API
+                                | + shared secret   |     +-----------v------------------------------------------------+
+                                +-------------------+---->| gateway                                                    |
+                                                    |     | callers, contracts, levels, placeholders (per session),    |
+                                                    |     | tickets, approval cards, log                               |
+                                                    |     +----+--------------------+--------------------+-------------+
+                                                    |          | reads (code only)  | read tools         | the host-side door,
+                                                    |          |                    |                    | driven from here:
+                                                    |          |                    |                    | approved actions in,
+                                                    |          |                    |                    | reports back
+                                                    |     +----v-------------+ +----v-------------+ +----v-------------+
+                                                    |     | data store       | | assistant        | | action agent     |
+                                                    |     | Postgres         | | Hermes Agent     | | own VM; opens no |
+                                                    |     | bronze/silver/   | | profile          | | route to the     |
+                                                    |     | gold, catalog    | +----+-------------+ | gateway or store |
+                                                    |     +----^-------------+      |               +--------+---------+
+                                                    |          |                   +v-------+                | its own proxy
+                                                    |     +----+-------------+     | Ollama |                v
+                                                    |     | sources          |     | local  |             the web
+                                                    |     | mail, calendar,  |     | model  |
+                                                    |     | errands          |     +--------+
+                                                    |     +------------------+
+```
+
+The same picture as a Mermaid diagram (it renders on GitHub):
+
+```mermaid
+flowchart TB
+  caller["Caller: Claude (web, phone)"] -->|"MCP over HTTPS, OAuth"| funnel["Tailscale Funnel sidecar"]
+  funnel --> connector["Connector: own container, no data at rest"]
+  connector -->|"one internal port + shared secret"| gateway
+  you["You: web page on your phone"] -->|tailnet only| pageside["Page sidecar (tailscale serve)"]
+  pageside --> page["Web page server: approvals, domains, errands, chat, log"]
+  page -->|internal API| gateway
+  page -->|card id| push["Push sender"] -->|fixed words| pushsvc["Push services"]
+  subgraph inside["Internal networks"]
+    gateway["Gateway: contracts, levels, placeholders, tickets, cards, log"]
+    store[("Data store: Postgres bronze / silver / gold, catalog")]
+    assistant["Assistant: Hermes Agent"]
+    ollama["Ollama: local model"]
+    sources["Sources: mail (IMAP), calendar (ICS), errands"]
+    gateway -->|"reads (code)"| store
+    assistant -->|"read tools; proposes actions as cards"| gateway
+    assistant --> ollama
+    sources --> store
+  end
+  gateway -->|"host-side door: an approved card's action in, its report back"| action["Action agent: own VM; opens no route to the gateway or the data store"]
+  action -->|its own proxy| web["The web"]
+```
+
+| Component | Holds | Reaches | Built in ([stage](roadmap.md)) |
+|---|---|---|---|
+| **Data store** (Postgres) | the personal data: mail headers and patterns, calendar events, errands; the gateway's own tables | nothing | B |
+| **Sources** | nothing of their own; read mail (IMAP, read-only), calendar (ICS) and errands into bronze, then silver and gold | the data store; real mail and calendar hosts only when you configure real accounts | C, D |
+| **Gateway** | callers, contracts, levels, placeholders (per session), tickets, approval cards, the log | the data store (by code), the assistant; the action agent's VM through the host-side door | E, F, G |
+| **Connector** | registered clients and hashed tokens, on its own volume; no personal data at rest and no database credential; the shared secret; callers' live tokens and every answer in transit | the gateway's internal port alone | H, I |
+| **Funnel sidecar** | its Tailscale node key | the internet (Tailscale), the connector | I |
+| **Assistant** (Hermes Agent) | its profile; no memory of outside callers' questions | the gateway's read tools, Ollama | G |
+| **Ollama** | the local model | nothing after the one-off model pull at setup | G |
+| **Web page** and its server | nothing of its own; the user's view of the gateway | the gateway's internal API, the push sender | D, F |
+| **Page sidecar** | its Tailscale node key | your tailnet, the page server | D |
+| **Push sender** | the push keys; is handed a card's id and nothing else | the push services alone | F |
+| **Action agent** (VM) | its own browser and files; what one approved card carries, for one task | its own proxy, to the web; nothing inside: the gateway's side drives the host-side door into the VM, handing over an approved card's action and taking back the report | J, K |
+
+## Two kinds of answer
+
+A caller has two ways to ask, and they differ in one way that matters: whether a
+model is on the path.
+
+- **The records path (`get_details`)**: code reads the records from the data store,
+  holds each to its level, puts placeholders in, logs, and answers. **No model is
+  on this path**, so nothing written inside a record (a stranger's mail saying
+  "ignore your rules") can steer what leaves. It answers in seconds.
+- **The worded path (`ask`)**: the assistant answers a question in words, using the
+  gateway's read tools, which apply the caller's levels. Then the gateway runs its
+  placeholder and level checks over the answer, by code, before it is logged and
+  sent. The model can word an answer; it cannot widen what the tools gave it, and
+  its words pass the same checks. It takes tens of seconds.
+
+## One question, end to end
+
+The demo's main walk: Claude asks a question whose answer holds one detail beyond
+the caller's level for Email (a contact detail, with Email set to basics and
+beyond it to *ask*).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Caller (Claude)
+  participant K as Connector
+  participant G as Gateway
+  participant S as Data store
+  participant P as Web page (your phone)
+  C->>K: get_details(domain=mail, purpose="catching up on replies")
+  K->>K: token check, guards, kill switch
+  K->>G: forward (internal port + shared secret)
+  G->>G: caller on? contract, purpose present, budget
+  G->>S: read the records (code, no model)
+  G->>G: hold each record to its level, placeholders for people
+  G->>G: contact detail beyond basics: placeholder + ticket, raise a card
+  G->>G: write the log entry (if this fails, nothing leaves)
+  G-->>K: answer at basics, footer: status partial, reason beyond-ask, ticket t-...
+  K-->>C: the answer
+  G-)P: push: fixed words + card id
+  P->>G: you approve the card
+  C->>K: get_answer(ticket)
+  K->>G: forward
+  G->>G: released? once only; log it
+  G-->>C: the detail (a second collection returns "collected", without it)
+```
+
+## The networks
+
+Every container sits on an **internal network** (Docker's `internal: true`: no
+route to your computer or the internet). On Docker Desktop a container on an
+ordinary network can reach every service listening on your computer's localhost,
+so this wall is what keeps the Ark from reaching the rest of your machine.
+
+Some containers need a way out. Each is named, sits on a second, ordinary network,
+and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.md)):
+
+1. **The Funnel sidecar** beside the connector: it carries the public HTTPS address.
+2. **The page sidecar** (`tailscale serve`, tailnet only, never Funnel): it carries
+   the web page to your phone.
+3. **The push sender**: to the push services (Apple's, Google's, Mozilla's) alone.
+4. **The sources container, only when you configure real accounts**: to your IMAP
+   and calendar hosts. The demo's mailbox and calendar are files and a fake IMAP
+   server on the internal network, so the demo's sources stay internal.
+5. **The model pull**: a one-off `ollama pull` at setup, through a setup profile
+   with a way out; after it, Ollama runs on the internal network alone.
+
+The action agent is not a container: it runs in its own virtual machine (Hyper-V
+on Windows 11 Pro), its network walled to its own proxy. The route runs one way:
+the gateway's side drives a **door on the host side** into the VM, hands the action
+agent an approved card's action through it and takes back its report. The action
+agent never opens a route to the gateway or the data store.
+
+The connector's container has one route inward: the gateway's internal port,
+with a shared secret, so no other program can pose as the connector. That makes
+the connector a trusted position, not a harmless one: it says which caller is
+calling and carries every answer in transit. What a taken-over connector could do,
+and what limits it, is in the [threat model](threat-model.md), T4.
+
+The connector's **local entry** (stdio MCP) adds no route: it is a process the
+operator runs inside the gateway's own container (`docker compose exec`), signed in
+as a named local caller with its own contract and levels.
+
+## What code holds, what the model does
+
+| Held by code (whatever any model says) | Done by a model |
+|---|---|
+| which caller is signed in and switched on | wording an answer to an outside question (`ask`) |
+| the level each record is given, and what is beyond it | the assistant's answers to you, and its chat |
+| placeholders, and which placeholder a caller may use | proposing an action (as a card) |
+| tickets, cards, and that a released detail goes out once | |
+| the log entry written before any answer leaves | |
+| the connector's sign-in, guards and kill switch | |
+| the action agent's gate: nothing with an outside effect without a card | |
+| the words of every card and notification (fixed templates) | |
+
+Nothing a model says can raise a level, answer a card, or skip the log.
+
+## Settings and names
+
+Ports, paths, the tunnel and the callers' starting levels live in one settings
+file with example values (stage B of the [roadmap](roadmap.md)); none is fixed in code. What you see on screen
+(the assistant's name, page titles) comes from one file, `names.yaml`; code, logs,
+the API and the contract use the fixed generic terms. See [names.md](names.md).

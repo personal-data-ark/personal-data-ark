@@ -2,3 +2,34 @@
 .claude/settings.local.json
 # Build worktrees
 .claude/worktrees/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Node (the web page, later parts)
+node_modules/
+
+# Local settings and data: never committed
+.env
+.env.*
+!.env.example
+names.yaml
+*.local.yaml
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

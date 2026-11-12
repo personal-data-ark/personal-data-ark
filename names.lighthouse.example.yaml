@@ -1,0 +1,52 @@
+# A sample theme: the same keys as names.example.yaml, renamed as a lighthouse.
+# Copy it to names.yaml to try it. Only what is on screen changes; the rules,
+# the API and the log are the same under every theme.
+
+version: 1
+
+assistant:
+  name: Keeper
+  persona: >
+    A lighthouse keeper: steady, a little dry, fond of weather metaphors but
+    never at the cost of a clear answer. Keeps the light on and the log tidy,
+    and asks before anything goes past the harbour wall.
+  greeting: Light's on. What do you need?
+
+app:
+  title: Lighthouse
+  short_title: Lighthouse
+
+pages:
+  approvals: Signals
+  domains: Charts
+  errands: Watch list
+  chat: Talk to the Keeper
+  log: Logbook
+  connector: Harbour gate
+
+domains:
+  mail: Letters
+  calendar: Tide table
+  errands: Watch list
+
+levels:
+  summary: Glimmer
+  basics: Lantern
+  full: Floodlight
+
+beyond:
+  ask: Signal me
+  never: Never
+
+cards:
+  send_once: Let it through
+  not_this_time: Hold it
+
+action_agent:
+  label: Errands ashore
+
+notification:
+  text: "{assistant} is signalling"
+
+callers:
+  claude: Claude

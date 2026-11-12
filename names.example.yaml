@@ -1,0 +1,56 @@
+# Display names: what the user sees on screen, in one file.
+#
+# Copy this file to names.yaml (gitignored) and edit the values. Keys are fixed;
+# a key you leave out falls back to the value here. Code, logs, the API and the
+# contract never use these names: they use the generic terms (see docs/names.md).
+#
+# This is the plain default. A sample theme with the same keys is in
+# names.lighthouse.example.yaml.
+
+version: 1
+
+assistant:
+  name: Assistant                  # how the assistant is named in chat, cards and notifications
+  persona: >                       # its manner of speaking; style only, never rules (docs/names.md)
+    Calm and plain-spoken. Answers briefly, says what it does not know,
+    and asks before doing anything that leaves the house.
+  greeting: What can I help with?
+
+app:
+  title: Personal Data Ark         # the web page's title
+  short_title: Ark                 # under the home-screen icon (12 characters at most)
+
+pages:
+  approvals: Approvals
+  domains: Domains
+  errands: Errands
+  chat: Chat
+  log: Log
+  connector: Outside access        # the connector's page and its switch
+
+domains:
+  mail: Email
+  calendar: Calendar
+  errands: Errands
+
+levels:
+  summary: Summary
+  basics: Basics
+  full: Full
+
+beyond:
+  ask: Ask me
+  never: Never
+
+cards:
+  send_once: Send once
+  not_this_time: Not this time
+
+action_agent:
+  label: Outside tasks             # how the action agent's work is shown; it has no voice of its own
+
+notification:
+  text: "{assistant} needs you"    # fixed words; only {assistant} and {app} may appear
+
+callers:                           # display names for callers, by caller id
+  claude: Claude

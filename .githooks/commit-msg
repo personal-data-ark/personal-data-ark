@@ -1,0 +1,19 @@
+#!/bin/sh
+# Commit-msg hook: the privacy check on every line of the commit message, git's comment lines
+# included; email addresses are allowed only on trailer lines (Co-Authored-By: Name <address>).
+# Fails closed like the pre-commit hook. Runs for git commit and for git merge.
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+. "$root/.githooks/_find_python.sh"
+if [ -z "$PDA_PYTHON" ]; then
+    echo "commit-msg: Python 3.9 or newer was not found, so the commit is refused." >&2
+    echo "  Install it from https://www.python.org/downloads/ (or your package manager); then open a new shell." >&2
+    exit 1
+fi
+
+if ! "$PDA_PYTHON" "$root/scripts/privacy_check.py" --message "$1"; then
+    echo "commit-msg: the privacy check refused the commit message (see above)." >&2
+    exit 1
+fi
+exit 0

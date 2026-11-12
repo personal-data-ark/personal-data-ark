@@ -1,0 +1,149 @@
+# Personal Data Ark
+
+> **A reference implementation, not a hardened product.** This repository shows one
+> way to build the pattern, with tests, so others can study it, run it on made-up
+> data and build their own. Read the [threat model](docs/threat-model.md) before
+> pointing it at anything real. Maintained on a best-effort basis.
+
+**Personal Data Ark** is a reference architecture for a **personal data agent**: a
+system on your own computer that holds your personal data (your mail, your
+calendar, your to-do list) and decides what outside AIs, such as Claude, may see of
+it. An outside AI asks through one door; the Ark answers within rules you set per
+AI and per domain (a summary, the basics, or the full records), puts placeholders
+where people's names would be, and logs every answer before it leaves. Anything
+beyond your rules waits on an **approval card** on your phone, and is released only
+once you approve it. The same Ark serves your own life directly: a local assistant
+answers your questions, keeps your errands, and can act for you through an action
+agent that sees only what a card you approved carries, for that one task. The **Personal Data Ark contract** says what any
+such system must do, so it can be built more than once; this repository is its
+reference implementation, and a conformance suite will test any build against it.
+
+**Status:** v0.1 is being built in stages (the [roadmap](docs/roadmap.md)). This
+first stage is the front door: the design, the threat model and the contract, and
+the repository's hooks. Nothing of the Ark runs yet; the [demo](demo/README.md)
+comes with the later stages.
+
+## The three rules at the line
+
+Everything in the design serves three rules about what crosses between your side
+(inside) and everyone else (outside):
+
+1. **Real values leave only as your rules allow, or on a card you approve.** A
+   caller gets each domain at the level you set for it. A detail beyond that level
+   comes back as a placeholder with a ticket, and is released once, after you
+   approve its card, or never.
+2. **Outside parties work on placeholders.** People and personal places reach an
+   outside AI as "Person A" or "Place B", stable for one session. Placeholders are
+   turned back into real values only inside, on your own screen.
+3. **Outside content comes in as data, never as instructions.** A mail written by a
+   stranger, a web page, an outside AI's reply: each is quoted data. What the action
+   agent wants to tell you arrives as fields that code words from fixed templates.
+   Nothing a model reads or says can raise a level or skip a card.
+
+What holds these rules is **code**: the gateway's levels, placeholders, tickets and
+log, the connector's sign-in and guards, the action agent's gate. Models interpret
+and word answers; they never decide what may cross.
+
+## The picture
+
+```
+ Claude (web, phone)                                     you: phone or browser
+     | MCP over HTTPS, OAuth                                | web page (tailnet only):
+     v                                                      | approvals, domains, errands,
+ tunnel (Tailscale Funnel)                                  | chat, log; web push
+     |                                                      |
+ +---v-----------------+  one internal port  +--------------v------------------------+
+ | connector           |  + shared secret    | gateway                               |
+ | own container and   |-------------------->| contracts, levels per domain,         |
+ | network; keeps no   |                     | placeholders, tickets, cards, log     |
+ | data at rest        |                     |                                       |
+ +---------------------+                     +-----+------------------+--------------+
+                                                   | reads            | asks /       | host-side door, driven
+                                                   |                  | read tools   | from the gateway's side:
+                                          +--------v----------+  +----v-----------+  | approved actions in,
+                                          | data store        |  | assistant      |  | reports back
+                                          | Postgres: bronze, |  | Hermes Agent   |  |
+                                          | silver, gold;     |  | on a local     |  |
+                                          | catalog           |  | model (Ollama) |  |
+                                          +--------^----------+  +----------------+  |
+   sources: mail (IMAP, read-only),                |                          +------v-----------------+
+   calendar (ICS), errands (local) ----------------+                          | action agent (own VM); |
+                                                                              | opens no route inside  |
+                                                                              +------------------------+
+```
+
+The full picture, with the networks, the paths an answer takes and a Mermaid
+version, is in [docs/architecture.md](docs/architecture.md).
+
+## The parts
+
+| Part | What it does | Folder |
+|---|---|---|
+| **Data store** | Postgres in three layers: bronze (what a source gave), silver (clean records), gold (the shapes the gateway reads); a catalog entry for every table | [`store/`](store/README.md) |
+| **Sources** | Read your mail (IMAP, read-only), your calendar (ICS) and your errands (the local to-do list the Ark owns) into the data store | [`sources/`](sources/README.md) |
+| **Gateway** | Holds the rules in code: callers, contracts, levels per domain, placeholders, tickets, approval cards and the log; offers the caller's tools | [`gateway/`](gateway/README.md) |
+| **Connector** | The internet-facing door: remote MCP with OAuth sign-in, guards and a kill switch, reaching only the gateway's internal port; stores no personal data (answers pass through it), and is treated as a trusted position in the threat model (T4) | [`connector/`](connector/README.md), [docs](docs/connector.md) |
+| **Tunnel** | Tailscale Funnel, in a sidecar beside the connector: a public HTTPS address with no open port on your router | [`deploy/`](deploy/README.md) |
+| **Assistant** | Your own assistant: Hermes Agent on a local model served by Ollama, reading only through the gateway's tools; answers outside questions in words, and yours | [`assistant/`](assistant/README.md) |
+| **Action agent** | Does things in the world (fills a form) from its own virtual machine, only after you approve a card showing exactly what it will do; it sees what that card carries, and opens no route to the gateway or the data store (they reach it through a door on the host side) | [`action_agent/`](action_agent/README.md) |
+| **Web page** | Your page, tailnet only and installable on your phone: approval cards, the Domains page, Errands, chat, the log, the connector's switch; notifications by web push | [`web/`](web/README.md) |
+| **Deployment** | One compose file: the parts above, the two Tailscale sidecars (Funnel for the connector, `serve` for the page) and the push sender; every container on an internal network except a few named ones; Windows 11 with Docker Desktop is the tested platform | [`deploy/`](deploy/README.md) |
+| **Conformance suite** | Tests any build against the contract from outside, over MCP, on a made-up fixture life | [`conformance/`](conformance/README.md) |
+| **Demo** | The Ark on a made-up life, with a walk-through | [`demo/`](demo/README.md) |
+
+Three **domains** in v0.1: **Email** and **Calendar** (read from your accounts,
+read-only) and **Errands** (a local to-do list the Ark keeps: the example of the
+agent extending into your own life).
+
+## Levels
+
+For each caller and each domain you choose a level, and what happens beyond it.
+
+| Level | A caller sees | Example (Email) |
+|---|---|---|
+| **summary** (the default) | counts and bands; no names, no words of a record | "41 messages this week from 12 senders; 3 wait on a reply" |
+| **basics** | one line per record: headlines and times, people as placeholders, no contact details, no body text | "Person A, Tuesday, waiting on a reply (3 messages)" |
+| **full** | the records in full, with real names | the thread itself |
+
+**Beyond the level**, a domain is set to **ask** (a placeholder and a ticket come
+back, and a card waits for you) or **never** (refused in fixed words, no card).
+Passwords and one-time codes are removed at every level. Each level is defined
+precisely in the [contract](docs/contract/CONTRACT.md#5-levels).
+
+## The demo
+
+The demo runs the Ark on a **made-up life** (an invented person, their invented
+mail, calendar and errands): you ask Claude a question, an approval card arrives
+on your phone, you approve it, and Claude finishes the answer. It is described in
+[demo/README.md](demo/README.md) and arrives with the later stages of v0.1.
+
+## Documents
+
+- [Architecture](docs/architecture.md): the components, the networks, the paths
+- [Threat model](docs/threat-model.md): what is defended, how, and what is not
+- [The Personal Data Ark contract, v0.1](docs/contract/CONTRACT.md): the
+  numbered requirements (`PDA-n`), with [its own changelog](docs/contract/CHANGELOG.md)
+- [The connector](docs/connector.md): its MCP tools, sign-in, guards, kill switch
+- [Display names](docs/names.md): renaming what you see, in one file
+- [Decision record](docs/decisions.md): choices made while building
+
+## Not in v0.1
+
+More callers than Claude (other AIs with MCP connectors come later), a kit for
+adding domains, sub-agreements that loosen a contract for one project, hand-offs
+of tasks from an outside AI, an answer while your computer is off, an iPhone app
+(the web page comes first), and Linux or macOS as tested platforms (the core is
+meant to run on Linux too, and CI will check it there once CI exists; the action
+agent there comes later). Cloudflare Tunnel or
+another tunnel would be another sidecar in the Funnel sidecar's place; none ships.
+
+## Contributing, security, licence
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): set up, the hooks, the rules for content.
+  Made-up data only.
+- [SECURITY.md](SECURITY.md): report vulnerabilities privately through GitHub.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): the Contributor Covenant 2.1.
+- [CHANGELOG.md](CHANGELOG.md): what changed.
+- **Licence:** code under the [Apache License 2.0](LICENSE); documentation and
+  diagrams under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See
+  [NOTICE](NOTICE).

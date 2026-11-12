@@ -1,0 +1,9 @@
+#!/bin/sh
+# Pre-merge-commit hook: a merge that makes a commit gets the pre-commit hook's checks
+# (gitleaks and the privacy check on the staged merge result); its message goes through
+# the commit-msg hook as any commit's does. Cherry-pick and rebase run neither hook: CI
+# checks what they make (see CONTRIBUTING.md).
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+exec sh "$root/.githooks/pre-commit"

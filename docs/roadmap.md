@@ -1,0 +1,26 @@
+# Roadmap
+
+v0.1 is built in stages, in this order. Each stage is one pull request and leaves
+something usable on its own. The folder READMEs and the other documents name the
+stage that builds a piece by its letter; this page is where the letters are
+defined. Until a stage is merged, what it delivers is a design, not code.
+
+| Stage | Name | What it delivers |
+|---|---|---|
+| **A** | The front door | The design: README, architecture, threat model, the contract v0.1, the display names spec, the connector's design, the decision record; the repository's policies and its pre-commit, pre-merge-commit and commit-msg hooks with the privacy check |
+| **B** | The data store and the made-up life | The compose file with Postgres in three layers (bronze, silver, gold) and a catalog entry for every table; the settings file with example values; the display names loader; the generator of a made-up life (one person, their contacts, mail, calendar and errands), deterministic from a seed |
+| **C** | The sources | Real mail (IMAP, read-only) and a calendar (ICS) read into the data store, and the pipeline runner that turns what a source gave into clean records and the shapes the gateway reads |
+| **D** | Errands and the web page's shell | The user's own to-do list, kept in the data store; the web page's shell, served to the user's tailnet only by its sidecar, installable on a phone |
+| **E** | The gateway's core | Callers, contracts, levels per domain, placeholders and the log; the records path (`get_details`), so a local MCP client gets answers held to its levels |
+| **F** | Tickets, cards and approvals | Tickets, approval cards on the web page, the Domains and Log pages, and the push sender; a detail beyond a level released once, after approval |
+| **G** | The assistant | The local assistant on a local model: chat with your own data on the web page, and the worded path (`ask`) for callers, checked by the gateway |
+| **H** | The connector | The internet-facing remote MCP server: OAuth sign-in, guards, the kill switch, the internal port to the gateway; and the local stdio entry |
+| **H2** | The conformance suite | A test suite that checks any build's connector against every *outside* requirement of the contract, on a made-up fixture life |
+| **I** | The connector's deployment | The connector's own container and network, and the tunnel sidecar that gives it a public HTTPS address |
+| **J** | The action agent's VM | The virtual machine the action agent runs in, built from a script, its network walled to its own proxy, reached only through the host-side door |
+| **K** | The action agent's gate | Every action as an approval card showing exactly what will be done and where; nothing with an outside effect without approval; reports worded by code |
+| **L** | Install, CI and the walk-through | Pinned dependencies and a one-command start; CI running the tests, gitleaks and the privacy check on every push and pull request, and checking the containers' networks on Linux; the scripted walk-through of the demo |
+| **M** | Launch | The independent security review's findings addressed, release notes, and the repository made public with v0.1 tagged |
+
+What v0.1 leaves for later is listed in the [README](../README.md#not-in-v01) and
+in the [contract](contract/CONTRACT.md#14-not-in-v01).
