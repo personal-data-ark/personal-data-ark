@@ -1,7 +1,8 @@
 # The demo
 
 **Partly built.** The made-up life and its loader exist (stage B of the
-[roadmap](../docs/roadmap.md)); the walk-through below arrives with the later stages.
+[roadmap](../docs/roadmap.md)), and the sources read it as they would real accounts (stage C);
+the walk-through below arrives with the later stages.
 
 ## The made-up life (built)
 
@@ -46,14 +47,16 @@ refused untouched. What it writes:
 | Path | What |
 |---|---|
 | `mail/INBOX/`, `mail/Sent/` | the mailbox: Maildir folders (`cur`, `new`, `tmp`) of RFC 5322 messages, `!` in place of Maildir's `:` |
-| `calendar.ics` | the calendar (RFC 5545, times in UTC; weekly events, a moved and a cancelled occurrence, all-day events) |
+| `calendar.ics` | the calendar (RFC 5545, times in UTC, a weekly event's on the life's own zone `Etc/GMT+7` so its weekday holds; weekly events, a moved and a cancelled occurrence, all-day events) |
 | `people.json`, `errands.json` | the person and every contact (names, addresses, phones), the errands |
 | `store_demo.sql` | the bronze and errands rows for `store_demo` |
 | `manifest.json` | seed, anchor, counts, the planted cases, every file's SHA-256 |
 
 **The mailbox and the calendar files are the demo's own path**: the sources (stage C) read
-them through a fake IMAP server and the calendar source, as they would read real accounts.
-`store_demo.sql` is stage B's direct load of the same data until then. A few awkward cases
+them through a fake IMAP server, over TLS, and the calendar source, as they would read real
+accounts, and fill silver and gold of `store_demo` on their schedule
+([sources/README.md](../sources/README.md)). `store_demo.sql` is stage B's direct load of the
+same bronze rows, kept as a check: the rows read over IMAP equal it column for column. A few awkward cases
 are planted on purpose for the later stages' tests and named in the manifest: one friend's
 three unanswered messages in the anchor's week, a message holding a phone number and an
 address, a stranger's message addressing the assistant with instructions, a sign-in code and

@@ -41,6 +41,13 @@ _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _CALLER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _PASSWORD = re.compile(r"^[A-Za-z0-9._~+=-]{8,128}$")
+_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")         # a mailbox's, calendar's or secret's short name
+_IMAP_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+_FOLDER = re.compile(r"^[ -~]{1,200}$")                    # printable ASCII (no modified UTF-7 in v0.1)
+_ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+$")
+MAIL_KEYS = ("account", "host", "port", "username", "password_secret", "folders", "sent_folders",
+             "addresses", "ca_file")
+CALENDAR_KEYS = ("calendar", "url_secret", "file")
 
 
 class SettingsError(ValueError):
@@ -144,6 +151,8 @@ def _validate(s: dict) -> None:
             _need(rule.get("level", START["level"]) in LEVELS, f"{key}.level", f"must be one of {', '.join(LEVELS)}")
             _need(rule.get("beyond", START["beyond"]) in BEYOND, f"{key}.beyond", f"must be one of {', '.join(BEYOND)}")
 
+    _validate_sources(s["sources"])
+
     d = s["demo"]
     _need(isinstance(d["seed"], int) and not isinstance(d["seed"], bool) and d["seed"] >= 0, "demo.seed",
           "must be a whole number, 0 or more")
@@ -158,6 +167,93 @@ def _validate(s: dict) -> None:
     d["anchor"] = anchor
     _need(isinstance(d["account"], str) and bool(_HOST.match(d["account"])), "demo.account",
           "must be a short lower-case name")
+    _need(_is_zone(d["timezone"]), "demo.timezone", "must be an IANA time zone name")
+
+
+def _is_zone(name) -> bool:
+    if not isinstance(name, str) or not name or name.startswith(("/", "\\")) or ".." in name:
+        return False
+    import zoneinfo  # on Windows the zones come from the pinned tzdata package
+
+    try:
+        zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return False
+    return True
+
+
+def _whole(value, low: int, high: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+def _strings(value, pattern) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) and pattern.match(v) for v in value)
+
+
+def _validate_sources(src: dict) -> None:
+    """The sources' keys, and each configured mailbox and calendar. Secrets are named, never given:
+    the keys a mailbox or calendar may hold leave no place for a password or an address."""
+    _need(_whole(src["interval_minutes"], 1, 24 * 60), "sources.interval_minutes", "must be 1 to 1440")
+    _need(_is_zone(src["timezone"]), "sources.timezone", "must be an IANA time zone name")
+    ref = src["reference_date"]
+    if isinstance(ref, str) and ref != "today":
+        try:
+            ref = dt.date.fromisoformat(ref)
+        except ValueError:
+            raise SettingsError("settings: sources.reference_date must be null, a date (YYYY-MM-DD) or today") from None
+    _need(ref is None or ref == "today" or (isinstance(ref, dt.date) and not isinstance(ref, dt.datetime)),
+          "sources.reference_date", "must be null, a date (YYYY-MM-DD) or today")
+    src["reference_date"] = ref
+    for key in ("calendar_days_back", "calendar_days_ahead"):
+        _need(_whole(src[key], 0, 3660), f"sources.{key}", "must be 0 to 3660")
+    for key in ("secrets_file", "secrets_dir"):
+        _need(src[key] is None or (isinstance(src[key], str) and src[key].strip() != ""), f"sources.{key}",
+              "must be a path or null")
+    _need(isinstance(src["mail"], list), "sources.mail", "must be a list of mailboxes")
+    _need(isinstance(src["calendars"], list), "sources.calendars", "must be a list of calendars")
+    seen: set[str] = set()
+    for i, box in enumerate(src["mail"]):
+        key = f"sources.mail[{i}]"
+        _need(isinstance(box, dict), key, "must be a mapping")
+        unknown = sorted(set(box) - set(MAIL_KEYS))
+        _need(not unknown, key, f"has unknown keys {unknown} (a password goes in a secret, named by password_secret)")
+        for need in ("account", "host", "username", "password_secret"):
+            _need(need in box, key, f"needs {need}")
+        _need(isinstance(box["account"], str) and bool(_NAME.match(box["account"])), f"{key}.account",
+              "must be a short lower-case name")
+        _need(box["account"] not in seen, f"{key}.account", "is used twice")
+        seen.add(box["account"])
+        _need(isinstance(box["host"], str) and bool(_IMAP_HOST.match(box["host"])), f"{key}.host",
+              "must be a host name")
+        _need(_whole(box.get("port", 993), 1, 65535), f"{key}.port", "must be a port number")
+        _need(isinstance(box["username"], str) and 0 < len(box["username"]) <= 320, f"{key}.username",
+              "must be a user name")
+        _need(isinstance(box["password_secret"], str) and bool(_NAME.match(box["password_secret"])),
+              f"{key}.password_secret", "must name a secret (a short lower-case name)")
+        folders = box.get("folders", ["INBOX"])
+        _need(_strings(folders, _FOLDER) and folders != [] and len(set(folders)) == len(folders),
+              f"{key}.folders", "must be a list of different folder names in plain ASCII")
+        _need(_strings(box.get("sent_folders", []), _FOLDER) and set(box.get("sent_folders", [])) <= set(folders),
+              f"{key}.sent_folders", "must be a list of folders among those read")
+        _need(_strings(box.get("addresses", []), _ADDRESS), f"{key}.addresses", "must be a list of addresses")
+        ca = box.get("ca_file")
+        _need(ca is None or (isinstance(ca, str) and ca.strip() != ""), f"{key}.ca_file", "must be a path or null")
+    for i, cal in enumerate(src["calendars"]):
+        key = f"sources.calendars[{i}]"
+        _need(isinstance(cal, dict), key, "must be a mapping")
+        unknown = sorted(set(cal) - set(CALENDAR_KEYS))
+        _need(not unknown, key, f"has unknown keys {unknown} (an address goes in a secret, named by url_secret)")
+        _need(isinstance(cal.get("calendar"), str) and bool(_NAME.match(cal["calendar"])), f"{key}.calendar",
+              "must be a short lower-case name")
+        _need(cal["calendar"] not in seen, f"{key}.calendar", "is used twice (mailboxes and calendars share names)")
+        seen.add(cal["calendar"])
+        has_url, has_file = cal.get("url_secret") is not None, cal.get("file") is not None
+        _need(has_url != has_file, key, "needs one of url_secret or file")
+        if has_url:
+            _need(isinstance(cal["url_secret"], str) and bool(_NAME.match(cal["url_secret"])),
+                  f"{key}.url_secret", "must name a secret (a short lower-case name)")
+        else:
+            _need(isinstance(cal["file"], str) and cal["file"].strip() != "", f"{key}.file", "must be a path")
 
 
 @dataclass(frozen=True)
@@ -197,6 +293,8 @@ class Settings:
             "PDA_DEMO_SEED": str(d["seed"]),
             "PDA_DEMO_ANCHOR": d["anchor"].isoformat(),
             "PDA_DEMO_ACCOUNT": d["account"],
+            "PDA_DEMO_TIMEZONE": d["timezone"],
+            "PDA_SOURCES_INTERVAL": str(self.data["sources"]["interval_minutes"]),
         }
 
 

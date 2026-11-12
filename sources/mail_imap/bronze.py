@@ -1,0 +1,106 @@
+"""A mailbox into `bronze.mail_messages`: one row per message per folder, its headers as given.
+
+The sync is incremental and leaves unchanged rows alone. Per folder: open it read-only, list its
+UIDs, fetch the headers of the UIDs bronze does not hold, fetch the flags of those it holds and
+rewrite only the rows whose flags changed, and delete the rows of UIDs the folder no longer has.
+A changed UIDVALIDITY (the server renumbered the folder) drops the folder's rows and reads it
+again. Rows of folders the account no longer lists are deleted. So a second run against an
+unchanged mailbox writes nothing, and `loaded_at` says when each row was last written.
+
+What is kept: the headers bronze has columns for, the flags, the size, the arrival time, and the
+SHA-256 of the header block. The body is never fetched (BODY.PEEK[HEADER]), so it is never kept.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+from email import policy
+from email.parser import BytesParser
+
+from sources.config import MailAccount
+from sources.mail_imap.client import Fetched, ReadOnlyMailbox
+
+UTC = dt.timezone.utc
+COLUMNS = ("account", "folder", "uidvalidity", "uid", "message_id", "in_reply_to", "refs", "header_from",
+           "header_to", "header_cc", "header_date", "subject", "received_at", "flags", "size_bytes", "sha256",
+           "loaded_at")
+_PARSER = BytesParser(policy=policy.default)
+
+
+def _text(msg, name: str) -> str | None:
+    """A header decoded (RFC 2047), or as written if it cannot be decoded; None when missing."""
+    try:
+        value = msg[name]
+    except Exception:  # a header the parser cannot model: keep it as written
+        value = msg.get_all(name, [None])[0] if hasattr(msg, "get_all") else None
+    if value is None:
+        return None
+    return str(value).replace("\x00", "")
+
+
+def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_at: dt.datetime) -> dict:
+    """One bronze row from what a FETCH gave: the header block, flags, size and arrival time."""
+    header = f.header or b""
+    msg = _PARSER.parsebytes(header, headersonly=True)
+    received = f.internaldate
+    date_text = _text(msg, "Date")
+    if received is None:  # a server that gave no INTERNALDATE: the Date header, else the epoch
+        try:
+            received = msg["Date"].datetime if msg["Date"] is not None else None
+        except (AttributeError, TypeError, ValueError):
+            received = None
+    if received is None or received.tzinfo is None:
+        received = dt.datetime(1970, 1, 1, tzinfo=UTC)
+    return {
+        "account": account, "folder": folder, "uidvalidity": uidvalidity, "uid": f.uid,
+        "message_id": _text(msg, "Message-ID"), "in_reply_to": _text(msg, "In-Reply-To"),
+        "refs": _text(msg, "References"), "header_from": _text(msg, "From"), "header_to": _text(msg, "To"),
+        "header_cc": _text(msg, "Cc"), "header_date": date_text, "subject": _text(msg, "Subject"),
+        "received_at": received.astimezone(UTC), "flags": list(f.flags),
+        "size_bytes": f.size if f.size is not None else len(header),
+        "sha256": hashlib.sha256(header).hexdigest(), "loaded_at": loaded_at,
+    }
+
+
+def _insert(cur, rows: list[dict]) -> None:
+    if rows:
+        cur.executemany(f"insert into bronze.mail_messages ({', '.join(COLUMNS)}) "
+                        f"values ({', '.join('%s' for _ in COLUMNS)})", [[r[c] for c in COLUMNS] for r in rows])
+
+
+def sync_account(conn, account: MailAccount, loaded_at: dt.datetime, *, opener=ReadOnlyMailbox) -> dict:
+    """Bring bronze in step with one mailbox, inside the caller's transaction; what changed."""
+    stats = {"new": 0, "flags_changed": 0, "gone": 0, "folders": 0}
+    cur = conn.cursor()
+    cur.execute("delete from bronze.mail_messages where account = %s and not (folder = any(%s))",
+                (account.account, list(account.folders)))
+    stats["gone"] += cur.rowcount
+    with opener(account) as box:
+        for folder in account.folders:
+            uidvalidity = box.examine(folder)
+            stats["folders"] += 1
+            cur.execute("delete from bronze.mail_messages where account = %s and folder = %s and uidvalidity <> %s",
+                        (account.account, folder, uidvalidity))
+            stats["gone"] += cur.rowcount
+            cur.execute("select uid, flags from bronze.mail_messages where account = %s and folder = %s",
+                        (account.account, folder))
+            held = {uid: list(flags) for uid, flags in cur.fetchall()}
+            present = set(box.uids())
+            gone = sorted(set(held) - present)
+            if gone:
+                cur.execute("delete from bronze.mail_messages where account = %s and folder = %s and uid = any(%s)",
+                            (account.account, folder, gone))
+                stats["gone"] += cur.rowcount
+            kept = sorted(set(held) & present)
+            changed = [(f.flags, loaded_at, account.account, folder, uidvalidity, f.uid)
+                       for f in box.flags(kept) if f.flags != held[f.uid]] if kept else []
+            if changed:
+                cur.executemany("update bronze.mail_messages set flags = %s, loaded_at = %s where account = %s "
+                                "and folder = %s and uidvalidity = %s and uid = %s", changed)
+                stats["flags_changed"] += len(changed)
+            new = sorted(present - set(held))
+            rows = [header_row(account.account, folder, uidvalidity, f, loaded_at) for f in box.headers(new)] if new else []
+            _insert(cur, rows)
+            stats["new"] += len(rows)
+    return stats

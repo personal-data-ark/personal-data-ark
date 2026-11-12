@@ -41,7 +41,38 @@ callers:
     calendar: {level: summary, beyond: ask}
     errands: {level: summary, beyond: ask}
 
+# The sources (stage C): your own mailboxes and calendars, read into the data store, never
+# written back to. The example configures none: the demo reads the made-up life instead
+# (sources/README.md). Passwords and calendar addresses are never written here: each is named
+# by a secret, looked up as a file in secrets_dir (Docker secrets) or as a key of secrets_file.
+sources:
+  interval_minutes: 30          # the sources service reads every source again this often
+  timezone: UTC                 # an IANA zone name (Europe/Paris...): which day and week a time falls in
+  # The day the calendar's window is counted from. null: the day of the newest message read (the
+  # data's own "now", so a re-run gives the same rows); a date (YYYY-MM-DD); or `today`, which
+  # you may choose for your own accounts, and which the demo and the tests never use.
+  reference_date: null
+  calendar_days_back: 70        # the calendar's days are worked out from this many days before
+  calendar_days_ahead: 35       # ... to this many days after the reference date
+  secrets_file: null            # a YAML file of name: value (keep it out of git: secrets.yaml is ignored)
+  secrets_dir: /run/secrets     # where Docker puts the secrets the compose file names
+  mail: []
+  # - account: home             # a short name of your choosing
+  #   host: imap.example.org    # IMAPS on 993, certificate checked; plaintext is refused
+  #   port: 993
+  #   username: you@example.org
+  #   password_secret: home_mail          # the secret holding the password
+  #   folders: [INBOX, Sent]
+  #   sent_folders: [Sent]                # folders holding what you sent
+  #   addresses: [you@example.org]        # your own addresses (those in sent_folders are learnt too)
+  #   ca_file: null                       # a CA file to trust instead of the system's
+  calendars: []
+  # - calendar: home
+  #   url_secret: home_calendar           # the secret holding the ICS address (https only), or:
+  #   file: null                          # a path to an ICS file
+
 demo:
   seed: 7                       # the made-up life is the same for the same seed and anchor
   anchor: 2026-10-05            # the made-up life's "today"; its dates never depend on the real date
   account: demo                 # the made-up mailbox's and calendar's short name
+  timezone: Etc/GMT+7           # the made-up life's one fixed offset, UTC-7 (POSIX zone names invert the sign)

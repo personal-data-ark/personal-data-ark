@@ -16,6 +16,7 @@ import random
 from dataclasses import dataclass, field
 
 TZ = dt.timezone(dt.timedelta(hours=-7))      # the made-up life's one fixed offset
+TZ_NAME = "Etc/GMT+7"                          # the same offset as an IANA zone (POSIX names invert the sign)
 # Day and month names, fixed: strftime's %A and %B follow the locale, and the life must not.
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",

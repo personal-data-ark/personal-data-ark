@@ -115,3 +115,53 @@ def test_the_command_line_checks(tmp_path):
     result = subprocess.run([sys.executable, "-m", "pda.settings", "env"], cwd=REPO, env=env,
                             capture_output=True, text=True)
     assert result.returncode == 2 and "demo.seed" in result.stderr
+
+
+GOOD_BOX = ("sources:\n  mail:\n    - account: home\n      host: imap.example.org\n      username: me@example.org\n"
+            "      password_secret: home_mail\n      folders: [INBOX, Sent]\n      sent_folders: [Sent]\n")
+
+
+def test_sources_take_mailboxes_and_calendars_by_secret_name(tmp_path):
+    s = settings.load(user_file(tmp_path, GOOD_BOX + "  calendars:\n    - calendar: work\n      url_secret: work_cal\n"
+                                "  reference_date: 2026-10-05\n  timezone: Europe/Paris\n"))
+    assert s.get("sources.mail")[0]["account"] == "home"
+    assert s.get("sources.reference_date") == dt.date(2026, 10, 5)
+    assert settings.load(user_file(tmp_path, "sources:\n  reference_date: today\n")).get("sources.reference_date") == "today"
+    example = settings.load(settings.EXAMPLE_FILE)
+    assert example.get("sources.mail") == [] and example.get("sources.calendars") == []
+    assert example.compose_env()["PDA_SOURCES_INTERVAL"] == "30"
+    assert example.compose_env()["PDA_DEMO_TIMEZONE"] == "Etc/GMT+7"
+
+
+def test_the_demos_zone_is_the_made_up_lifes_offset():
+    import zoneinfo
+
+    from demo import life
+
+    zone = zoneinfo.ZoneInfo(settings.load(settings.EXAMPLE_FILE).get("demo.timezone"))
+    assert zone.utcoffset(dt.datetime(2026, 1, 1)) == zone.utcoffset(dt.datetime(2026, 7, 1)) == life.TZ.utcoffset(None)
+    assert life.TZ_NAME == settings.load(settings.EXAMPLE_FILE).get("demo.timezone")
+
+
+@pytest.mark.parametrize("text,key", [
+    (GOOD_BOX.replace("password_secret: home_mail", "password: hunter-two-x"), "sources.mail[0]"),
+    (GOOD_BOX + "      insecure_for_tests: true\n", "sources.mail[0]"),
+    (GOOD_BOX.replace("sent_folders: [Sent]", "sent_folders: [Outbox]"), "sources.mail[0].sent_folders"),
+    (GOOD_BOX.replace("home_mail", "Home Mail"), "sources.mail[0].password_secret"),
+    (GOOD_BOX.replace("[INBOX, Sent]", "[]"), "sources.mail[0].folders"),
+    (GOOD_BOX.replace("imap.example.org", "imap example"), "sources.mail[0].host"),
+    (GOOD_BOX + "  calendars:\n    - calendar: home\n      file: a.ics\n", "sources.calendars[0].calendar"),
+    ("sources:\n  calendars:\n    - calendar: c\n      url: https://calendar.example.org/x.ics\n", "sources.calendars[0]"),
+    ("sources:\n  calendars:\n    - calendar: c\n", "sources.calendars[0]"),
+    ("sources:\n  timezone: Mars/Olympus\n", "sources.timezone"),
+    ("demo:\n  timezone: UTC+7\n", "demo.timezone"),
+    ("sources:\n  reference_date: tomorrow\n", "sources.reference_date"),
+    ("sources:\n  interval_minutes: 0\n", "sources.interval_minutes"),
+    ("sources:\n  calendar_days_back: -1\n", "sources.calendar_days_back"),
+    ("sources:\n  mail: {}\n", "sources.mail"),
+])
+def test_bad_sources_are_refused_naming_the_key(tmp_path, text, key):
+    with pytest.raises(settings.SettingsError) as caught:
+        settings.load(user_file(tmp_path, text))
+    assert key in str(caught.value)
+    assert "hunter" not in str(caught.value)

@@ -37,3 +37,8 @@ demo/life/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Secrets for your own mail and calendar accounts (sources.secrets_file): never committed
+secrets.yaml
+*.secret
+secrets/

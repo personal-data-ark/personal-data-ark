@@ -9,7 +9,9 @@ datasets:
     description: >
       Every event the calendar source read from an ICS file or address, as given. A recurring
       event is one row with its rule; occurrences are worked out downstream.
-    refresh: Rebuilt by the calendar pipeline (stage C); the demo's rows come from the made-up life.
+    refresh: >
+      Brought in step with each configured calendar by the pipeline runner (python -m sources
+      run): unchanged rows are left alone. The demo's come from the made-up life's calendar.ics.
     fields:
       - name: calendar
         description: The calendar's short name, from the settings file.
@@ -17,7 +19,10 @@ datasets:
       - name: uid
         description: The event's UID.
       - name: recurrence_id
-        description: For an overridden occurrence, its RECURRENCE-ID as written; empty for the event itself.
+        description: >
+          For an overridden occurrence, its RECURRENCE-ID in UTC (YYYYMMDDTHHMMSSZ, or YYYYMMDD for
+          a date), whatever zone it was written in; empty for the event itself.
+        example: 20260902T160000Z
       - name: summary
         description: The event's title.
         null_means: It has none.
@@ -53,6 +58,14 @@ datasets:
         null_means: None given.
       - name: sequence
         description: Its SEQUENCE, the revision number.
+      - name: start_tzid
+        description: >
+          The IANA zone its start was written in (its TZID, or for a floating time the configured
+          zone it was read in): its recurrences are worked out on that zone's wall clock.
+        null_means: The start was written in UTC, or it is an all-day event.
+        example: Europe/Paris
+      - name: exdates
+        description: The occurrences its EXDATE lines remove, in UTC (a date as midnight UTC).
       - name: sha256
         description: The SHA-256 of the event's lines as read.
       - name: loaded_at
@@ -61,22 +74,30 @@ datasets:
   - id: gold.calendar_days
     kind: table
     lifecycle: rebuilt
-    grain: One day that has at least one event, recurring occurrences worked out.
+    grain: >
+      One day of the window around the reference date that has at least one event, every
+      calendar together, recurring occurrences worked out.
     description: >
-      How full each day is: what a summary answer about the calendar is drawn from.
-    refresh: Rebuilt from bronze.calendar_events by the calendar pipeline (stage C).
+      How full each day is: what a summary answer about the calendar is drawn from. Days are
+      counted in the configured time zone (sources.timezone; the demo's demo.timezone). The window
+      runs from sources.calendar_days_back days before the reference date to
+      sources.calendar_days_ahead days after it (sources/README.md says how the reference date is
+      chosen; never from the clock unless the user asks for "today"). An event cancelled as a
+      whole has no days; a moved or cancelled occurrence replaces the one it names; an event
+      counts on every day it touches.
+    refresh: Rebuilt from bronze.calendar_events by the pipeline runner (python -m sources run).
     fields:
       - name: day
-        description: The day.
+        description: The day, in the configured time zone.
       - name: events
         description: Events that day, all-day events included.
       - name: all_day_events
         description: All-day events that day.
       - name: first_start
-        description: When the day's first timed event starts.
+        description: When the day's first timed event starts (an event begun the day before counts from midnight).
         null_means: The day has only all-day events.
       - name: last_end
-        description: When the day's last timed event ends.
+        description: When the day's last timed event ends (one running past midnight counts to midnight).
         null_means: The day has only all-day events.
       - name: busy_minutes
         description: Minutes of the day covered by timed events, overlaps counted once.

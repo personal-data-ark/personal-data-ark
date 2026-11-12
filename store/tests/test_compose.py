@@ -1,6 +1,7 @@
 """The compose files keep the network rule: every container on an internal network (or none),
-no port published by the default start, the dev override's port on 127.0.0.1 alone, images
-pinned by exact version and digest; and the compose defaults are the settings' example values.
+no port published by the default start, the dev override's port on 127.0.0.1 alone, the
+real-sources override's way out for its one service alone, images pinned by exact version and
+digest (a built image's base too); and the compose defaults are the settings' example values.
 These read the files; they need no Docker.
 """
 
@@ -16,6 +17,7 @@ from pda import settings
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 BASE = yaml.safe_load((DEPLOY / "compose.yaml").read_text(encoding="utf-8"))
 DEV = yaml.safe_load((DEPLOY / "compose.dev.yaml").read_text(encoding="utf-8"))
+REAL = yaml.safe_load((DEPLOY / "compose.real-sources.yaml").read_text(encoding="utf-8"))
 PINNED = re.compile(r"^[a-z0-9./-]+:\d+(\.\d+)+(-[a-z0-9.]+)?@sha256:[0-9a-f]{64}$")
 
 
@@ -54,14 +56,47 @@ def test_the_dev_override_publishes_on_loopback_only():
 
 
 def test_images_are_pinned_by_version_and_digest():
-    images = [svc["image"] for svc in BASE["services"].values()]
+    images = [svc["image"] for svc in BASE["services"].values() if "build" not in svc]
     assert images
     for image in images:
         assert PINNED.match(image), image
 
 
+def test_a_built_image_starts_from_a_pinned_image_and_copies_no_code():
+    built = [svc for svc in [*BASE["services"].values(), *REAL["services"].values()] if "build" in svc]
+    assert built
+    for svc in built:
+        dockerfile = (DEPLOY.parent / svc["build"]["dockerfile"]).read_text(encoding="utf-8")
+        bases = re.findall(r"^FROM\s+(\S+)", dockerfile, re.M)
+        assert bases and all(PINNED.match(b) for b in bases), bases
+        assert re.findall(r"^COPY\s+(\S+)", dockerfile, re.M) == ["requirements.txt"]
+
+
+def test_the_real_sources_override_gives_one_service_a_way_out_and_nothing_else():
+    assert set(REAL["services"]) == {"sources-real"}, "it adds the real sources and touches nothing else"
+    svc = REAL["services"]["sources-real"]
+    assert "ports" not in svc and "expose" not in svc and "profiles" not in svc
+    assert svc["networks"] == ["store", "sources-egress"]
+    assert REAL["networks"] == {"sources-egress": {}}, "the one ordinary network"
+    assert "--demo" not in svc["command"]
+    binds = {v["target"]: v for v in svc["volumes"] if isinstance(v, dict)}
+    for target in ("/src/settings.yaml", "/run/secrets"):
+        assert binds[target]["read_only"] and binds[target]["bind"]["create_host_path"] is False
+    assert all(v.endswith(":ro") for v in svc["volumes"] if isinstance(v, str))
+
+
+def test_the_demos_sources_stay_internal_and_write_the_demo_database():
+    for name in ("sources", "fake-imap", "demo-certs"):
+        assert BASE["services"][name]["profiles"] == ["demo"], name
+    assert BASE["services"]["fake-imap"]["networks"] == ["sources"]
+    assert set(BASE["services"]["sources"]["networks"]) == {"store", "sources"}
+    command = BASE["services"]["sources"]["command"]
+    assert "--demo" in command and command[command.index("--database") + 1] == "${PDA_DEMO_DATABASE:-store_demo}"
+
+
 def test_compose_defaults_are_the_example_settings():
-    text = (DEPLOY / "compose.yaml").read_text(encoding="utf-8") + (DEPLOY / "compose.dev.yaml").read_text(encoding="utf-8")
+    text = "".join((DEPLOY / name).read_text(encoding="utf-8")
+                   for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml"))
     defaults: dict[str, set[str]] = {}
     for var, value in re.findall(r"\$\{(PDA_[A-Z_]+):-([^}]*)\}", text):
         defaults.setdefault(var, set()).add(value)

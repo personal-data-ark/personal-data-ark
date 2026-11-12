@@ -2,11 +2,12 @@
 
 Postgres, in five schemas: three layers rebuilt from the sources, and two that hold the
 user's own data and are never rebuilt. Built in stage B of the [roadmap](../docs/roadmap.md);
-the pipeline runner that fills silver and gold comes in stage C.
+stage C's pipeline runner (`python -m sources run`, [sources/README.md](../sources/README.md))
+brings bronze in step with each source and rebuilds silver and gold from it.
 
 | Schema | Lifecycle | Tables | What it holds |
 |---|---|---|---|
-| `bronze` | rebuilt | `mail_messages`, `calendar_events` | what a source gave, as given: a message's headers (no body in v0.1), a calendar's events |
+| `bronze` | rebuilt | `mail_messages`, `calendar_events` | what a source gave, as given: a message's headers (the body is never fetched), a calendar's events |
 | `silver` | rebuilt | `mail` | clean records: one message, its thread, whether it was answered |
 | `gold` | rebuilt | `mail_patterns`, `calendar_days` | the shapes the gateway reads: a correspondent per week, a day |
 | `errands` | durable | `errands` | the user's own to-do list (stage D builds its page) |

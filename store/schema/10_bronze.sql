@@ -43,7 +43,13 @@ create table if not exists bronze.calendar_events (
     rrule          text,
     status         text,
     sequence       integer     not null default 0,
+    start_tzid     text,
+    exdates        timestamptz[] not null default '{}',
     sha256         text        not null check (sha256 ~ '^[0-9a-f]{64}$'),
     loaded_at      timestamptz not null,
     primary key (calendar, uid, recurrence_id)
 );
+-- start_tzid and exdates came with the sources (stage C), after the first stores were made:
+-- applying this file again adds them there (at the end); on a fresh store this does nothing.
+alter table bronze.calendar_events add column if not exists start_tzid text;
+alter table bronze.calendar_events add column if not exists exdates timestamptz[] not null default '{}';

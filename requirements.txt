@@ -4,3 +4,6 @@
 # moves them into per-part pyproject files. The made-up life's generator needs none of them.
 psycopg[binary]==3.3.8
 PyYAML==6.0.3
+# Owned by stage C (the sources): the IANA time zones, which Windows does not ship (the Linux
+# images have them too; the package keeps every machine on the same version).
+tzdata==2026.6

@@ -10,8 +10,12 @@ datasets:
     grain: One message in one mailbox folder, as the mailbox gave its headers.
     description: >
       The headers of every message the mail source read (IMAP, read-only), exactly as given.
-      No body is kept in v0.1. Rebuilt from the mailbox: nothing here exists only here.
-    refresh: Rebuilt by the mail pipeline (stage C); the demo's rows come from the made-up life.
+      Only the header block is fetched (BODY.PEEK[HEADER]): the body never leaves the mail
+      server, so none is kept. Rebuilt from the mailbox: nothing here exists only here.
+    refresh: >
+      Brought in step with each configured mailbox by the pipeline runner (python -m sources
+      run): new messages added, changed flags rewritten, vanished ones deleted, unchanged rows
+      left alone. The demo's come from the made-up life through the fake IMAP server.
     fields:
       - name: account
         description: The mailbox's short name, from the settings file.
@@ -52,11 +56,13 @@ datasets:
       - name: flags
         description: The IMAP flags; a message without \Seen is unread, \Answered was replied to.
       - name: size_bytes
-        description: The message's size in bytes.
+        description: The whole message's size in bytes, as the server gives it (RFC822.SIZE).
       - name: sha256
-        description: The SHA-256 of the message's bytes.
+        description: The SHA-256 of the message's header block, up to and including the blank line (what BODY[HEADER] gives).
       - name: loaded_at
-        description: When this row was written.
+        description: >
+          When this row was last written (its flags changed, or it was first read). The demo
+          stamps the anchor's midnight UTC, as the made-up life's own rows do.
 
   - id: silver.mail
     kind: table
@@ -64,17 +70,23 @@ datasets:
     grain: One message (the same message in two folders is one row).
     description: >
       Each message parsed from bronze by code: addresses split out, the thread found, and
-      whether the user answered it.
-    refresh: Rebuilt from bronze.mail_messages by the mail pipeline (stage C).
+      whether the user answered it. The rules are in sources/mail_imap/patterns.py.
+    refresh: Rebuilt from bronze.mail_messages by the pipeline runner (python -m sources run).
     fields:
       - name: message_key
-        description: The message's key, its Message-ID or, without one, its SHA-256.
+        description: >
+          The message's key, its Message-ID (the first <...> of the header) or, without one, the
+          SHA-256 of its header block. A message in two mailboxes is one row, under the first
+          account by name.
       - name: account
         description: The mailbox's short name.
       - name: folder
         description: The folder it was read from (for a message in two folders, the inbox).
       - name: direction
-        description: Whether the user received it or sent it.
+        description: >
+          Whether the user received it or sent it: out when a copy is in one of the account's
+          sent folders, or it is from one of the user's own addresses (those the settings list
+          and every sender found in a sent folder).
         values: [in, out]
       - name: from_address
         description: The sender's address, lower case.
@@ -96,12 +108,14 @@ datasets:
       - name: sent_at
         description: When it was sent, from the Date header, or when it was received if that is unreadable.
       - name: thread_key
-        description: The thread it belongs to, from References and In-Reply-To.
+        description: The thread it belongs to, the first id of References, else In-Reply-To, else its own key.
       - name: in_reply_to
         description: The message key it answers.
         null_means: It answers none that is known.
       - name: answered
-        description: For a received message, whether the user sent a reply in its thread after it.
+        description: >
+          For a received message, whether the user answered it: the server's \Answered flag, or a
+          message the user sent later in its thread. Always false for a sent message.
       - name: sha256
         description: The SHA-256 of the message's bytes, linking it to bronze.
 
@@ -111,22 +125,26 @@ datasets:
     grain: One correspondent of one mailbox in one week (weeks start on Monday).
     description: >
       Who wrote and how often, and how many of their messages still wait on the user's reply:
-      what a summary or basics answer about mail is drawn from.
-    refresh: Rebuilt from silver.mail by the mail pipeline (stage C).
+      what a summary or basics answer about mail is drawn from. A week starts on Monday in the
+      configured time zone (sources.timezone; the demo's demo.timezone), from each message's
+      sent_at, so no clock is read. Replies owed now are the sum of awaiting_reply over the weeks.
+    refresh: Rebuilt from silver.mail by the pipeline runner (python -m sources run).
     fields:
       - name: account
         description: The mailbox's short name.
       - name: correspondent
-        description: The other party's address, lower case.
+        description: >
+          The other party's address, lower case: a received message's sender, or each To and Cc
+          address of a sent one that is not the user's own.
         personal: true
       - name: week_start
         description: The Monday the week starts on.
       - name: messages_in
         description: Messages from them that week.
       - name: messages_out
-        description: Messages from the user to them that week.
+        description: Messages from the user to them that week (a message to three people counts for each).
       - name: awaiting_reply
-        description: Their messages that week the user has not answered.
+        description: Their messages that week the user has not answered (silver.mail.answered false), whenever they came.
       - name: last_in_at
         description: When their last message that week came.
         null_means: None came.

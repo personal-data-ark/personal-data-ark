@@ -233,14 +233,38 @@ checked by name in CI once CI exists (stage L of the [roadmap](roadmap.md)): (1)
 the Funnel sidecar beside the connector; (2) the page's sidecar (`tailscale
 serve`, tailnet only); (3) the push sender, to the push services alone;
 (4) the sources container, only when the user configures real mail and calendar
-accounts (the demo's sources are files and a fake mail server on the internal
-network); (5) the one-off model pull at setup, after which Ollama runs internal
+accounts: the `sources-real` service of the opt-in override
+`deploy/compose.real-sources.yaml`, on a second, ordinary network (`sources-egress`),
+which a test keeps to that one service with no published port (the demo's sources
+are files and a fake mail server on internal networks, and a test checks from inside
+the demo's sources container that neither the internet nor the machine is reachable);
+(5) the one-off model pull at setup, after which Ollama runs internal
 alone. Running Ollama natively instead (for a GPU Docker cannot pass through)
 reopens a route from the assistant to the machine; that option is documented as
 such. For development and tests only, an opt-in override (`deploy/compose.dev.yaml`)
 publishes the data store on `127.0.0.1` and, to do so, puts it on a second, ordinary
 network: while it runs, the store has a route out. It is never part of the default
 start and is not for a store holding real data.
+
+### T6b. The sources' credentials and the mail they read
+
+**Threat:** the mail source holds a credential to the user's mailbox (an app password
+can usually send and delete too), and reads headers written by anyone.
+
+**Defences:** the credential is named in the settings and kept in a gitignored secret
+(a file per secret, mounted read-only), never in the settings file, a log or an error
+message. The client can send only read-only commands (EXAMINE, UID SEARCH, UID FETCH
+with PEEK, and the session's own), refusing every other before it is sent, so the
+Ark never changes, moves, deletes or marks a message; tests prove it against a fake
+server that refuses and records every write. Only the header block is fetched: the
+body never leaves the mail server. TLS with certificate and host-name checks;
+plaintext is refused outside the fake server's tests. Calendar addresses, which often
+carry a private token, are secrets too, and read over https only. Headers are stored
+as data and reach a caller only through the gateway's levels (T2).
+
+**Left over:** whoever controls the sources container while it holds the credential
+holds the credential (a compromised host, §4). Use an app password the provider lets
+you revoke, scoped to IMAP where it allows.
 
 ### T7. The user's own page
 

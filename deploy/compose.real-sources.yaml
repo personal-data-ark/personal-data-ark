@@ -1,0 +1,51 @@
+# YOUR OWN ACCOUNTS ONLY. An opt-in override that reads the mailboxes and calendars your
+# settings.yaml configures (sources.mail, sources.calendars) into your own database:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.real-sources.yaml up -d
+#
+# This is the threat model's named exception (4): the sources-real service is the one container
+# of the Ark's own that gets a way out, a second, ordinary network to reach your IMAP and calendar
+# hosts. Nothing else is changed: the store, the demo and every other service stay internal, and
+# no port is published. Without this file no source can reach the internet.
+#
+# It reads settings.yaml (which must exist: it is never created for you) and the secrets it names
+# from the folder secrets/ at the repository's root (gitignored), one file per secret, mounted
+# where Docker puts secrets (/run/secrets). Mail is read over IMAPS with the certificate checked;
+# calendars over https. Nothing is ever written to a mailbox or a calendar.
+
+services:
+  sources-real:
+    build:
+      context: ..
+      dockerfile: deploy/sources.Dockerfile
+    image: pda-sources:0.1-dev
+    depends_on:
+      store: {condition: service_healthy}
+    environment:
+      PDA_STORE_HOST: store
+      PDA_STORE_USER: ${PDA_STORE_USER:-pda}
+      PDA_STORE_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      PDA_SETTINGS: /src/settings.yaml
+    command: ["python", "-m", "sources", "run", "--every", "${PDA_SOURCES_INTERVAL:-30}"]
+    volumes:
+      - ../pda:/src/pda:ro
+      - ../store:/src/store:ro
+      - ../demo:/src/demo:ro
+      - ../sources:/src/sources:ro
+      - ../settings.example.yaml:/src/settings.example.yaml:ro
+      - type: bind
+        source: ../settings.yaml
+        target: /src/settings.yaml
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../secrets
+        target: /run/secrets
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [store, sources-egress]
+    restart: unless-stopped
+
+networks:
+  # Ordinary, not internal: the way out to your mail and calendar hosts, for sources-real alone.
+  sources-egress: {}

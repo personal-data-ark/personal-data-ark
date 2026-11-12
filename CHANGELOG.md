@@ -52,5 +52,24 @@ here names the contract version a code release implements.
   reads a file that turns into UTF-16 part way, refuses files over 5 MB unless listed, finds
   an address after `-` or `+`, and no longer excuses git's `# Author:` template lines; port
   5432 is refused in the settings; `gateway.log` has a `rule` column.
+- The sources (stage C, `sources/`): mail over IMAP, read-only (a client that can send only
+  EXAMINE, UID SEARCH, UID FETCH with `BODY.PEEK[HEADER]` and the session's own commands, so
+  the body never leaves the server and nothing is marked read; TLS with certificate checks,
+  plaintext refused), into `bronze.mail_messages`, `silver.mail` (threads, direction,
+  answered) and `gold.mail_patterns` (correspondents per week, replies owed); calendars from an
+  ICS file or https address into `bronze.calendar_events` and `gold.calendar_days`
+  (recurrences, overrides and exclusions worked out on each event's own zone; days counted in
+  the configured zone). A fake IMAP server serves the made-up Maildir read-only and refuses
+  every write. The pipeline runner (`python -m sources run`) brings bronze in step without
+  touching unchanged rows and rebuilds silver and gold, so a re-run changes nothing; the
+  calendar's window is counted from a reference date, never the clock unless you ask for
+  `today`. Compose: in the `demo` profile, `demo-certs`, `fake-imap` and `sources` (internal
+  networks only, into `store_demo` only); for your own accounts, the opt-in override
+  `deploy/compose.real-sources.yaml` (the threat model's exception 4). Settings: `sources.*`,
+  `demo.timezone`; secrets by name, from a gitignored folder or file. Decisions DR-15 to DR-19.
+- Changed with the sources: `bronze.calendar_events` gains `start_tzid` and `exdates`; bronze's
+  mail `sha256` is of the header block; the made-up calendar writes its weekly events on the
+  life's own zone (TZID), so the Thursday choir no longer falls on Wednesdays by RFC 5545; the
+  generator is version 2; `tzdata` is pinned in `requirements.txt`.
 
 Implements contract: v0.1 (no code answers a caller yet).

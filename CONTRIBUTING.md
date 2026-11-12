@@ -15,12 +15,13 @@ or a release binary). Then, in your clone:
 git config core.hooksPath .githooks          # turn the hooks on (once per clone)
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt -r requirements-dev.txt   # .venv/bin/python on Linux and macOS
-.venv/Scripts/python -m pytest tests pda/tests store/tests demo/tests -q
+.venv/Scripts/python -m pytest tests pda/tests store/tests demo/tests sources/tests -q
 ```
 
-The tests of the data store and the demo's loader need Docker: they bring up their own
-compose project (`pda-test`) and tear it down, and are skipped, saying why, when Docker is
-not running.
+The tests of the data store, the demo's loader and the sources need Docker: they bring up
+their own compose project (`pda-test`) and tear it down, and are skipped, saying why, when
+Docker is not running. The sources' compose test builds their image once (it downloads the
+pinned packages), and their TLS tests need `sh` and `openssl` (Git for Windows has both).
 
 `core.hooksPath` makes git run `.githooks/pre-commit`, `.githooks/pre-merge-commit`
 and `.githooks/commit-msg` from the repository itself. Open a new shell after

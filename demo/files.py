@@ -4,7 +4,8 @@
     <out>/mail/Sent/{cur,new,tmp}/    (CRLF line ends). File names are `<unix time>.M<nnnn>.demo!2,<flags>`:
                                       `!` stands for Maildir's `:`, which Windows file names cannot
                                       hold (Python's mailbox.Maildir reads it with colon='!').
-    <out>/calendar.ics                the calendar (RFC 5545, times in UTC)
+    <out>/calendar.ics                the calendar (RFC 5545: times in UTC, a repeating event's on the
+                                      life's own zone, TZID Etc/GMT+7, so its weekday holds)
     <out>/people.json                 the person and every contact: names, addresses, phones
     <out>/errands.json                the errands
     <out>/store_demo.sql              the rows for the demo database: bronze and errands
@@ -31,9 +32,9 @@ from email.parser import BytesParser
 from email.utils import format_datetime, formataddr
 from pathlib import Path
 
-from demo.life import PLANTED, Errand, Event, Life, Message, Person
+from demo.life import PLANTED, TZ, TZ_NAME, Errand, Event, Life, Message, Person
 
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2  # 2: bronze's sha256 is of the header block (stage C)
 # The manifest's `schema`: what marks a folder as one this generator wrote (see write()).
 MANIFEST_SCHEMA = "personal-data-ark/made-up-life/manifest/1"
 # The comment the store's init script puts on the demo database, and nowhere else. The SQL loads
@@ -90,13 +91,24 @@ def _ics_time(value: dt.datetime | dt.date) -> str:
     return value.strftime("%Y%m%d")
 
 
+def _zoned(e: Event) -> bool:
+    """A repeating timed event is written on the life's own zone: its rule's weekdays are wall-clock
+    weekdays there (written in UTC, an evening event's BYDAY would fall on the next UTC day)."""
+    return bool(e.rrule) and isinstance(e.start, dt.datetime)
+
+
 def event_lines(e: Event, stamp: str) -> list[str]:
     date = ";VALUE=DATE" if not isinstance(e.start, dt.datetime) else ""
     lines = ["BEGIN:VEVENT", f"UID:{e.uid}", f"DTSTAMP:{stamp}"]
     if e.recurrence_id is not None:
         lines.append(f"RECURRENCE-ID:{_ics_time(e.recurrence_id)}")
-    lines += [f"DTSTART{date}:{_ics_time(e.start)}", f"DTEND{date}:{_ics_time(e.end)}",
-              f"SUMMARY:{_esc(e.summary)}"]
+    if _zoned(e):
+        local = "%Y%m%dT%H%M%S"
+        lines += [f"DTSTART;TZID={TZ_NAME}:{e.start.astimezone(TZ).strftime(local)}",
+                  f"DTEND;TZID={TZ_NAME}:{e.end.astimezone(TZ).strftime(local)}"]
+    else:
+        lines += [f"DTSTART{date}:{_ics_time(e.start)}", f"DTEND{date}:{_ics_time(e.end)}"]
+    lines += [f"SUMMARY:{_esc(e.summary)}"]
     if e.location:
         lines.append(f"LOCATION:{_esc(e.location)}")
     if e.description:
@@ -114,8 +126,13 @@ def event_lines(e: Event, stamp: str) -> list[str]:
 def calendar_bytes(life: Life) -> tuple[bytes, list[bytes]]:
     """The ICS file, and each event's own bytes (for its row's checksum)."""
     stamp = dt.datetime.combine(life.anchor, dt.time(), UTC).strftime("%Y%m%dT%H%M%SZ")
+    offset = TZ.utcoffset(None)
+    sign, minutes = ("-" if offset < dt.timedelta() else "+"), abs(int(offset.total_seconds())) // 60
+    tzoffset = f"{sign}{minutes // 60:02d}{minutes % 60:02d}"
     head = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Personal Data Ark//made-up life//EN",
-            "CALSCALE:GREGORIAN", f"X-WR-CALNAME:{life.account}"]
+            "CALSCALE:GREGORIAN", f"X-WR-CALNAME:{life.account}",
+            "BEGIN:VTIMEZONE", f"TZID:{TZ_NAME}", "BEGIN:STANDARD", "DTSTART:19700101T000000",
+            f"TZOFFSETFROM:{tzoffset}", f"TZOFFSETTO:{tzoffset}", "END:STANDARD", "END:VTIMEZONE"]
     events = [b"".join(_fold(x) for x in event_lines(e, stamp)) for e in life.events]
     data = b"".join(_fold(x) for x in head) + b"".join(events) + _fold("END:VCALENDAR")
     return data, events
@@ -137,6 +154,13 @@ def _json(value) -> bytes:
 
 # --- the rows -----------------------------------------------------------------
 
+def header_block(data: bytes) -> bytes:
+    """A message's header block, up to and including the blank line: what IMAP's BODY[HEADER]
+    gives, and all a mail source fetches (bronze's sha256 is of these bytes; the body never leaves)."""
+    end = data.find(b"\r\n\r\n")
+    return data[:end + 4] if end >= 0 else data
+
+
 def mail_rows(life: Life, files: dict[str, bytes], loaded_at: dt.datetime) -> list[dict]:
     """bronze.mail_messages, read back from the message files as a mail source would."""
     rows = []
@@ -155,7 +179,7 @@ def mail_rows(life: Life, files: dict[str, bytes], loaded_at: dt.datetime) -> li
                 "header_date": msg["Date"], "subject": str(msg["Subject"]),
                 "received_at": msg["Date"].datetime.astimezone(UTC),
                 "flags": [FLAGS[f] for f in flags], "size_bytes": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(), "loaded_at": loaded_at,
+                "sha256": hashlib.sha256(header_block(data)).hexdigest(), "loaded_at": loaded_at,
             })
     return rows
 
@@ -173,7 +197,7 @@ def event_rows(life: Life, event_bytes: list[bytes], loaded_at: dt.datetime) -> 
         "summary": e.summary, "location": e.location, "description": e.description,
         "organizer": e.organizer.email if e.organizer else None, "attendees": [a.email for a in e.attendees],
         "starts_at": _utc_day(e.start), "ends_at": _utc_day(e.end), "all_day": not isinstance(e.start, dt.datetime),
-        "rrule": e.rrule, "status": e.status, "sequence": e.sequence,
+        "rrule": e.rrule, "status": e.status, "sequence": e.sequence, "start_tzid": TZ_NAME if _zoned(e) else None,
         "sha256": hashlib.sha256(raw).hexdigest(), "loaded_at": loaded_at,
     } for e, raw in zip(life.events, event_bytes)]
 

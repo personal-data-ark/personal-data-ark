@@ -227,3 +227,72 @@ rule also refuses most CJK text saved as UTF-16, a known limit (save it as UTF-8
 checked at its start. **Addresses**: one right after `-`, `+` or `_` is found. The same review
 made the settings refuse port 5432 for every `ports.*` value (the standard Postgres port, very
 likely another database on the machine) and added a `rule` column to `gateway.log`.
+
+## DR-15: The mail source reads headers only, through a client that cannot write
+
+The mail source's only connection to a mail server is `sources/mail_imap/client.py`, which
+refuses, before sending, every command but CAPABILITY, LOGIN, LIST, EXAMINE, UID SEARCH, UID
+FETCH, NOOP and LOGOUT, and every FETCH but two fixed item lists: flags alone, or flags, size,
+arrival time and `BODY.PEEK[HEADER]`. A folder whose EXAMINE is not answered `READ-ONLY` is not
+read. So the Ark never changes, moves, deletes or marks a message, and the body of a message
+never leaves the mail server: v0.1's patterns need only the headers. Bronze's `sha256` is
+therefore of the header block (what `BODY[HEADER]` gives), and the made-up life's own bronze
+rows were changed to match (generator version 2), so the rows read over IMAP equal the
+generator's column for column, which a test holds. TLS is on, with the certificate and host
+name checked; plaintext needs `insecure_for_tests`, which only an account built in code can
+carry (the settings file has no such key), and only to a loopback address.
+
+## DR-16: The demo reads its mail from a fake IMAP server, over TLS, with its own authority
+
+The demo's mailbox is the generated Maildir, served read-only by `fake-imap`, a standard-library
+server in the bare Python image on an internal network of its own, following DR-12's rules
+(UID, UIDVALIDITY 1, INTERNALDATE from the Date header, flags from the Maildir flags). It
+refuses and records every command that writes and any FETCH without PEEK, so tests can prove
+what the client did not send. The demo uses TLS like a real account: `demo-certs` (openssl in
+the pinned Python image, no network) makes a demo certificate authority, signs the fake
+server's certificate for the name `fake-imap`, and deletes the authority's key; only the demo's
+sources container trusts that authority (its CA file). So the plaintext exception stays with
+the tests, and the demo runs the same TLS path as a real mailbox. The stage B loader still runs
+first and its bronze rows are identical, so the demo's first sources run finds bronze unchanged
+and rebuilds silver and gold; `store_demo.sql` is kept as that check.
+
+## DR-17: Time zones are configured, and periods hang on a reference date, not the clock
+
+Days and weeks are counted in one configured IANA zone (`sources.timezone`, UTC in the example;
+the demo's `demo.timezone`, `Etc/GMT+7`, the made-up life's fixed offset). ICS times are made
+explicit at read time (UTC, a TZID's zone kept in `start_tzid`, a floating time in the
+configured zone, an all-day date as midnight UTC), and recurrences are stepped on the event's
+own wall clock. The made-up calendar wrote its weekly events in UTC, where RFC 5545 puts an
+evening event's BYDAY on the next UTC day (the Thursday choir fell on Wednesdays); the generator
+now writes repeating events with the life's TZID and a VTIMEZONE. The calendar's days cover a
+window around a **reference date**: the one given, the demo's anchor, `sources.reference_date`,
+or the day of the newest message read (the data's own "now"); `today` is accepted only as the
+user's explicit choice for their own accounts. So no result depends on the clock: a re-run next
+week gives the same rows. `tzdata` is pinned, since Windows ships no zone database.
+
+## DR-18: Bronze is brought in step; silver and gold are rebuilt
+
+"Rebuilt" (DR-13) means rebuilt from the sources, not truncated on every run. Bronze follows
+its source row by row: new messages and events added, changed flags or events rewritten,
+vanished ones deleted, a renumbered IMAP folder (new UIDVALIDITY) read again, rows of sources
+no longer configured deleted; an unchanged row is left alone, `loaded_at` included. That keeps
+a large mailbox's runs small (new headers only, then flags) and makes a re-run write nothing.
+Silver and gold are derived and small, so they are rebuilt whole from bronze in one transaction
+on every run, the same rows for the same bronze. A source that fails keeps its earlier rows and
+the run says so. `loaded_at` is the run's time for the user's sources and the anchor's midnight
+UTC for the demo (as stage B's rows), the only clock the runner reads.
+
+## DR-19: The sources' image, their schedule, and their one way out
+
+The sources service runs the pipeline runner on an interval (`sources.interval_minutes`) in an
+image built from the pinned Python image and `requirements.txt` alone; the code is mounted
+read-only, so the image never goes stale against the repository. In the demo it is the
+`sources` service of the `demo` profile, on internal networks, writing the demo database only
+(by name, never the user's, and only one carrying the demo's mark). The user's own accounts are
+read by `sources-real`, defined only in the opt-in override `deploy/compose.real-sources.yaml`:
+the base compose file keeps every network internal, and the override adds that one service with
+one ordinary network (`sources-egress`), no port, and the user's `settings.yaml` and `secrets/`
+folder mounted read-only (never created for them). Secrets are named in the settings and read
+from a file per secret (`sources.secrets_dir`, Docker's layout) or a gitignored YAML file;
+calendar addresses are secrets too. Messages and errors carry counts and names of secrets,
+never a value, a subject or an address.

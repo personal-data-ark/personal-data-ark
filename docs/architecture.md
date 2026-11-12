@@ -150,7 +150,9 @@ and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.m
    the web page to your phone.
 3. **The push sender**: to the push services (Apple's, Google's, Mozilla's) alone.
 4. **The sources container, only when you configure real accounts**: to your IMAP
-   and calendar hosts. The demo's mailbox and calendar are files and a fake IMAP
+   and calendar hosts. It is the `sources-real` service of the opt-in override
+   `deploy/compose.real-sources.yaml` (built in stage C), on a second network,
+   `sources-egress`. The demo's mailbox and calendar are files and a fake IMAP
    server on the internal network, so the demo's sources stay internal.
 5. **The model pull**: a one-off `ollama pull` at setup, through a setup profile
    with a way out; after it, Ollama runs on the internal network alone.
