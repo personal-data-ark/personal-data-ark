@@ -1,0 +1,17 @@
+# DEVELOPMENT AND TESTS ONLY. An opt-in override that publishes the data store's port on
+# 127.0.0.1, so tools and tests on this machine can reach it:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml up -d
+#
+# A port published on an internal network is not reachable, so this puts the data store on a
+# second, ordinary network too: while it runs, the store has a route out. Never use it for a
+# store that holds real data; the default start (compose.yaml alone) publishes nothing.
+
+services:
+  store:
+    ports:
+      - "127.0.0.1:${PDA_STORE_PORT:-7401}:5432"
+    networks: [store, dev]
+
+networks:
+  dev: {}

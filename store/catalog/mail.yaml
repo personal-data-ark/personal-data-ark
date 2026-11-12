@@ -1,0 +1,135 @@
+# The mail domain's tables: from the mailbox to the shapes the gateway reads.
+# Every table and view in the data store has an entry in store/catalog/*.yaml, and every entry
+# names an object that exists, column for column (store/tests/test_catalog.py).
+# Examples here are from the made-up life (demo/), never from anyone's mail.
+
+datasets:
+  - id: bronze.mail_messages
+    kind: table
+    lifecycle: rebuilt
+    grain: One message in one mailbox folder, as the mailbox gave its headers.
+    description: >
+      The headers of every message the mail source read (IMAP, read-only), exactly as given.
+      No body is kept in v0.1. Rebuilt from the mailbox: nothing here exists only here.
+    refresh: Rebuilt by the mail pipeline (stage C); the demo's rows come from the made-up life.
+    fields:
+      - name: account
+        description: The mailbox's short name, from the settings file.
+        example: demo
+      - name: folder
+        description: The IMAP folder the message was read from.
+        example: INBOX
+      - name: uidvalidity
+        description: The folder's UIDVALIDITY when it was read.
+      - name: uid
+        description: The message's IMAP UID in that folder.
+      - name: message_id
+        description: The Message-ID header.
+        null_means: The message has none.
+      - name: in_reply_to
+        description: The In-Reply-To header.
+        null_means: Not a reply, or the header is missing.
+      - name: refs
+        description: The References header, as written.
+        null_means: The header is missing.
+      - name: header_from
+        description: The From header, as written.
+        personal: true
+      - name: header_to
+        description: The To header, as written.
+        personal: true
+      - name: header_cc
+        description: The Cc header, as written.
+        null_means: The header is missing.
+        personal: true
+      - name: header_date
+        description: The Date header, as written (not parsed).
+      - name: subject
+        description: The Subject header, decoded.
+        personal: true
+      - name: received_at
+        description: When the mailbox received the message (IMAP INTERNALDATE).
+      - name: flags
+        description: The IMAP flags; a message without \Seen is unread, \Answered was replied to.
+      - name: size_bytes
+        description: The message's size in bytes.
+      - name: sha256
+        description: The SHA-256 of the message's bytes.
+      - name: loaded_at
+        description: When this row was written.
+
+  - id: silver.mail
+    kind: table
+    lifecycle: rebuilt
+    grain: One message (the same message in two folders is one row).
+    description: >
+      Each message parsed from bronze by code: addresses split out, the thread found, and
+      whether the user answered it.
+    refresh: Rebuilt from bronze.mail_messages by the mail pipeline (stage C).
+    fields:
+      - name: message_key
+        description: The message's key, its Message-ID or, without one, its SHA-256.
+      - name: account
+        description: The mailbox's short name.
+      - name: folder
+        description: The folder it was read from (for a message in two folders, the inbox).
+      - name: direction
+        description: Whether the user received it or sent it.
+        values: [in, out]
+      - name: from_address
+        description: The sender's address, lower case.
+        null_means: The From header held no address.
+        personal: true
+      - name: from_name
+        description: The sender's display name.
+        null_means: The From header held no name.
+        personal: true
+      - name: to_addresses
+        description: The To addresses, lower case.
+        personal: true
+      - name: cc_addresses
+        description: The Cc addresses, lower case.
+        personal: true
+      - name: subject
+        description: The subject, decoded.
+        personal: true
+      - name: sent_at
+        description: When it was sent, from the Date header, or when it was received if that is unreadable.
+      - name: thread_key
+        description: The thread it belongs to, from References and In-Reply-To.
+      - name: in_reply_to
+        description: The message key it answers.
+        null_means: It answers none that is known.
+      - name: answered
+        description: For a received message, whether the user sent a reply in its thread after it.
+      - name: sha256
+        description: The SHA-256 of the message's bytes, linking it to bronze.
+
+  - id: gold.mail_patterns
+    kind: table
+    lifecycle: rebuilt
+    grain: One correspondent of one mailbox in one week (weeks start on Monday).
+    description: >
+      Who wrote and how often, and how many of their messages still wait on the user's reply:
+      what a summary or basics answer about mail is drawn from.
+    refresh: Rebuilt from silver.mail by the mail pipeline (stage C).
+    fields:
+      - name: account
+        description: The mailbox's short name.
+      - name: correspondent
+        description: The other party's address, lower case.
+        personal: true
+      - name: week_start
+        description: The Monday the week starts on.
+      - name: messages_in
+        description: Messages from them that week.
+      - name: messages_out
+        description: Messages from the user to them that week.
+      - name: awaiting_reply
+        description: Their messages that week the user has not answered.
+      - name: last_in_at
+        description: When their last message that week came.
+        null_means: None came.
+      - name: last_out_at
+        description: When the user last wrote to them that week.
+        null_means: The user did not write.

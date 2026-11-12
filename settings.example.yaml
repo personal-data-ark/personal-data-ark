@@ -1,0 +1,47 @@
+# The Personal Data Ark's settings: ports, paths, the tunnel, the callers' starting levels and
+# the demo, in one file. Copy it to settings.yaml (gitignored) and edit the values; a key you
+# leave out takes the value here, and an unknown key stops the start-up. PDA_SETTINGS may name
+# another file. Read by pda/settings.py; `python -m pda.settings env --write` turns it into
+# deploy/.env, the values the compose file reads.
+
+version: 1
+
+compose:
+  project: pda                  # the compose project's name
+  test_project: pda-test        # the tests' own project, with its own volumes; the tests tear it down
+
+store:
+  user: pda
+  # THE DEMO'S made-up password, the same in every clone. Change it in your settings.yaml
+  # before the data store holds your own data.
+  password: pda-demo-only
+  database: store               # your own data
+  demo_database: store_demo     # the made-up life; the demo's loader writes nowhere else
+
+ports:
+  # Published on 127.0.0.1 only, and only by the dev override (deploy/compose.dev.yaml).
+  # The default start publishes no port at all. Never 5432, the standard Postgres port
+  # (another database on this machine very likely uses it): the settings refuse it.
+  store_dev: 7401
+  store_test: 7402
+
+paths:
+  names: null                   # the display names file; null: names.yaml at the root, if there is one
+  demo_life: demo/life          # where `python -m demo generate` writes the made-up life on this machine
+
+tunnel:
+  connector_hostname: pda-connector   # the Funnel sidecar's machine name on your tailnet (stage I)
+  page_hostname: pda-page             # the page sidecar's (stage D); it must differ from the connector's
+
+# Each caller's starting level and beyond setting per domain. The contract's rule (PDA-11) is
+# summary and ask until you set otherwise; a caller not listed starts there.
+callers:
+  claude:
+    mail: {level: summary, beyond: ask}
+    calendar: {level: summary, beyond: ask}
+    errands: {level: summary, beyond: ask}
+
+demo:
+  seed: 7                       # the made-up life is the same for the same seed and anchor
+  anchor: 2026-10-05            # the made-up life's "today"; its dates never depend on the real date
+  account: demo                 # the made-up mailbox's and calendar's short name

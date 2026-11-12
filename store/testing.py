@@ -1,0 +1,99 @@
+"""The tests' own data store: the compose file under the tests' project name (`pda-test` by
+default), with its own volumes and the dev override's port for tests (7402 by default).
+
+`session_store()` is the body of a session fixture. The first test that asks for it removes
+whatever the tests' project left behind (`down -v`), brings the store up from nothing and waits
+for it to be healthy; the last one to finish tears the project down, volumes included. Several
+test folders may each define a fixture on it: they share one store. Without Docker, the tests
+that need it are skipped, saying why. PDA_KEEP_TEST_STORE=1 leaves the store up after the run,
+for a look inside. Nothing here touches any other compose project.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from pda import settings as settings_module
+
+REPO = Path(__file__).resolve().parent.parent
+COMPOSE_FILES = [REPO / "deploy" / "compose.yaml", REPO / "deploy" / "compose.dev.yaml"]
+KEEP_VARIABLE = "PDA_KEEP_TEST_STORE"
+UP_TIMEOUT = 200  # seconds; a first pull of the image is not counted (pull it once beforehand)
+
+
+def docker_unavailable() -> str | None:
+    """Why Docker cannot be used here, or None when it can."""
+    if shutil.which("docker") is None:
+        return "docker is not installed, so the tests that need the data store are skipped"
+    try:
+        result = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"],
+                                capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return "docker did not answer, so the tests that need the data store are skipped"
+    if result.returncode != 0:
+        return "Docker is not running, so the tests that need the data store are skipped"
+    return None
+
+
+class TestStore:
+    """The tests' compose project."""
+
+    __test__ = False  # not a test class, whatever its name
+
+    def __init__(self, settings=None):
+        self.settings = settings or settings_module.load(settings_module.EXAMPLE_FILE)
+        self.project = self.settings.get("compose.test_project")
+        self.env = {**os.environ, **self.settings.compose_env(test=True)}
+
+    def compose(self, *args: str, timeout: int = UP_TIMEOUT, check: bool = True,
+                env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        """`docker compose` on the tests' project; `env` overrides some of its variables."""
+        cmd = ["docker", "compose", "-p", self.project]
+        for f in COMPOSE_FILES:
+            cmd += ["-f", str(f)]
+        result = subprocess.run([*cmd, *args], capture_output=True, text=True, env={**self.env, **(env or {})},
+                                timeout=timeout, cwd=REPO)
+        if check and result.returncode != 0:
+            raise RuntimeError(f"docker compose {' '.join(args)} failed:\n{result.stdout}\n{result.stderr}")
+        return result
+
+    def fresh_up(self) -> None:
+        """From nothing: the project's containers and volumes removed, then the store up."""
+        self.down()
+        self.compose("up", "-d", "--wait", "store")
+
+    def down(self) -> None:
+        self.compose("--profile", "demo", "down", "-v", "--remove-orphans", timeout=120)
+
+    def connect(self, database: str | None = None, **kwargs):
+        from store import db
+
+        return db.connect(self.settings, database or self.settings.get("store.database"), test=True, **kwargs)
+
+
+_state: dict = {"users": 0, "store": None}
+
+
+def session_store():
+    """Yield the tests' store, shared by every fixture that asks; skip without Docker."""
+    import pytest
+
+    reason = docker_unavailable()
+    if reason:
+        pytest.skip(reason)
+    if _state["users"] == 0:
+        store = TestStore()
+        store.fresh_up()
+        _state["store"] = store
+    _state["users"] += 1
+    try:
+        yield _state["store"]
+    finally:
+        _state["users"] -= 1
+        if _state["users"] == 0:
+            if os.environ.get(KEEP_VARIABLE) != "1":
+                _state["store"].down()
+            _state["store"] = None

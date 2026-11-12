@@ -8,7 +8,7 @@ defined. Until a stage is merged, what it delivers is a design, not code.
 | Stage | Name | What it delivers |
 |---|---|---|
 | **A** | The front door | The design: README, architecture, threat model, the contract v0.1, the display names spec, the connector's design, the decision record; the repository's policies and its pre-commit, pre-merge-commit and commit-msg hooks with the privacy check |
-| **B** | The data store and the made-up life | The compose file with Postgres in three layers (bronze, silver, gold) and a catalog entry for every table; the settings file with example values; the display names loader; the generator of a made-up life (one person, their contacts, mail, calendar and errands), deterministic from a seed |
+| **B** | The data store and the made-up life | The compose file with Postgres in three layers (bronze, silver, gold) plus the durable errands and gateway tables, and a catalog entry for every table; the settings file with example values; the display names loader; the generator of a made-up life (one person, their contacts, mail, calendar and errands), deterministic from a seed and a fixed anchor date, loaded into the demo database by one command |
 | **C** | The sources | Real mail (IMAP, read-only) and a calendar (ICS) read into the data store, and the pipeline runner that turns what a source gave into clean records and the shapes the gateway reads |
 | **D** | Errands and the web page's shell | The user's own to-do list, kept in the data store; the web page's shell, served to the user's tailnet only by its sidecar, installable on a phone |
 | **E** | The gateway's core | Callers, contracts, levels per domain, placeholders and the log; the records path (`get_details`), so a local MCP client gets answers held to its levels |

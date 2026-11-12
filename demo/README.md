@@ -1,7 +1,63 @@
 # The demo
 
-**Not built yet.** The demo arrives with the later stages of v0.1; this page says
-what it will be, so the README has something true to link to.
+**Partly built.** The made-up life and its loader exist (stage B of the
+[roadmap](../docs/roadmap.md)); the walk-through below arrives with the later stages.
+
+## The made-up life (built)
+
+`demo/` generates one invented person's life: 40 contacts (family, friends, colleagues,
+neighbours, and eight companies that send notices), about 300 messages over the eight weeks
+before a fixed **anchor date**, a calendar running three weeks past it, and 12 errands. The
+same **seed** and anchor give the same life, byte for byte; nothing reads the clock, so a
+run next week is identical. Both are in the settings file (`demo.seed: 7`,
+`demo.anchor: 2026-10-05`, the life's "today"). Names, companies and places are invented;
+addresses are on reserved domains; phone numbers are in the fictional 555-01xx range.
+
+```sh
+docker compose -f deploy/compose.yaml --profile demo up -d    # generate and load it: the one command
+python -m demo generate                                       # or write the files here (demo/life/)
+python -m demo load                                           # and load them through the dev override
+```
+
+The compose profile runs the generator in a bare Python container with no network, into a
+volume, and loads its rows into the demo database `store_demo` with `psql`. It never writes
+your own `store`: the settings and the generator refuse a demo database named like yours,
+`python -m demo load` takes no database but the settings' demo one, and the SQL itself
+refuses any database that is not the demo's by name or lacks the mark the store's first
+start puts on the demo database alone.
+
+A store made before that mark existed has a demo database without it, so the load is
+refused. Put the mark on the **demo database only**, once, with this one statement (it
+changes a comment, nothing else; never run it on your own `store`):
+
+```sh
+docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "comment on database store_demo is 'personal-data-ark: the made-up life''s database'"
+```
+
+That is with the default names (store user `pda`, demo database `store_demo`); if your
+settings name them otherwise, use yours. Do not reach for `down -v` here: it deletes the `store-data` volume, and with it your own
+database. (The tests' own project, `pda-test`, is made from nothing with `down -v`; that is
+safe because it holds no data of yours.)
+
+`--out` is replaced only when it holds a previous run's output and nothing else (its
+manifest carries the generator's own schema id and lists every file); any other folder is
+refused untouched. What it writes:
+
+| Path | What |
+|---|---|
+| `mail/INBOX/`, `mail/Sent/` | the mailbox: Maildir folders (`cur`, `new`, `tmp`) of RFC 5322 messages, `!` in place of Maildir's `:` |
+| `calendar.ics` | the calendar (RFC 5545, times in UTC; weekly events, a moved and a cancelled occurrence, all-day events) |
+| `people.json`, `errands.json` | the person and every contact (names, addresses, phones), the errands |
+| `store_demo.sql` | the bronze and errands rows for `store_demo` |
+| `manifest.json` | seed, anchor, counts, the planted cases, every file's SHA-256 |
+
+**The mailbox and the calendar files are the demo's own path**: the sources (stage C) read
+them through a fake IMAP server and the calendar source, as they would read real accounts.
+`store_demo.sql` is stage B's direct load of the same data until then. A few awkward cases
+are planted on purpose for the later stages' tests and named in the manifest: one friend's
+three unanswered messages in the anchor's week, a message holding a phone number and an
+address, a stranger's message addressing the assistant with instructions, a sign-in code and
+a temporary password, and a subject that must be encoded.
 
 The demo is the Ark running on a **made-up life**: one invented person with about
 forty invented contacts, a few hundred invented mail messages over eight weeks, a
@@ -40,5 +96,5 @@ page, and a Claude plan that allows custom connectors. The core is meant to run 
 Linux too, and CI will check it there (planned, stage L of the
 [roadmap](../docs/roadmap.md)); the action agent there, and macOS, come later.
 
-The walk-through, the generator (`demo/`) and the one-command start are built in
-stages B to L of the [roadmap](../docs/roadmap.md).
+The walk-through and the one-command start are built in stages C to L of the
+[roadmap](../docs/roadmap.md).

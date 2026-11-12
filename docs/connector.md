@@ -11,9 +11,9 @@ tunnel) of the [roadmap](roadmap.md). The rules it serves are the
 
 There is also a **local entry** (stdio MCP) for the operator's own client on the
 same machine, such as a desktop app. It is not a server and opens no port: it is a
-process the operator starts inside the gateway's own container, on the gateway's
-own network (for example `docker compose exec -T gateway <local entry command>` as
-the client's MCP command), so it adds no network route and needs no exception to
+process the operator starts inside the gateway's own container (for example
+`docker compose exec -T gateway <local entry command>` as the client's MCP command),
+so it adds no network route and needs no exception to
 the internal networks. It runs as a **named local caller**, chosen when it is
 started and known to the gateway like any other caller, with its own contract,
 levels, budget and switch, and every crossing logged. It needs no OAuth and no
@@ -21,8 +21,12 @@ tunnel, because only someone who can already run commands in the gateway's
 container can start it, and such a person has the data store anyway (the threat
 model's §4, a compromised host). The contract's sign-in, guard and kill-switch
 requirements (PDA-5, PDA-44 to PDA-47, PDA-49, PDA-50, PDA-55, PDA-56) are for the
-internet-facing HTTP connector; the local entry is switched off as its own caller
-(PDA-6), and everything else holds for it as for any caller.
+internet-facing HTTP connector, and so is PDA-48, which is about that connector's
+container. The local entry is switched off as its own caller (PDA-6), and the
+requirements on callers, levels, placeholders, tickets, cards and the log hold for
+it as for any caller. The gateway admits it only from inside its own container (a
+local socket, a loopback-only listener there, or a token made at each start and
+readable only there), never on a port another container can reach.
 
 ## Where it runs
 

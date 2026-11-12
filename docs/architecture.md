@@ -118,9 +118,9 @@ sequenceDiagram
   participant S as Data store
   participant P as Web page (your phone)
   C->>K: get_details(domain=mail, purpose="catching up on replies")
-  K->>K: token check, guards, kill switch
+  K->>K: token check, size and rate guards
   K->>G: forward (internal port + shared secret)
-  G->>G: caller on? contract, purpose present, budget
+  G->>G: kill switch on? caller on? contract, purpose present, budget
   G->>S: read the records (code, no model)
   G->>G: hold each record to its level, placeholders for people
   G->>G: contact detail beyond basics: placeholder + ticket, raise a card
@@ -155,6 +155,11 @@ and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.m
 5. **The model pull**: a one-off `ollama pull` at setup, through a setup profile
    with a way out; after it, Ollama runs on the internal network alone.
 
+For development and tests only, an opt-in override (`deploy/compose.dev.yaml`)
+publishes the data store on `127.0.0.1`; since Docker does not forward a port into an
+internal network, it also puts the store on an ordinary network while it runs. The
+default start publishes nothing ([deploy/README.md](../deploy/README.md)).
+
 The action agent is not a container: it runs in its own virtual machine (Hyper-V
 on Windows 11 Pro), its network walled to its own proxy. The route runs one way:
 the gateway's side drives a **door on the host side** into the VM, hands the action
@@ -180,7 +185,7 @@ as a named local caller with its own contract and levels.
 | placeholders, and which placeholder a caller may use | proposing an action (as a card) |
 | tickets, cards, and that a released detail goes out once | |
 | the log entry written before any answer leaves | |
-| the connector's sign-in, guards and kill switch | |
+| the connector's sign-in and guards; the kill switch, held in the gateway | |
 | the action agent's gate: nothing with an outside effect without a card | |
 | the words of every card and notification (fixed templates) | |
 
@@ -189,6 +194,7 @@ Nothing a model says can raise a level, answer a card, or skip the log.
 ## Settings and names
 
 Ports, paths, the tunnel and the callers' starting levels live in one settings
-file with example values (stage B of the [roadmap](roadmap.md)); none is fixed in code. What you see on screen
+file, `settings.yaml` over the committed example values of `settings.example.yaml`
+(read by `pda/settings.py`); none is fixed in code. What you see on screen
 (the assistant's name, page titles) comes from one file, `names.yaml`; code, logs,
 the API and the contract use the fixed generic terms. See [names.md](names.md).

@@ -1,0 +1,204 @@
+# The gateway's own tables: callers, contracts, levels, the log, tickets and cards.
+# Durable. Stage B makes them; the gateway's stages (E, F) give them their behaviour.
+# The connector's registered clients and hashed tokens are not here: they live outside
+# Postgres, in the connector's own file on its own volume.
+
+datasets:
+  - id: gateway.callers
+    kind: table
+    lifecycle: durable
+    grain: One caller (an outside AI, a local client, or the assistant).
+    description: >
+      Who may call the gateway, and whether each is switched on (PDA-6). Display names are in
+      names.yaml, never here.
+    refresh: Changed only by the user, through the user's own page (PDA-9).
+    fields:
+      - name: caller_id
+        description: The caller's id, used in the log and in the contract's name.
+        example: claude
+      - name: kind
+        description: What kind of caller it is.
+        values: [outside, local, assistant]
+      - name: is_on
+        description: Whether the user has it switched on.
+      - name: created_at
+        description: When it was added.
+
+  - id: gateway.contracts
+    kind: table
+    lifecycle: durable
+    grain: One version of one caller's contract.
+    description: >
+      What one caller may get: its purpose rule and its budget, with its levels in
+      gateway.levels. A change makes a new version and past versions stay (PDA-7); one version
+      per caller is in force.
+    refresh: Changed only by the user, through the user's own page (PDA-9).
+    fields:
+      - name: caller_id
+        description: The caller.
+      - name: version
+        description: The version number, from 1.
+      - name: in_force
+        description: Whether this is the version in force; at most one per caller.
+      - name: purpose_required
+        description: Whether every question must carry a purpose (always true in v0.1, PDA-20).
+      - name: budget_requests
+        description: How many requests the caller may make per budget period (PDA-10).
+      - name: budget_period
+        description: The budget's period.
+      - name: created_at
+        description: When this version was made.
+
+  - id: gateway.levels
+    kind: table
+    lifecycle: durable
+    grain: One domain of one contract version.
+    description: >
+      The level a caller sees a domain at, and what happens beyond it (PDA-11, PDA-17, PDA-18).
+    refresh: Changed only by the user, as part of a new contract version.
+    fields:
+      - name: caller_id
+        description: The caller.
+      - name: version
+        description: The contract version.
+      - name: domain
+        description: The domain.
+        values: [mail, calendar, errands]
+      - name: level
+        description: The level the caller sees it at.
+        values: [summary, basics, full]
+      - name: beyond
+        description: What happens to a request for more than the level.
+        values: [ask, never]
+
+  - id: gateway.log
+    kind: table
+    lifecycle: durable
+    grain: One crossing (an answer or a refusal to a caller).
+    description: >
+      Every crossing, written before the answer leaves (PDA-40, PDA-41, PDA-42). Append-only:
+      a trigger refuses any change or removal (PDA-43).
+    refresh: Appended by the gateway (stage E) on every call.
+    fields:
+      - name: log_id
+        description: The entry's number.
+      - name: at
+        description: When the crossing happened.
+      - name: caller_id
+        description: The caller.
+        null_means: The call was refused before a caller was known.
+      - name: contract
+        description: The contract it was answered under, as caller@version.
+        null_means: No contract applied (refused before sign-in).
+      - name: session_id
+        description: The caller's session.
+        null_means: No session was open.
+      - name: tool
+        description: The tool called, or the refused step.
+        example: get_details
+      - name: domain
+        description: The domain asked about.
+        null_means: The call named no domain.
+      - name: purpose
+        description: The purpose the caller gave, as quoted data.
+        null_means: None was given.
+        personal: true
+      - name: question
+        description: The question asked (on ask), as quoted data.
+        null_means: Not an ask.
+        personal: true
+      - name: status
+        description: The footer's status.
+      - name: reason
+        description: The footer's reason.
+        null_means: The status needs none.
+      - name: rule
+        description: >
+          The rule that decided the answer: a domain's level rule in the contract version, or the
+          refusal rule that applied (the kill switch, the budget, a missing purpose, sign-in). The
+          log page shows it beside each answer.
+        example: "mail: summary, beyond ask"
+        null_means: No rule was reached (the call failed before the rules ran).
+      - name: level
+        description: The highest level given.
+        null_means: Nothing was given.
+      - name: ticket_id
+        description: The ticket issued or asked about.
+        null_means: None.
+      - name: crossed
+        description: What crossed, as fields (record ids and counts; never a released detail's value).
+
+  - id: gateway.tickets
+    kind: table
+    lifecycle: durable
+    grain: One ticket for one detail beyond a caller's level.
+    description: >
+      A detail held for a caller until the user answers its card; released once, then
+      collected (PDA-29 to PDA-36). The detail is wiped once collected, declined or lapsed.
+    refresh: Written by the gateway (stage F).
+    fields:
+      - name: ticket_id
+        description: The ticket's random id (128 bits or more, PDA-36).
+      - name: caller_id
+        description: The caller it was issued to.
+      - name: session_id
+        description: The session it was issued in.
+      - name: domain
+        description: The domain the detail comes from.
+        values: [mail, calendar, errands]
+      - name: detail
+        description: The held detail.
+        null_means: Wiped (collected, declined or lapsed).
+        personal: true
+      - name: state
+        description: Where the ticket stands.
+        values: [waiting, released, collected, declined, lapsed]
+      - name: created_at
+        description: When it was issued.
+      - name: lapses_at
+        description: When it lapses if its card is not answered.
+      - name: released_at
+        description: When the user approved it.
+        null_means: Not approved.
+      - name: collected_at
+        description: When the caller collected it.
+        null_means: Not collected.
+
+  - id: gateway.cards
+    kind: table
+    lifecycle: durable
+    grain: One approval card.
+    description: >
+      What the user sees and answers on the page: a ticket's release, a sign-in consent, an
+      enrolment, an action, or a spike close (PDA-37, PDA-38).
+    refresh: Written by the gateway (stage F); answered only by the user.
+    fields:
+      - name: card_id
+        description: The card's random id.
+      - name: kind
+        description: What the card asks.
+        values: [release, consent, enrolment, action, spike]
+      - name: ticket_id
+        description: The ticket it releases.
+        null_means: Not a release card.
+      - name: caller_id
+        description: The caller it concerns.
+        null_means: It concerns no caller.
+      - name: purpose
+        description: The caller's purpose, shown as quoted data.
+        null_means: None given.
+        personal: true
+      - name: shown
+        description: What the card shows, as fields worded by code from fixed templates.
+        personal: true
+      - name: state
+        description: Where the card stands.
+        values: [waiting, approved, declined, lapsed]
+      - name: created_at
+        description: When it was raised.
+      - name: lapses_at
+        description: When it lapses unanswered.
+        null_means: It does not lapse.
+      - name: answered_at
+        description: When the user answered it.
+        null_means: Not answered.

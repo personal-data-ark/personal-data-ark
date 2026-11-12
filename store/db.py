@@ -1,0 +1,30 @@
+"""Connecting to the data store from this machine, for development and tests.
+
+The default start publishes no port, so this needs the dev override (deploy/compose.dev.yaml),
+which publishes the store on 127.0.0.1 alone. It connects to the loopback address only, and only
+to the two databases the settings name: the user's own and the demo's.
+"""
+
+from __future__ import annotations
+
+from pda.settings import Settings
+
+LOOPBACK = "127.0.0.1"
+
+
+class StoreRefused(ValueError):
+    """A connection this module will not open."""
+
+
+def connect(settings: Settings, database: str, *, test: bool = False, **kwargs):
+    """A psycopg connection to `database` (the settings' store or demo database) on the port
+    the dev override publishes (`test`: the tests' project's port)."""
+    allowed = (settings.get("store.database"), settings.get("store.demo_database"))
+    if database not in allowed:
+        raise StoreRefused(f"store: {database!r} is not one of the Ark's databases {allowed}")
+    import psycopg
+
+    port = settings.get("ports.store_test" if test else "ports.store_dev")
+    return psycopg.connect(host=LOOPBACK, port=port, dbname=database,
+                           user=settings.get("store.user"), password=settings.get("store.password"),
+                           connect_timeout=10, **kwargs)

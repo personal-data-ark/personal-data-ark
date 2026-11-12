@@ -25,7 +25,11 @@ node_modules/
 .env.*
 !.env.example
 names.yaml
+settings.yaml
 *.local.yaml
+
+# The made-up life, as the demo's generator writes it on this machine (python -m demo generate)
+demo/life/
 
 # Editors and operating systems
 .vscode/

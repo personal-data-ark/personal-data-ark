@@ -1,6 +1,64 @@
 # The data store
 
-Postgres schemas in three layers (bronze: what a source gave, as given; silver: cleaned records; gold: the shapes the gateway reads, such as a sender's counts per week or a day's events), the durable tables the user owns (errands, the gateway's own tables), a catalog entry for every table and view, and the pipeline runner.
+Postgres, in five schemas: three layers rebuilt from the sources, and two that hold the
+user's own data and are never rebuilt. Built in stage B of the [roadmap](../docs/roadmap.md);
+the pipeline runner that fills silver and gold comes in stage C.
 
-**Status:** not built yet. Built in ([roadmap](../docs/roadmap.md)): stage B (schemas, catalog, the made-up life's loader); stage C (the pipeline runner).
-The design is in the [README](../README.md) and the [architecture](../docs/architecture.md).
+| Schema | Lifecycle | Tables | What it holds |
+|---|---|---|---|
+| `bronze` | rebuilt | `mail_messages`, `calendar_events` | what a source gave, as given: a message's headers (no body in v0.1), a calendar's events |
+| `silver` | rebuilt | `mail` | clean records: one message, its thread, whether it was answered |
+| `gold` | rebuilt | `mail_patterns`, `calendar_days` | the shapes the gateway reads: a correspondent per week, a day |
+| `errands` | durable | `errands` | the user's own to-do list (stage D builds its page) |
+| `gateway` | durable | `callers`, `contracts`, `levels`, `log`, `tickets`, `cards` | the gateway's own tables (stages E and F give them their behaviour); the log is append-only |
+
+Durable tables never reference rebuilt ones by foreign key, so a rebuild can never break
+them. The connector's clients and hashed tokens are not here: they live in the connector's
+own file on its own volume.
+
+## What is here
+
+- `schema/*.sql`: the schemas and tables, idempotent (`create ... if not exists`), applied
+  in file order. Applying them again to an existing store is safe and brings it up to date:
+  a column added after stores were made comes with its own `alter table ... add column if
+  not exists` (as `gateway.log.rule` does), since `create table if not exists` leaves an
+  existing table as it is.
+- `initdb/10_create.sh`: runs once, when the store's volume is first made: creates the demo
+  database `store_demo` beside `store`, marks it as the demo's (a database comment the made-up
+  life's SQL checks before it replaces any row; no other database carries it), and applies the
+  schemas to both. It refuses a demo database named like the user's own.
+- `catalog/*.yaml`: **a catalog entry for every table**, column by column: its grain,
+  whether it is rebuilt or durable, what each column means, what a null means, which columns
+  hold personal text. `catalog/__init__.py` loads and checks it.
+- `db.py`: a connection from this machine (development and tests), to the loopback address
+  and the Ark's two databases only.
+- `testing.py`: the tests' own compose project (see below).
+
+## Run it
+
+```sh
+docker compose -f deploy/compose.yaml up -d          # the store, empty, on an internal network
+docker compose -f deploy/compose.yaml exec store psql -U pda -d store
+docker compose -f deploy/compose.yaml down           # stop (add -v to delete the data too)
+```
+
+The default start publishes no port. To reach the store from this machine (development,
+tests, a database tool), add the dev override, which publishes it on `127.0.0.1` only; see
+[deploy/README.md](../deploy/README.md). Its port and the password come from the
+[settings file](../settings.example.yaml).
+
+## The catalog test
+
+`store/tests/test_catalog.py` brings the tests' project up from nothing (`down -v`, then
+`up`) and compares the catalog with both databases: every table and view in the store has
+an entry, every entry names an object that exists, the columns match one for one, and no
+durable table references a rebuilt one (a planted reference is shown to be caught). Adding
+a table means adding its entry in the same change, or the test fails.
+
+```sh
+.venv/Scripts/python -m pytest store/tests -q        # needs Docker; skipped, saying why, without it
+```
+
+The tests use the compose project `pda-test` (settings `compose.test_project`) with its own
+volumes and port (`ports.store_test`, 7402 by default), and tear it down at the end
+(`PDA_KEEP_TEST_STORE=1` keeps it up for a look). They never touch the `pda` project.

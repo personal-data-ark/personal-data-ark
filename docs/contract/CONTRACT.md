@@ -231,9 +231,12 @@ for contact details, `[email of Person A]`, `[phone of Person A]`,
 
 These requirements are for the internet-facing HTTP connector. A build MAY also
 offer a local stdio entry for the operator's own client: a process run inside the
-gateway's own container or network, adding no network route, that runs as a named
-local caller with its own contract, levels and budget, held to every other
-requirement like any caller and switched off as a caller (PDA-6).
+gateway's own container, adding no network route, that runs as a named local caller
+with its own contract, levels and budget, held to every other requirement like any
+caller and switched off as a caller (PDA-6). The gateway admits it only by a way
+that exists inside that container alone, such as a local socket, a listener bound
+to the container's own loopback, or a token made at each start and readable only
+inside the container; never by a port another container can reach.
 
 - **PDA-44** (outside) A path the connector does not serve gets a bare 404, with no
   body that names software or a version.

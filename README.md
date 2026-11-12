@@ -18,9 +18,10 @@ agent that sees only what a card you approved carries, for that one task. The **
 such system must do, so it can be built more than once; this repository is its
 reference implementation, and a conformance suite will test any build against it.
 
-**Status:** v0.1 is being built in stages (the [roadmap](docs/roadmap.md)). This
-first stage is the front door: the design, the threat model and the contract, and
-the repository's hooks. Nothing of the Ark runs yet; the [demo](demo/README.md)
+**Status:** v0.1 is being built in stages (the [roadmap](docs/roadmap.md)). The
+front door (the design, the threat model, the contract, the repository's hooks) and
+the data store with its made-up life are built; nothing answers a caller yet. The
+[demo](demo/README.md)
 comes with the later stages.
 
 ## The three rules at the line

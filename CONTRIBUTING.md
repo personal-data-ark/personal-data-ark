@@ -14,9 +14,13 @@ or a release binary). Then, in your clone:
 ```sh
 git config core.hooksPath .githooks          # turn the hooks on (once per clone)
 python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements-dev.txt   # .venv/bin/python on Linux and macOS
-.venv/Scripts/python -m pytest tests -q
+.venv/Scripts/python -m pip install -r requirements.txt -r requirements-dev.txt   # .venv/bin/python on Linux and macOS
+.venv/Scripts/python -m pytest tests pda/tests store/tests demo/tests -q
 ```
+
+The tests of the data store and the demo's loader need Docker: they bring up their own
+compose project (`pda-test`) and tear it down, and are skipped, saying why, when Docker is
+not running.
 
 `core.hooksPath` makes git run `.githooks/pre-commit`, `.githooks/pre-merge-commit`
 and `.githooks/commit-msg` from the repository itself. Open a new shell after
@@ -32,8 +36,18 @@ Every commit goes through:
 3. **the privacy check** on the commit message (`--message`): every line, git's
    `#` comment lines included (with `-m`, `--cleanup=verbatim` or another
    `core.commentChar` they are committed). Email addresses are allowed in a message
-   only on trailer lines, `Some-Token: Name <address>` (`Co-Authored-By:`,
-   `Signed-off-by:`); anywhere else they are checked as in a file. `git commit -v`
+   only on identity trailers in the trailer block: the last paragraph of the message
+   (never the subject), every line of it a `Token: value` trailer as
+   `git interpret-trailers` reads it, and only on lines `Token: Name <address>` whose
+   token is `Co-Authored-By`, `Signed-off-by`, `Reviewed-by`, `Acked-by`, `Tested-by`
+   or `Reported-by` (in any case). Anywhere else, a trailer-shaped body line, a
+   `Contact:` line and every comment line included, an address is checked as in a
+   file. That covers git's own `# Author:` and `# Committer:` template lines (git
+   writes them when the author or committer differs from your configured identity):
+   the hook is handed the same file whether git wrote that template for an editor or
+   `-m` carried a forged copy of it, which git would commit, so the two cannot be
+   told apart. If your identity is a real address, commit with `-m` (or `-F`), or
+   keep the configured identity equal to the commit's. `git commit -v`
    puts the diff in the message file, removed lines too, so commit without `-v` when
    a commit removes a line the check refuses.
 
@@ -64,10 +78,39 @@ people:
 | a key or token by its shape (a private key block, cloud and API keys, JWTs) | a placeholder such as `<your-key>`, or build test values at run time |
 | a staged `.claude/settings.local*` file, at any depth and in any case (`.claude/settings.local.json`, a `.bak` copy of it) | nothing: that file holds one machine's settings and is never committed |
 
-Files are read as UTF-8, or as UTF-16 or UTF-32 when a byte-order mark or the
-pattern of NUL bytes says so (Windows PowerShell 5.1's `>` writes UTF-16). A file
-still judged binary is named in the output (`path: binary file, not checked`) and
-not refused.
+A file with no NUL byte and no UTF-16 or UTF-32 byte-order mark is read as UTF-8.
+Any other file is searched in **every** candidate reading: UTF-8, UTF-16 LE and BE
+from byte 0 and from byte 1, and UTF-32 LE and BE from byte 0 to 3. A finding in any
+reading counts (it is named with the reading it was found in), so nothing hides in a
+part written in another encoding, wherever the switch falls: a short UTF-8 line before
+UTF-16 text, a UTF-8 line appended to a UTF-16 file (PowerShell 5.1's `>>` mixes them),
+or UTF-8, UTF-16 and UTF-8 again. If the file does not also decode cleanly and wholly
+as one UTF-16 or UTF-32 text, with or without a byte-order mark (Windows PowerShell
+5.1's `>` writes UTF-16 LE with one), it is **refused** as `file mixes encodings or is
+not text`; re-save it as UTF-8. "Cleanly" counts out NULs, control characters other than
+tab and line breaks, noncharacters, a byte-order mark after the start, and any UTF-16
+character whose two bytes are both ASCII letters or digits (that is UTF-8 read as
+UTF-16). **Known limit:** that last rule also refuses most Chinese, Japanese or Korean
+text saved as UTF-16; save such a file as UTF-8.
+
+The one exception is an image or font: its suffix is one of `.png`, `.jpg`, `.jpeg`,
+`.gif`, `.webp`, `.avif`, `.bmp`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf` (not `.pdf`,
+which carries text and metadata) **and** it starts with that format's magic bytes (a
+text file renamed `notes.png` is refused). Where the tag is short enough for text to
+start with it, the header must hold together too: a `.bmp` needs `BM`, a size field
+equal to the file's size and a known DIB header size (12, 40, 52, 56, 108 or 124); a
+`.ttf` or `.otf` needs its tag (`00 01 00 00`, `OTTO`, `true`, `typ1`, or a `ttcf`
+collection) and a table directory of 1 to 64 tables whose records lie inside the file.
+Such a file is named in the output (`binary file on the allow list, not checked`), and
+the summary then says how many files were not checked instead of "clean". Any other
+file that is not one text can pass only if its path is listed, one per line, in the
+committed `.privacy-binary-allow` file at the repository's root (in `--staged` mode the
+staged copy of that file counts); it is still searched in every reading, and named
+(`binary file on the allow list, searched in every reading`). **Known limit:** text inside an
+image's or a font's own metadata (a photo's EXIF, a PNG `tEXt` chunk, a font's name
+table) is not read, so strip the metadata of an image before committing it. A file
+over 5 MB cannot be checked whole, so it is **refused** too, unless its path is listed
+in `.privacy-binary-allow` after a review (it is then named as not checked).
 
 **The allow marker.** A line that must keep a pattern on purpose (a public DNS
 resolver in a network test, say) can end with a comment holding
@@ -90,10 +133,13 @@ A term matches ignoring case, at subword boundaries: at the start or end of the
 text, next to any character that is not a letter or digit (`_` and `-` included),
 between a letter and a digit, and at camelCase transitions. So a term `Brindle` is
 found in `brindle_pg`, `BrindleClient`, `myBrindle` and `BRINDLE_HOST`, but never
-inside a longer lowercase word (`brindled`). The words of a two-word term `Otter
-Cove` may be joined by any run of non-alphanumerics, a line break included
-(`Otter-Cove`, `otter_cove`, `Otter` at the end of one line and `Cove` on the next),
-or by a camelCase transition with nothing between (`OtterCove`).
+inside a longer lowercase word (`brindled`); a trailing `s` or `es` is allowed
+(`Brindles`, `BRINDLES`). A term is cut into pieces at spaces and punctuation, at
+letter-digit joins and at camelCase joins, and in the text the pieces may be joined
+by any run of non-alphanumerics, a line break included, or by nothing. So a two-word
+term `Otter Cove` is found as `Otter-Cove`, `otter_cove`, `OtterCove`, `ottercove`,
+`OTTERCOVE`, or `Otter` at the end of one line and `Cove` on the next; `Route 66` as
+`Route66`; `R2D2` as `R2-D2` and the other way round; `j.doe` as `jdoe`.
 
 The check says that it read the file and how many terms; it never prints a term,
 only `path:line: private term (#n in the names file)`, where `path:line` is where
@@ -109,7 +155,9 @@ git config pda.requireNames true
 ```
 
 Then the check refuses to run (exit 2, saying why) when `PDA_PRIVATE_NAMES` is not
-set, so a shell opened without the variable cannot commit on the patterns alone.
+set, or names a file with no terms, so a shell opened without the variable cannot
+commit on the patterns alone. A value git cannot read as true or false (`maybe`) is
+refused the same way, set or not.
 
 Run the check yourself:
 

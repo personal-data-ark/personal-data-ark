@@ -38,7 +38,10 @@ Revised in review, before release (still the draft 0.1):
   short lapse time in the build's conformance mode.
 - PDA-5 and section 11 are scoped to the internet-facing HTTP connector; a local
   stdio entry, run inside the gateway's own container and signed in as a named
-  local caller, is described in section 11.
+  local caller, is described in section 11. (Wording fixed in a later review: the
+  entry runs inside the gateway's container, not merely on its network, and the
+  gateway admits it only by a way that exists inside that container; no meaning a
+  caller can observe changed.)
 - PDA-48 says the connector stores no personal data, which passes through it in
   transit only.
 - PDA-53 says the route to the action agent runs one way: the gateway's side

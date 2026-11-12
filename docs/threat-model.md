@@ -237,7 +237,10 @@ accounts (the demo's sources are files and a fake mail server on the internal
 network); (5) the one-off model pull at setup, after which Ollama runs internal
 alone. Running Ollama natively instead (for a GPU Docker cannot pass through)
 reopens a route from the assistant to the machine; that option is documented as
-such.
+such. For development and tests only, an opt-in override (`deploy/compose.dev.yaml`)
+publishes the data store on `127.0.0.1` and, to do so, puts it on a second, ordinary
+network: while it runs, the store has a route out. It is never part of the default
+start and is not for a store holding real data.
 
 ### T7. The user's own page
 

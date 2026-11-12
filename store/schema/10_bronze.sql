@@ -1,0 +1,49 @@
+-- bronze: what a source gave, as given. Rebuilt from the source by the pipeline (stage C);
+-- nothing here is the user's own writing kept nowhere else. Idempotent.
+-- Every table and column is described in store/catalog/*.yaml.
+
+create schema if not exists bronze;
+
+-- One message's headers, as the mailbox gave them. No body is kept in v0.1.
+create table if not exists bronze.mail_messages (
+    account      text        not null,
+    folder       text        not null,
+    uidvalidity  bigint      not null,
+    uid          bigint      not null,
+    message_id   text,
+    in_reply_to  text,
+    refs         text,
+    header_from  text,
+    header_to    text,
+    header_cc    text,
+    header_date  text,
+    subject      text,
+    received_at  timestamptz not null,
+    flags        text[]      not null default '{}',
+    size_bytes   integer     not null check (size_bytes >= 0),
+    sha256       text        not null check (sha256 ~ '^[0-9a-f]{64}$'),
+    loaded_at    timestamptz not null,
+    primary key (account, folder, uidvalidity, uid)
+);
+
+-- One calendar event (a VEVENT) as the calendar file gave it; a recurring event is one row
+-- with its rule, an overridden occurrence another row with its recurrence id.
+create table if not exists bronze.calendar_events (
+    calendar       text        not null,
+    uid            text        not null,
+    recurrence_id  text        not null default '',
+    summary        text,
+    location       text,
+    description    text,
+    organizer      text,
+    attendees      text[]      not null default '{}',
+    starts_at      timestamptz not null,
+    ends_at        timestamptz,
+    all_day        boolean     not null,
+    rrule          text,
+    status         text,
+    sequence       integer     not null default 0,
+    sha256         text        not null check (sha256 ~ '^[0-9a-f]{64}$'),
+    loaded_at      timestamptz not null,
+    primary key (calendar, uid, recurrence_id)
+);

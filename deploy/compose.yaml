@@ -1,0 +1,80 @@
+# The Personal Data Ark's compose file. Stage B: the data store, and the demo's made-up life.
+#
+#   docker compose -f deploy/compose.yaml up -d                   the data store, empty
+#   docker compose -f deploy/compose.yaml --profile demo up -d    and the made-up life in store_demo
+#
+# Every container is on an internal network (no route to this machine or the internet) and no
+# port is published. deploy/compose.dev.yaml is the opt-in override for development and tests
+# that publishes the data store on 127.0.0.1 only. Values come from the environment (deploy/.env,
+# written by `python -m pda.settings env --write` from settings.yaml); the defaults below are the
+# example values of settings.example.yaml, and a test checks the two agree.
+
+name: pda
+
+services:
+  store:
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+    environment:
+      POSTGRES_USER: ${PDA_STORE_USER:-pda}
+      # The demo's made-up password: change it in settings.yaml before the store holds your own data.
+      POSTGRES_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      POSTGRES_DB: ${PDA_STORE_DATABASE:-store}
+      PDA_DEMO_DATABASE: ${PDA_DEMO_DATABASE:-store_demo}
+    volumes:
+      - store-data:/var/lib/postgresql/data
+      - ../store/initdb:/docker-entrypoint-initdb.d:ro
+      - ../store/schema:/pda/schema:ro
+    networks: [store]
+    healthcheck:
+      # TCP on purpose: during first start-up the image's temporary server listens on its socket
+      # alone, so this succeeds only once the schemas are applied and the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+
+  # The made-up life, written by the generator (standard library only, no network at all) into a
+  # volume that later stages' fake mail server and calendar source read.
+  demo-generate:
+    profiles: [demo]
+    image: python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    network_mode: none
+    working_dir: /src
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["python", "-m", "demo", "generate", "--out", "/life",
+              "--seed", "${PDA_DEMO_SEED:-7}", "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}",
+              "--account", "${PDA_DEMO_ACCOUNT:-demo}", "--database", "${PDA_DEMO_DATABASE:-store_demo}",
+              "--user-database", "${PDA_STORE_DATABASE:-store}"]
+    volumes:
+      - ../demo:/src/demo:ro
+      - demo-life:/life
+
+  # Loads the generated rows into the demo database, and only that database. The generator
+  # refuses a demo database named like the user's own, and the SQL itself refuses any database
+  # but the demo's: one named like the user's, or one without the mark the store's init script
+  # puts on the demo database alone (so a stale or mistyped variable cannot reach your data).
+  demo-load:
+    profiles: [demo]
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+    depends_on:
+      store: {condition: service_healthy}
+      demo-generate: {condition: service_completed_successfully}
+    environment:
+      PGHOST: store
+      PGUSER: ${PDA_STORE_USER:-pda}
+      PGPASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      PGDATABASE: ${PDA_DEMO_DATABASE:-store_demo}
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/life/store_demo.sql"]
+    volumes:
+      - demo-life:/life:ro
+    networks: [store]
+
+networks:
+  store:
+    internal: true
+
+volumes:
+  store-data:
+  demo-life:

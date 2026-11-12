@@ -1,0 +1,39 @@
+# The errands domain: the user's own to-do list, kept by the Ark itself.
+# Examples are from the made-up life (demo/).
+
+datasets:
+  - id: errands.errands
+    kind: table
+    lifecycle: durable
+    grain: One errand the user keeps.
+    description: >
+      The user's own to-do list: the one domain whose data the Ark itself holds and no source
+      can rebuild. Durable: never rebuilt, and never referenced from it to a rebuilt table.
+    refresh: Written by the web page and the assistant (stage D); the demo's rows by the made-up life's loader.
+    fields:
+      - name: errand_id
+        description: The errand's number.
+      - name: title
+        description: What to do.
+        personal: true
+        example: Return the library books
+      - name: notes
+        description: More about it.
+        null_means: None given.
+        personal: true
+      - name: due_on
+        description: The day it is due.
+        null_means: It has no day.
+      - name: state
+        description: Whether it is open, done, or dropped without being done.
+        values: [open, done, dropped]
+      - name: done_at
+        description: When it was ticked off.
+        null_means: It is not done.
+      - name: source
+        description: Where it was added.
+        values: [page, assistant, demo]
+      - name: created_at
+        description: When it was added.
+      - name: updated_at
+        description: When it last changed.

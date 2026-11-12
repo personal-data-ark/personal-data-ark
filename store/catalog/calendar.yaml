@@ -1,0 +1,82 @@
+# The calendar domain's tables: from the calendar file (ICS) to days.
+# Examples are from the made-up life (demo/).
+
+datasets:
+  - id: bronze.calendar_events
+    kind: table
+    lifecycle: rebuilt
+    grain: One event (a VEVENT) of one calendar; an overridden occurrence of a recurring event is its own row.
+    description: >
+      Every event the calendar source read from an ICS file or address, as given. A recurring
+      event is one row with its rule; occurrences are worked out downstream.
+    refresh: Rebuilt by the calendar pipeline (stage C); the demo's rows come from the made-up life.
+    fields:
+      - name: calendar
+        description: The calendar's short name, from the settings file.
+        example: demo
+      - name: uid
+        description: The event's UID.
+      - name: recurrence_id
+        description: For an overridden occurrence, its RECURRENCE-ID as written; empty for the event itself.
+      - name: summary
+        description: The event's title.
+        null_means: It has none.
+        personal: true
+      - name: location
+        description: Where it is.
+        null_means: No place is given.
+        personal: true
+      - name: description
+        description: The event's notes.
+        null_means: None given.
+        personal: true
+      - name: organizer
+        description: The organiser's address, without its mailto prefix.
+        null_means: No organiser is named.
+        personal: true
+      - name: attendees
+        description: The attendees' addresses, without their mailto prefix.
+        personal: true
+      - name: starts_at
+        description: When it starts (for an all-day event, midnight UTC of its first day).
+      - name: ends_at
+        description: When it ends (for an all-day event, midnight UTC of the day after its last).
+        null_means: No end is given.
+      - name: all_day
+        description: Whether it is an all-day event (a date, not a time).
+      - name: rrule
+        description: Its recurrence rule, as written.
+        null_means: It does not repeat.
+      - name: status
+        description: Its STATUS.
+        values: [CONFIRMED, TENTATIVE, CANCELLED]
+        null_means: None given.
+      - name: sequence
+        description: Its SEQUENCE, the revision number.
+      - name: sha256
+        description: The SHA-256 of the event's lines as read.
+      - name: loaded_at
+        description: When this row was written.
+
+  - id: gold.calendar_days
+    kind: table
+    lifecycle: rebuilt
+    grain: One day that has at least one event, recurring occurrences worked out.
+    description: >
+      How full each day is: what a summary answer about the calendar is drawn from.
+    refresh: Rebuilt from bronze.calendar_events by the calendar pipeline (stage C).
+    fields:
+      - name: day
+        description: The day.
+      - name: events
+        description: Events that day, all-day events included.
+      - name: all_day_events
+        description: All-day events that day.
+      - name: first_start
+        description: When the day's first timed event starts.
+        null_means: The day has only all-day events.
+      - name: last_end
+        description: When the day's last timed event ends.
+        null_means: The day has only all-day events.
+      - name: busy_minutes
+        description: Minutes of the day covered by timed events, overlaps counted once.

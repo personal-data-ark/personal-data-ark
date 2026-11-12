@@ -1,6 +1,7 @@
 #!/bin/sh
 # Commit-msg hook: the privacy check on every line of the commit message, git's comment lines
-# included; email addresses are allowed only on trailer lines (Co-Authored-By: Name <address>).
+# included; email addresses are allowed only on identity trailers in the trailer block
+# (Co-Authored-By: Name <address>), never on a comment line, git's Author/Committer lines too.
 # Fails closed like the pre-commit hook. Runs for git commit and for git merge.
 set -u
 

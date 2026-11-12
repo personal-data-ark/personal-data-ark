@@ -72,7 +72,8 @@ callers:  { claude: Claude }
   `notification.text`; anything else in braces fails the load.
 - **A bad file fails loudly**: an invalid file stops the start-up with a message
   naming the key, rather than starting with half a theme.
-- **One loader** reads the file; no other module opens it, and a test checks that.
+- **One loader** reads the file (`pda/names.py`); no other module opens it, and a test
+  checks that (`pda/tests/test_names.py`).
 
 ## What names never change
 
