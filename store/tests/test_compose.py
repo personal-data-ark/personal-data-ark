@@ -18,7 +18,9 @@ DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 BASE = yaml.safe_load((DEPLOY / "compose.yaml").read_text(encoding="utf-8"))
 DEV = yaml.safe_load((DEPLOY / "compose.dev.yaml").read_text(encoding="utf-8"))
 REAL = yaml.safe_load((DEPLOY / "compose.real-sources.yaml").read_text(encoding="utf-8"))
-PINNED = re.compile(r"^[a-z0-9./-]+:\d+(\.\d+)+(-[a-z0-9.]+)?@sha256:[0-9a-f]{64}$")
+PAGE_DEV = yaml.safe_load((DEPLOY / "compose.page-dev.yaml").read_text(encoding="utf-8"))
+TAILNET = yaml.safe_load((DEPLOY / "compose.page-tailnet.yaml").read_text(encoding="utf-8"))
+PINNED = re.compile(r"^[a-z0-9./-]+:v?\d+(\.\d+)+(-[a-z0-9.]+)?@sha256:[0-9a-f]{64}$")
 
 
 def test_project_name():
@@ -96,17 +98,71 @@ def test_the_demos_sources_stay_internal_and_write_the_demo_database():
 
 def test_compose_defaults_are_the_example_settings():
     text = "".join((DEPLOY / name).read_text(encoding="utf-8")
-                   for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml"))
+                   for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml",
+                                "compose.page-dev.yaml", "compose.page-tailnet.yaml"))
     defaults: dict[str, set[str]] = {}
     for var, value in re.findall(r"\$\{(PDA_[A-Z_]+):-([^}]*)\}", text):
         defaults.setdefault(var, set()).add(value)
     expected = settings.load(settings.EXAMPLE_FILE).compose_env(test=False)
     assert set(defaults) == set(expected)
+    # The names file is the one value that depends on this machine (a names.yaml of your own, if
+    # there is one); its default is the plain default's file.
+    assert defaults.pop("PDA_NAMES_FILE") == {"../names.example.yaml"}
     for var, values in defaults.items():
         assert values == {expected[var]}, var
 
 
 def test_default_ports_are_in_the_arks_range():
     s = settings.load(settings.EXAMPLE_FILE)
-    for key in ("store_dev", "store_test"):
+    for key in ("store_dev", "store_test", "page_dev", "page_vite"):
         assert 7400 <= s.get(f"ports.{key}") <= 7499
+
+
+def test_the_page_server_is_internal_and_believes_its_sidecar_alone():
+    page = BASE["services"]["page"]
+    assert page["networks"] == ["store", "page"] and "profiles" not in page
+    assert "ports" not in page and "expose" not in page
+    assert page["environment"]["PDA_PAGE_TRUSTED_PEERS"] == "page-sidecar"
+    assert "PDA_PAGE_DEV" not in page["environment"]
+    assert all(v.endswith(":ro") for v in page["volumes"])
+    command = page["command"]
+    assert command[command.index("--mode") + 1] == "${PDA_PAGE_MODE:-own}"
+
+
+def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
+    assert set(PAGE_DEV["services"]) == {"page"}
+    page = PAGE_DEV["services"]["page"]
+    assert page["ports"] == ["127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"]
+    assert page["environment"] == {"PDA_PAGE_DEV": "1"}
+    assert PAGE_DEV["networks"] == {"page-dev": {}}
+
+
+def test_the_page_sidecar_is_tailnet_only_and_the_one_service_with_a_way_out():
+    import json
+
+    assert set(TAILNET["services"]) == {"page-sidecar"}, "it adds the sidecar and touches nothing else"
+    side = TAILNET["services"]["page-sidecar"]
+    assert "ports" not in side and "expose" not in side and "profiles" not in side
+    assert side["networks"] == ["page", "page-egress"] and TAILNET["networks"] == {"page-egress": {}}
+    assert PINNED.match(side["image"]) and side["image"].startswith("tailscale/tailscale:")
+    # Its machine name is the settings', and never the page server's own service name.
+    assert side["hostname"] == side["environment"]["TS_HOSTNAME"] == "${PDA_PAGE_HOSTNAME:-pda-page}"
+    assert settings.load(settings.EXAMPLE_FILE).get("tunnel.page_hostname") not in settings.PAGE_SERVICES
+    env = side["environment"]
+    assert env["TS_USERSPACE"] == "true" and "TS_AUTHKEY" not in env and "TS_AUTH_KEY" not in env
+    assert "cat /run/secrets/page_ts_authkey" in side["entrypoint"][-1]
+    binds = {v["target"]: v for v in side["volumes"] if isinstance(v, dict)}
+    key = binds["/run/secrets/page_ts_authkey"]
+    assert key["read_only"] and key["bind"]["create_host_path"] is False and key["source"].startswith("../secrets/")
+    serve = json.loads((DEPLOY / "page-serve.json").read_text(encoding="utf-8"))
+    assert serve["AllowFunnel"] and not any(serve["AllowFunnel"].values()), "never Funnel"
+    handlers = [h for site in serve["Web"].values() for h in site["Handlers"].values()]
+    assert handlers == [{"Proxy": "http://page:8080"}]
+    assert "funnel" not in " ".join(side["entrypoint"]).lower()
+
+
+def test_the_pages_dev_server_ports_are_the_settings():
+    s = settings.load(settings.EXAMPLE_FILE)
+    vite = (DEPLOY.parent / "web" / "app" / "vite.config.js").read_text(encoding="utf-8")
+    assert f"PDA_PAGE_VITE_PORT || {s.get('ports.page_vite')})" in vite
+    assert f"'http://127.0.0.1:{s.get('ports.page_dev')}'" in vite

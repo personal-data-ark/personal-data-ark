@@ -16,6 +16,7 @@ from sources import runner
 from sources.__main__ import main
 from sources.mail_imap.fake_server import FakeImapServer
 from sources.tests.conftest import ANCHOR, LOADED_AT, ZONE, demo_plan
+from store import USER_DATABASE_MARK
 
 REBUILT = ("bronze.mail_messages", "bronze.calendar_events", "silver.mail", "gold.mail_patterns", "gold.calendar_days")
 UTC = dt.timezone.utc
@@ -68,7 +69,7 @@ def test_the_made_up_life_loads_end_to_end(demo_db, fake, life_dir, made, render
     # The planted friend: three messages that week, three replies owed (test_patterns.py).
     friend = next(m for m in made.messages if m.planted == "three-unanswered").sender.email
     assert demo_db.execute("select awaiting_reply from gold.mail_patterns where correspondent = %s "
-                           "and week_start = '2026-09-28'", (friend,)).fetchone()[0] >= 3
+                           "and week_start = '2026-09-28'", (friend,)).fetchone()[0] == 3
     # Only reading was asked of the server.
     assert fake.refused == []
     assert {c.split()[0] if not c.startswith("UID") else " ".join(c.split()[:2]) for c in fake.commands} <= {
@@ -119,12 +120,14 @@ def test_changes_in_the_mailbox_are_followed(demo_db, life_dir, tmp_path):
 def test_a_failing_source_keeps_its_rows_and_the_rest_goes_on(demo_db, fake, life_dir):
     check(demo_db)
     runner.run(demo_db, demo_plan(life_dir, fake.port))
-    held = demo_db.execute("select count(*) from bronze.mail_messages").fetchone()[0]
+    before = runner.checksums(demo_db, REBUILT)
     fake.stop()
     report = runner.run(demo_db, demo_plan(life_dir, fake.port))
     assert set(report.failed) == {"mail demo"} and "calendar demo" in report.sources
-    assert demo_db.execute("select count(*) from bronze.mail_messages").fetchone()[0] == held
-    assert demo_db.execute("select count(*) from silver.mail").fetchone()[0] == held - 0  # rebuilt from what is held
+    assert report.failed["mail demo"].startswith("mail demo: could not reach the server")
+    # Bronze keeps what it held, and silver and gold, rebuilt from it, come out row for row the same.
+    assert runner.checksums(demo_db, REBUILT) == before
+    assert before["silver.mail"][0] == 302 and before["gold.mail_patterns"][0] > 0
 
 
 def test_sources_no_longer_configured_leave_bronze(demo_db, fake, life_dir):
@@ -152,6 +155,15 @@ def test_the_demo_never_writes_the_users_database_and_the_user_never_the_demos(t
             runner.check_target(conn, demo=True, database="store", user_database="store")
         with pytest.raises(runner.TargetRefused, match="mark"):
             runner.check_target(conn, demo=True, database="store", user_database="other")
+        runner.check_target(conn, demo=False, database="store", user_database="store")
+        conn.commit()
+        conn.autocommit = True
+        conn.execute("comment on database store is null")  # a database without the user's store mark
+        try:
+            with pytest.raises(runner.TargetRefused, match="user's store mark"):
+                runner.check_target(conn, demo=False, database="store", user_database="store")
+        finally:
+            conn.execute("comment on database store is '" + USER_DATABASE_MARK.replace("'", "''") + "'")
         runner.check_target(conn, demo=False, database="store", user_database="store")
     with test_store.connect(test_store.settings.get("store.demo_database")) as conn:
         with pytest.raises(runner.TargetRefused, match="demo's database"):

@@ -165,3 +165,31 @@ def test_bad_sources_are_refused_naming_the_key(tmp_path, text, key):
         settings.load(user_file(tmp_path, text))
     assert key in str(caught.value)
     assert "hunter" not in str(caught.value)
+
+
+def test_the_page_settings_and_what_compose_reads_of_them(tmp_path):
+    s = settings.load(settings.EXAMPLE_FILE)
+    assert (s.get("page.owner_login"), s.get("page.mode"), s.get("page.today")) == (None, "own", None)
+    assert s.compose_env()["PDA_PAGE_OWNER"] == "" and s.compose_env()["PDA_PAGE_TODAY"] == ""
+    s = settings.load(user_file(tmp_path, "page:\n  owner_login: Me@Example.org\n  mode: demo\n  today: 2026-10-05\n"
+                                          "paths:\n  names: themes/mine.yaml\n"))
+    env = s.compose_env()
+    assert (env["PDA_PAGE_OWNER"], env["PDA_PAGE_MODE"], env["PDA_PAGE_TODAY"]) == ("Me@Example.org", "demo", "2026-10-05")
+    assert env["PDA_NAMES_FILE"] == "../themes/mine.yaml" and env["PDA_PAGE_HOSTNAME"] == "pda-page"
+    assert settings.load(user_file(tmp_path, "page:\n  owner_login: someone@github\n")).get("page.owner_login")
+
+
+@pytest.mark.parametrize("text,key", [
+    ("page:\n  owner_login: not-a-login\n", "page.owner_login"),
+    ("page:\n  owner_login: 'a@b, c@d'\n", "page.owner_login"),
+    ("page:\n  owner_login: \"a@b\nc\"\n", "page.owner_login"),
+    ("page:\n  owner_login: 42\n", "page.owner_login"),
+    ("page:\n  mode: mine\n", "page.mode"),
+    ("page:\n  today: tomorrow\n", "page.today"),
+    ("page:\n  colour: teal\n", "page.colour"),
+    ("tunnel:\n  page_hostname: page\n", "tunnel.page_hostname"),
+    ("ports:\n  page_dev: 7401\n", "ports"),
+])
+def test_bad_page_settings_are_refused_naming_the_key(tmp_path, text, key):
+    with pytest.raises(settings.SettingsError, match=key.replace(".", r"\.")):
+        settings.load(user_file(tmp_path, text))

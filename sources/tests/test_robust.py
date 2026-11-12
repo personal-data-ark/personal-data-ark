@@ -1,0 +1,403 @@
+"""One bad source never stops a run: an event that would overflow, spin or hold a NUL is skipped
+or cleaned at read time, an error of any kind while reading or rebuilding is that source's
+failure (named by its kind, never its words), the calendar fetcher refuses this machine and its
+networks, bounds its download and repeats no address, and odd mail server data is refused."""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import datetime as dt
+import email.errors
+import http.client
+import time
+import urllib.request
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from pda import settings
+from sources import config, runner
+from sources.__main__ import main
+from sources.calendar_ics import ics, pipeline, recur
+from sources.mail_imap import client
+from sources.tests.conftest import LOADED_AT
+
+UTC = dt.timezone.utc
+TOKEN = "".join(["aaaa", "bbbb", "cccc", "dddd"])  # a made-up, low-entropy calendar token
+
+
+def event(*lines: str, uid: str = "u1", start: str = "DTSTART:20261005T090000Z") -> bytes:
+    body = "\r\n".join(["BEGIN:VEVENT", f"UID:{uid}", start, *lines, "END:VEVENT"])
+    return f"BEGIN:VCALENDAR\r\n{body}\r\nEND:VCALENDAR\r\n".encode()
+
+
+def parse(data: bytes) -> ics.Parsed:
+    return ics.parse(data, "c", "UTC", LOADED_AT)
+
+
+# --- events that would overflow, spin or break the insert ---------------------------------------
+
+@pytest.mark.parametrize("line", [
+    "DURATION:P999999999W",          # once an OverflowError
+    "DURATION:P9999999W",            # within the pattern, longer than any event read
+    "DURATION:PT99999999999999S",
+    "DTEND:99991231T235959Z",         # a time outside the years read
+])
+def test_a_time_or_duration_out_of_bounds_skips_the_event(line):
+    out = parse(event(line))
+    assert out.rows == [] and len(out.warnings) == 1 and "skipped" in out.warnings[0]
+
+
+def test_a_start_at_the_end_of_time_with_a_duration_does_not_overflow():
+    out = parse(event("DURATION:P1D", start="DTSTART;VALUE=DATE:99991231"))
+    assert out.rows == [] and out.warnings
+
+
+@pytest.mark.parametrize("rule", [
+    "FREQ=YEARLY;INTERVAL=99999",
+    "FREQ=DAILY;INTERVAL=999999999",
+    "FREQ=DAILY;INTERVAL=0",
+    "FREQ=DAILY;COUNT=abc",
+    "FREQ=DAILY;COUNT=99999999999",
+    "FREQ=WEEKLY;UNTIL=99999999T999999Z",
+    "FREQ=WEEKLY;UNTIL=junk",
+    "FREQ=WEEKLY;UNTIL=20261301T000000Z",   # no 13th month
+])
+def test_a_rule_with_values_out_of_bounds_skips_the_event_at_read_time(rule):
+    out = parse(event(f"RRULE:{rule}"))
+    assert out.rows == [] and out.warnings == ["an event whose recurrence rule is out of bounds is skipped"]
+    with pytest.raises(recur.Unsupported):  # and were one stored before this check, it counts once
+        recur.parse_rule(rule)
+
+
+def test_rules_within_bounds_are_still_read():
+    out = parse(event("RRULE:FREQ=DAILY;INTERVAL=1000;COUNT=10000"))
+    assert len(out.rows) == 1 and out.rows[0]["rrule"] == "FREQ=DAILY;INTERVAL=1000;COUNT=10000"
+
+
+def test_nul_and_control_characters_are_taken_out_of_text():
+    out = parse(event("SUMMARY:Tea\x00 with\x07 cake\\nand\tmore", "LOCATION:Hall\x1b", uid="u\x002"))
+    (row,) = out.rows
+    assert row["summary"] == "Tea with cake\nand\tmore" and row["location"] == "Hall" and row["uid"] == "u2"
+
+
+def test_one_event_whose_days_cannot_be_worked_out_leaves_the_others(monkeypatch):
+    rows = parse(event(uid="good") + event(uid="bad", start="DTSTART:20261006T090000Z")).rows
+    real = recur.occurrences
+
+    def failing(start, rrule, zone, window_end, window_start=None):
+        if start.day == 6:
+            raise OverflowError("made-up")
+        return real(start, rrule, zone, window_end, window_start)
+
+    monkeypatch.setattr(recur, "occurrences", failing)
+    warnings, failed = [], set()
+    occ = pipeline.occurrences(rows, dt.datetime(2027, 1, 1, tzinfo=UTC), warnings, None, failed)
+    assert [o[0].day for o in occ] == [5] and failed == {"c"}
+    assert warnings == ["an event's days could not be worked out (OverflowError): left out"]
+
+
+def test_a_decades_long_daily_event_costs_only_the_windows_days():
+    """A daily event since 1950 with no end, and one occurrence lasting nine years: both cost the
+    window's days, not every day since they began."""
+    rows = parse(event("RRULE:FREQ=DAILY", "DTEND:19500101T100000Z", uid="daily", start="DTSTART:19500101T090000Z")
+                 + event("DTEND:20300101T000000Z", uid="long", start="DTSTART:20210101T000000Z")).rows
+    zone, first, last = ZoneInfo("UTC"), dt.date(2026, 7, 27), dt.date(2026, 11, 9)
+    began = time.monotonic()
+    occ = pipeline.occurrences(rows, dt.datetime(2026, 11, 10, tzinfo=UTC), [],
+                               dt.datetime(2026, 7, 27, tzinfo=UTC), set())
+    days = pipeline.day_rows(occ, zone, first, last)
+    assert time.monotonic() - began < 2
+    assert len(days) == (last - first).days + 1
+    assert all(d["events"] == 2 and d["busy_minutes"] == 24 * 60 for d in days)
+    assert len(occ) < 200, "occurrences long before the window are not even listed"
+
+
+def test_the_window_clipping_keeps_the_day_counts_of_the_edges():
+    zone = ZoneInfo("UTC")
+    first, last = dt.date(2026, 10, 5), dt.date(2026, 10, 6)
+    at = lambda d, h: dt.datetime(2026, 10, d, h, tzinfo=UTC)  # noqa: E731
+    occ = [(at(4, 22), at(5, 0), False),   # ends as the window opens: not in it
+           (at(4, 23), at(5, 1), False),   # across its first midnight: one hour in it
+           (at(5, 0), at(5, 0), False),    # no length, at its first moment: counts
+           (at(6, 23), at(7, 2), False)]   # across its last midnight: one hour in it
+    days = {d["day"].day: d for d in pipeline.day_rows(occ, zone, first, last)}
+    assert (days[5]["events"], days[5]["busy_minutes"]) == (2, 60)
+    assert (days[6]["events"], days[6]["busy_minutes"]) == (1, 60)
+
+
+# --- a failure of any kind is that source's alone ------------------------------------------------
+
+class _Conn:
+    """Enough of a connection for the runner's per-step guard."""
+
+    @contextlib.contextmanager
+    def transaction(self):
+        yield
+
+
+@pytest.mark.parametrize("error", [
+    OverflowError("made-up"), ValueError("made-up"), http.client.IncompleteRead(b"made-up"),
+    http.client.BadStatusLine("made-up"), http.client.InvalidURL(f"https://cal.example.org/x y?t={TOKEN}"),
+    email.errors.HeaderParseError("made-up"), KeyError("made-up"),
+])
+def test_any_error_in_a_step_is_its_failure_by_kind_alone(error):
+    report = runner.Report(reference_date=dt.date(2026, 10, 5))
+
+    def step():
+        raise error
+
+    assert runner._guarded(report, "calendar c", step, _Conn()) is None
+    assert report.failed == {"calendar c": f"failed ({type(error).__name__}); nothing of this run was kept for it"}
+    assert TOKEN not in "\n".join(report.lines()) and "made-up" not in "\n".join(report.lines())
+
+
+def test_the_runner_goes_on_past_a_failing_calendar_and_a_failing_rebuild(monkeypatch):
+    plan = config.Plan(mail=(), calendars=(config.CalendarSource("one", file=None), config.CalendarSource("two")),
+                       timezone="UTC", days_back=1, days_ahead=1, reference_date=dt.date(2026, 10, 5),
+                       loaded_at=LOADED_AT, demo=True)
+    calls = []
+
+    def load(conn, source, timezone, loaded_at):
+        calls.append(source.calendar)
+        if source.calendar == "one":
+            raise OverflowError("made-up")
+        return {"new": 1}
+
+    class Cur:
+        def execute(self, *a):
+            pass
+
+    class Conn(_Conn):
+        autocommit = True
+
+        def cursor(self):
+            return Cur()
+
+    monkeypatch.setattr(pipeline, "load_calendar", load)
+    monkeypatch.setattr(runner.patterns, "rebuild", lambda *a: {"silver.mail": 0, "gold.mail_patterns": 0})
+    monkeypatch.setattr(pipeline, "rebuild_days", lambda *a: {"gold.calendar_days": 3, "failed": ["two"]})
+    report = runner.run(Conn(), plan)
+    assert calls == ["one", "two"] and report.sources == {"calendar two": {"new": 1}}
+    assert set(report.failed) == {"calendar one", "calendar two"}
+    assert report.rebuilt == {"silver.mail": 0, "gold.mail_patterns": 0, "gold.calendar_days": 3}
+
+
+# --- the calendar fetcher ------------------------------------------------------------------------
+
+PUBLIC = ".".join(["93", "184", "215", "14"])  # a made-up public address, built here
+
+
+def resolver_of(*addresses):
+    return lambda host, port: list(addresses)
+
+
+@pytest.mark.parametrize("address", ["10.1.2.3", "192.168.65.254", "172.17.0.1", "127.0.0.1", "169.254.1.1",
+                                     "100.64.0.1", "100.100.100.100", "0.0.0.0", "::1", "fe80::1", "fd00::1",
+                                     "::ffff:10.0.0.1"])
+def test_an_address_resolving_to_this_machine_or_its_networks_is_refused(address):
+    with pytest.raises(config.SourceError, match="private, local or shared"):
+        pipeline.vetted_address("calendar.example.org", 443, resolver_of(PUBLIC, address))
+
+
+@pytest.mark.parametrize("host", ["host.docker.internal", "gateway.docker.internal", "host-gateway", "localhost",
+                                  "store.internal", "x.localhost", ""])
+def test_names_of_this_machine_are_refused_before_resolving(host):
+    def never(*a):
+        raise AssertionError("resolved")
+
+    with pytest.raises(config.SourceError, match="this machine"):
+        pipeline.vetted_address(host, 443, never)
+
+
+def test_a_public_address_is_allowed_and_connected_to_as_vetted():
+    assert pipeline.vetted_address("calendar.example.org", 443, resolver_of(PUBLIC)) == PUBLIC
+
+
+def test_the_connection_checks_the_address_before_any_socket(monkeypatch):
+    monkeypatch.setattr(pipeline.socket, "create_connection",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("connected")))
+    conn = pipeline._connection_class(resolver_of("10.0.0.7"))("calendar.example.org", 443)
+    with pytest.raises(config.SourceError):
+        conn.connect()
+
+
+def test_redirects_away_from_https_are_refused():
+    req = urllib.request.Request("https://calendar.example.org/a.ics")
+    with pytest.raises(config.SourceError, match="away from https"):
+        pipeline._HttpsOnly().redirect_request(req, None, 302, "Found", {}, "http://calendar.example.org/a.ics")
+
+
+class _Response:
+    def __init__(self, chunk: bytes, times: int):
+        self.chunk, self.times = chunk, times
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, n):
+        if self.times == 0:
+            return b""
+        self.times -= 1
+        return self.chunk
+
+
+class _Opener:
+    def __init__(self, response=None, error=None):
+        self.response, self.error = response, error
+
+    def open(self, request, timeout):
+        assert request.full_url.startswith("https://") and timeout == pipeline.TIMEOUT
+        if self.error:
+            raise self.error
+        return self.response
+
+
+SOURCE = config.CalendarSource("work", url=f"https://calendar.example.org/feed.ics?t={TOKEN}")
+
+
+def test_the_whole_download_has_a_deadline():
+    ticks = iter(range(0, 10_000, 10))
+    with pytest.raises(config.SourceError, match="longer than") as caught:
+        pipeline.read_source(SOURCE, opener=_Opener(_Response(b"x" * 1024, 10_000)), clock=lambda: next(ticks))
+    assert TOKEN not in str(caught.value)
+
+
+def test_the_download_has_a_size_cap(monkeypatch):
+    monkeypatch.setattr(pipeline, "MAX_BYTES", 100_000)
+    with pytest.raises(config.SourceError, match="more than 100000 bytes"):
+        pipeline.read_source(SOURCE, opener=_Opener(_Response(b"x" * 65_536, 5)))
+    assert pipeline.read_source(SOURCE, opener=_Opener(_Response(b"BEGIN", 1))) == b"BEGIN"
+
+
+@pytest.mark.parametrize("error", [http.client.IncompleteRead(b"x"), http.client.BadStatusLine(TOKEN),
+                                   http.client.InvalidURL(SOURCE.url), OSError(TOKEN), ValueError(TOKEN)])
+def test_http_errors_become_the_calendars_failure_without_the_address(error):
+    with pytest.raises(config.SourceError) as caught:
+        pipeline.read_source(SOURCE, opener=_Opener(error=error))
+    assert str(caught.value) == f"calendar work: could not read its address ({type(error).__name__})"
+
+
+@pytest.mark.parametrize("url", [f"https://calendar.example.org/a b.ics?t={TOKEN}",
+                                 f"https://calendar.example.org/a.ics?t={TOKEN}\x00",
+                                 f"https://calendar.example.org/a.ics?t={TOKEN}\n",
+                                 f"http://calendar.example.org/a.ics?t={TOKEN}",
+                                 f"https:///a.ics?t={TOKEN}",
+                                 f"https://calendar.example.org:99999/a.ics?t={TOKEN}"])
+def test_a_bad_address_is_refused_before_any_connection_without_repeating_it(url):
+    with pytest.raises(config.SourceError) as caught:
+        pipeline.read_source(config.CalendarSource("work", url=url), opener=_Opener(error=AssertionError("opened")))
+    assert TOKEN not in str(caught.value) and "calendar.example.org" not in str(caught.value)
+
+
+def test_a_token_bearing_bad_address_appears_in_no_output(tmp_path, monkeypatch, capsys):
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / "secrets" / "work_cal").write_text(f"https://calendar.example.org/my feed.ics?t={TOKEN}\n",
+                                                  encoding="utf-8")
+    path = tmp_path / "settings.yaml"
+    path.write_text(f"sources:\n  secrets_dir: {(tmp_path / 'secrets').as_posix()}\n"
+                    "  calendars:\n    - calendar: work\n      url_secret: work_cal\n", encoding="utf-8")
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(path))
+    assert main(["run", "--once", "--test"]) == 2
+    out = capsys.readouterr()
+    assert "space or a control character" in out.err and "work_cal" in out.err
+    assert TOKEN not in out.out + out.err and "calendar.example.org" not in out.out + out.err
+
+
+# --- mail: the sign-in and odd server data -------------------------------------------------------
+
+def test_a_line_break_or_nul_in_the_user_name_or_password_is_refused(tmp_path):
+    base = ("sources:\n  secrets_dir: {d}\n  mail:\n    - account: home\n      host: imap.example.org\n"
+            "      username: {u}\n      password_secret: home_mail\n")
+    (tmp_path / "s").mkdir()
+    path = tmp_path / "settings.yaml"
+    path.write_text(base.format(d=(tmp_path / "s").as_posix(), u='"me\\r\\nA1 DELETE INBOX"'), encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="username"):
+        settings.load(path)
+    path.write_text(base.format(d=(tmp_path / "s").as_posix(), u="me@example.org"), encoding="utf-8")
+    (tmp_path / "s" / "home_mail").write_text("pw\r\nA1 DELETE INBOX\n", encoding="utf-8")
+    with pytest.raises(config.SourceError, match="'home_mail' holds a line break") as caught:
+        config.configured(settings.load(path))
+    assert "DELETE" not in str(caught.value)
+    mail, _ = config.demo_sources("demo", imap_host="127.0.0.1", imap_port=1, ca_file=None, insecure_for_tests=True)
+    for change in ({"username": "me\x00"}, {"password": "pw\nA2 LOGOUT"}):
+        with pytest.raises(client.MailError, match="nothing was sent"):
+            client.ReadOnlyMailbox(dataclasses.replace(mail[0], **change), timeout=2)
+
+
+def test_the_user_name_is_quoted_in_login(life_dir):
+    from sources.mail_imap.fake_server import FakeImapServer
+
+    with FakeImapServer(life_dir / "mail", user='de mo "x"', password="made-up-mailbox") as server:
+        mail, _ = config.demo_sources("demo", imap_host="127.0.0.1", imap_port=server.port, ca_file=None,
+                                      insecure_for_tests=True)
+        with client.ReadOnlyMailbox(dataclasses.replace(mail[0], username='de mo "x"'), timeout=5) as box:
+            assert box.examine("INBOX") == 1
+    assert server.refused == []
+
+
+class _Imap:
+    def __init__(self, search):
+        self.search = search
+
+    def uid(self, *args):
+        return "OK", self.search
+
+
+def _box(search) -> client.ReadOnlyMailbox:
+    box = client.ReadOnlyMailbox.__new__(client.ReadOnlyMailbox)
+    box.account, box._imap = config.demo_sources("demo")[0][0], _Imap(search)
+    return box
+
+
+@pytest.mark.parametrize("search", [[b"1 2 x3"], [b"1 99999999999999999999"], [b"1 4294967296"], [b"0"]])
+def test_odd_search_answers_are_refused(search):
+    with pytest.raises(client.MailError, match="32-bit"):
+        _box(search).uids()
+
+
+def test_a_fetch_with_an_overlong_uid_is_refused():
+    assert [f.uid for f in client.parse_fetch([b"1 (UID 7 FLAGS (\\Seen))"])] == [7]
+    with pytest.raises(client.MailError):
+        client.parse_fetch([b"1 (UID 123456789012345678901234567890 FLAGS ())"])
+    assert _box([b"3 1 2", None]).uids() == [1, 2, 3]
+
+
+# --- the store's host, and the demo's certificate ------------------------------------------------
+
+@pytest.mark.parametrize("host", ["gateway.docker.internal", "host-gateway", "host.docker.internal", "localhost",
+                                  "127.0.0.2", "[::1]", "Gateway.Docker.Internal."])
+def test_the_store_host_never_names_this_machine(monkeypatch, host):
+    from sources.__main__ import connect
+
+    monkeypatch.setenv("PDA_STORE_HOST", host)
+    with pytest.raises(SystemExit, match="compose network only"):
+        connect(settings.load(settings.EXAMPLE_FILE), "store")
+
+
+def test_the_demo_certificate_is_made_again_before_it_expires(tmp_path):
+    import shutil
+    import subprocess
+
+    from sources.tests.conftest import DEPLOY, SH_ENV
+
+    if not (shutil.which("sh") and shutil.which("openssl")):
+        pytest.skip("sh and openssl are needed to make the demo's certificates here")
+
+    def make(**env):
+        return subprocess.run(["sh", str(DEPLOY / "demo-certs.sh"), str(tmp_path / "ca"), str(tmp_path / "tls")],
+                              check=True, capture_output=True, text=True, timeout=120, env={**SH_ENV, **env}).stdout
+
+    assert "made the demo's authority" in make(PDA_DEMO_CERT_DAYS="1")  # a certificate with a day to live
+    short = (tmp_path / "tls" / "server.crt").read_bytes()
+    out = make()
+    assert "expires within 30 days" in out and "made the demo's authority" in out
+    renewed = (tmp_path / "tls" / "server.crt").read_bytes()
+    assert renewed != short
+    assert subprocess.run(["openssl", "x509", "-checkend", str(800 * 86400), "-noout", "-in",
+                           str(tmp_path / "tls" / "server.crt")], capture_output=True, env=SH_ENV).returncode == 0
+    assert "already made" in make() and (tmp_path / "tls" / "server.crt").read_bytes() == renewed

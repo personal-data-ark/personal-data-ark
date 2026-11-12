@@ -7,7 +7,11 @@ Times are made explicit: a time ending in `Z` is UTC; one with a TZID is read in
 saving changes); a time with neither ("floating") is read in the configured zone, which
 `start_tzid` then names; an all-day date is midnight UTC of that date, with no zone. A TZID that
 is not an IANA name (some calendar programs write their own) is read in the configured zone and
-counted as a warning. `recurrence_id` and `exdates` are kept in UTC (a date as YYYYMMDD), so an
+counted as a warning. Control characters (NUL included, which Postgres refuses in text) are
+taken out of every line as it is read; tabs and escaped line breaks stay. A time outside the
+years 1900 to 2200, an event or duration longer than ten years, an unreadable SEQUENCE, or a
+recurrence rule whose values are out of bounds (`recur.check_rule`) skips the event, and the
+run says so: no one event can stall or break a run. `recurrence_id` and `exdates` are kept in UTC (a date as YYYYMMDD), so an
 overridden or excluded occurrence matches its occurrence whatever zone it was written in.
 """
 
@@ -19,13 +23,17 @@ import re
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sources.calendar_ics import recur
+
 UTC = dt.timezone.utc
 COLUMNS = ("calendar", "uid", "recurrence_id", "summary", "location", "description", "organizer", "attendees",
            "starts_at", "ends_at", "all_day", "rrule", "status", "sequence", "start_tzid", "exdates", "sha256",
            "loaded_at")
 _DATE = re.compile(r"^(\d{4})(\d\d)(\d\d)$")
 _DATETIME = re.compile(r"^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(Z?)$")
-_DURATION = re.compile(r"^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$")
+_DURATION = re.compile(r"^([+-])?P(?:(\d{1,7})W)?(?:(\d{1,7})D)?(?:T(?:(\d{1,9})H)?(?:(\d{1,9})M)?(?:(\d{1,10})S)?)?$")
+_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # every control character but the tab
+MAX_LENGTH = dt.timedelta(days=3660)                 # an event (or a duration) longer than this is not read
 
 
 @dataclass
@@ -38,7 +46,7 @@ def logical_lines(data: bytes) -> list[tuple[str, bytes]]:
     """(unfolded line, its physical bytes) for every content line."""
     out: list[tuple[str, bytes]] = []
     for physical in data.splitlines(keepends=True):
-        text = physical.rstrip(b"\r\n").decode("utf-8", "replace")
+        text = _CONTROL.sub("", physical.rstrip(b"\r\n").decode("utf-8", "replace"))
         if physical[:1] in (b" ", b"\t") and out:
             prev, raw = out[-1]
             out[-1] = (prev + text[1:], raw + physical)
@@ -102,10 +110,14 @@ def parse_time(value: str, params: dict, zones: _Zones) -> tuple[dt.datetime | d
     value = value.strip()
     m = _DATE.match(value)
     if m and params.get("VALUE", "").upper() != "DATE-TIME":
+        if not recur.YEARS[0] <= int(m[1]) <= recur.YEARS[1]:
+            raise ValueError("a date outside the years read")
         return dt.date(int(m[1]), int(m[2]), int(m[3])), None
     m = _DATETIME.match(value)
     if not m:
         raise ValueError("not a date or time")
+    if not recur.YEARS[0] <= int(m[1]) <= recur.YEARS[1]:
+        raise ValueError("a time outside the years read")
     naive = dt.datetime(*(int(m[i]) for i in range(1, 7)))
     if m[7] == "Z":
         return naive.replace(tzinfo=UTC), None
@@ -131,8 +143,10 @@ def duration(value: str) -> dt.timedelta:
     if not m or not any(m.groups()[1:]):
         raise ValueError("not a duration")
     sign, w, d, h, mi, s = m.groups()
-    total = dt.timedelta(weeks=int(w or 0), days=int(d or 0), hours=int(h or 0), minutes=int(mi or 0),
-                         seconds=int(s or 0))
+    seconds = (((int(w or 0) * 7 + int(d or 0)) * 24 + int(h or 0)) * 60 + int(mi or 0)) * 60 + int(s or 0)
+    if seconds > MAX_LENGTH.total_seconds():
+        raise ValueError("a duration longer than the longest event read")
+    total = dt.timedelta(seconds=seconds)
     return -total if sign == "-" else total
 
 
@@ -214,10 +228,22 @@ def _event(lines: list[tuple[str, bytes]], calendar: str, zones: _Zones, loaded_
             for part in ex_text.split(","):
                 if part.strip():
                     exdates.append(utc_of(parse_time(part, ex_params, zones)[0]))
-        sequence = int((one("SEQUENCE")[1] or "0").strip() or 0)
-    except ValueError:
+        seq_text = (one("SEQUENCE")[1] or "0").strip() or "0"
+        if not (seq_text.isascii() and seq_text.isdigit() and len(seq_text) <= 9):
+            raise ValueError("not a sequence number")
+        sequence = int(seq_text)
+        if abs(utc_of(end) - utc_of(start)) > MAX_LENGTH:
+            raise ValueError("an event longer than the longest read")
+    except (ValueError, OverflowError):
         warnings.append("an event with a time, duration or sequence that cannot be read is skipped")
         return None
+    rrule = (one("RRULE")[1] or "").strip() or None
+    if rrule is not None:
+        try:
+            recur.check_rule(rrule)
+        except recur.BadRule:
+            warnings.append("an event whose recurrence rule is out of bounds is skipped")
+            return None
     text = {k: unescape(one(k)[1]) if one(k)[1] is not None else None for k in ("SUMMARY", "LOCATION", "DESCRIPTION")}
     status = (one("STATUS")[1] or "").strip().upper() or None
     organizer = one("ORGANIZER")[1]
@@ -228,7 +254,7 @@ def _event(lines: list[tuple[str, bytes]], calendar: str, zones: _Zones, loaded_
         "organizer": _address(organizer) if organizer else None,
         "attendees": [_address(v) for _p, v in props.get("ATTENDEE", [])],
         "starts_at": utc_of(start), "ends_at": utc_of(end), "all_day": all_day,
-        "rrule": (one("RRULE")[1] or "").strip() or None, "status": status, "sequence": sequence,
+        "rrule": rrule, "status": status, "sequence": sequence,
         "start_tzid": None if all_day else start_tz, "exdates": sorted(set(exdates)),
         "sha256": hashlib.sha256(raw).hexdigest(), "loaded_at": loaded_at,
     }

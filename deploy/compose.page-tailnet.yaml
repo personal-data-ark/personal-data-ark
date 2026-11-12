@@ -1,0 +1,51 @@
+# The page's sidecar: carries the web page to YOUR TAILNET ONLY (`tailscale serve`, never Funnel)
+# and tells the page's server who is asking. The threat model's exception 2: the one service here
+# with a way out (to Tailscale's coordination and relays), on the internal `page` network and one
+# ordinary network, `page-egress`, publishing no port.
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml up -d
+#
+# Before the first start (deploy/README.md, "The page on your phone"): set page.owner_login in
+# settings.yaml and write deploy/.env (python -m pda.settings env --write); put a Tailscale auth
+# key in secrets/page_ts_authkey (gitignored; one line). It signs the sidecar in as the machine
+# tunnel.page_hostname (pda-page), which must differ from the page server's own name (page): in
+# a sidecar named like the server, the server's name would point at the sidecar itself.
+#
+# `tailscale serve` sets Tailscale-User-Login on every request to the signed-in tailnet user
+# making it, and replaces any such header a client sent; the page's server believes that header
+# from this container alone (by its service name, page-sidecar) and admits the one login of
+# page.owner_login. AllowFunnel is false in page-serve.json: the page is never on the internet.
+
+services:
+  page-sidecar:
+    image: tailscale/tailscale:v1.104.4@sha256:ed6480b33c6eb67c9cbd203ed42b9fb57e361986725b6856def71b7a3d9e276c
+    hostname: ${PDA_PAGE_HOSTNAME:-pda-page}
+    # The auth key is read from the secret file at start, so it is never in the environment of
+    # the compose file, in .env or in `docker inspect`.
+    entrypoint: ["/bin/sh", "-c", "TS_AUTHKEY=\"$$(cat /run/secrets/page_ts_authkey)\" exec /usr/local/bin/containerboot"]
+    environment:
+      TS_HOSTNAME: ${PDA_PAGE_HOSTNAME:-pda-page}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_AUTH_ONCE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - page-tailscale:/var/lib/tailscale
+      - ./page-serve.json:/config/serve.json:ro
+      - type: bind
+        source: ../secrets/page_ts_authkey
+        target: /run/secrets/page_ts_authkey
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      page: {condition: service_healthy}
+    networks: [page, page-egress]
+    restart: unless-stopped
+
+networks:
+  page-egress: {}
+
+volumes:
+  page-tailscale:

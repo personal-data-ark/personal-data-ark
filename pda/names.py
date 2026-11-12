@@ -153,6 +153,18 @@ class Names:
                 .replace("{app}", self.values["app.title"]))
 
 
+def file_for_compose(settings) -> str:
+    """The names file a container mounts (the page's server), as the compose file in deploy/ sees
+    it: the settings' paths.names, else the user's own theme at the root if there is one, else
+    the plain default. The same choice as `load()`."""
+    chosen = settings.data["paths"]["names"]
+    if chosen is None:
+        theme = THEME_FILE if THEME_FILE.is_file() else DEFAULT_FILE
+        return "../" + theme.name
+    path = Path(chosen)
+    return path.as_posix() if path.is_absolute() else "../" + path.as_posix()
+
+
 def load(path: str | Path | None = None, *, settings=None) -> Names:
     """The display names: the theme at `path`, else the one the settings name (paths.names),
     else names.yaml at the root if it exists, each over the plain default; else the plain

@@ -7,9 +7,17 @@ to the two databases the settings name: the user's own and the demo's.
 
 from __future__ import annotations
 
+import os
+
 from pda.settings import Settings
 
 LOOPBACK = "127.0.0.1"
+HOST_VARIABLE = "PDA_STORE_HOST"
+# Names and addresses that reach this machine (its loopback, or Docker Desktop's way to the host),
+# never the compose network's store: PDA_STORE_HOST may not name them.
+NOT_A_STORE_HOST = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "::", "host.docker.internal",
+                              "gateway.docker.internal", "host-gateway", "docker.for.win.localhost",
+                              "docker.for.mac.localhost", "kubernetes.docker.internal"})
 
 
 class StoreRefused(ValueError):
@@ -28,3 +36,25 @@ def connect(settings: Settings, database: str, *, test: bool = False, **kwargs):
     return psycopg.connect(host=LOOPBACK, port=port, dbname=database,
                            user=settings.get("store.user"), password=settings.get("store.password"),
                            connect_timeout=10, **kwargs)
+
+
+def connect_service(settings: Settings, database: str, *, test: bool = False):
+    """The store as a service sees it: inside compose, the host PDA_STORE_HOST names (the `store`
+    service on its internal network, never this machine); on this machine, `connect()` above.
+    The session's time zone is UTC."""
+    host = os.environ.get(HOST_VARIABLE)
+    if host:
+        name = host.lower().strip("[]").rstrip(".")
+        if name in NOT_A_STORE_HOST or name.startswith("127."):
+            raise StoreRefused(f"store: {HOST_VARIABLE} names this machine; it is for the compose network only")
+        import psycopg
+
+        conn = psycopg.connect(host=host, port=5432, dbname=database,
+                               user=os.environ.get("PDA_STORE_USER") or settings.get("store.user"),
+                               password=os.environ.get("PDA_STORE_PASSWORD") or settings.get("store.password"),
+                               connect_timeout=10)
+    else:
+        conn = connect(settings, database, test=test)
+    conn.execute("set time zone 'UTC'")
+    conn.commit()
+    return conn

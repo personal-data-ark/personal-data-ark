@@ -1,0 +1,43 @@
+// The page's one way to its server: JSON over fetch, same origin. Every change carries the
+// page's own header (X-Ark-Request), which the server requires of a write: a form on another
+// site cannot send it, so a hostile page open in the same browser cannot write through the
+// sidecar's sign-in.
+
+export class ApiError extends Error {
+  constructor(status, code, message, field) {
+    super(message || 'The page could not do that.');
+    this.status = status;
+    this.code = code;
+    this.field = field;
+  }
+}
+
+export async function api(method, path, body) {
+  const options = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
+  if (body !== undefined) {
+    options.headers['Content-Type'] = 'application/json';
+    options.headers['X-Ark-Request'] = 'page';
+    options.body = JSON.stringify(body);
+  }
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new ApiError(0, 'offline', 'The page cannot reach its server just now.');
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, data?.error, data?.message, data?.field);
+  }
+  return data;
+}
+
+export const loadSession = () => api('GET', '/api/session');
+export const listErrands = () => api('GET', '/api/errands').then((data) => data.errands);
+export const addErrand = (fields) => api('POST', '/api/errands', fields);
+export const updateErrand = (id, fields) => api('PATCH', `/api/errands/${id}`, fields);

@@ -6,9 +6,11 @@ bronze from nothing; and the sources container has no way out."""
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
 
+PROBE_FILE = Path(__file__).with_name("probe.compose.yaml")
 ARGS = ["--demo", "--once", "--database", "store_demo", "--user-database", "store", "--anchor", "2026-10-05",
         "--account", "demo", "--timezone", "Etc/GMT+7"]
 
@@ -51,13 +53,31 @@ def test_a_run_through_the_containers_loads_bronze_from_nothing_over_tls(demo_up
     assert "mail demo: new 0, flags_changed 0, gone 0" in again
 
 
+def probe(*targets: tuple[str, int]) -> str:
+    """Python that tries a TCP connection to each target (a connection attempt only: nothing is
+    sent, no sign-in) and says whether it got one."""
+    return ("import socket\n"
+            f"for host, port in {list(targets)!r}:\n"
+            "    try:\n"
+            "        socket.create_connection((host, port), 3).close(); print('reached', host, port)\n"
+            "    except OSError:\n"
+            "        print('no route to', host, port)\n")
+
+
 def test_the_demos_sources_container_has_no_way_out(demo_up):
-    probe = ("import socket\n"
-             "for host in ('example.org', 'host.docker.internal'):\n"
-             "    try:\n"
-             "        socket.create_connection((host, 443), 3).close(); print('reached', host)\n"
-             "    except OSError:\n"
-             "        print('no route to', host)\n")
+    # The internet, Docker Desktop's names for this machine (its web port, and the standard
+    # database port, where another system's database may listen: an attempt to connect, never
+    # a sign-in), and the host gateway.
+    targets = [("example.org", 443), ("example.org", 80), ("host.docker.internal", 443),
+               ("host.docker.internal", 5432), ("gateway.docker.internal", 443)]
     out = demo_up.compose("--profile", "demo", "run", "--rm", "--no-deps", "--entrypoint", "python", "sources",
-                          "-c", probe, timeout=120).stdout
-    assert "reached" not in out and out.count("no route to") == 2
+                          "-c", probe(*targets), timeout=120).stdout
+    assert "reached" not in out and out.count("no route to") == len(targets), out
+
+
+def test_the_fake_mail_server_is_out_of_reach_from_outside_its_network(demo_up):
+    out = demo_up.compose("-f", str(PROBE_FILE), "--profile", "demo", "--profile", "probe", "run", "--rm",
+                          "--no-deps", "--entrypoint", "python", "probe-store-only", "-c",
+                          probe(("fake-imap", 993), ("store", 5432)), timeout=120).stdout
+    # The probe is on the store's network: the store answers, the fake mail server does not.
+    assert "no route to fake-imap 993" in out and "reached store 5432" in out, out

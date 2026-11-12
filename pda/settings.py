@@ -45,6 +45,9 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")         # a mailbox's, calenda
 _IMAP_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 _FOLDER = re.compile(r"^[ -~]{1,200}$")                    # printable ASCII (no modified UTF-7 in v0.1)
 _ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+$")
+_LOGIN = re.compile(r"^[^@\s,;<>\"']{1,200}@[^@\s,;<>\"']{1,200}$")  # a Tailscale login
+PAGE_MODES = ("own", "demo")
+PAGE_SERVICES = ("page",)  # the page server's compose service name, which its sidecar's must differ from
 MAIL_KEYS = ("account", "host", "port", "username", "password_secret", "folders", "sent_folders",
              "addresses", "ca_file")
 CALENDAR_KEYS = ("calendar", "url_secret", "file")
@@ -138,6 +141,16 @@ def _validate(s: dict) -> None:
     # Two sidecars with one machine name break the page (each would resolve the name to itself).
     _need(t["connector_hostname"] != t["page_hostname"], "tunnel.page_hostname",
           "must differ from tunnel.connector_hostname")
+    # ... and the page's sidecar named like the page's server would reach itself, not the server.
+    _need(t["page_hostname"] not in PAGE_SERVICES, "tunnel.page_hostname",
+          f"must differ from the page server's own name ({', '.join(PAGE_SERVICES)})")
+
+    pg = s["page"]
+    owner = pg["owner_login"]
+    _need(owner is None or (isinstance(owner, str) and bool(_LOGIN.match(owner))), "page.owner_login",
+          "must be null or a Tailscale login (name@domain, one line)")
+    _need(pg["mode"] in PAGE_MODES, "page.mode", f"must be one of {', '.join(PAGE_MODES)}")
+    pg["today"] = _date_or_none(pg["today"], "page.today")
 
     for caller, domains in s["callers"].items():
         _need(isinstance(caller, str) and bool(_CALLER.match(caller)), f"callers.{caller}",
@@ -168,6 +181,17 @@ def _validate(s: dict) -> None:
     _need(isinstance(d["account"], str) and bool(_HOST.match(d["account"])), "demo.account",
           "must be a short lower-case name")
     _need(_is_zone(d["timezone"]), "demo.timezone", "must be an IANA time zone name")
+
+
+def _date_or_none(value, key: str):
+    if isinstance(value, str):
+        try:
+            value = dt.date.fromisoformat(value)
+        except ValueError:
+            raise SettingsError(f"settings: {key} must be null or a date (YYYY-MM-DD)") from None
+    _need(value is None or (isinstance(value, dt.date) and not isinstance(value, dt.datetime)), key,
+          "must be null or a date (YYYY-MM-DD)")
+    return value
 
 
 def _is_zone(name) -> bool:
@@ -226,8 +250,9 @@ def _validate_sources(src: dict) -> None:
         _need(isinstance(box["host"], str) and bool(_IMAP_HOST.match(box["host"])), f"{key}.host",
               "must be a host name")
         _need(_whole(box.get("port", 993), 1, 65535), f"{key}.port", "must be a port number")
-        _need(isinstance(box["username"], str) and 0 < len(box["username"]) <= 320, f"{key}.username",
-              "must be a user name")
+        _need(isinstance(box["username"], str) and 0 < len(box["username"]) <= 320
+              and not any(ch in box["username"] for ch in "\r\n\x00"), f"{key}.username",
+              "must be a user name on one line (no line break or NUL)")
         _need(isinstance(box["password_secret"], str) and bool(_NAME.match(box["password_secret"])),
               f"{key}.password_secret", "must name a secret (a short lower-case name)")
         folders = box.get("folders", ["INBOX"])
@@ -254,6 +279,12 @@ def _validate_sources(src: dict) -> None:
                   f"{key}.url_secret", "must name a secret (a short lower-case name)")
         else:
             _need(isinstance(cal["file"], str) and cal["file"].strip() != "", f"{key}.file", "must be a path")
+
+
+def _names():
+    from pda import names  # the one module that names the display names file
+
+    return names
 
 
 @dataclass(frozen=True)
@@ -283,8 +314,14 @@ class Settings:
 
     def compose_env(self, test: bool = False) -> dict[str, str]:
         """The variables deploy/compose.yaml reads; `test` gives the tests' port."""
-        st, d = self.data["store"], self.data["demo"]
+        st, d, pg = self.data["store"], self.data["demo"], self.data["page"]
         return {
+            "PDA_PAGE_OWNER": pg["owner_login"] or "",
+            "PDA_PAGE_MODE": pg["mode"],
+            "PDA_PAGE_TODAY": pg["today"].isoformat() if pg["today"] else "",
+            "PDA_PAGE_PORT": str(self.data["ports"]["page_dev"]),
+            "PDA_PAGE_HOSTNAME": self.data["tunnel"]["page_hostname"],
+            "PDA_NAMES_FILE": _names().file_for_compose(self),
             "PDA_STORE_USER": st["user"],
             "PDA_STORE_PASSWORD": st["password"],
             "PDA_STORE_DATABASE": st["database"],

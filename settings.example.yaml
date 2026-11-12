@@ -24,6 +24,8 @@ ports:
   # (another database on this machine very likely uses it): the settings refuse it.
   store_dev: 7401
   store_test: 7402
+  page_dev: 7403                # the page's server, published by its dev override only (deploy/compose.page-dev.yaml)
+  page_vite: 7404               # the page's development server (npm run dev in web/app), 127.0.0.1 only
 
 paths:
   names: null                   # the display names file; null: names.yaml at the root, if there is one
@@ -32,6 +34,18 @@ paths:
 tunnel:
   connector_hostname: pda-connector   # the Funnel sidecar's machine name on your tailnet (stage I)
   page_hostname: pda-page             # the page sidecar's (stage D); it must differ from the connector's
+                                      # and from the page server's own name (page)
+
+# The web page (stage D): your to-do list on your phone, served to your tailnet alone by the
+# page's sidecar (deploy/compose.page-tailnet.yaml), which tells the page's server who is asking.
+page:
+  # The one Tailscale login the page admits: yours, as your tailnet shows it (you@example.org,
+  # or name@github for a GitHub sign-in). null: the page admits nobody until you set it.
+  owner_login: null
+  mode: own                     # own: your store (store.database); demo: the made-up life (store.demo_database)
+  # The day the page counts "today" and "overdue" from. null: your phone's own date (the demo
+  # uses its anchor, demo.anchor); a date (YYYY-MM-DD) pins it, as the tests do.
+  today: null
 
 # Each caller's starting level and beyond setting per domain. The contract's rule (PDA-11) is
 # summary and ask until you set otherwise; a caller not listed starts there.

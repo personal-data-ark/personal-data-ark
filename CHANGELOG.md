@@ -71,5 +71,36 @@ here names the contract version a code release implements.
   mail `sha256` is of the header block; the made-up calendar writes its weekly events on the
   life's own zone (TZID), so the Thursday choir no longer falls on Wednesdays by RFC 5545; the
   generator is version 2; `tzdata` is pinned in `requirements.txt`.
+- After Part C's review (DR-20): one bad source never stops a run: any error while reading a
+  mailbox or calendar, or rebuilding a table, is that step's failure, named by its kind (never
+  its text), and the rest still runs; calendar times, durations and recurrence rules are
+  checked within bounds when read, occurrences are capped and clipped to the window, and
+  control characters (NUL included) are taken out of text; odd UIDs fail their mailbox; the
+  calendar fetcher refuses addresses resolving to this machine or private, link-local or
+  shared networks (and redirects to http), with a deadline on the whole download; calendar
+  addresses are checked when the settings load and never repeated; user names and secrets
+  with a line break or NUL are refused, and the user name is quoted in LOGIN. The user's
+  database carries a mark from the store's first start, and the user's own run writes only a
+  database carrying it (one documented line marks an older store); `python -m store migrate`
+  applies newer schema columns to an existing store without touching its data; the demo's
+  certificates are made again before they expire.
+- Errands and the web page's shell (stage D, `web/`): the page's server (`python -m web serve`,
+  standard library) serving the built page and a JSON API (`/api/session`, `/api/errands`:
+  list, add, edit, tick off and untick, drop), with every input checked and every statement
+  parameterised, writing `errands.errands` of the user's store (or, in `page.mode: demo`, the
+  made-up life's) through `web/errands.py`, the table's one writer. Sign-in by tailnet identity:
+  the server believes `Tailscale-User-Login` only from its sidecar, admits the one login of
+  `page.owner_login`, refuses none, another or two, and refuses writes that do not come from
+  the page itself. The page (`web/app`, Svelte 5 and Vite, packages pinned with a lockfile):
+  phone-friendly, installable (a manifest named from the names file, a service worker, icons
+  drawn by `web/tools/make_icons.py`), a navigation with Errands and placeholders for
+  Approvals, Domains, Chat and Log, every name on screen from the names file; quick add reads
+  "pick up dry cleaning, Friday". Compose: the `page` service (internal networks, no port), the
+  opt-in sidecar override `deploy/compose.page-tailnet.yaml` (`tailscale serve`, tailnet only,
+  pinned image, auth key from a gitignored secret file; the threat model's exception 2) and the
+  dev-only `deploy/compose.page-dev.yaml`. Settings: `page.owner_login`, `page.mode`,
+  `page.today`, `ports.page_dev`, `ports.page_vite`. Tests: the gate, the API, the page under
+  both themes (the P9 hook), the server in its container with a stand-in sidecar. Decisions
+  DR-21 to DR-23.
 
 Implements contract: v0.1 (no code answers a caller yet).

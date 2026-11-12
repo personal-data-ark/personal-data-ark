@@ -58,6 +58,7 @@ flowchart TB
   you["You: web page on your phone"] -->|tailnet only| pageside["Page sidecar (tailscale serve)"]
   pageside --> page["Web page server: approvals, domains, errands, chat, log"]
   page -->|internal API| gateway
+  page -->|"errands: its one writer"| store
   page -->|card id| push["Push sender"] -->|fixed words| pushsvc["Push services"]
   subgraph inside["Internal networks"]
     gateway["Gateway: contracts, levels, placeholders, tickets, cards, log"]
@@ -77,13 +78,13 @@ flowchart TB
 | Component | Holds | Reaches | Built in ([stage](roadmap.md)) |
 |---|---|---|---|
 | **Data store** (Postgres) | the personal data: mail headers and patterns, calendar events, errands; the gateway's own tables | nothing | B |
-| **Sources** | nothing of their own; read mail (IMAP, read-only), calendar (ICS) and errands into bronze, then silver and gold | the data store; real mail and calendar hosts only when you configure real accounts | C, D |
+| **Sources** | nothing of their own; read mail (IMAP, read-only) and calendar (ICS) into bronze, then silver and gold (errands, the local domain, are kept by the web page's server in their durable table) | the data store; real mail and calendar hosts only when you configure real accounts | C |
 | **Gateway** | callers, contracts, levels, placeholders (per session), tickets, approval cards, the log | the data store (by code), the assistant; the action agent's VM through the host-side door | E, F, G |
 | **Connector** | registered clients and hashed tokens, on its own volume; no personal data at rest and no database credential; the shared secret; callers' live tokens and every answer in transit | the gateway's internal port alone | H, I |
 | **Funnel sidecar** | its Tailscale node key | the internet (Tailscale), the connector | I |
 | **Assistant** (Hermes Agent) | its profile; no memory of outside callers' questions | the gateway's read tools, Ollama | G |
 | **Ollama** | the local model | nothing after the one-off model pull at setup | G |
-| **Web page** and its server | nothing of its own; the user's view of the gateway | the gateway's internal API, the push sender | D, F |
+| **Web page** and its server | nothing of its own; the user's view of the gateway, and the one writer of errands | the data store's errands table, directly (its narrow data layer, DR-21); the gateway's internal API and the push sender (stage F) | D, F |
 | **Page sidecar** | its Tailscale node key | your tailnet, the page server | D |
 | **Push sender** | the push keys; is handed a card's id and nothing else | the push services alone | F |
 | **Action agent** (VM) | its own browser and files; what one approved card carries, for one task | its own proxy, to the web; nothing inside: the gateway's side drives the host-side door into the VM, handing over an approved card's action and taking back the report | J, K |
@@ -147,7 +148,11 @@ and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.m
 
 1. **The Funnel sidecar** beside the connector: it carries the public HTTPS address.
 2. **The page sidecar** (`tailscale serve`, tailnet only, never Funnel): it carries
-   the web page to your phone.
+   the web page to your phone, and tells the page's server which tailnet user is asking;
+   the server believes it from the sidecar alone and admits the one login the settings
+   name. It is the `page-sidecar` service of the opt-in override
+   `deploy/compose.page-tailnet.yaml` (built in stage D), on a second network,
+   `page-egress`.
 3. **The push sender**: to the push services (Apple's, Google's, Mozilla's) alone.
 4. **The sources container, only when you configure real accounts**: to your IMAP
    and calendar hosts. It is the `sources-real` service of the opt-in override

@@ -231,7 +231,11 @@ network reaches every service listening on the machine's localhost.
 included. The exceptions are named, each on a second network, and each to be
 checked by name in CI once CI exists (stage L of the [roadmap](roadmap.md)): (1)
 the Funnel sidecar beside the connector; (2) the page's sidecar (`tailscale
-serve`, tailnet only); (3) the push sender, to the push services alone;
+serve`, tailnet only): the `page-sidecar` service of the opt-in override
+`deploy/compose.page-tailnet.yaml`, on the internal `page` network and one ordinary network
+(`page-egress`), publishing no port, which a test keeps to that one service (the page's
+server itself is internal only, and a test checks from inside that it reaches neither the
+internet nor the machine); (3) the push sender, to the push services alone;
 (4) the sources container, only when the user configures real mail and calendar
 accounts: the `sources-real` service of the opt-in override
 `deploy/compose.real-sources.yaml`, on a second, ordinary network (`sources-egress`),
@@ -259,8 +263,13 @@ Ark never changes, moves, deletes or marks a message; tests prove it against a f
 server that refuses and records every write. Only the header block is fetched: the
 body never leaves the mail server. TLS with certificate and host-name checks;
 plaintext is refused outside the fake server's tests. Calendar addresses, which often
-carry a private token, are secrets too, and read over https only. Headers are stored
-as data and reach a caller only through the gateway's levels (T2).
+carry a private token, are secrets too, and read over https only; the fetcher checks
+every address a calendar's host resolves to (at each redirect too) and refuses this
+machine, its private and shared networks and Docker's names for the host, so a calendar
+address cannot turn the sources against the user's own network. Headers are stored
+as data and reach a caller only through the gateway's levels (T2). Odd or hostile data
+from a server or a calendar (overflowing durations, runaway recurrence rules, NULs, bad
+UIDs) fails or skips that source alone, and errors are reported by kind, never by text.
 
 **Left over:** whoever controls the sources container while it holds the credential
 holds the credential (a compromised host, §4). Use an app password the provider lets
@@ -270,11 +279,28 @@ you revoke, scoped to IMAP where it allows.
 
 **Threat:** someone else on the network opens the page that answers cards.
 
-**Defences:** the page is served to the user's tailnet only, never to the internet;
+**Defences:** the page is served to the user's tailnet only, never to the internet
+(`tailscale serve`; Funnel is off in the sidecar's configuration, and a test holds it);
 its sidecar passes the signed-in tailnet identity, and the page admits the one login
-named in the settings. The gateway's internal API trusts only the page's server on
-the internal network. A notification carries fixed words and a card's id, never the
-request's text (PDA-39).
+named in the settings (`page.owner_login`; none set: nobody). `tailscale serve` replaces
+any identity header a client sends, and the page's server believes the header only on a
+request from the sidecar itself (its address on the internal `page` network): a request
+from anywhere else, the store's network included, is refused whatever it claims, and so
+is one with no identity, another login or two logins (tests for each, in process and in
+the containers). The sidecar signs in a *device*, so a hostile site open in the owner's
+browser could send requests through it: every write must be JSON with the page's own
+header (which a cross-site form cannot send and cross-site scripts cannot without CORS,
+never granted), and Origin and Sec-Fetch-Site, when sent, must be the page's; answers
+carry a strict Content-Security-Policy and are never framed. The page shows the user's
+words as text, never markup. The sidecar's auth key is a gitignored secret file, read at
+start and never put in the environment; its machine name must differ from the server's.
+The gateway's internal API trusts only the page's server on the internal network. A
+notification carries fixed words and a card's id, never the request's text (PDA-39).
+
+**Left over:** anyone holding the owner's unlocked phone, or signed in to the tailnet as
+the owner on another device, is the owner to the page. The dev override
+(`deploy/compose.page-dev.yaml`) trusts any peer on this machine; it is for development
+only and never part of a start in front of real data.
 
 ## 4. What it does not defend against
 

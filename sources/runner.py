@@ -2,15 +2,18 @@
 
 One run: each mailbox and each calendar is brought in step with bronze in its own transaction
 (a source that fails leaves its earlier rows, and the run goes on and says so); rows of a
-mailbox or calendar no longer configured are deleted; then silver.mail, gold.mail_patterns and
-gold.calendar_days are rebuilt from bronze in one transaction. Durable tables (errands, gateway)
+mailbox or calendar no longer configured are deleted; then silver.mail and gold.mail_patterns
+are rebuilt from bronze in one transaction, and gold.calendar_days in another. Whatever goes
+wrong in one source or one rebuild, of whatever kind, is that step's failure, reported in the
+Ark's own words or by the error's kind alone (never its text, which may carry a server's words
+or a calendar's address); the other steps still run. Durable tables (errands, gateway)
 are never touched. A second run against unchanged sources changes nothing: unchanged bronze rows
 are left alone, and the rebuilt tables come out the same (`checksums()` proves it).
 
 **Where it writes.** The demo writes the demo database only: by name (the settings' or the
 compose file's demo database, never the user's own) and only when the database carries the mark
 the store's first start puts on the demo database alone. The user's run writes the user's
-database only, and refuses one carrying the demo's mark.
+database only, and only when it carries the user's store mark (never the demo's).
 
 **The reference date** (the calendar's window is counted from it) is, in order: the one given
 (`--reference-date`); the demo's anchor in the demo; `sources.reference_date` when it is a
@@ -22,7 +25,6 @@ the data's own "now". Nothing else reads the clock, but the `loaded_at` stamp of
 from __future__ import annotations
 
 import datetime as dt
-import imaplib
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
@@ -31,6 +33,7 @@ from sources.config import Plan, SourceError
 from sources.mail_imap import bronze as mail_bronze
 from sources.mail_imap import patterns
 from sources.mail_imap.client import ReadOnlyMailbox
+from store import USER_DATABASE_MARK
 
 UTC = dt.timezone.utc
 TABLES = ("bronze.mail_messages", "bronze.calendar_events", "silver.mail", "gold.mail_patterns",
@@ -87,6 +90,9 @@ def check_target(conn, *, demo: bool, database: str, user_database: str) -> None
                                 "only the database the store made for it")
     elif mark == demo_mark():
         raise TargetRefused(f"sources: {current} is the demo's database; your own sources write {user_database}")
+    elif mark != USER_DATABASE_MARK:
+        raise TargetRefused(f"sources: {current} does not carry the user's store mark; your own sources write only "
+                            "the database the store made for you (a store made before the mark: see store/README.md)")
 
 
 def resolve_reference(conn, plan: Plan, given: dt.date | None) -> dt.date:
@@ -113,34 +119,47 @@ def run(conn, plan: Plan, *, reference_date: dt.date | None = None, opener=ReadO
         conn.autocommit = True  # so each `transaction()` below is its own, committed at its end
     for account in plan.mail:
         name = f"mail {account.account}"
-        try:
-            with conn.transaction():
-                report.sources[name] = mail_bronze.sync_account(conn, account, loaded_at, opener=opener)
-        except SourceError as exc:
-            report.failed[name] = str(exc)
-        except (OSError, imaplib.IMAP4.error) as exc:  # the server's words may name the account: not kept
-            report.failed[name] = f"the connection failed ({type(exc).__name__}); nothing of this run was kept"
+        _guarded(report, name, lambda a=account: mail_bronze.sync_account(conn, a, loaded_at, opener=opener), conn)
     for source in plan.calendars:
         name = f"calendar {source.calendar}"
-        try:
-            with conn.transaction():
-                report.sources[name] = calendar_pipeline.load_calendar(conn, source, plan.timezone, loaded_at)
-        except SourceError as exc:
-            report.failed[name] = str(exc)
+        _guarded(report, name, lambda s=source: calendar_pipeline.load_calendar(conn, s, plan.timezone, loaded_at),
+                 conn)
     with conn.transaction():
         cur = conn.cursor()
         cur.execute("delete from bronze.mail_messages where not (account = any(%s))",
                     ([a.account for a in plan.mail],))
         cur.execute("delete from bronze.calendar_events where not (calendar = any(%s))",
                     ([c.calendar for c in plan.calendars],))
-        report.reference_date = resolve_reference(conn, plan, reference_date)
-        report.rebuilt.update(patterns.rebuild(
-            conn, {a.account: set(a.sent_folders) for a in plan.mail},
-            {a.account: set(a.addresses) for a in plan.mail}, plan.timezone))
-        days = calendar_pipeline.rebuild_days(conn, plan.timezone, report.reference_date, plan.days_back,
-                                              plan.days_ahead)
-        report.rebuilt.update(days)
+    report.reference_date = resolve_reference(conn, plan, reference_date)
+    _guarded(report, "rebuild of the mail patterns", lambda: patterns.rebuild(
+        conn, {a.account: set(a.sent_folders) for a in plan.mail},
+        {a.account: set(a.addresses) for a in plan.mail}, plan.timezone), conn, into=report.rebuilt)
+    days = _guarded(report, "rebuild of the calendar's days", lambda: calendar_pipeline.rebuild_days(
+        conn, plan.timezone, report.reference_date, plan.days_back, plan.days_ahead), conn, into=report.rebuilt)
+    for calendar in (days or {}).get("failed", []):
+        report.failed.setdefault(f"calendar {calendar}", "an event's days could not be worked out; it was left "
+                                                         "out, and the calendar's other days were kept")
     return report
+
+
+def _guarded(report: Report, name: str, step, conn, into: dict | None = None):
+    """One step in its own transaction. Whatever goes wrong becomes that step's failure, in the
+    Ark's own words (a SourceError's) or by the exception's kind alone: never its text, which may
+    carry a server's words, a calendar's address or a record's contents. The other steps go on."""
+    try:
+        with conn.transaction():
+            result = step()
+    except SourceError as exc:  # the Ark's own words, which name no secret, subject or address
+        report.failed[name] = str(exc)
+        return None
+    except Exception as exc:  # noqa: BLE001 - one bad source never stops the others
+        report.failed[name] = f"failed ({type(exc).__name__}); nothing of this run was kept for it"
+        return None
+    if into is None:
+        report.sources[name] = result
+    else:
+        into.update({k: v for k, v in result.items() if k != "failed"})
+    return result
 
 
 def checksums(conn, tables=TABLES + DURABLE) -> dict[str, tuple[int, str]]:

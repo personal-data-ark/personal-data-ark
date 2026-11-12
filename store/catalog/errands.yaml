@@ -9,7 +9,11 @@ datasets:
     description: >
       The user's own to-do list: the one domain whose data the Ark itself holds and no source
       can rebuild. Durable: never rebuilt, and never referenced from it to a rebuilt table.
-    refresh: Written by the web page and the assistant (stage D); the demo's rows by the made-up life's loader.
+    refresh: >
+      Written by the web page's server through web/errands.py, the table's one writer (stage D),
+      as the user adds, edits, ticks off and unticks errands; the demo's rows by the made-up
+      life's loader, in the demo database alone. The assistant and callers read it through the
+      gateway, under the levels (stage E).
     fields:
       - name: errand_id
         description: The errand's number.

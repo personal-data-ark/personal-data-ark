@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import re
 from email import policy
 from email.parser import BytesParser
 
@@ -26,6 +27,7 @@ COLUMNS = ("account", "folder", "uidvalidity", "uid", "message_id", "in_reply_to
            "header_to", "header_cc", "header_date", "subject", "received_at", "flags", "size_bytes", "sha256",
            "loaded_at")
 _PARSER = BytesParser(policy=policy.default)
+_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # every control character but the tab
 
 
 def _text(msg, name: str) -> str | None:
@@ -36,7 +38,7 @@ def _text(msg, name: str) -> str | None:
         value = msg.get_all(name, [None])[0] if hasattr(msg, "get_all") else None
     if value is None:
         return None
-    return str(value).replace("\x00", "")
+    return _CONTROL.sub("", str(value))  # NUL (which Postgres refuses) and other control characters
 
 
 def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_at: dt.datetime) -> dict:

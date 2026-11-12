@@ -19,8 +19,10 @@ such system must do, so it can be built more than once; this repository is its
 reference implementation, and a conformance suite will test any build against it.
 
 **Status:** v0.1 is being built in stages (the [roadmap](docs/roadmap.md)). The
-front door (the design, the threat model, the contract, the repository's hooks) and
-the data store with its made-up life are built; nothing answers a caller yet. The
+front door (the design, the threat model, the contract, the repository's hooks), the
+data store with its made-up life, the sources (mail and calendars, read-only), and
+your errands on the web page's shell (tailnet only) are built; nothing answers a
+caller yet. The
 [demo](demo/README.md)
 comes with the later stages.
 
@@ -81,7 +83,7 @@ version, is in [docs/architecture.md](docs/architecture.md).
 | Part | What it does | Folder |
 |---|---|---|
 | **Data store** | Postgres in three layers: bronze (what a source gave), silver (clean records), gold (the shapes the gateway reads); a catalog entry for every table | [`store/`](store/README.md) |
-| **Sources** | Read your mail (IMAP, read-only), your calendar (ICS) and your errands (the local to-do list the Ark owns) into the data store | [`sources/`](sources/README.md) |
+| **Sources** | Read your mail (IMAP, read-only) and your calendar (ICS) into the data store; your errands (the local to-do list the Ark owns) are kept there by the web page | [`sources/`](sources/README.md) |
 | **Gateway** | Holds the rules in code: callers, contracts, levels per domain, placeholders, tickets, approval cards and the log; offers the caller's tools | [`gateway/`](gateway/README.md) |
 | **Connector** | The internet-facing door: remote MCP with OAuth sign-in, guards and a kill switch, reaching only the gateway's internal port; stores no personal data (answers pass through it), and is treated as a trusted position in the threat model (T4) | [`connector/`](connector/README.md), [docs](docs/connector.md) |
 | **Tunnel** | Tailscale Funnel, in a sidecar beside the connector: a public HTTPS address with no open port on your router | [`deploy/`](deploy/README.md) |

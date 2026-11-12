@@ -74,8 +74,15 @@ Nothing prints or logs a secret, a subject or an address: the runner reports cou
   with `insecure_for_tests` may speak plaintext, and only to a loopback address: the settings
   file has no such key, and only the fake server's tests set it.
 - **Calendars**: a file, or an address over https (certificate checked, no redirect away from
-  https, 20 MB at most). The address is a secret, since calendar links often carry a private
-  token. Nothing is ever written back.
+  https, 20 MB at most, two minutes at most for the whole download, no proxy from the
+  environment). Before connecting, every address the host name resolves to is checked, at each
+  redirect too: a private, loopback, link-local, shared (CGNAT) or otherwise non-public address
+  is refused, and so are Docker's names for this machine (`host.docker.internal`,
+  `gateway.docker.internal`, `host-gateway`), so a calendar address cannot point the sources at
+  this machine or its networks. The connection goes to the address that was checked. The address
+  is a secret, since calendar links often carry a private token: it is checked when the settings
+  are loaded (no space or control character, https, a host), and no message ever repeats it.
+  Nothing is ever written back.
 
 ## The rules
 
@@ -84,6 +91,17 @@ vanished messages deleted (a changed UIDVALIDITY reads the folder again); calend
 added, changed or deleted one by one. Unchanged rows are left alone, `loaded_at` included, so
 an unchanged source writes nothing. Rows of a mailbox, folder or calendar no longer configured
 are deleted. A source that fails keeps its earlier rows; the run goes on and says so (exit 1).
+**Any** error while reading one source or rebuilding one table, of whatever kind, is that step's
+failure: the run names the source and the error's kind (or the Ark's own words, which name no
+secret, subject or address), never the error's text, and the other sources and rebuilds still
+run. Odd data cannot stall or break a run either: control characters (NUL included) are taken
+out of text; a UID or SEARCH answer that is not a 32-bit number fails that mailbox; an event with
+a time outside the years 1900 to 2200, a duration over ten years, or a recurrence rule with
+values out of bounds (INTERVAL 1 to 1,000, COUNT 1 to 10,000, UNTIL a real date) is skipped and
+counted; an event whose days cannot be worked out is left out and its calendar marked failed;
+occurrences are stepped from close to the window and clipped to it before their days are walked.
+A user name or secret holding a line break or NUL is refused, and the user name is quoted in
+LOGIN.
 
 **Silver and gold** are rebuilt from bronze in one transaction on every run, the same rows for
 the same bronze. The mail rules (message key, direction, thread, answered, correspondents) are
@@ -110,7 +128,10 @@ demo with the anchor's midnight UTC (as the made-up life's own rows do).
 
 **Where it writes**: the demo writes the demo database only, by name (never the user's) and only
 when the database carries the mark the store's first start puts on the demo database alone.
-Your own run writes `store.database` only, and refuses the demo's. Durable tables (errands,
+Your own run writes `store.database` only, and only when it carries the user's store mark (the
+store's first start puts it there; an older store gets it from the one line in
+[store/README.md](../store/README.md)); it refuses the demo's. `PDA_STORE_HOST` may not name
+this machine (loopback, `host.docker.internal`, `gateway.docker.internal`, `host-gateway`). Durable tables (errands,
 gateway) are never touched; a re-run's checksums prove it.
 
 ## Tests

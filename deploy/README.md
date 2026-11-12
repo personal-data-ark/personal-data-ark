@@ -14,7 +14,11 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `compose.yaml` | the Ark (compose project `pda`): today the data store (`store`), and in the `demo` profile the made-up life's generator and loader, its certificates, the fake IMAP server and the sources service |
 | `compose.dev.yaml` | **development and tests only**: publishes the data store on `127.0.0.1` |
 | `compose.real-sources.yaml` | **your own accounts only**: the `sources-real` service, the one with a way out (below) |
+| `compose.page-tailnet.yaml` | **the page on your phone**: the page's sidecar (`tailscale serve`, tailnet only), the threat model's exception 2 (below) |
+| `page-serve.json` | the sidecar's `tailscale serve` configuration: HTTPS on 443 to `http://page:8080`, Funnel off |
+| `compose.page-dev.yaml` | **development only**: publishes the page's server on `127.0.0.1`, trusting any peer |
 | `sources.Dockerfile` | the sources' image: the pinned Python image plus `requirements.txt` (the code is mounted read-only) |
+| `page.Dockerfile` | the page server's image: the same, for `web/` (the code and the built page are mounted read-only) |
 | `demo-certs.sh` | makes the demo's own certificate authority and the fake IMAP server's certificate |
 | `.env` | gitignored; written from your settings file by `python -m pda.settings env --write` |
 
@@ -24,14 +28,23 @@ docker compose -f deploy/compose.yaml --profile demo up -d    # and the made-up 
 ```
 
 Images are pinned by exact version and digest (`postgres:17.11-alpine`,
-`python:3.12.16-slim`). The sources' image (`pda-sources:0.1-dev`) is built from the pinned
-Python image and the pinned packages of `requirements.txt`; building it downloads them, at
-build time only.
+`python:3.12.16-slim`, `tailscale/tailscale:v1.104.4`). The sources' image (`pda-sources:0.1-dev`)
+and the page server's (`pda-page:0.1-dev`) are built from the pinned Python image and the pinned
+packages of `requirements.txt`; building them downloads those, at build time only. The page
+itself is built on this machine first (`npm ci` and `npm run build` in `web/app`, with the
+packages pinned in its `package-lock.json`); without it the page's server answers its API and
+shows a line saying how to build the page.
+
+**The page's server** (`page`, stage D) starts with the store: on the internal `store` and
+`page` networks, no port published, admitting only requests from its sidecar that carry the
+owner's tailnet login ([web/README.md](../web/README.md#how-the-owner-signs-in)). It writes your
+own errands (`page.mode: own`) or the made-up life's (`page.mode: demo`); the demo's errands are
+reset whenever `demo-load` runs again.
 
 **The demo profile, in order**: `demo-generate` writes the made-up life into the `demo-life`
 volume (no network); `demo-certs` makes the demo's certificate authority (`demo-ca` volume, the
 CA certificate alone: its key is deleted) and the fake server's certificate (`demo-tls`), no
-network; `demo-load` loads the stage B rows into `store_demo`; `fake-imap` serves the Maildir
+network, and makes both again when either has expired or expires within 30 days; `demo-load` loads the stage B rows into `store_demo`; `fake-imap` serves the Maildir
 over IMAPS, read-only, on the internal `sources` network alone; `sources` runs the pipeline
 runner every `sources.interval_minutes` (30), into `store_demo` only, on the `store` and
 `sources` networks, both internal.
@@ -58,9 +71,10 @@ Every container is on an internal network (`internal: true`: no route to this ma
 the internet), and the default start publishes **no port**. The demo's generator and its
 certificate step run with no network at all; the demo's sources and fake mail server are on
 internal networks only (a test checks from inside that the sources container reaches neither
-the internet nor this machine). The named exceptions of the
-[architecture](../docs/architecture.md#the-networks) arrive with the stages that need them;
-stage C brings the fourth.
+the internet nor this machine), and so is the page's server (tested the same way). The named
+exceptions of the [architecture](../docs/architecture.md#the-networks) arrive with the stages
+that need them: stage C brought the fourth (your own sources), stage D the second (the page's
+sidecar, above).
 
 **Your own mail and calendars** (the threat model's exception 4) are read by the
 `sources-real` service of an opt-in override, the only way a source gets a route out:
@@ -77,6 +91,47 @@ read-only at `/run/secrets`. Mail is read over IMAPS with the certificate checke
 over https; nothing is ever written to them ([sources/README.md](../sources/README.md)). A
 calendar given as a `file` is for runs on this machine; in the container, give its address.
 
+## The page on your phone
+
+The page reaches your phone through **its sidecar** (`page-sidecar`, the threat model's
+exception 2): a Tailscale node running `tailscale serve`, which carries the page to **your tailnet
+only** (Funnel is off in `page-serve.json`; only the connector is ever public) and tells the
+page's server who is asking. It is defined only in the opt-in override
+`compose.page-tailnet.yaml`: one service, on the internal `page` network and one ordinary network,
+`page-egress` (to Tailscale's coordination servers and relays), publishing no port. Its image is
+pinned; its state (its node key) is kept in the `page-tailscale` volume.
+
+What you need, once (the Tailscale admin console is at `login.tailscale.com/admin`):
+
+1. **A tailnet** with your phone in it (the Tailscale app, signed in as you), and HTTPS
+   certificates and MagicDNS switched on (admin console, DNS).
+2. **Your login in the settings**: in `settings.yaml`, `page.owner_login: you@example.org`,
+   written exactly as the admin console's Users page shows your login. Then write the compose
+   values: `python -m pda.settings env --write`.
+3. **An auth key for the sidecar**: admin console, Settings, Keys, "Generate auth key" (one
+   use is enough: the sidecar keeps its node key in its volume; tag it if your tailnet's policy
+   uses tags). Put it alone on one line in `secrets/page_ts_authkey` (the `secrets/` folder is
+   gitignored and mounted read-only; the key is read from the file at start, never put in the
+   environment).
+4. **Build the page and start it all**:
+
+   ```sh
+   cd web/app && npm ci && npm run build && cd ../..
+   docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml up -d
+   ```
+
+   The sidecar joins your tailnet as `tunnel.page_hostname` (`pda-page`, which must differ from
+   the page server's own name, `page`; the settings refuse it otherwise) and serves
+   `https://pda-page.<your tailnet>.ts.net`.
+5. **On your phone**: open that address in the browser (Safari on an iPhone), signed in to the
+   tailnet as yourself; your errands appear. Install it: Share, "Add to Home Screen" (iPhone), or
+   the browser menu's "Install app" (Android). Open it from the home screen from then on (stage
+   F's notifications reach only the installed page).
+
+For the demo's made-up errands instead of your own, set `page.mode: demo` and start with the
+`demo` profile as well. Anyone else on your tailnet who opens the address is refused (403); so is
+a request that does not come through the sidecar.
+
 **The dev override** (`compose.dev.yaml`) is for development and tests only:
 
 ```sh
@@ -88,3 +143,8 @@ does not forward a published port into an internal network, so the override also
 store on a second, ordinary network: **while it runs, the store has a route out**. Never
 run it for a store that holds your own data. The tests use it under their own project name
 (`pda-test`, port 7402) and tear it down.
+
+**The page's dev override** (`compose.page-dev.yaml`) is for development only: it publishes the
+page's server on `127.0.0.1` at `ports.page_dev` (7403) and makes it trust any peer, so you send
+the identity header yourself ([web/README.md](../web/README.md#development-on-this-machine-never-for-your-own-data)).
+Never run it in front of your own data.

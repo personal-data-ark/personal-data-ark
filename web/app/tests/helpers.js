@@ -1,0 +1,64 @@
+// What the page's tests share: the display names (from the loader, through PDA_TEST_NAMES, when
+// the Python suite runs these tests under each theme; else made-up names that no theme has, so
+// nothing passes by matching a word written in the page), and a fake page's server.
+import { readFileSync } from 'node:fs';
+import { flushSync } from 'svelte';
+
+const KEYS = ['app.title', 'app.short_title', 'assistant.name', 'assistant.greeting', 'pages.approvals',
+  'pages.domains', 'pages.errands', 'pages.chat', 'pages.log', 'pages.connector', 'domains.mail',
+  'domains.calendar', 'domains.errands', 'levels.summary', 'levels.basics', 'levels.full'];
+
+export function testNames() {
+  if (process.env.PDA_TEST_NAMES) return JSON.parse(readFileSync(process.env.PDA_TEST_NAMES, 'utf8'));
+  return Object.fromEntries(KEYS.map((key) => [key, `Made-up ${key.split('.')[1]}`]));
+}
+
+/** An in-memory stand-in for the page's server, installed as `fetch`: it keeps errands, answers
+ *  like the real API, and records every request the page sends. */
+export function fakeServer({ names = testNames(), today = '2026-10-05', errands = [], status = 200, mode = 'own' } = {}) {
+  const server = { names, today, errands: errands.map((e) => ({ ...e })), requests: [], nextId: 100 };
+  const reply = (code, body) => Promise.resolve(new Response(JSON.stringify(body), {
+    status: code, headers: { 'Content-Type': 'application/json' },
+  }));
+  globalThis.fetch = (path, options = {}) => {
+    const method = options.method || 'GET';
+    const body = options.body ? JSON.parse(options.body) : undefined;
+    server.requests.push({ method, path, headers: options.headers || {}, body });
+    if (status !== 200) return reply(status, { error: 'not-the-owner', message: 'this page admits its owner alone' });
+    if (path === '/api/session') return reply(200, { owner: 'owner@example.org', names, today, mode });
+    if (path === '/api/errands' && method === 'GET') return reply(200, { errands: server.errands });
+    if (path === '/api/errands' && method === 'POST') {
+      const made = { errand_id: server.nextId++, title: body.title, notes: body.notes ?? null, due_on: body.due_on ?? null,
+        state: 'open', done_at: null, source: 'page', created_at: '2026-10-05T08:00:00+00:00', updated_at: '2026-10-05T08:00:00+00:00' };
+      server.errands.push(made);
+      return reply(201, made);
+    }
+    const match = /^\/api\/errands\/(\d+)$/.exec(path);
+    if (match && method === 'PATCH') {
+      const errand = server.errands.find((e) => e.errand_id === Number(match[1]));
+      Object.assign(errand, body);
+      if ('state' in body) errand.done_at = body.state === 'done' ? (errand.done_at || '2026-10-05T09:00:00+00:00') : null;
+      return reply(200, { ...errand });
+    }
+    return reply(404, { error: 'not-found' });
+  };
+  return server;
+}
+
+/** Let the page's pending fetches and updates finish. */
+export async function settle(rounds = 6) {
+  for (let i = 0; i < rounds; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+  }
+}
+
+export function type(input, value) {
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+}
+
+export function byText(root, selector, text) {
+  return [...root.querySelectorAll(selector)].find((el) => el.textContent.trim() === text);
+}

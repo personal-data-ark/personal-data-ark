@@ -8,17 +8,26 @@
 #   sh demo-certs.sh CA_DIR TLS_DIR [NAME...]     NAME: the server's host names (default fake-imap)
 #
 # CA_DIR gets ca.crt (what the sources container trusts); TLS_DIR gets server.crt and server.key
-# (what the fake server serves). Existing files are kept, so a restart changes nothing.
+# (what the fake server serves). Existing files are kept, so a restart changes nothing, until
+# either certificate has expired or expires within 30 days: then both are made again (the
+# authority's key is gone, so a new authority signs a new certificate).
+# PDA_DEMO_CERT_DAYS sets the server certificate's life (825 days; the tests make a short one).
 set -eu
 
 ca_dir=$1
 tls_dir=$2
 shift 2
 [ "$#" -gt 0 ] || set -- fake-imap
+days=${PDA_DEMO_CERT_DAYS:-825}
+renew_within=2592000   # 30 days, in seconds
 
 if [ -s "$ca_dir/ca.crt" ] && [ -s "$tls_dir/server.crt" ] && [ -s "$tls_dir/server.key" ]; then
-    echo "demo-certs: already made"
-    exit 0
+    if openssl x509 -checkend "$renew_within" -noout -in "$tls_dir/server.crt" >/dev/null 2>&1 &&
+       openssl x509 -checkend "$renew_within" -noout -in "$ca_dir/ca.crt" >/dev/null 2>&1; then
+        echo "demo-certs: already made"
+        exit 0
+    fi
+    echo "demo-certs: a certificate has expired or expires within 30 days; making both again"
 fi
 
 mkdir -p "$ca_dir" "$tls_dir"
@@ -44,7 +53,7 @@ subjectAltName=$san
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid,issuer
 EOF
-openssl x509 -req -sha256 -days 825 -in "$work/server.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" \
+openssl x509 -req -sha256 -days "$days" -in "$work/server.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" \
     -CAcreateserial -extfile "$work/server.ext" -out "$work/server.crt" 2>/dev/null
 
 cp "$work/server.key" "$tls_dir/server.key"

@@ -20,34 +20,21 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import os
 import sys
 import time
 
 UTC = dt.timezone.utc
-HOST_VARIABLE = "PDA_STORE_HOST"
-NOT_A_STORE_HOST = {"localhost", "127.0.0.1", "::1", "host.docker.internal", "0.0.0.0"}
 
 
 def connect(settings, database: str, *, test: bool = False):
-    """The store: inside compose, the `store` service on its own network; else the dev override's port."""
-    host = os.environ.get(HOST_VARIABLE)
-    if host:
-        if host.lower() in NOT_A_STORE_HOST:
-            raise SystemExit(f"sources: {HOST_VARIABLE} names this machine; it is for the compose network only")
-        import psycopg
+    """The store: inside compose, the `store` service on its own network (PDA_STORE_HOST, never
+    a name of this machine); else the dev override's port (store/db.py)."""
+    from store import db
 
-        conn = psycopg.connect(host=host, port=5432, dbname=database,
-                               user=os.environ.get("PDA_STORE_USER") or settings.get("store.user"),
-                               password=os.environ.get("PDA_STORE_PASSWORD") or settings.get("store.password"),
-                               connect_timeout=10)
-    else:
-        from store import db
-
-        conn = db.connect(settings, database, test=test)
-    conn.execute("set time zone 'UTC'")
-    conn.commit()
-    return conn
+    try:
+        return db.connect_service(settings, database, test=test)
+    except db.StoreRefused as exc:
+        raise SystemExit(f"sources: {exc}") from None
 
 
 def _plan(args, settings):
@@ -103,10 +90,9 @@ def run(args) -> int:
             print(f"sources: refused: {exc}", file=sys.stderr, flush=True)
             code = 2
         except Exception as exc:  # noqa: BLE001 - the schedule keeps going; the next run may succeed
-            if args.every is None:
-                raise
-            print(f"sources: the run failed ({type(exc).__name__}); trying again in {args.every} minutes",
-                  file=sys.stderr, flush=True)
+            # The kind alone: an error's text may carry a server's words or a calendar's address.
+            later = f"; trying again in {args.every} minutes" if args.every is not None else ""
+            print(f"sources: the run failed ({type(exc).__name__}){later}", file=sys.stderr, flush=True)
             code = 1
         if args.every is None:
             return code

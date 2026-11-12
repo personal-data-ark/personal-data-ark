@@ -296,3 +296,63 @@ folder mounted read-only (never created for them). Secrets are named in the sett
 from a file per secret (`sources.secrets_dir`, Docker's layout) or a gitignored YAML file;
 calendar addresses are secrets too. Messages and errors carry counts and names of secrets,
 never a value, a subject or an address.
+
+## DR-20: One source's failure is its own; the user's store carries a mark; stores migrate in place
+
+Part C's review found that one odd calendar or mail server could stop every scheduled run. Now
+every step of a run (each mailbox, each calendar, the mail rebuild, the days rebuild) runs in
+its own transaction behind one guard: an error of any kind is that step's failure, reported in
+the Ark's own words or by the error's kind alone, because an error's text can carry a server's
+words, a record's contents or a calendar address's token. Bounds are checked where data enters
+(times within the years 1900 to 2200, events and durations of ten years at most, INTERVAL,
+COUNT and UNTIL within sane limits), so bad values skip one event at read time instead of
+failing later. The calendar fetcher resolves the host itself, refuses non-public addresses and
+Docker's names for the host, and connects to the address it checked, so a calendar address (or
+its redirect) is not a way into the user's own network.
+
+The user's database now carries a mark of its own (`store.USER_DATABASE_MARK`), put there by the
+store's first start beside the demo database's, and the writers of the user's data (the
+sources' own run, the page's server) refuse a database without it, as the demo's writers refuse
+one without the demo's mark. A store made before the mark gets it from one documented
+`comment on database` line. Newer columns reach an existing store through `python -m store
+migrate`, which applies the idempotent schema files inside the store's container; the docs
+never advise deleting a volume that may hold the user's data.
+
+## DR-21: The page's server reaches the store directly, through one narrow data layer for errands
+
+Errands are the one domain the Ark keeps itself, and the page is where the user keeps them, so
+the page's server writes `errands.errands` from stage D on, before the gateway exists (stage E).
+It does so directly, as the user's own service on the internal `store` network, through
+`web/errands.py`, the only code that writes the table (the made-up life's loader aside, which
+writes the demo database alone). A test lists every file that names the table, so a new reader
+or writer is added on purpose. The assistant and outside callers never get this route: they
+read errands through the gateway's records tool, under the levels, and anything that later adds
+an errand for the assistant goes through the gateway too. The server writes one database per
+mode: the user's (only when it carries the user's store mark, DR-20) or the made-up life's (only
+with the demo's mark, never the user's), and refuses to start otherwise. Once the gateway
+exists, the page reads the gateway's own state (cards, levels, the log) through the gateway's
+internal API; errands stay on this narrow route unless a later record moves them.
+
+## DR-22: The page's server is the standard library's
+
+The page's server is small (a gate, a JSON API of a few routes, static files) and sits on the
+sign-in's boundary, so it is `http.server` with a threading server: no web framework, no new
+dependency to pin, review or update, and every header it believes is read in one place
+(`web/server.py`). It speaks plain HTTP on the internal network; TLS ends in the sidecar. A
+request is refused unless it comes from the sidecar with the owner's login; a write must be JSON
+with the page's own header. A later stage that outgrows it (a streaming chat in stage G, say)
+may revisit this in its own record.
+
+## DR-23: The page is Svelte, built on this machine, its packages pinned
+
+The page is Svelte 5 built with Vite: small output, no framework runtime to ship, and every
+value shown is escaped unless `{@html}` is used, which no component does. The packages are
+pinned exactly in `web/app/package.json` and by the committed `package-lock.json`; the built
+output (`web/app/dist`) is not committed. The page is built on this machine (`npm ci`, `npm run
+build`) rather than in an image, so no container needs a way out to a package registry; the page
+server's container mounts the built files read-only. Its tests run in Node with jsdom (no
+browser download) against a fake server, and the Python suite runs them once per names theme
+with the loader's names (the P9 hook). Every name on screen comes from the names file through
+the server; the page's own words (buttons, headings such as "Today") are fixed English, as the
+API's are.
+

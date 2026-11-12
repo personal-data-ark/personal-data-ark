@@ -26,8 +26,12 @@ own file on its own volume.
   existing table as it is.
 - `initdb/10_create.sh`: runs once, when the store's volume is first made: creates the demo
   database `store_demo` beside `store`, marks it as the demo's (a database comment the made-up
-  life's SQL checks before it replaces any row; no other database carries it), and applies the
-  schemas to both. It refuses a demo database named like the user's own.
+  life's SQL checks before it replaces any row; no other database carries it), marks `store` as
+  the user's own (the comment `USER_DATABASE_MARK` in `store/__init__.py`: the sources' own run
+  and the page's server write only a database carrying it), and applies the schemas to both. It
+  refuses a demo database named like the user's own.
+- `__main__.py`: `python -m store migrate`, which applies the schema files again to a running
+  store (below).
 - `catalog/*.yaml`: **a catalog entry for every table**, column by column: its grain,
   whether it is rebuilt or durable, what each column means, what a null means, which columns
   hold personal text. `catalog/__init__.py` loads and checks it.
@@ -42,6 +46,25 @@ docker compose -f deploy/compose.yaml up -d          # the store, empty, on an i
 docker compose -f deploy/compose.yaml exec store psql -U pda -d store
 docker compose -f deploy/compose.yaml down           # stop (add -v to delete the data too)
 ```
+
+### A store made by an earlier stage
+
+**Never delete the store's volume (`down -v`) to bring a store up to date**: it may hold your
+own data (errands live nowhere else). Two non-destructive steps instead, each safe to run again:
+
+```sh
+# 1. Add what newer stages added to the schemas (columns, tables), changing nothing that is there:
+python -m store migrate                 # runs the schema files inside the store's own container
+# 2. A store made before stage D lacks the user's store mark; give it once (one line, no data touched):
+docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "comment on database store is 'personal-data-ark: the user''s own database'"
+```
+
+`migrate` applies `store/schema/*.sql` to both databases with `docker compose exec` (no port
+needed); the schema files are idempotent and add a column that came later with `alter table
+... add column if not exists` (stage C's `start_tzid` and `exdates`, for instance). A test drops
+those columns in the tests' store, migrates, and finds them back with an errand untouched. Until
+step 2, your own sources' run and the page's server refuse the database, saying why; use your
+own names if you changed `store.user` or `store.database` in the settings.
 
 The default start publishes no port. To reach the store from this machine (development,
 tests, a database tool), add the dev override, which publishes it on `127.0.0.1` only; see

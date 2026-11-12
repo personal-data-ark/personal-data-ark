@@ -99,6 +99,18 @@ def parse_internaldate(text: str) -> dt.datetime | None:
                        tzinfo=dt.timezone(offset))
 
 
+MAX_UID = 2**32 - 1  # RFC 3501: a UID is a 32-bit number
+
+
+def checked_uid(token) -> int:
+    """A UID the server sent, as a number; MailError for anything that is not one (the words
+    repeat nothing the server said)."""
+    text = token.decode("ascii", "replace") if isinstance(token, bytes) else str(token)
+    if not (text.isascii() and text.isdigit() and len(text) <= 10 and 0 < int(text) <= MAX_UID):
+        raise MailError("mail: the server sent a UID that is not a 32-bit number; nothing of this folder was kept")
+    return int(text)
+
+
 def parse_fetch(data: list) -> list[Fetched]:
     """imaplib's FETCH data, one Fetched per message. A response with a literal comes as a tuple
     (its text up to the literal, the literal), then its tail as bytes; one without is bytes alone."""
@@ -117,6 +129,7 @@ def parse_fetch(data: list) -> list[Fetched]:
         uid = _UID.search(text)
         if not uid:
             continue
+        checked_uid(uid.group(1))
         flags = _FLAGS.search(text)
         size = _SIZE.search(text)
         out.append(Fetched(
@@ -137,6 +150,8 @@ class ReadOnlyMailbox:
     def __init__(self, account: MailAccount, *, timeout: int = TIMEOUT):
         self.account = account
         name = account.account
+        if any(ch in account.username + account.password for ch in ("\r", "\n", "\x00")):
+            raise MailError(f"mail {name}: the user name or password holds a line break or a NUL; nothing was sent")
         try:
             if account.insecure_for_tests:
                 if account.host not in LOOPBACK:
@@ -153,7 +168,9 @@ class ReadOnlyMailbox:
         except (OSError, imaplib.IMAP4.error) as exc:
             raise MailError(f"mail {name}: could not reach the server ({type(exc).__name__})") from None
         try:
-            self._imap.login(account.username, account.password)
+            # imaplib quotes the password itself; the user name is quoted here, so a space or a
+            # quote in it stays inside its one argument.
+            self._imap.login(quote(account.username), account.password)
         except imaplib.IMAP4.error:
             self.close()
             raise MailError(f"mail {name}: the server refused the sign-in") from None
@@ -193,7 +210,7 @@ class ReadOnlyMailbox:
     def uids(self) -> list[int]:
         typ, data = self._imap.uid("SEARCH", "ALL")
         self._ok(typ, "a search")
-        return sorted({int(x) for x in b" ".join(d for d in data if d).split()})
+        return sorted({checked_uid(x) for x in b" ".join(d for d in data if isinstance(d, bytes)).split()})
 
     def _fetch(self, uids: list[int], items: str) -> list[Fetched]:
         out = []

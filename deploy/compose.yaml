@@ -1,11 +1,13 @@
 # The Personal Data Ark's compose file. Stage B: the data store, and the demo's made-up life.
 # Stage C: the sources (the demo's fake mail server and the pipeline runner on its schedule).
+# Stage D: the web page's server.
 #
-#   docker compose -f deploy/compose.yaml up -d                   the data store, empty
+#   docker compose -f deploy/compose.yaml up -d                   the data store, empty, and the page's server
 #   docker compose -f deploy/compose.yaml --profile demo up -d    and the made-up life in store_demo
 #
 # Your own mail and calendar accounts are read by the `sources-real` service of the opt-in
-# override deploy/compose.real-sources.yaml, the one place a source gets a way out.
+# override deploy/compose.real-sources.yaml, the one place a source gets a way out. The page
+# reaches your tailnet through its sidecar, in the opt-in override deploy/compose.page-tailnet.yaml.
 #
 # Every container is on an internal network (no route to this machine or the internet) and no
 # port is published. deploy/compose.dev.yaml is the opt-in override for development and tests
@@ -145,10 +147,52 @@ services:
     networks: [store, sources]
     restart: unless-stopped
 
+  # The web page's server (stage D): the built page (web/app/dist) and its JSON API, for the one
+  # tailnet login the settings name (page.owner_login). Internal networks only and no published
+  # port: it believes the identity header only from its sidecar (`page-sidecar`, defined in the
+  # opt-in override deploy/compose.page-tailnet.yaml), and refuses every other request. It
+  # writes the errands of your own store (mode own, the default) or of the made-up life (mode
+  # demo: settings page.mode), each only when the database carries its mark.
+  page:
+    build:
+      context: ..
+      dockerfile: deploy/page.Dockerfile
+    image: pda-page:0.1-dev
+    depends_on:
+      store: {condition: service_healthy}
+    environment:
+      PDA_STORE_HOST: store
+      PDA_STORE_USER: ${PDA_STORE_USER:-pda}
+      PDA_STORE_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      PDA_PAGE_OWNER: ${PDA_PAGE_OWNER:-}
+      PDA_PAGE_TODAY: ${PDA_PAGE_TODAY:-}
+      PDA_PAGE_TRUSTED_PEERS: page-sidecar
+    command: ["python", "-m", "web", "serve", "--mode", "${PDA_PAGE_MODE:-own}", "--listen", "0.0.0.0",
+              "--port", "8080", "--names", "/src/names.yaml",
+              "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
+              "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}"]
+    volumes:
+      - ../pda:/src/pda:ro
+      - ../store:/src/store:ro
+      - ../demo:/src/demo:ro
+      - ../web:/src/web:ro
+      - ../settings.example.yaml:/src/settings.example.yaml:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+    networks: [store, page]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
 networks:
   store:
     internal: true
   sources:
+    internal: true
+  page:
     internal: true
 
 volumes:

@@ -1,0 +1,59 @@
+"""The data store's commands.
+
+    python -m store migrate [--test]
+        apply the schema files again to the running store's two databases (the user's and the
+        demo's), inside the store's own container (`docker compose exec`): no port, no copy.
+
+The schema files are idempotent (`create ... if not exists`, and an `alter table ... add column
+if not exists` for each column added after stores were first made), so migrating is safe on a
+store that holds your data: it adds what is missing and changes nothing that is there. A fresh
+store gets the schemas from its first start; a store made by an earlier stage gets the newer
+columns from this command. Never delete the store's volume (`down -v`) to bring it up to date.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+COMPOSE_FILE = REPO / "deploy" / "compose.yaml"
+# Run inside the store's container, where the init script's variables are set.
+APPLY = ('set -eu; for db in "$POSTGRES_DB" "$PDA_DEMO_DATABASE"; do '
+         'for f in /pda/schema/*.sql; do psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$db" -f "$f"; done; '
+         'echo "data store: schemas applied to $db"; done')
+
+
+def migrate_command(project: str) -> list[str]:
+    return ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), "exec", "-T", "store", "sh", "-c", APPLY]
+
+
+def migrate(args) -> int:
+    from pda import settings as settings_module
+
+    settings = settings_module.load()
+    project = settings.get("compose.test_project" if args.test else "compose.project")
+    env = {**os.environ, **settings.compose_env(test=args.test)}
+    result = subprocess.run(migrate_command(project), env=env, cwd=REPO, text=True, capture_output=True, timeout=300)
+    sys.stdout.write(result.stdout)
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        print("store: migrate failed; is the store running (docker compose ... up -d store)?", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m store", description="The Ark's data store.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    m = sub.add_parser("migrate", help="apply the schema files again to the running store (safe on your data)")
+    m.add_argument("--test", action="store_true", help="the tests' project instead of yours")
+    args = parser.parse_args(argv)
+    return migrate(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

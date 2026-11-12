@@ -50,7 +50,6 @@ class CalendarSource:
     calendar: str
     file: Path | None = None
     url: str | None = field(default=None, repr=False)  # may carry a private token: never printed
-    insecure_for_tests: bool = False                     # http to a loopback address, tests only
 
 
 @dataclass(frozen=True)
@@ -82,27 +81,41 @@ def _secrets_file(settings: Settings) -> dict:
     return data
 
 
+FORBIDDEN = ("\r", "\n", "\x00")  # never in a secret or a user name: they would end an IMAP command
+
+
+def _checked(name: str, value: str) -> str:
+    if any(ch in value for ch in FORBIDDEN):
+        raise SourceError(f"sources: the secret {name!r} holds a line break or a NUL; it must be one line")
+    return value
+
+
 def secret(settings: Settings, name: str, _file_cache: dict | None = None) -> str:
-    """The value of the secret `name`: the file `<secrets_dir>/<name>`, else the key in the secrets file."""
+    """The value of the secret `name`: the file `<secrets_dir>/<name>`, else the key in the secrets
+    file. Leading and trailing blanks (a file's last line break) are taken off; a line break or
+    NUL inside is refused, naming the secret, never its value."""
     folder = settings.get("sources.secrets_dir")
     if folder:
         path = Path(folder) / name
         if path.is_file():
             value = path.read_text(encoding="utf-8").strip()
             if value:
-                return value
+                return _checked(name, value)
     data = _file_cache if _file_cache is not None else _secrets_file(settings)
     value = data.get(name)
     if not isinstance(value, str) or not value.strip():
         raise SourceError(f"sources: the secret {name!r} is not set (a file in sources.secrets_dir, "
                           "or a key of sources.secrets_file)")
-    return value.strip()
+    return _checked(name, value.strip())
 
 
 def configured(settings: Settings) -> tuple[tuple[MailAccount, ...], tuple[CalendarSource, ...]]:
     """The user's own mailboxes and calendars, secrets looked up."""
     boxes, cals = settings.get("sources.mail"), settings.get("sources.calendars")
     cache = _secrets_file(settings) if (boxes or cals) else {}
+    for b in boxes:  # the settings refuse these too; a user name ends up inside an IMAP command
+        if any(ch in b["username"] for ch in FORBIDDEN):
+            raise SourceError(f"sources: the mailbox {b['account']!r} has a user name with a line break or a NUL")
     mail = tuple(MailAccount(
         account=b["account"], host=b["host"], port=b.get("port", 993), username=b["username"],
         password=secret(settings, b["password_secret"], cache), folders=tuple(b.get("folders", ["INBOX"])),
@@ -112,8 +125,12 @@ def configured(settings: Settings) -> tuple[tuple[MailAccount, ...], tuple[Calen
     for c in cals:
         if c.get("url_secret"):
             url = secret(settings, c["url_secret"], cache)
-            if not url.lower().startswith("https://"):
-                raise SourceError(f"sources: the calendar {c['calendar']!r} must be read over https")
+            from sources.calendar_ics.pipeline import check_url
+
+            try:
+                check_url(url)
+            except SourceError as exc:  # the words never repeat the address: it may carry a token
+                raise SourceError(f"sources: the calendar {c['calendar']!r} (secret {c['url_secret']!r}): {exc}") from None
             calendars.append(CalendarSource(c["calendar"], url=url))
         else:
             path = Path(c["file"])

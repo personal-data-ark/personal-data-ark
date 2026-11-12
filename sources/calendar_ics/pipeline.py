@@ -16,7 +16,12 @@ once, clipped to the day.
 from __future__ import annotations
 
 import datetime as dt
+import http.client
+import ipaddress
+import socket
 import ssl
+import time
+import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
@@ -25,20 +30,98 @@ from sources.config import CalendarSource, SourceError
 
 UTC = dt.timezone.utc
 MAX_BYTES = 20_000_000
-TIMEOUT = 60
-LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
+TIMEOUT = 30            # seconds for each connect and read
+DEADLINE = 120          # seconds for the whole download, redirects included
+CHUNK = 65_536
 DAYS = ("day", "events", "all_day_events", "first_start", "last_end", "busy_minutes")
+# Names that reach this machine from a container, whatever they resolve to.
+HOST_NAMES = frozenset({"localhost", "host.docker.internal", "gateway.docker.internal", "host-gateway",
+                        "kubernetes.docker.internal", "docker.for.win.localhost", "docker.for.mac.localhost"})
+
+
+def _resolve(host: str, port: int):
+    """Every address the host resolves to (tests replace it: `read_source(..., resolver=)`)."""
+    return [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+
+
+def vetted_address(host: str | None, port: int, resolver=_resolve) -> str:
+    """The one address to connect to, after checking every address the name gives: a private,
+    loopback, link-local, shared (CGNAT) or otherwise non-public address is refused, so a
+    calendar address (or a redirect) cannot point the sources at this machine or its network."""
+    name = (host or "").strip("[]").lower().rstrip(".")
+    if not name or name in HOST_NAMES or name.endswith((".localhost", ".internal")):
+        raise SourceError("calendar: refused an address on this machine or its own network")
+    try:
+        addresses = resolver(name, port)
+    except (OSError, UnicodeError):
+        raise SourceError("calendar: the address's host name did not resolve") from None
+    if not addresses:
+        raise SourceError("calendar: the address's host name did not resolve")
+    for text in addresses:
+        try:
+            ip = ipaddress.ip_address(str(text).split("%", 1)[0])
+        except ValueError:
+            raise SourceError("calendar: the address's host resolved to something that is not an address") from None
+        mapped = getattr(ip, "ipv4_mapped", None)
+        if not (mapped or ip).is_global:
+            raise SourceError("calendar: refused an address that resolves to a private, local or shared network")
+    return str(addresses[0]).split("%", 1)[0]
+
+
+def _connection_class(resolver):
+    class _VettedHTTPS(http.client.HTTPSConnection):
+        """https to the vetted address, the certificate checked against the host's name."""
+
+        def connect(self):
+            address = vetted_address(self.host, self.port, resolver)
+            sock = socket.create_connection((address, self.port), self.timeout)
+            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+    return _VettedHTTPS
+
+
+class _VettedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, resolver):
+        super().__init__(context=ssl.create_default_context())
+        self._class = _connection_class(resolver)
+
+    def https_open(self, req):
+        return self.do_open(self._class, req, context=self._context)
 
 
 class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    max_redirections = 5
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not newurl.lower().startswith("https://"):
             raise SourceError("calendar: refused a redirect away from https")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def read_source(source: CalendarSource) -> bytes:
-    """The calendar's bytes: its file, or its address over https (the certificate checked)."""
+def check_url(url: str) -> None:
+    """An https address with a host and no space or control character; the words never repeat it."""
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        raise SourceError("the address holds a space or a control character")
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise SourceError("the address cannot be read as an address") from None
+    if parts.scheme.lower() != "https" or not parts.hostname:
+        raise SourceError("an address is read over https only, and must name a host")
+    if port is not None and not 1 <= port <= 65535:
+        raise SourceError("the address's port is not a port")
+
+
+def build_opener(resolver=_resolve):
+    """https only, every connection's address vetted, no proxy from the environment."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _VettedHTTPSHandler(resolver), _HttpsOnly())
+
+
+def read_source(source: CalendarSource, *, resolver=_resolve, opener=None, clock=time.monotonic) -> bytes:
+    """The calendar's bytes: its file, or its address over https (the certificate checked, every
+    address vetted, at most MAX_BYTES within DEADLINE seconds). Errors name the calendar and the
+    kind of failure, never the address, which may carry a private token."""
     if source.file is not None:
         try:
             data = source.file.read_bytes()
@@ -47,23 +130,32 @@ def read_source(source: CalendarSource) -> bytes:
         if len(data) > MAX_BYTES:
             raise SourceError(f"calendar {source.calendar}: the file is larger than {MAX_BYTES} bytes")
         return data
-    url = source.url or ""
-    plain_ok = source.insecure_for_tests and url.startswith(tuple(f"http://{h}" for h in LOOPBACK))
-    if not url.lower().startswith("https://") and not plain_ok:
-        raise SourceError(f"calendar {source.calendar}: an address is read over https only")
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()),
-                                         _HttpsOnly())
     try:
-        with opener.open(urllib.request.Request(url, headers={"User-Agent": "personal-data-ark"}),
+        check_url(source.url or "")
+    except SourceError as exc:
+        raise SourceError(f"calendar {source.calendar}: {exc}") from None
+    opener = opener or build_opener(resolver)
+    deadline = clock() + DEADLINE
+    chunks, size = [], 0
+    try:
+        with opener.open(urllib.request.Request(source.url, headers={"User-Agent": "personal-data-ark"}),
                          timeout=TIMEOUT) as resp:
-            data = resp.read(MAX_BYTES + 1)
-    except SourceError:
-        raise
-    except (OSError, ValueError) as exc:  # the address may hold a private token: never repeat it
+            while True:
+                if clock() > deadline:
+                    raise SourceError(f"calendar {source.calendar}: the download took longer than {DEADLINE} seconds")
+                chunk = resp.read(CHUNK)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise SourceError(f"calendar {source.calendar}: the address gave more than {MAX_BYTES} bytes")
+                chunks.append(chunk)
+    except SourceError as exc:
+        raise SourceError(str(exc) if str(exc).startswith(f"calendar {source.calendar}:")
+                          else f"calendar {source.calendar}: {str(exc).removeprefix('calendar: ')}") from None
+    except Exception as exc:  # noqa: BLE001 - the address may hold a private token: never repeat it
         raise SourceError(f"calendar {source.calendar}: could not read its address ({type(exc).__name__})") from None
-    if len(data) > MAX_BYTES:
-        raise SourceError(f"calendar {source.calendar}: the address gave more than {MAX_BYTES} bytes")
-    return data
+    return b"".join(chunks)
 
 
 def _same(a: dict, b: dict) -> bool:
@@ -97,35 +189,47 @@ def load_calendar(conn, source: CalendarSource, timezone: str, loaded_at: dt.dat
 
 # --- the days -------------------------------------------------------------------------------------
 
-def occurrences(events: list[dict], window_end: dt.datetime, warnings: list[str]):
-    """(start UTC, end UTC, all_day) of every occurrence starting before `window_end`."""
+def _event_occurrences(e: dict, overrides: dict, window_end: dt.datetime, window_start, warnings: list[str]):
+    if e["recurrence_id"]:  # a moved or cancelled occurrence stands for itself
+        return [] if e["status"] == "CANCELLED" else [(e["starts_at"], e["ends_at"], e["all_day"])]
+    if e["status"] == "CANCELLED":
+        return []
+    zone = ZoneInfo(e["start_tzid"]) if e["start_tzid"] else UTC
+    start = e["starts_at"].astimezone(UTC).date() if e["all_day"] else e["starts_at"].astimezone(zone)
+    length = (e["ends_at"] or e["starts_at"]) - e["starts_at"]
+    try:
+        starts = recur.occurrences(start, e["rrule"], zone, window_end, window_start)
+    except recur.Unsupported:
+        warnings.append("an event's recurrence rule is not served: it counts once, at its start")
+        starts = [start]
+    skip = overrides.get((e["calendar"], e["uid"]), set()) | {ics.key_of(x) for x in e["exdates"]}
+    skip_utc = set(e["exdates"])
+    out = []
+    for s in starts:
+        begins = ics.utc_of(s)
+        if ics.key_of(s) in skip or begins in skip_utc:
+            continue
+        out.append((begins, begins + length, e["all_day"]))
+    return out
+
+
+def occurrences(events: list[dict], window_end: dt.datetime, warnings: list[str],
+                window_start: dt.datetime | None = None, failed: set[str] | None = None):
+    """(start UTC, end UTC, all_day) of every occurrence starting before `window_end`. An event
+    whose occurrences cannot be worked out, for whatever reason, is left out, and its calendar's
+    name added to `failed`: one bad event never stops the others' days."""
     overrides: dict[tuple[str, str], set[str]] = {}
     for e in events:
         if e["recurrence_id"]:
             overrides.setdefault((e["calendar"], e["uid"]), set()).add(e["recurrence_id"])
     out = []
     for e in events:
-        if e["recurrence_id"]:  # a moved or cancelled occurrence stands for itself
-            if e["status"] != "CANCELLED":
-                out.append((e["starts_at"], e["ends_at"], e["all_day"]))
-            continue
-        if e["status"] == "CANCELLED":
-            continue
-        zone = ZoneInfo(e["start_tzid"]) if e["start_tzid"] else UTC
-        start = e["starts_at"].astimezone(UTC).date() if e["all_day"] else e["starts_at"].astimezone(zone)
-        length = (e["ends_at"] or e["starts_at"]) - e["starts_at"]
         try:
-            starts = recur.occurrences(start, e["rrule"], zone, window_end)
-        except recur.Unsupported:
-            warnings.append("an event's recurrence rule is not served: it counts once, at its start")
-            starts = [start]
-        skip = overrides.get((e["calendar"], e["uid"]), set()) | {ics.key_of(x) for x in e["exdates"]}
-        skip_utc = set(e["exdates"])
-        for s in starts:
-            begins = ics.utc_of(s)
-            if ics.key_of(s) in skip or begins in skip_utc:
-                continue
-            out.append((begins, begins + length, e["all_day"]))
+            out += _event_occurrences(e, overrides, window_end, window_start, warnings)
+        except Exception as exc:  # noqa: BLE001 - counted by kind and calendar, never by its words
+            warnings.append(f"an event's days could not be worked out ({type(exc).__name__}): left out")
+            if failed is not None:
+                failed.add(e["calendar"])
     return out
 
 
@@ -142,8 +246,12 @@ def _union_minutes(spans: list[tuple[dt.datetime, dt.datetime]]) -> int:
 
 
 def day_rows(occ, zone: ZoneInfo, first: dt.date, last: dt.date) -> list[dict]:
-    """gold.calendar_days for the days from `first` to `last` (both included) that have an event."""
+    """gold.calendar_days for the days from `first` to `last` (both included) that have an event.
+    Each occurrence is clipped to the window before its days are walked, so a long event costs
+    no more than the window's days."""
     days: dict[dt.date, dict] = {}
+    window_lo = dt.datetime.combine(first, dt.time(), zone)
+    window_hi = dt.datetime.combine(last + dt.timedelta(days=1), dt.time(), zone)
 
     def day(d):
         return days.setdefault(d, {"day": d, "events": 0, "all_day_events": 0, "first_start": None,
@@ -153,20 +261,23 @@ def day_rows(occ, zone: ZoneInfo, first: dt.date, last: dt.date) -> list[dict]:
         if all_day:
             d0 = start.astimezone(UTC).date()  # an all-day event's dates are midnight UTC (bronze's rule)
             d1 = max(end.astimezone(UTC).date(), d0 + dt.timedelta(days=1)) if end else d0 + dt.timedelta(days=1)
-            d = d0
+            d, d1 = max(d0, first), min(d1, last + dt.timedelta(days=1))
             while d < d1:
-                if first <= d <= last:
-                    row = day(d)
-                    row["events"] += 1
-                    row["all_day_events"] += 1
+                row = day(d)
+                row["events"] += 1
+                row["all_day_events"] += 1
                 d += dt.timedelta(days=1)
             continue
         end = end if end and end > start else start
+        lasting = end > start  # an event of no length counts on the day it is at
+        if start >= window_hi or end < window_lo or (lasting and end == window_lo):
+            continue
+        start, end = max(start, window_lo), min(end, window_hi)
         d = start.astimezone(zone).date()
         while True:
             lo = dt.datetime.combine(d, dt.time(), zone)
             hi = dt.datetime.combine(d + dt.timedelta(days=1), dt.time(), zone)
-            if lo > end or (lo == end and end > start):
+            if lo > end or (lo == end and lasting):
                 break
             if first <= d <= last:
                 a, b = max(start, lo).astimezone(UTC), min(end, hi).astimezone(UTC)
@@ -184,9 +295,11 @@ def day_rows(occ, zone: ZoneInfo, first: dt.date, last: dt.date) -> list[dict]:
 
 
 def rebuild_days(conn, timezone: str, reference: dt.date, days_back: int, days_ahead: int) -> dict:
-    """Replace gold.calendar_days from bronze, inside the caller's transaction."""
+    """Replace gold.calendar_days from bronze, inside the caller's transaction. `failed` lists
+    the calendars with an event whose days could not be worked out (the rest are in)."""
     zone = ZoneInfo(timezone)
     first, last = reference - dt.timedelta(days=days_back), reference + dt.timedelta(days=days_ahead)
+    window_start = dt.datetime.combine(first, dt.time(), zone).astimezone(UTC)
     window_end = dt.datetime.combine(last + dt.timedelta(days=1), dt.time(), zone).astimezone(UTC)
     cur = conn.cursor()
     cur.execute("select calendar, uid, recurrence_id, starts_at, ends_at, all_day, rrule, status, start_tzid, "
@@ -196,10 +309,11 @@ def rebuild_days(conn, timezone: str, reference: dt.date, days_back: int, days_a
     for e in events:
         e["exdates"] = list(e["exdates"] or [])
     warnings: list[str] = []
-    rows = day_rows(occurrences(events, window_end, warnings), zone, first, last)
+    failed: set[str] = set()
+    rows = day_rows(occurrences(events, window_end, warnings, window_start, failed), zone, first, last)
     cur.execute("truncate gold.calendar_days")
     if rows:
         cur.executemany(f"insert into gold.calendar_days ({', '.join(DAYS)}) values ({', '.join('%s' for _ in DAYS)})",
                         [[r[c] for c in DAYS] for r in rows])
     return {"gold.calendar_days": len(rows), "window": (first.isoformat(), last.isoformat()),
-            "warnings": sorted(set(warnings))}
+            "warnings": sorted(set(warnings)), "failed": sorted(failed)}
