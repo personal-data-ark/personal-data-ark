@@ -1,0 +1,4 @@
+# The guard's settings are this machine's, never committed
+.claude/settings.local.json
+# Build worktrees
+.claude/worktrees/
