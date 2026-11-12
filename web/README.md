@@ -105,15 +105,19 @@ Python image and `requirements.txt`; the code and `web/app/dist` are mounted rea
 publishes no port; your phone reaches it through the sidecar: see
 [deploy/README.md](../deploy/README.md#the-page-on-your-phone).
 
-### Development on this machine (never for your own data)
+### Development on this machine (the made-up life only)
 
-To work on the page without a tailnet, fake the identity header yourself. **This is for
-development only**: whatever on this machine can reach the port and send the header gets in.
+To work on the page without a tailnet, fake the identity header yourself. Development mode
+trusts any peer on this machine, so **the server refuses it except for the demo's page**
+(`--mode demo`, the made-up life's database), and in it answers only requests addressed to
+`127.0.0.1` or `localhost` at its own ports (the page's, `ports.page_dev`, and the dev
+server's, `ports.page_vite`), so a website cannot rebind its own name to it.
 
 ```sh
-# The page's server on 127.0.0.1 (ports.page_dev, 7403), the dev override's store, any peer trusted:
-python -m web serve --dev --owner you@example.org
-# or in compose:  docker compose -f deploy/compose.yaml -f deploy/compose.page-dev.yaml up -d page
+# The demo's page on 127.0.0.1 (ports.page_dev, 7403), the dev override's store, any peer trusted:
+python -m web serve --dev --mode demo --owner you@example.org
+# or in compose (the override runs it with --mode demo whatever page.mode says):
+#   docker compose -f deploy/compose.yaml -f deploy/compose.page-dev.yaml --profile demo up -d page
 curl -H "Tailscale-User-Login: you@example.org" http://127.0.0.1:7403/api/session
 
 # The page's dev server (ports.page_vite, 7404), adding the header on its way to the server:
@@ -122,7 +126,12 @@ cd web/app && PDA_DEV_LOGIN=you@example.org npm run dev     # then open http://1
 
 `--dev` (or `PDA_PAGE_DEV=1`, which `deploy/compose.page-dev.yaml` sets) makes the server trust
 any peer; the owner's login is still required. Neither the default start nor the sidecar's
-override ever sets it.
+override ever sets it. Outside development the server answers only the host names in
+`page.hosts` (by default `<tunnel.page_hostname>.<any tailnet>.ts.net`): the `Host` header must
+be on that list, and an `X-Forwarded-Host`, when sent, must be one header and on it too
+(`tailscale serve` keeps the browser's `Host` and sets `X-Forwarded-Host` to the same, replacing
+any the browser sent); an `Origin`, when sent, must be one of them. Connections have a socket timeout (10 s) and a deadline (60 s), and at most
+32 are served at once.
 
 ## Tests
 
@@ -132,10 +141,13 @@ override ever sets it.
 
 `test_auth.py`: the sign-in gate (no login, another login, two logins, no owner, not from the
 sidecar, the sidecar found by name, the dev override, writes not from the page) and the database
-marks. `test_errands_api.py`: S3's first half through the API, unticking and dropping, every
+marks. `test_gate.py`: the host allow list (rebinding refused), development mode for the demo
+alone and loopback names only, logins compared without ASCII case alone, connection bounds. `test_errands_api.py`: the errands scenario's first half (the user adds, sees, ticks
+off and edits errands on the page) through the API, unticking and dropping, every
 input check, SQL- and HTML-looking text kept as text, errands in the user's store, the one
 writer. `test_page.py`: the built page with the names in it, the manifest, nothing outside
-`dist` served, and the page's own tests under each theme. `test_compose_page.py`: the server in
+`dist` served, and the page's own tests under each theme (they fail without `npm ci` in
+`web/app`, unless `PDA_SKIP_NODE_TESTS=1` says to skip them knowingly). `test_compose_page.py`: the server in
 its container in the tests' project, with a stand-in sidecar on the `page` network: the owner
 admitted, others refused, the owner's login refused from the store's network, errands in the
 store, no port and no way out. Each test using the `page` fixture runs under both themes.

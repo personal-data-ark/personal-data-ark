@@ -46,6 +46,14 @@ def test_the_variable_names_another_file(tmp_path, monkeypatch):
     assert settings.load().get("demo.seed") == 11
 
 
+def test_named_organisations_map_a_domain_to_its_label(tmp_path):
+    s = settings.load(user_file(tmp_path, "gateway:\n  named_organisations:\n    lamps.example: Harbour Lamps\n"))
+    assert s.get("gateway.named_organisations") == {"lamps.example": "Harbour Lamps"}
+    earlier = settings.load(user_file(tmp_path, "gateway:\n  named_organisations: [lamps.example]\n"))
+    assert earlier.get("gateway.named_organisations") == {"lamps.example": "lamps.example"}
+    assert settings.load(settings.EXAMPLE_FILE).get("gateway.named_organisations") == {}
+
+
 def test_callers_starting_levels(tmp_path):
     s = settings.load(user_file(tmp_path, "callers:\n  scout:\n    mail: {level: basics, beyond: never}\n"))
     assert s.start_level("scout", "mail") == {"level": "basics", "beyond": "never"}
@@ -80,6 +88,8 @@ def test_callers_starting_levels(tmp_path):
     ("demo:\n  anchor: someday\n", "demo.anchor"),
     ("demo:\n  seed: -1\n", "demo.seed"),
     ("store: plain\n", "store"),
+    ("gateway:\n  named_organisations:\n    Not A Domain: Lamps\n", "gateway.named_organisations"),
+    ("gateway:\n  named_organisations:\n    lamps.example: \"\"\n", "gateway.named_organisations"),
 ])
 def test_a_bad_value_is_refused_naming_the_key(tmp_path, text, key):
     with pytest.raises(settings.SettingsError) as caught:
@@ -184,6 +194,10 @@ def test_the_page_settings_and_what_compose_reads_of_them(tmp_path):
     ("page:\n  owner_login: 'a@b, c@d'\n", "page.owner_login"),
     ("page:\n  owner_login: \"a@b\nc\"\n", "page.owner_login"),
     ("page:\n  owner_login: 42\n", "page.owner_login"),
+    ("page:\n  owner_login: \"\\u212aim@example.org\"\n", "page.owner_login"),   # not ASCII (a Kelvin sign)
+    ("page:\n  hosts: pda-page.example.ts.net\n", "page.hosts"),
+    ("page:\n  hosts: ['Rebound Example']\n", "page.hosts"),
+    ("page:\n  hosts: ['a..b']\n", "page.hosts"),
     ("page:\n  mode: mine\n", "page.mode"),
     ("page:\n  today: tomorrow\n", "page.today"),
     ("page:\n  colour: teal\n", "page.colour"),

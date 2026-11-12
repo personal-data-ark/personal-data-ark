@@ -46,11 +46,41 @@ page:
   # The day the page counts "today" and "overdue" from. null: your phone's own date (the demo
   # uses its anchor, demo.anchor); a date (YYYY-MM-DD) pins it, as the tests do.
   today: null
+  # The host names the page answers to: the sidecar's name on your tailnet, as your phone's
+  # address bar shows it (pda-page.example-tailnet.ts.net). Empty: tunnel.page_hostname under
+  # any tailnet (<page_hostname>.*.ts.net). Anything else is refused, so a website that points
+  # its own name at this machine cannot read the page.
+  hosts: []
 
-# Each caller's starting level and beyond setting per domain. The contract's rule (PDA-11) is
-# summary and ask until you set otherwise; a caller not listed starts there.
+# The gateway (stage E): the one part that answers callers, under their contracts and levels.
+gateway:
+  mode: own                     # own: your store (store.database); demo: the made-up life (store.demo_database)
+  # The day "today", "week" and "month" are counted from. null: this machine's date (the demo
+  # uses its anchor, demo.anchor); a date (YYYY-MM-DD) pins it, as the tests do.
+  today: null
+  # Organisations a caller below full may see by name: a mail domain (billing@ and the like are
+  # organisations; their senders are otherwise "Organisation A") and the label you want it shown
+  # by. The label is what a caller sees, never the sender's display name (which may name a
+  # person); a domain or label holding a name the store knows stays "Organisation A". The demo
+  # adds its own made-up companies. For example:
+  #   named_organisations:
+  #     harbourlamps.example: Harbour Lamps
+  named_organisations: {}
+
+# Each caller's starting level and beyond setting per domain, its kind and its budget. The
+# contract's rule (PDA-11) is summary and ask until you set otherwise; a caller not listed starts
+# there. These are STARTING values: the gateway copies a caller into its own tables the first
+# time it starts with it, and from then on only you change it, on the page (stage F).
+#   kind: outside (an AI that signs in through the connector) or local (the stdio entry, run
+#         inside the gateway's container by a client on this machine); default outside
+#   budget: {requests: N, minutes: M}, N requests per M minutes; default 500 a day
 callers:
   claude:
+    mail: {level: summary, beyond: ask}
+    calendar: {level: summary, beyond: ask}
+    errands: {level: summary, beyond: ask}
+  desktop:                      # a client on this machine, through the local stdio entry
+    kind: local
     mail: {level: summary, beyond: ask}
     calendar: {level: summary, beyond: ask}
     errands: {level: summary, beyond: ask}

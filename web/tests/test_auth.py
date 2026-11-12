@@ -31,7 +31,7 @@ def test_another_login_is_refused_everywhere(page, path):
 def test_the_owner_is_admitted(page):
     reply = page.get("/api/session")
     assert reply.status == 200 and reply.json["owner"] == OWNER
-    assert page.get("/api/session", login=OWNER.upper()).status == 200, "logins compare without case"
+    assert page.get("/api/session", login=OWNER.upper()).status == 200, "logins compare without ASCII case"
     assert page.get("/api/errands").status == 200
 
 
@@ -70,7 +70,7 @@ def test_the_sidecar_is_found_by_its_name(make_page, theme):
 
 
 def test_the_dev_override_trusts_any_peer_but_still_needs_the_owners_login(make_page, theme):
-    client = make_page(theme, trusted_peers=("10.9.9.9",), dev=True)
+    client = make_page(theme, trusted_peers=("10.9.9.9",), dev=True, mode="demo")
     assert client.get("/api/session").status == 200
     assert client.get("/api/session", login=None).status == 401
     assert client.get("/api/session", login=OTHER).status == 403

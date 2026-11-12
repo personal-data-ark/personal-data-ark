@@ -153,7 +153,9 @@ contact). A **personal place** is a place tied to a person (a home, a school).
 Organisations and public places are not placeholders' business and may appear by
 name. Placeholders read `Person A`, `Place A` (A to Z, then AA, AB and on), and,
 for contact details, `[email of Person A]`, `[phone of Person A]`,
-`[address of Person A]`.
+`[address of Person A]` (a second detail of the same kind and person in one result
+`[phone 2 of Person A]`; an email address of no one the store knows
+`[email of someone]`).
 
 - **PDA-23** (outside) Below `full`, every person and personal place in a result
   appears as its placeholder, never by its real name; this holds for `ask`'s worded
@@ -167,7 +169,10 @@ for contact details, `[email of Person A]`, `[phone of Person A]`,
 - **PDA-27** (outside) A placeholder given as a selector (`person`) means only what
   this caller was shown under it in this session. An unknown placeholder, one from
   another session or another caller's, matches nothing: `status: ok` with no
-  records, the same as a person with no records.
+  records, the same as a person with no records. Where the domain is at `summary`
+  for the caller, `person` is refused (`status: refused`, `bad-request`) in the
+  same fixed words whatever placeholder it names, known or not, so the refusal says
+  nothing about whether it exists.
 - **PDA-28** (operator) The map from placeholders to values stays inside. It is
   never sent to a caller, and real values are shown for placeholders only on the
   user's own page.

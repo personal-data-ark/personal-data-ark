@@ -1,0 +1,151 @@
+"""The gateway's commands.
+
+    python -m gateway serve [--mode own|demo] [--today D] [--local-port N] [--token-file F] [--test] ...
+        the gateway: copies the settings' new callers in, then answers the local listener on the
+        container's loopback (in compose: the `gateway` service, on the internal store network)
+    python -m gateway stdio --caller ID [--api URL] [--token-file F]
+        the local MCP entry, run inside the gateway's container by a client on this machine
+
+Values come from the flags, then the environment the compose file sets (PDA_GATEWAY_*), then the
+settings file. The gateway serves one database: the user's own (`own`, which must carry the
+user's store mark) or the made-up life's (`demo`, which must carry the demo's mark and is never the
+user's), and refuses to start otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import sys
+import threading
+from functools import partial
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+LOCAL_PORT = 7410                                 # the local listener, on the container's loopback alone
+TOKEN_FILE = Path("/run/pda-gateway/local.token")  # a tmpfs only the gateway's user reads
+SWEEP_EVERY = 60                                  # seconds between lapse-and-wipe sweeps of the tickets
+
+
+class TargetRefused(ValueError):
+    """A database the gateway will not serve."""
+
+
+def check_target(conn, *, mode: str, database: str, user_database: str) -> None:
+    from demo.files import DEMO_DATABASE_MARK
+    from store import USER_DATABASE_MARK
+
+    current = conn.execute("select current_database()").fetchone()[0]
+    mark = conn.execute("select coalesce(shobj_description((select oid from pg_database "
+                        "where datname = current_database()), 'pg_database'), '')").fetchone()[0]
+    if current != database:
+        raise TargetRefused(f"gateway: connected to {current}, but this gateway serves {database} only")
+    if mode == "demo" and (current == user_database or mark != DEMO_DATABASE_MARK):
+        raise TargetRefused(f"gateway: {current} is not the made-up life's database (its mark is missing)")
+    if mode == "own" and mark != USER_DATABASE_MARK:
+        raise TargetRefused(f"gateway: {current} does not carry the user's store mark (see store/README.md)")
+
+
+def _env(name: str) -> str | None:
+    value = os.environ.get(name)
+    return value if value not in (None, "") else None
+
+
+def configure(args, settings):
+    """(mode, database, user database, today, zone) from the flags, the environment and the settings."""
+    mode = args.mode or _env("PDA_GATEWAY_MODE") or settings.get("gateway.mode")
+    if mode not in ("own", "demo"):
+        raise SystemExit("gateway: --mode must be own or demo")
+    user_database = args.database or settings.get("store.database")
+    database = (args.demo_database or settings.get("store.demo_database")) if mode == "demo" else user_database
+    if mode == "demo" and database == user_database:
+        raise SystemExit("gateway: the demo's database must not be the user's own")
+    today = args.today or (dt.date.fromisoformat(_env("PDA_GATEWAY_TODAY")) if _env("PDA_GATEWAY_TODAY") else None)
+    if today is None:
+        today = (args.anchor or settings.get("demo.anchor")) if mode == "demo" else settings.get("gateway.today")
+    if today is None:
+        today = dt.date.today()  # your own data's "today", when you pinned none; the demo never comes here
+    zone = ZoneInfo(args.timezone or (settings.get("demo.timezone") if mode == "demo" else settings.get("sources.timezone")))
+    return mode, database, user_database, today, zone
+
+
+def named_organisations(settings, mode: str) -> dict:
+    """The organisations a caller below full may see by name, each with the label it is shown
+    by: the user's mapping; the demo adds its own made-up companies under their names."""
+    named = dict(settings.get("gateway.named_organisations") or {})
+    if mode == "demo":
+        from demo import life
+        named |= {address.split("@", 1)[1]: org for org, address, _ in life.SERVICES}
+    return named
+
+
+def _sweeper(gateway, stop: threading.Event) -> None:
+    while not stop.wait(SWEEP_EVERY):
+        try:
+            gateway.sweep()
+        except Exception as exc:  # noqa: BLE001 - the next call sweeps too
+            print(f"gateway: the ticket sweep failed ({type(exc).__name__})", file=sys.stderr, flush=True)
+
+
+def serve(args) -> int:
+    from pda import settings as settings_module
+    from store import db
+    from gateway import api, core, rules
+
+    settings = settings_module.load()
+    mode, database, user_database, today, zone = configure(args, settings)
+    connect = partial(db.connect_service, settings, database, test=args.test)
+    try:
+        with connect() as conn:
+            check_target(conn, mode=mode, database=database, user_database=user_database)
+            added = rules.seed(conn, settings)
+    except (TargetRefused, db.StoreRefused) as exc:
+        print(f"gateway: refused: {exc}", file=sys.stderr, flush=True)
+        return 2
+    gateway = core.Gateway(core.Config(connect=connect, today=today, zone=zone,
+                                       named_organisations=named_organisations(settings, mode)))
+    stop = threading.Event()
+    threading.Thread(target=_sweeper, args=(gateway, stop), name="ticket-sweep", daemon=True).start()
+    token = api.make_token(args.token_file)
+    listener = api.LocalListener(("127.0.0.1", args.local_port), gateway, token, connect)
+    print(f"gateway: serving the {mode} store on the local listener (127.0.0.1:{args.local_port}, "
+          f"this container alone); today is {today.isoformat()}; callers added: {', '.join(added) or 'none'}",
+          flush=True)
+    try:
+        listener.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        listener.server_close()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m gateway", description="The Ark's gateway.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("serve", help="the gateway and its local listener")
+    s.add_argument("--mode", choices=("own", "demo"))
+    s.add_argument("--database", help="the user's own database (default: store.database)")
+    s.add_argument("--demo-database", help="--mode demo: the demo's database (default: store.demo_database)")
+    s.add_argument("--today", type=dt.date.fromisoformat, help="pin the reference date (default: gateway.today)")
+    s.add_argument("--anchor", type=dt.date.fromisoformat, help="--mode demo: the made-up life's today")
+    s.add_argument("--timezone", help="the zone days are counted in (default: sources.timezone; demo: demo.timezone)")
+    s.add_argument("--local-port", type=int, default=LOCAL_PORT)
+    s.add_argument("--token-file", type=Path, default=TOKEN_FILE)
+    s.add_argument("--test", action="store_true", help="the tests' store port (on this machine)")
+    t = sub.add_parser("stdio", help="the local MCP entry, for a client on this machine")
+    t.add_argument("--caller", required=True, help="the local caller this client is (its own contract and levels)")
+    t.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")
+    t.add_argument("--token-file", type=Path, default=TOKEN_FILE)
+    args = parser.parse_args(argv)
+    if args.command == "serve":
+        return serve(args)
+    from gateway import stdio
+    stdio.run(args.caller, args.api, args.token_file)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

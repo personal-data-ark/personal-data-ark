@@ -46,3 +46,10 @@ Revised in review, before release (still the draft 0.1):
   transit only.
 - PDA-53 says the route to the action agent runs one way: the gateway's side
   drives a host-side door; the action agent opens no route inward.
+- PDA-27 says what `person` gets where the domain is at `summary` for the caller:
+  `bad-request`, in fixed words that are the same whether the placeholder exists
+  or not. A clarification: it reveals no more than "no records" did, and no
+  meaning a caller relies on changed.
+- Section 7 gives the contact placeholders' other forms (`[phone 2 of Person A]`
+  for a second detail, `[email of someone]` for an address of no one the store
+  knows). Wording only: still a placeholder, never the value.

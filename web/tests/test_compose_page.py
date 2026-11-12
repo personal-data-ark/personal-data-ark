@@ -31,14 +31,17 @@ def page_up(test_store):
 
 
 def ask(store, service: str, requests: list[dict], *, run: bool = False) -> list:
-    """Send each request to page:8080 from inside `service`; each answer's status and error."""
+    """Send each request to page:8080 from inside `service`, addressed to the sidecar's tailnet name
+    (the default `<page_hostname>.*.ts.net`) as `tailscale serve` passes it on; each answer's
+    status and error."""
     script = (
         "import http.client, json, sys\n"
         f"for r in json.loads({json.dumps(json.dumps(requests))}):\n"
         "    try:\n"
         "        c = http.client.HTTPConnection('page', 8080, timeout=5)\n"
         "        body = json.dumps(r['body']).encode() if r.get('body') is not None else None\n"
-        "        c.request(r.get('method', 'GET'), r['path'], body=body, headers=r.get('headers', {}))\n"
+        "        headers = {'Host': 'pda-page.example-tailnet.ts.net', **r.get('headers', {})}\n"
+        "        c.request(r.get('method', 'GET'), r['path'], body=body, headers=headers)\n"
         "        resp = c.getresponse(); data = resp.read()\n"
         "        try: error = json.loads(data).get('error')\n"
         "        except Exception: error = None\n"
@@ -67,8 +70,10 @@ def test_through_the_sidecar_the_owner_is_admitted_and_no_one_else(page_up):
         {"path": "/api/session", "headers": login("someone-else@example.org")},
         {"path": "/api/session"},
         {"path": "/", "headers": login("someone-else@example.org")},
+        {"path": "/api/session", "headers": {**login(OWNER), "Host": "rebound.example"}},
     ])
-    assert answers == [[200, None], [403, "not-the-owner"], [401, "no-identity"], [403, "not-the-owner"]]
+    assert answers == [[200, None], [403, "not-the-owner"], [401, "no-identity"], [403, "not-the-owner"],
+                       [403, "not-this-host"]]
 
 
 def test_from_the_stores_network_even_the_owners_login_is_refused(page_up):

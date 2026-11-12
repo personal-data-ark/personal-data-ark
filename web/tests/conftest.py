@@ -65,8 +65,9 @@ class Client:
                 write_headers: bool = True, raw: bytes | None = None) -> Reply:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
-            conn.putrequest(method, path, skip_accept_encoding=True)
             sent = list(headers)
+            conn.putrequest(method, path, skip_accept_encoding=True,
+                            skip_host=any(key.lower() == "host" for key, _ in sent))
             if login is not None:
                 sent.append((server.IDENTITY_HEADER, login))
             data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
@@ -94,6 +95,9 @@ class Client:
 
 def start(config: server.Config):
     httpd = server.PageServer(("127.0.0.1", 0), config)
+    if not config.hosts:  # the address the tests' requests are sent to stands in for the tailnet name
+        port = httpd.server_address[1]  # in development, as web.__main__.page_hosts gives it
+        httpd.config = replace(config, hosts=(f"127.0.0.1:{port}",) + ((f"localhost:{port}",) if config.dev else ()))
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     return httpd, Client(httpd.server_address[1])

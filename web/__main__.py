@@ -50,6 +50,21 @@ def _env(name: str) -> str | None:
     return value if value not in (None, "") else None
 
 
+def page_hosts(settings, *, dev: bool, port: int, hosts: list[str] | None = None) -> tuple[str, ...]:
+    """The Host values the page answers to. In development: 127.0.0.1 and localhost at the page's
+    own ports alone (the published one, the one it listens on, the dev server's). Otherwise the
+    sidecar's tailnet name: --host, PDA_PAGE_HOSTS, page.hosts, else `<page_hostname>.*.ts.net`."""
+    if dev:
+        ports = {port, settings.get("ports.page_vite")}
+        if _env("PDA_PAGE_PORT"):
+            ports.add(int(_env("PDA_PAGE_PORT")))
+        return tuple(f"{name}:{p}" for p in sorted(ports) for name in ("127.0.0.1", "localhost"))
+    named = hosts or [h for h in (_env("PDA_PAGE_HOSTS") or "").split(",") if h.strip()] or settings.get("page.hosts")
+    if named:
+        return tuple(h.strip().lower() for h in named)
+    return (f"{_env('PDA_PAGE_HOSTNAME') or settings.get('tunnel.page_hostname')}.*.ts.net",)
+
+
 def serve(args) -> int:
     from pda import names as names_module
     from pda import settings as settings_module
@@ -70,6 +85,13 @@ def serve(args) -> int:
         today = (args.anchor or settings.get("demo.anchor")) if mode == "demo" else settings.get("page.today")
     peers = tuple(args.trusted_peer or (_env("PDA_PAGE_TRUSTED_PEERS") or "page-sidecar").split(","))
     dev = args.dev or _env("PDA_PAGE_DEV") == "1"
+    if dev and mode != "demo":
+        # Development trusts any peer on this machine: never in front of the user's own data.
+        print("page: refused: development mode (--dev, PDA_PAGE_DEV) serves the made-up life alone; "
+              "add --mode demo", file=sys.stderr, flush=True)
+        return 2
+    port = args.port or settings.get("ports.page_dev")
+    hosts = page_hosts(settings, dev=dev, port=port, hosts=args.host)
     shown = names_module.load(args.names, settings=settings)
 
     connect = partial(db.connect_service, settings, database, test=args.test)
@@ -81,8 +103,7 @@ def serve(args) -> int:
         return 2
     config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
-                           dist=args.dist or server.DIST)
-    port = args.port or settings.get("ports.page_dev")
+                           dist=args.dist or server.DIST, hosts=hosts)
     httpd = server.PageServer((args.listen, port), config)
     print(f"page: serving the {mode} page on {args.listen}:{port}"
           f"{' (DEV: any peer is trusted; send the identity header yourself)' if dev else ''}"
@@ -122,7 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--database", help="the user's own database (default: store.database)")
     s.add_argument("--demo-database", help="--mode demo: the demo's database (default: store.demo_database)")
     s.add_argument("--trusted-peer", action="append", help="the sidecar's name or address (default: page-sidecar)")
-    s.add_argument("--dev", action="store_true", help="DEVELOPMENT ONLY: trust any peer")
+    s.add_argument("--dev", action="store_true", help="DEVELOPMENT ONLY, --mode demo only: trust any peer")
+    s.add_argument("--host", action="append", help="a host name the page answers to (default: page.hosts)")
     s.add_argument("--test", action="store_true", help="the tests' store port (on this machine)")
     s.add_argument("--dist", type=Path, help="the built page (default: web/app/dist)")
     n = sub.add_parser("names", help="the display names the page is given, as JSON")

@@ -183,6 +183,17 @@ The connector's **local entry** (stdio MCP) adds no route: it is a process the
 operator runs inside the gateway's own container (`docker compose exec`), signed in
 as a named local caller with its own contract and levels.
 
+The gateway itself (built in stage E) is one process in its own container, on the
+internal store network, with no port and no way out. Everything reaches it through
+its **internal API** (JSON over HTTP, one request per tool call), on listeners that
+each admit one kind of client: the local entry's on the container's own loopback,
+with a token made at each start and readable inside the container alone (stage E);
+the connector's on their shared network with the shared secret (stage H); the page's
+for cards, levels and the log (stage F). The gateway holds the sessions'
+placeholders in its memory and reads the contract in force at every call; see
+[gateway/README.md](../gateway/README.md) and DR-25 to DR-27 in the
+[decision record](decisions.md).
+
 ## What code holds, what the model does
 
 | Held by code (whatever any model says) | Done by a model |

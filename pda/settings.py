@@ -33,6 +33,9 @@ DOMAINS = ("mail", "calendar", "errands")
 LEVELS = ("summary", "basics", "full")
 BEYOND = ("ask", "never")
 START = {"level": "summary", "beyond": "ask"}  # PDA-11: a caller not listed starts here
+CALLER_KINDS = ("outside", "local")             # the assistant (stage G) is the gateway's own, not set here
+BUDGET = {"requests": 500, "minutes": 1440}     # a caller's budget unless set: 500 requests a day
+GATEWAY_MODES = ("own", "demo")
 POSTGRES_PORT = 5432  # refused for every ports.* value: it is very likely another database's
 RESERVED_DATABASES = ("postgres", "template0", "template1")
 
@@ -46,6 +49,8 @@ _IMAP_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 _FOLDER = re.compile(r"^[ -~]{1,200}$")                    # printable ASCII (no modified UTF-7 in v0.1)
 _ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+$")
 _LOGIN = re.compile(r"^[^@\s,;<>\"']{1,200}@[^@\s,;<>\"']{1,200}$")  # a Tailscale login
+_DOMAIN = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$")
+_PAGE_HOST = re.compile(r"^(?:(?:[a-z0-9][a-z0-9-]{0,62}|\*)\.)*[a-z0-9][a-z0-9-]{0,62}(?::[0-9]{1,5})?$")
 PAGE_MODES = ("own", "demo")
 PAGE_SERVICES = ("page",)  # the page server's compose service name, which its sidecar's must differ from
 MAIL_KEYS = ("account", "host", "port", "username", "password_secret", "folders", "sent_folders",
@@ -73,11 +78,12 @@ def _read(path: Path) -> dict:
 
 def _merge(base: dict, over: dict, where: str = "") -> dict:
     """`over` on top of `base`, key by key; a key `base` does not have is an error, except
-    under `callers`, where any caller id may be added."""
+    under `callers`, where any caller id may be added, and `gateway.named_organisations`, which
+    the user's mapping replaces whole."""
     out = dict(base)
     for key, value in over.items():
         name = f"{where}{key}"
-        if where == "callers.":
+        if where == "callers." or name == "gateway.named_organisations":
             out[key] = value
         elif key not in base:
             raise SettingsError(f"settings: unknown key {name}")
@@ -147,8 +153,10 @@ def _validate(s: dict) -> None:
 
     pg = s["page"]
     owner = pg["owner_login"]
-    _need(owner is None or (isinstance(owner, str) and bool(_LOGIN.match(owner))), "page.owner_login",
-          "must be null or a Tailscale login (name@domain, one line)")
+    _need(owner is None or (isinstance(owner, str) and owner.isascii() and bool(_LOGIN.match(owner))),
+          "page.owner_login", "must be null or a Tailscale login (name@domain, one line, ASCII)")
+    _need(isinstance(pg["hosts"], list) and all(isinstance(h, str) and bool(_PAGE_HOST.match(h)) for h in pg["hosts"]),
+          "page.hosts", "must be a list of host names (lower-case labels; a '*' may stand for one label)")
     _need(pg["mode"] in PAGE_MODES, "page.mode", f"must be one of {', '.join(PAGE_MODES)}")
     pg["today"] = _date_or_none(pg["today"], "page.today")
 
@@ -158,11 +166,35 @@ def _validate(s: dict) -> None:
         _need(isinstance(domains, dict), f"callers.{caller}", "must be a mapping of domains")
         for domain, rule in domains.items():
             key = f"callers.{caller}.{domain}"
-            _need(domain in DOMAINS, key, f"is not a domain ({', '.join(DOMAINS)})")
+            if domain == "kind":
+                _need(rule in CALLER_KINDS, key, f"must be one of {', '.join(CALLER_KINDS)}")
+                continue
+            if domain == "budget":
+                _need(isinstance(rule, dict) and set(rule) <= set(BUDGET), key, "must hold only requests and minutes")
+                for part, low in (("requests", 0), ("minutes", 1)):
+                    value = rule.get(part, BUDGET[part])
+                    _need(isinstance(value, int) and not isinstance(value, bool) and low <= value <= 10_000_000,
+                          f"{key}.{part}", f"must be a whole number from {low}")
+                continue
+            _need(domain in DOMAINS, key, f"is not a domain ({', '.join(DOMAINS)}), kind or budget")
             _need(isinstance(rule, dict) and set(rule) <= {"level", "beyond"}, key,
                   "must hold only level and beyond")
             _need(rule.get("level", START["level"]) in LEVELS, f"{key}.level", f"must be one of {', '.join(LEVELS)}")
             _need(rule.get("beyond", START["beyond"]) in BEYOND, f"{key}.beyond", f"must be one of {', '.join(BEYOND)}")
+
+    gw = s["gateway"]
+    _need(gw["mode"] in GATEWAY_MODES, "gateway.mode", f"must be one of {', '.join(GATEWAY_MODES)}")
+    gw["today"] = _date_or_none(gw["today"], "gateway.today")
+    named = gw["named_organisations"]
+    if isinstance(named, list):   # the earlier form: domains alone, each shown by its domain
+        _need(all(isinstance(d, str) for d in named), "gateway.named_organisations", "must map domains to labels")
+        named = gw["named_organisations"] = {d: d for d in named}
+    _need(isinstance(named, dict) and all(isinstance(d, str) and bool(_DOMAIN.match(d)) for d in named),
+          "gateway.named_organisations",
+          "must map mail domains (lower-case, like example.org) to the label each is shown by")
+    _need(all(isinstance(label, str) and 0 < len(label.strip()) <= 60 and label.isprintable()
+              for label in named.values()),
+          "gateway.named_organisations", "each label must be a short line of text (1 to 60 characters)")
 
     _validate_sources(s["sources"])
 
@@ -291,6 +323,7 @@ def _names():
 class Settings:
     data: dict
     source: str  # which file was read over the example: its name, or "the example values"
+    path_read: Path | None = None  # that file, or None for the example values alone
 
     def get(self, key: str) -> Any:
         """A value by its dotted key: `ports.store_dev`."""
@@ -312,6 +345,15 @@ class Settings:
         rule = self.data["callers"].get(caller, {}).get(domain, {})
         return {"level": rule.get("level", START["level"]), "beyond": rule.get("beyond", START["beyond"])}
 
+    def caller_kind(self, caller: str) -> str:
+        """Whether a caller connects from outside (the HTTP connector) or is a local entry."""
+        return self.data["callers"].get(caller, {}).get("kind", "outside")
+
+    def caller_budget(self, caller: str) -> dict:
+        """A caller's starting budget: requests per so many minutes."""
+        rule = self.data["callers"].get(caller, {}).get("budget", {})
+        return {"requests": rule.get("requests", BUDGET["requests"]), "minutes": rule.get("minutes", BUDGET["minutes"])}
+
     def compose_env(self, test: bool = False) -> dict[str, str]:
         """The variables deploy/compose.yaml reads; `test` gives the tests' port."""
         st, d, pg = self.data["store"], self.data["demo"], self.data["page"]
@@ -321,6 +363,9 @@ class Settings:
             "PDA_PAGE_TODAY": pg["today"].isoformat() if pg["today"] else "",
             "PDA_PAGE_PORT": str(self.data["ports"]["page_dev"]),
             "PDA_PAGE_HOSTNAME": self.data["tunnel"]["page_hostname"],
+            "PDA_PAGE_HOSTS": ",".join(pg["hosts"]),
+            "PDA_GATEWAY_MODE": self.data["gateway"]["mode"],
+            "PDA_GATEWAY_TODAY": self.data["gateway"]["today"].isoformat() if self.data["gateway"]["today"] else "",
             "PDA_NAMES_FILE": _names().file_for_compose(self),
             "PDA_STORE_USER": st["user"],
             "PDA_STORE_PASSWORD": st["password"],
@@ -332,7 +377,15 @@ class Settings:
             "PDA_DEMO_ACCOUNT": d["account"],
             "PDA_DEMO_TIMEZONE": d["timezone"],
             "PDA_SOURCES_INTERVAL": str(self.data["sources"]["interval_minutes"]),
+            "PDA_SETTINGS_FILE": self.file_for_compose(),
         }
+
+    def file_for_compose(self) -> str:
+        """The settings file a container mounts (the gateway, for the callers' starting values),
+        as the compose file in deploy/ sees it: the file these settings were read from."""
+        if self.path_read is None:
+            return "../" + EXAMPLE_FILE.name
+        return self.path_read.as_posix() if self.path_read.is_absolute() else "../" + self.path_read.as_posix()
 
 
 def load(path: str | os.PathLike | None = None) -> Settings:
@@ -348,7 +401,9 @@ def load(path: str | os.PathLike | None = None) -> Settings:
             raise SettingsError(f"settings: the settings file {chosen.name} does not exist")
         merged, source = _merge(base, _read(chosen)), chosen.name
     _validate(merged)
-    return Settings(merged, source)
+    read = None if chosen is None else (Path(chosen).resolve() if Path(chosen).resolve().parent != REPO
+                                        else Path(Path(chosen).name))
+    return Settings(merged, source, read)
 
 
 def env_text(settings: Settings, test: bool = False) -> str:

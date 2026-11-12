@@ -126,7 +126,13 @@ datasets:
         description: The ticket issued or asked about.
         null_means: None.
       - name: crossed
-        description: What crossed, as fields (record ids and counts; never a released detail's value).
+        description: >
+          What crossed, as fields: the call's arguments; for records, the result's text as sent
+          (below full, with placeholders as the caller saw them), the records given and in the
+          period, the page, the credentials removed, and each placeholder the result used with the
+          address or place it stands for (the map stays inside, PDA-28; the user's log page shows
+          it). Never a released detail's value.
+        personal: true
 
   - id: gateway.tickets
     kind: table
@@ -135,7 +141,12 @@ datasets:
     description: >
       A detail held for a caller until the user answers its card; released once, then
       collected (PDA-29 to PDA-36). The detail is wiped once collected, declined or lapsed.
-    refresh: Written by the gateway (stage F).
+    refresh: >
+      Written by the gateway: from stage E, a waiting ticket for each beyond-ask answer that held
+      something back, holding only that (JSON: each contact detail with its placeholder, or the
+      fields the level asked adds to each record of the page) and lapsing in an hour; every call
+      and a sweep each minute lapse it and wipe the detail once lapsed, collected or declined.
+      Stage F raises its card, answers it and serves get_answer.
     fields:
       - name: ticket_id
         description: The ticket's random id (128 bits or more, PDA-36).

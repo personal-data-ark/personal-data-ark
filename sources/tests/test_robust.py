@@ -10,12 +10,14 @@ import dataclasses
 import datetime as dt
 import email.errors
 import http.client
+import ipaddress
 import time
 import urllib.request
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from pda import addresses as addresses_module
 from pda import settings
 from sources import config, runner
 from sources.__main__ import main
@@ -24,7 +26,7 @@ from sources.mail_imap import client
 from sources.tests.conftest import LOADED_AT
 
 UTC = dt.timezone.utc
-TOKEN = "".join(["aaaa", "bbbb", "cccc", "dddd"])  # a made-up, low-entropy calendar token
+TOKEN = "aaaabbbbccccdddd"  # a made-up, low-entropy calendar token
 
 
 def event(*lines: str, uid: str = "u1", start: str = "DTSTART:20261005T090000Z") -> bytes:
@@ -186,7 +188,23 @@ def test_the_runner_goes_on_past_a_failing_calendar_and_a_failing_rebuild(monkey
 
 # --- the calendar fetcher ------------------------------------------------------------------------
 
-PUBLIC = ".".join(["93", "184", "215", "14"])  # a made-up public address, built here
+PUBLIC = "203.0.113.14"  # a documentation address (RFC 5737), taken as public in these tests alone
+DOCUMENTATION = ipaddress.ip_network("203.0.113.0/24")
+
+
+@pytest.fixture(autouse=True)
+def documentation_is_public(monkeypatch):
+    """The fetcher refuses non-public addresses; a documentation address stands for a public one
+    here, judged as the fetcher judges any (through the v4 address an IPv6 form carries)."""
+    real = addresses_module.is_public
+
+    def is_public(ip):
+        if all(each in DOCUMENTATION for each in addresses_module.embedded(ip)[1:] or [ip]) \
+                and not (ip.version == 6 and ip in addresses_module.NAT64_LOCAL):
+            return True
+        return real(ip)
+
+    monkeypatch.setattr(addresses_module, "is_public", is_public)
 
 
 def resolver_of(*addresses):
@@ -195,7 +213,11 @@ def resolver_of(*addresses):
 
 @pytest.mark.parametrize("address", ["10.1.2.3", "192.168.65.254", "172.17.0.1", "127.0.0.1", "169.254.1.1",
                                      "100.64.0.1", "100.100.100.100", "0.0.0.0", "::1", "fe80::1", "fd00::1",
-                                     "::ffff:10.0.0.1"])
+                                     "::ffff:10.0.0.1",
+                                     # NAT64 and IPv4-compatible forms carrying a non-public v4 address
+                                     "64:ff9b::7f00:1", "64:ff9b::a00:1", "64:ff9b::c0a8:4101", "64:ff9b:1::5db8:d70e",
+                                     "::127.0.0.1", "::10.0.0.1", "::7f00:1", "2002:7f00:1::1",
+                                     "2001:0:4136:e378:8000:63bf:80ff:fffe"])
 def test_an_address_resolving_to_this_machine_or_its_networks_is_refused(address):
     with pytest.raises(config.SourceError, match="private, local or shared"):
         pipeline.vetted_address("calendar.example.org", 443, resolver_of(PUBLIC, address))
@@ -213,12 +235,16 @@ def test_names_of_this_machine_are_refused_before_resolving(host):
 
 def test_a_public_address_is_allowed_and_connected_to_as_vetted():
     assert pipeline.vetted_address("calendar.example.org", 443, resolver_of(PUBLIC)) == PUBLIC
+    # A public v4 address reached through the well-known NAT64 prefix is still public.
+    nat64 = "64:ff9b::cb00:710e"  # 64:ff9b::203.0.113.14
+    assert pipeline.vetted_address("calendar.example.org", 443, resolver_of(nat64)) == nat64
 
 
 def test_the_connection_checks_the_address_before_any_socket(monkeypatch):
     monkeypatch.setattr(pipeline.socket, "create_connection",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("connected")))
-    conn = pipeline._connection_class(resolver_of("10.0.0.7"))("calendar.example.org", 443)
+    conn = pipeline._connection_class(resolver_of("10.0.0.7"), pipeline.Deadline(60), pipeline.vetted_address)(
+        "calendar.example.org", 443)
     with pytest.raises(config.SourceError):
         conn.connect()
 

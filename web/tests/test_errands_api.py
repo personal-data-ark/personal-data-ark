@@ -1,5 +1,5 @@
-"""Errands through the page's API, kept in the user's store: S3's first half (add "pick up dry
-cleaning" due Friday, see it, tick one off, edit one), unticking and dropping, the input checks
+"""Errands through the page's API, kept in the user's store: the errands scenario's first half,
+the user's side (add "pick up dry cleaning" due Friday, see it, tick one off, edit one), unticking and dropping, the input checks
 (lengths, dates, control characters, unknown fields), and text that looks like SQL or HTML kept
 as plain text. The data layer is the only code that writes the errands table."""
 
@@ -64,6 +64,14 @@ def test_untick_clear_and_drop(page):
     ({"title": "two\nlines"}, "title"),
     ({"title": "a\x00b"}, "title"),
     ({"title": 42}, "title"),
+    ({"title": "lone " + chr(0xD800) + " surrogate"}, "title"),   # a JSON escape no database can store
+    ({"title": "pay " + chr(0x202E) + "gnp.exe"}, "title"),       # a right-to-left override
+    ({"title": "in" + chr(0x2066) + "visible" + chr(0x2069)}, "title"),  # an isolate
+    ({"title": "zero" + chr(0x200B) + "width"}, "title"),
+    ({"title": chr(0xFEFF) + "bom"}, "title"),
+    ({"title": "join" + chr(0x200D) + "er"}, "title"),
+    ({"title": "ok", "notes": "half " + chr(0xDC00)}, "notes"),
+    ({"title": "ok", "notes": "turn " + chr(0x202D)}, "notes"),
     ({"title": "ok", "notes": "n" * 2001}, "notes"),
     ({"title": "ok", "notes": "bell\x07"}, "notes"),
     ({"title": "ok", "due_on": "2026-02-30"}, "due_on"),
@@ -124,9 +132,14 @@ def test_the_data_layer_is_the_only_writer_of_errands():
                     and re.search(r"errands\s*\.\s*errands", (REPO / f).read_text(encoding="utf-8", errors="replace")))
     assert naming == [
         "demo/files.py",                # the made-up life's loader: the demo database alone
+        "gateway/records.py",           # the gateway's read path (stage E): it reads, never writes
         "sources/runner.py",            # its checksums read the durable tables, to prove it never writes them
         "store/schema/40_errands.sql",  # the table itself
         "web/errands.py",               # the one writer
     ], naming
     runner = (REPO / "sources" / "runner.py").read_text(encoding="utf-8")
     assert not re.search(r"(insert\s+into|update|delete\s+from|truncate)\s+[^;\n]*errands\.errands", runner, re.I)
+    reader = (REPO / "gateway" / "records.py").read_text(encoding="utf-8")
+    assert "errands.errands" in reader
+    assert not re.search(r"(insert\s+into|update|delete\s+from|truncate)\s+[^;\n]*errands\.errands", reader, re.I)
+    assert not re.search(r"^\s*(from|import)\s+web\b", reader, re.M), "the gateway never imports the page's layer"

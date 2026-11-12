@@ -108,6 +108,7 @@ def test_compose_defaults_are_the_example_settings():
     # The names file is the one value that depends on this machine (a names.yaml of your own, if
     # there is one); its default is the plain default's file.
     assert defaults.pop("PDA_NAMES_FILE") == {"../names.example.yaml"}
+    assert defaults.pop("PDA_SETTINGS_FILE") == {"../settings.example.yaml"}
     for var, values in defaults.items():
         assert values == {expected[var]}, var
 
@@ -133,8 +134,11 @@ def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
     assert set(PAGE_DEV["services"]) == {"page"}
     page = PAGE_DEV["services"]["page"]
     assert page["ports"] == ["127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"]
-    assert page["environment"] == {"PDA_PAGE_DEV": "1"}
+    assert page["environment"] == {"PDA_PAGE_DEV": "1", "PDA_PAGE_PORT": "${PDA_PAGE_PORT:-7403}"}
     assert PAGE_DEV["networks"] == {"page-dev": {}}
+    # Development trusts any peer: it serves the made-up life alone, whatever PDA_PAGE_MODE says.
+    command = page["command"]
+    assert command[command.index("--mode") + 1] == "demo"
 
 
 def test_the_page_sidecar_is_tailnet_only_and_the_one_service_with_a_way_out():
@@ -166,3 +170,14 @@ def test_the_pages_dev_server_ports_are_the_settings():
     vite = (DEPLOY.parent / "web" / "app" / "vite.config.js").read_text(encoding="utf-8")
     assert f"PDA_PAGE_VITE_PORT || {s.get('ports.page_vite')})" in vite
     assert f"'http://127.0.0.1:{s.get('ports.page_dev')}'" in vite
+
+
+def test_the_gateway_is_internal_with_no_port_and_its_local_listener_inside():
+    gateway = BASE["services"]["gateway"]
+    assert gateway["networks"] == ["store"] and "profiles" not in gateway
+    assert "ports" not in gateway and "expose" not in gateway
+    assert all(v.endswith(":ro") for v in gateway["volumes"])
+    assert gateway["tmpfs"] == ["/run/pda-gateway:uid=10001,gid=10001,mode=0700"], "the token: its user alone"
+    assert gateway["image"] == "pda-gateway:0.1-dev" and gateway["build"]["dockerfile"] == "deploy/gateway.Dockerfile"
+    for override in (DEV, PAGE_DEV):
+        assert "gateway" not in override["services"], "no override publishes the gateway"

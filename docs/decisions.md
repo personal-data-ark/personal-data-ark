@@ -356,3 +356,188 @@ with the loader's names (the P9 hook). Every name on screen comes from the names
 the server; the page's own words (buttons, headings such as "Today") are fixed English, as the
 API's are.
 
+
+## DR-24: The page answers its own names alone; development serves the made-up life alone
+
+After stage D's review: a website can point its own name at this machine (DNS rebinding) and so
+become same-origin with a page on `127.0.0.1`, and the dev override trusted any peer while
+serving the user's store by default. So the page's server answers a request only when it is
+addressed to one of its own names: outside development, the sidecar's tailnet name
+(`page.hosts`, by default `<tunnel.page_hostname>.<any tailnet>.ts.net`, a name only Tailscale
+can make resolve), checked on the `Host` header, with an `X-Forwarded-Host`, when sent, on the list
+too (after Part E's review: `tailscale serve` keeps the browser's `Host` and overwrites
+`X-Forwarded-Host` with it, so the two agree; the forwarded one is never believed alone); in
+development, `127.0.0.1` and `localhost` at the page's own ports alone. An
+`Origin`, when sent, must be on the same list, never merely equal to whatever `Host` the request
+claims. Development mode is refused unless the page serves the made-up life (`--mode demo`), so
+no development start is ever in front of the user's data. Connections have a socket timeout, a
+deadline and a bound on how many are served at once. Addresses are judged by what they reach in
+one shared module (`pda/addresses.py`): the calendar fetcher (public addresses only, NAT64 and
+the other IPv6 forms carrying an IPv4 address judged by that address) and the store's connection
+inside compose (the compose network's own addresses only, resolved first: RFC 1918 or IPv6
+unique local addresses on a network the container's IPv4 or IPv6 route table shows it directly
+on; where no route table can be read it fails closed, admitting only the service name `store`
+next to the container's own address).
+
+## DR-25: The gateway's internal API: JSON over HTTP, one listener per kind of client
+
+The gateway is one long-running process in its own container (`gateway`, on the internal store
+network, no port, no way out): it holds the sessions (placeholders), reads contracts and levels
+at every call, and writes the log. Everything else reaches it through its internal API: plain
+JSON over HTTP from the standard library (as DR-22 for the page), one request per tool call,
+`POST /v1/call {caller, session, tool, arguments}` answered `{text, fields}` (the result with its
+footer, and the footer's fields), and `GET /v1/health`. Each kind of client gets its own
+listener with its own admission, so no client can pose as another:
+
+- **local** (stage E, built): the local stdio entry. Bound to the container's own loopback
+  (`127.0.0.1:7410`), so no other container can reach it, and admitting only the token made at
+  each start, written to a tmpfs only the gateway's user reads (contract §11). It serves callers
+  of kind `local` alone, and only those the gateway knows (from the settings' `callers`, or added
+  by the user later on the page); an id it does not know is passed to the core, which refuses it
+  in fixed words (`caller-off`), and is never added (after Part E's review: adding unknown ids let
+  a switched-off client come back under another id).
+- **connector** (stage H, planned): on the network the gateway shares with the connector alone,
+  one port, admitting only requests carrying the connector's shared secret (PDA-48), serving
+  callers of kind `outside`, plus the three token-less calls connector.md lists (refused sign-in
+  log entries, the enrolment-window query, the consent-card request) and the kill switch's
+  refusal (`connector-off`, held here).
+- **page** (stage F, planned): on a network the gateway shares with the page's server alone,
+  for the user's own interface: cards and their answers, callers, contracts and levels
+  (`gateway.rules.change` and `switch`, the only writers of them), the log, the kill switch.
+  Nothing on it is a caller's tool, and no caller listener offers any of it (PDA-9).
+
+The stdio entry holds no rule: it forwards each tool call, as its caller and its own session (one
+process, one session), and returns the gateway's text. The assistant (stage G) reads through the
+same core as a caller of kind `assistant`, by a listener of its own.
+
+## DR-26: Placeholders live in the gateway's memory, per caller and session
+
+A session's placeholders are a map in the gateway process, keyed by (caller, session id), so a
+caller can never reach another's session whatever id it sends; idle sessions go after a day, and
+past a hundred sessions of one caller that caller's own oldest goes (one caller never pushes out
+another's). A placeholder is the next letter of a per-kind counter (`Person
+A`, `Place A`, then AA...), never a function of the value (PDA-57). A result is laid out on a
+fork of the session and its new placeholders are kept only once its log entry is committed, so a
+refused or failed answer gives none away and moves no letter; one call at a time lays out on a
+session, so two calls never give one letter to two people. The people come from the store: mail
+senders and recipients (with their headers' names), calendar organisers and attendees, and a name
+read from an address's local part (`first.last@`); the user's own addresses (what they sent
+from) are "the user"; an address whose local part is a role (`billing@`, `orders@`...) is an
+organisation (see DR-28 for how it is shown). Below full, a person's whole, first or last name in a
+record's words becomes their placeholder (a name several people share, `[a name]`), an email
+address a contact placeholder owned by its own owner (else `[email of someone]`), a phone number
+one owned by the record's person (else `[phone]`), a street address `[address of Person A]` in a person's record and a
+place placeholder elsewhere. The map is never sent; it is written to the log with each crossing
+for the user's page. A gateway restart ends every session, as the contract allows (a new session
+starts afresh).
+
+## DR-27: get_details: layouts by code, periods from the reference date, tickets from stage E
+
+`get_details` reads mail from `silver.mail`, the calendar's occurrences from
+`bronze.calendar_events` through the sources' own recurrence rules, and errands from
+`errands.errands` (read here, never through the page's data layer), with no model on the path
+(PDA-51). Periods (`today`, `week` Monday to Sunday, `month`, a range of a year at most) count
+from the gateway's reference date (`gateway.today`; the demo's anchor in the demo), never the
+clock; days are counted in the sources' zone (the demo's zone in the demo); the default period is
+the week, and for errands every errand. Each record is one numbered line between fixed marker
+lines, its words collapsed to one line, after the fixed quoted-data sentence (PDA-4). A result
+beyond the level with beyond `ask` (asked more than allowed, or a contact detail given as its
+placeholder) is answered at once, `partial`, `beyond-ask`, and from stage E its ticket is real: a
+random id (192 bits) in the footer and a row in `gateway.tickets`, waiting, lapsing in an hour,
+holding only what was held back (DR-28), written in the same transaction as the log entry; where
+nothing was held back no ticket is stored and the answer is `ok`. Every call, and a sweep each
+minute, lapses waiting tickets past their hour and wipes the detail of tickets lapsed, collected
+or declined (PDA-33, PDA-36). Stage F raises its card, answers it and serves `get_answer`; until then `get_answer` and `ask` answer `unavailable` in fixed
+words. Budgets count a caller's `ask` and `get_details` entries in the log within fixed periods of
+the contract's length (from a Monday in 2000), refusals for the budget itself not counted.
+
+## DR-28: What the scrubber catches, organisations, and what a ticket holds (Part E's review)
+
+The review found names passing in another case, organisations shown by a person-like display
+name, credentials in common shapes passing, and tickets holding too much. So:
+
+- **Text is normalised before matching** (every level): NFKC, format characters (zero-width,
+  bidi marks, soft hyphens) and invisible fillers taken out; matching reads Cyrillic and Greek
+  look-alike letters as Latin (a small table, one letter for one) and ignores case for name parts
+  of three letters or more. A known name is caught whole, by part, joined (`Briony_Ashdown`,
+  `Rowan-Vexley`, `BrionyAshdown`) and with a plural. This over-removes: a person called Rowan
+  turns "rowan tree" into "Person A tree". A name the store does not know still crosses (T3).
+- **Contact details and places in other forms:** `tel:` and seven bare digits; `name(at)example.org`
+  and `[at]`/`[dot]` spellings; a link carrying an address or a known address's local part; a
+  street the store's own words give with a house number, found again without one; flats;
+  UK, Canadian and US ZIP+4 postcodes on their own.
+- **Credentials** (PDA-16): codes before or after their keyword (code, passcode, verification,
+  one-time, OTP, PIN, password, security and login codes, and a few other languages' words), digit
+  groups with spaces or dashes, prefixed codes (`G-482913`), and after `password:` / `password is`
+  the rest of the clause. **A deliberate over-removal:** an order or reference number next to the
+  word "code" (or "PIN", "key"), and words after "password is" that are not one of the few known
+  state words, are removed too. Too much removed is a nuisance; too little is a leak.
+- **Organisations:** below full an organisation sender is `Organisation A` (a session placeholder
+  of its own kind), never its display name or domain, unless its domain is on
+  `gateway.named_organisations` (default empty; the demo adds its made-up companies), and even
+  then never when the domain holds a known person's name part; a named organisation's display
+  name is scrubbed against the whole directory.
+- **The `person` selector** is refused (`bad-request`, before anything is read) for a domain the
+  caller has at summary; at basics it matches only what the basics line shows (the sender or the
+  first three recipients, the first five people of an event, the headline), never notes or
+  descriptions.
+- **A ticket holds only what was held back** (PDA-35, PDA-37): for contact details, each value with
+  its placeholder and record number; for a level beyond, from summary each record's line at the
+  level asked, from basics to full only the fields full adds to each record (names, notes,
+  descriptions, a headline that differs). It is laid out with the session's own placeholders,
+  given now and kept with the answer, so a letter in a ticket never later means someone else
+  (PDA-25); letters a ticket used count as given in the order of first appearance.
+
+**Second fix round: generic rules over more patterns.** A second review still found forms that
+passed (names the data writes in lower case or with accents, role addresses' display names,
+`pwd lantern`, `Use 482913 to sign in`, `(555) 0123`, `12 orchard lane`). Adding one pattern per
+form does not end, so below full the scrubber now leans on rules that do not guess spellings, and
+accepts what they over-remove:
+
+- **Numbers.** In every free-text field shown below full (subjects, titles, locations, errand
+  titles, an organisation's label), a run of four digits or more, or digit groups of seven digits
+  or more in all with any separators (spaces, dots, dashes, parentheses, slashes), becomes
+  `[number]`; a phone number is still `[phone of Person A]`. Fullwidth and other digits are folded
+  first. Kept: a year standing alone (1900 to 2100), a time (`09:30`) and a date written as a date
+  (`2026-10-05`, `12/11/2026`). **What the demo now shows:** `Order [number] has shipped`, an
+  invoice or booking reference as `[number]`, a price written `1234.56` as `[number].56`.
+- **Word credentials** (every level). After `password`, `passcode`, `pass`, `pw`, `pwd`,
+  `secret`, `token`, `pin`, `2fa`, `otp`, `code` (and the earlier languages' words), with or
+  without a separator, the rest of the clause is `[removed]` (commas do not end it; `;`, `!`, `?`,
+  a bracket, a line break or a sentence's full stop do). A number of four digits or more with such
+  a word later in the same clause goes too (`482913 ist dein Code`). Only a short list of next
+  words keeps the clause ("password was changed", "the code expires", "pin the photos", "dress
+  code applies"). **Over-removal:** "Secret Santa draw" loses "Santa draw", "boarding pass for
+  Friday" loses "for Friday", "Dress code - smart casual" loses "smart casual".
+- **Names.** Every person the store knows gives all name parts of two letters or more, however
+  the data capitalises them (`aoife brennagh`); matching folds accents and strokes on both sides
+  (`Łukaszewski` is `Lukaszewski`, `Corísande` is `Corisande`); an apostrophe name is removed
+  whole in any spelling (`O'Brennagh`, `OBrennagh`, `O Brennagh`); a name split in two, spaced
+  out, or with a digit for a letter is caught when it is five letters or more. **Role addresses'
+  and organisations' display names count too:** a sender's name is never trusted not to be a
+  person's. Their words show as `[a name]` (never a person placeholder), except the words of a
+  label the user wrote and a short list of words that say what kind of business it is (bank,
+  school, energy...). **Over-removal:** an unnamed organisation's other words go wherever they
+  appear ("Coldbrook" in any subject); naming the organisation with a label keeps them.
+- **Named organisations** (`gateway.named_organisations`) are now a mapping from domain to the
+  label the user wants shown (the earlier list of domains still loads, each shown by its domain).
+  A caller below full sees that label, scrubbed, never the display name a message carries, and
+  `Organisation A` when the domain or the label holds a name the store knows. The demo labels its
+  made-up companies with their names.
+- **Emails, links and addresses.** Also `name @ example.org`, `name at example.org`, percent-encoded
+  (`%40`) and `mailto:` addresses; an email is labelled by its own owner (`[email of someone]` when
+  the store does not know it), a second detail of one person `[phone 2 of Person A]`. Every other
+  link is `[link]`. Street patterns read any case, the number before or after (`12 orchard lane`,
+  `Orchard Lane 12`, `Hauptstraße 5`, `12 Rue des Lilas` whole), postcodes in any case, `PO Box`
+  and `apt 3`. **Over-removal:** "10 minutes walk" reads as a street.
+- **Tickets and sessions.** A level ticket from summary holds each record laid out with marks, not
+  placeholders, and the (kind, key) each mark stands for; the caller was shown none of them, so
+  none enters the session's map, and a later answer still starts at A (PDA-26). Stage F gives them
+  placeholders when it releases the detail (`layouts.release`). A released ticket not collected
+  within the hour after its release lapses and is wiped; a collected one is wiped (PDA-36). A
+  caller unknown or switched off is refused before a session is made for it, and the sessions of
+  all callers together are capped (past the cap, the oldest session of the caller holding the
+  most goes).
+- **What still crosses:** a nickname or short form the store has never seen (`tobi` for Tobiah),
+  a name the store does not hold at all, and look-alike letters outside the table (threat model,
+  "What the scrubber cannot know").

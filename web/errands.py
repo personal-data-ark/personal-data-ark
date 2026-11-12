@@ -23,6 +23,12 @@ COLUMNS = ("errand_id", "title", "notes", "due_on", "state", "done_at", "source"
 YEARS = (1900, 2200)
 _CONTROL_LINE = re.compile(r"[\x00-\x1f\x7f  ]")      # nothing invisible in a title
 _CONTROL_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")         # notes keep line breaks (\n) and tabs
+# Text that cannot be stored (a lone surrogate, from a JSON escape) or that shows other than it
+# reads: bidirectional overrides, embeddings, isolates and marks, and, in a title, zero-width
+# characters (the joiners too: a title is a plain line).
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_BIDI = re.compile(r"[؜‎‏‪-‮⁦-⁩]")
+_ZERO_WIDTH = re.compile(r"[᠎​-‍⁠﻿]")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -42,6 +48,10 @@ def clean_title(value) -> str:
         raise Invalid("title", "the title is empty")
     if _CONTROL_LINE.search(text):
         raise Invalid("title", "the title must be one line, without control characters")
+    if _SURROGATE.search(text):
+        raise Invalid("title", "the title holds a character that is not text")
+    if _BIDI.search(text) or _ZERO_WIDTH.search(text):
+        raise Invalid("title", "the title holds an invisible or direction-changing character")
     if len(text) > TITLE_MAX:
         raise Invalid("title", f"the title is longer than {TITLE_MAX} characters")
     return text
@@ -55,6 +65,10 @@ def clean_notes(value) -> str | None:
     text = value.replace("\r\n", "\n").strip()
     if _CONTROL_TEXT.search(text) or "\r" in text:
         raise Invalid("notes", "the notes hold a control character")
+    if _SURROGATE.search(text):
+        raise Invalid("notes", "the notes hold a character that is not text")
+    if _BIDI.search(text):
+        raise Invalid("notes", "the notes hold a direction-changing character")
     if len(text) > NOTES_MAX:
         raise Invalid("notes", f"the notes are longer than {NOTES_MAX} characters")
     return text or None

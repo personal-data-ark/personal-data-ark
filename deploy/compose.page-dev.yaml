@@ -1,15 +1,16 @@
-# DEVELOPMENT ONLY. An opt-in override that publishes the page's server on 127.0.0.1, so a
-# browser or curl on this machine can reach it without the sidecar:
+# DEVELOPMENT ONLY, AND FOR THE MADE-UP LIFE ONLY. An opt-in override that publishes the demo's
+# page on 127.0.0.1, so a browser or curl on this machine can reach it without the sidecar:
 #
-#   docker compose -f deploy/compose.yaml -f deploy/compose.page-dev.yaml up -d page
+#   docker compose -f deploy/compose.yaml -f deploy/compose.page-dev.yaml --profile demo up -d page
 #   curl -H "Tailscale-User-Login: you@example.org" http://127.0.0.1:7403/api/session
 #
 # With it the server trusts ANY peer (PDA_PAGE_DEV), since nothing here is the sidecar: you send
 # the identity header yourself (curl -H, or the page's dev server with PDA_DEV_LOGIN, which adds
-# it; web/README.md). Anything on this machine that can reach the port and send the header gets
-# in. Never use it for a page in front of your own data; the default start publishes nothing.
-# A port published on an internal network is not reachable, so this also puts the page's server
-# on an ordinary network while it runs.
+# it; web/README.md). So it serves the made-up life alone (--mode demo: the server refuses
+# development mode on any other), and answers only requests addressed to 127.0.0.1 or localhost
+# at its own ports. The default start publishes nothing. A port published on an internal network
+# is not reachable, so this also puts the page's server on an ordinary network while it runs (the
+# threat model names it among the development-only exceptions).
 
 services:
   page:
@@ -17,6 +18,11 @@ services:
       - "127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"
     environment:
       PDA_PAGE_DEV: "1"
+      PDA_PAGE_PORT: ${PDA_PAGE_PORT:-7403}
+    command: ["python", "-m", "web", "serve", "--mode", "demo", "--listen", "0.0.0.0",
+              "--port", "8080", "--names", "/src/names.yaml",
+              "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
+              "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}"]
     networks: [store, page, page-dev]
 
 networks:

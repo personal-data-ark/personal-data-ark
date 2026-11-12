@@ -1,0 +1,294 @@
+"""The records of one domain, laid out by code at a level (contract §5).
+
+- `summary`: counts, totals and dates in aggregate; no person, no placeholder, no contact
+  detail and no words of any record (PDA-13).
+- `basics`: one line per record: its headline (subject, title), time and state, with people and
+  personal places as placeholders, contact details as contact placeholders, and no body text
+  (PDA-14). Organisations appear as `Organisation A`, unless the user named their domain as safe
+  to name.
+- `full`: the records with real names, addresses and their words (notes, descriptions).
+Credentials are `[removed]` at every level (PDA-16). Each record is one numbered line, its words
+on one line, so nothing in a record can pass for the result's own lines.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections import Counter
+from dataclasses import dataclass, field
+
+from gateway import periods
+from gateway.placeholders import Deferred, Session, fill
+from gateway.records import one_line, overdue
+from gateway.scrub import Directory, Scrubber, full_text
+
+PAGE = 20
+
+
+@dataclass
+class Laid:
+    lines: list[str]
+    records: int = 0                 # records given on this page
+    total: int = 0                   # records in the period
+    removed: int = 0                 # credentials removed
+    contacts: int = 0                # contact details given as a placeholder
+    persons: set = field(default_factory=set)
+
+
+def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
+    """The page's records, the number of the first, and the number of pages."""
+    pages = max(1, -(-len(records) // PAGE))
+    start = (page - 1) * PAGE
+    return records[start:start + PAGE], start + 1, pages
+
+
+def _per_day(dates: list[dt.date], period: periods.Period) -> str:
+    counts = Counter(dates)
+    if period.days() <= 31:
+        return "By day: " + (", ".join(f"{periods.day(d, None)}: {counts[d]}" for d in sorted(counts)) or "none") + "."
+    weeks = Counter(d - dt.timedelta(days=d.weekday()) for d in dates)
+    return "By week (from Monday): " + ", ".join(f"{w.isoformat()}: {weeks[w]}" for w in sorted(weeks)) + "."
+
+
+# --- summary --------------------------------------------------------------------------------------------
+
+def mail_summary(records: list[dict], period, zone, today) -> Laid:
+    received = [r for r in records if r["direction"] == "in"]
+    senders = {(r["from_address"] or "").lower() for r in received}
+    waiting = sum(1 for r in received if not r["answered"])
+    lines = [f"{len(records)} messages: {len(received)} received, {len(records) - len(received)} sent.",
+             f"{len(senders)} correspondents wrote; {waiting} received messages have no reply yet."]
+    if records:
+        lines.append(_per_day([r["sent_at"].astimezone(zone).date() for r in records], period))
+    return Laid(lines, total=len(records))
+
+
+def calendar_summary(records: list[dict], period, zone, today) -> Laid:
+    days = Counter()
+    for r in records:
+        first = r["start"].astimezone(zone).date() if not r["all_day"] else r["start"].date()
+        days[max(first, period.first)] += 1
+    all_day = sum(1 for r in records if r["all_day"])
+    lines = [f"{len(records)} events on {len(days)} days ({all_day} all day)."]
+    if records:
+        busiest = max(sorted(days), key=lambda d: days[d])
+        lines.append(f"The busiest day: {periods.day(busiest, None)} ({days[busiest]} events).")
+        lines.append(_per_day(list(days.elements()), period))
+    return Laid(lines, total=len(records))
+
+
+def errands_summary(records: list[dict], period, zone, today) -> Laid:
+    state = Counter(r["state"] for r in records)
+    open_ = [r for r in records if r["state"] == "open"]
+    late = sum(1 for r in open_ if overdue(r, today))
+    now = sum(1 for r in open_ if r["due_on"] == today)
+    week = sum(1 for r in open_ if r["due_on"] and today < r["due_on"] <= today + dt.timedelta(days=7))
+    later = sum(1 for r in open_ if r["due_on"] and r["due_on"] > today + dt.timedelta(days=7))
+    undated = sum(1 for r in open_ if r["due_on"] is None)
+    lines = [f"{len(records)} errands: {state['open']} open, {state['done']} done, {state['dropped']} dropped.",
+             f"Open: {late} overdue, {now} due today, {week} due in the next 7 days, {later} due later, "
+             f"{undated} with no date."]
+    return Laid(lines, total=len(records))
+
+
+SUMMARY = {"mail": mail_summary, "calendar": calendar_summary, "errands": errands_summary}
+
+
+# --- basics and full -------------------------------------------------------------------------------------
+
+def _named(directory: Directory, address: str | None, fallback: str | None = None) -> str:
+    """A person at full: name and address (credentials out of the name too, PDA-16)."""
+    if not address:
+        return "someone"
+    person = directory.get(address)
+    name = (fallback or "").strip() or (person.shown_name if person else "")
+    name = full_text(one_line(name))[0]
+    return f"{name} <{address}>" if name and name != address else address
+
+
+def _people(addresses: list[str], label, most: int = 5) -> str:
+    """The first `most` people of a list, labelled, and how many more: only those shown are
+    labelled, so no placeholder is given for someone the result does not show."""
+    seen = list(dict.fromkeys((a or "").strip().lower() for a in addresses if a))
+    more = len(seen) - most
+    return ", ".join(dict.fromkeys(label(a) for a in seen[:most])) + (f" and {more} more" if more > 0 else "")
+
+
+class Lines:
+    """Lays one page out at basics or full for one session: each record's fields (`fields`), in
+    the order a reader meets them (placeholders are given in that order), then its line (`line`)."""
+
+    def __init__(self, level: str, directory: Directory, scrubber: Scrubber | None, zone, today: dt.date):
+        self.level, self.directory, self.scrub, self.zone, self.today = level, directory, scrubber, zone, today
+        self.removed = 0
+
+    def words(self, value: str | None, owner: str | None = None) -> str:
+        if self.level == "full":
+            text, n = full_text(one_line(value))
+            self.removed += n
+            return text
+        return self.scrub.text(one_line(value), owner)
+
+    def who(self, address: str | None, name: str | None = None) -> str:
+        return _named(self.directory, address, name) if self.level == "full" else self.scrub.who(address, name)
+
+    def mail(self, r: dict) -> dict:
+        f = {}
+        owner = r["from_address"] if r["direction"] == "in" else (r["to_addresses"] or [None])[0]
+        thread = f" ({r['thread_size']} in the thread)" if r["thread_size"] > 1 else ""
+        if self.level == "full":
+            f["from"] = self.who(r["from_address"], r["from_name"])
+            f["to"] = _people(r["to_addresses"], self.who, 10) or "nobody"
+            if r["cc_addresses"]:
+                f["cc"] = _people(r["cc_addresses"], self.who, 10)
+        elif r["direction"] == "in":
+            f["who"] = self.who(r["from_address"], r["from_name"])
+        else:
+            f["who"] = "the user to " + (_people(r["to_addresses"], self.who, 3) or "nobody")
+        f["when"] = periods.moment(r["sent_at"], self.zone)
+        f["subject"] = self.words(r["subject"], owner)
+        f["state"] = (("replied" if r["answered"] else "no reply yet") if r["direction"] == "in" else "sent") + thread
+        return f
+
+    def calendar(self, r: dict) -> dict:
+        f = {}
+        if r["all_day"]:
+            last = (r["end"] or r["start"]).date() - dt.timedelta(days=1)
+            f["when"] = periods.day(r["start"].date(), None) + (
+                f" to {periods.day(last, None)}" if last > r["start"].date() else "") + " (all day)"
+        else:
+            f["when"] = periods.moment(r["start"], self.zone) + (
+                f"-{r['end'].astimezone(self.zone):%H:%M}" if r["end"] else "")
+        people = [a for a in [r["organizer"], *r["attendees"]] if a]
+        persons = [a for a in people if self.directory.get(a) and not self.directory.get(a).is_self
+                   and not self.directory.get(a).is_org]
+        owner = persons[0] if persons else None
+        f["summary"] = self.words(r["summary"], owner)
+        if r["moved"]:
+            f["moved"] = "moved"
+        if r["location"]:
+            f["location"] = self.words(r["location"], owner)
+        others = [a for a in people if not (self.directory.get(a) and self.directory.get(a).is_self)]
+        if self.level == "full":
+            if r["organizer"]:
+                f["organiser"] = self.who(r["organizer"])
+            if r["attendees"]:
+                f["attendees"] = _people(r["attendees"], self.who, 20)
+            if r["description"]:
+                f["description"] = self.words(r["description"])
+        elif others:
+            f["with"] = _people(others, self.who)
+        return f
+
+    def errand(self, r: dict) -> dict:
+        f = {"title": self.words(r["title"])}
+        if r["due_on"] is None:
+            f["due"] = "no date"
+        else:
+            f["due"] = f"due {periods.day(r['due_on'], None)}"
+            if r["state"] == "open" and r["due_on"] == self.today:
+                f["due"] += " (today)"
+            elif overdue(r, self.today):
+                f["due"] += " (overdue)"
+        f["state"] = {"open": "open", "dropped": "dropped"}.get(r["state"])
+        if r["state"] == "done":
+            f["state"] = "done" + (f" on {periods.day(r['done_at'], self.zone)}" if r["done_at"] else "")
+        if self.level == "full" and r["notes"]:
+            f["notes"] = self.words(r["notes"])
+        return f
+
+    def fields(self, domain: str, r: dict) -> dict:
+        return {"mail": self.mail, "calendar": self.calendar, "errands": self.errand}[domain](r)
+
+    @staticmethod
+    def line(domain: str, f: dict) -> str:
+        if domain == "mail":
+            if "who" in f:
+                return f'{f["who"]} - {f["when"]} - "{f["subject"]}" - {f["state"]}'
+            parts = [f"From: {f['from']}", f"To: {f['to']}"] + ([f"Cc: {f['cc']}"] if "cc" in f else [])
+            return " - ".join(parts + [f["when"], f'"{f["subject"]}"', f["state"]])
+        if domain == "calendar":
+            line = f'{f["when"]} - "{f["summary"]}"' + (" (moved)" if "moved" in f else "")
+            if "location" in f:
+                line += f" at {f['location']}"
+            if "organiser" in f:
+                line += f" - organiser: {f['organiser']}"
+            if "attendees" in f:
+                line += f" - attendees: {f['attendees']}"
+            if "description" in f:
+                line += f' - description: "{f["description"]}"'
+            if "with" in f:
+                line += f" - with {f['with']}"
+            return line
+        line = f'"{f["title"]}" - {f["due"]} - {f["state"]}'
+        if "notes" in f:
+            line += f' - notes: "{f["notes"]}"'
+        return line
+
+
+def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone, today: dt.date,
+        directory: Directory, scrubber: Scrubber) -> Laid:
+    """The body of a result: the records of a page at a level (records already chosen)."""
+    if level == "summary":
+        return SUMMARY[domain](records, period, zone, today)
+    chosen, first, pages = paged(records, page)
+    lines = Lines(level, directory, scrubber, zone, today)
+    body = []
+    for i, r in enumerate(chosen):
+        if scrubber is not None:
+            scrubber.record = first + i
+        body.append(f"{first + i}. {lines.line(domain, lines.fields(domain, r))}")
+    if body and pages > 1:
+        more = f" Ask for page {page + 1} for more." if page < pages else ""
+        body.append(f"Page {page} of {pages} ({len(records)} records).{more}")
+    elif not body and records:
+        body.append(f"Page {page} is past the last ({pages} pages, {len(records)} records).")
+    return Laid(body, records=len(chosen), total=len(records),
+                removed=lines.removed + (scrubber.removed if scrubber else 0),
+                contacts=scrubber.contacts if scrubber else 0)
+
+
+def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, *, zone, today: dt.date,
+           directory: Directory, session: Session) -> tuple[list[dict], list[tuple[str, str]]]:
+    """What a ticket holds for a request beyond the level given (PDA-29, PDA-35), and the
+    (kind, key) each of its marks stands for. From summary: each record of the page as its line at
+    the level asked, laid out on a `Deferred` session, so its people and places are marks the
+    caller was never shown, given placeholders only when the detail is released (`release`).
+    From basics to full: for each record only the fields full adds or shows otherwise (names,
+    addresses, notes, descriptions), never the rest of the page again; nothing is laid out on the
+    session itself. Credentials stay removed (PDA-16)."""
+    chosen, first, _ = paged(records, page)
+    out = []
+    if given == "summary":
+        deferred = Deferred()
+        lines = Lines(asked, directory, Scrubber(directory, deferred), zone, today)
+        for i, r in enumerate(chosen):
+            out.append({"record": first + i, "line": lines.line(domain, lines.fields(domain, r))})
+        return out, list(deferred.refs)
+    shown = Lines(given, directory, Scrubber(directory, session.fork()), zone, today)   # thrown away
+    more = Lines(asked, directory, None, zone, today)
+    for i, r in enumerate(chosen):
+        was, now = shown.fields(domain, r), more.fields(domain, r)
+        added = {k: v for k, v in now.items() if was.get(k) != v}
+        if added:
+            out.append({"record": first + i, "fields": added})
+    return out, []
+
+
+def release(held: dict, session: Session) -> dict:
+    """A ticket's detail as it leaves once the user released it (stage F): the marks of a level
+    ticket from summary become the session's own placeholders, given now in order of appearance;
+    every other detail leaves as it was held."""
+    refs = [tuple(r) for r in held.get("refs") or []]
+    if held.get("kind") != "level" or not refs:
+        return held
+    records = [{**r, "line": fill(r["line"], refs, session)} if "line" in r else r for r in held["records"]]
+    return {k: v for k, v in held.items() if k != "refs"} | {"records": records}
+    shown = Lines(given, directory, Scrubber(directory, session), zone, today)
+    more = Lines(asked, directory, None, zone, today)
+    for i, r in enumerate(chosen):
+        was, now = shown.fields(domain, r), more.fields(domain, r)
+        added = {k: v for k, v in now.items() if was.get(k) != v}
+        if added:
+            out.append({"record": first + i, "fields": added})
+    return out

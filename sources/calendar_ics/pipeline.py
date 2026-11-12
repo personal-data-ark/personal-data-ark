@@ -17,14 +17,15 @@ from __future__ import annotations
 
 import datetime as dt
 import http.client
-import ipaddress
 import socket
 import ssl
+import threading
 import time
 import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
+from pda import addresses as addresses_module
 from sources.calendar_ics import ics, recur
 from sources.config import CalendarSource, SourceError
 
@@ -53,37 +54,103 @@ def vetted_address(host: str | None, port: int, resolver=_resolve) -> str:
         raise SourceError("calendar: refused an address on this machine or its own network")
     try:
         addresses = resolver(name, port)
+    except TimeoutError:
+        raise                       # the download's deadline passed while resolving: worded by the caller
     except (OSError, UnicodeError):
         raise SourceError("calendar: the address's host name did not resolve") from None
     if not addresses:
         raise SourceError("calendar: the address's host name did not resolve")
     for text in addresses:
-        try:
-            ip = ipaddress.ip_address(str(text).split("%", 1)[0])
-        except ValueError:
-            raise SourceError("calendar: the address's host resolved to something that is not an address") from None
-        mapped = getattr(ip, "ipv4_mapped", None)
-        if not (mapped or ip).is_global:
+        ip = addresses_module.parse(text)
+        if ip is None:
+            raise SourceError("calendar: the address's host resolved to something that is not an address")
+        # Mapped, IPv4-compatible, NAT64, 6to4 and Teredo forms are judged by the v4 address they carry.
+        if not addresses_module.is_public(ip):
             raise SourceError("calendar: refused an address that resolves to a private, local or shared network")
     return str(addresses[0]).split("%", 1)[0]
 
 
-def _connection_class(resolver):
+class Deadline:
+    """One wall-clock deadline over a whole download: the connect, the TLS handshake, the headers
+    and the body. Each socket operation may take at most the time left (and TIMEOUT), so a server
+    that trickles a byte at a time cannot outlast it."""
+
+    def __init__(self, seconds: float, clock=time.monotonic):
+        self.clock, self.end = clock, clock() + seconds
+
+    def left(self) -> float:
+        left = min(TIMEOUT, self.end - self.clock())
+        if left <= 0:
+            raise TimeoutError("the deadline has passed")
+        return left
+
+    def within(self, work, *args):
+        """`work(*args)` in a worker thread, waited on for the time left at most (a name lookup
+        has no timeout of its own); past it, TimeoutError, and the worker is left to end alone."""
+        box: dict = {}
+
+        def run():
+            try:
+                box["value"] = work(*args)
+            except BaseException as exc:  # noqa: BLE001 - handed to the waiting thread
+                box["error"] = exc
+
+        worker = threading.Thread(target=run, name="calendar-resolve", daemon=True)
+        worker.start()
+        worker.join(self.left())
+        if worker.is_alive():
+            raise TimeoutError("the deadline passed while resolving")
+        if "error" in box:
+            raise box["error"]
+        return box["value"]
+
+
+def _bounded_socket_class(deadline: Deadline):
+    class _BoundedSSLSocket(ssl.SSLSocket):
+        # CPython bounds one handshake or one read by the socket's timeout as a whole, so setting
+        # it to the time left before each of them bounds the download.
+        def do_handshake(self, *args, **kwargs):
+            self.settimeout(deadline.left())
+            return super().do_handshake(*args, **kwargs)
+
+        def recv_into(self, *args, **kwargs):
+            self.settimeout(deadline.left())
+            return super().recv_into(*args, **kwargs)
+
+        def recv(self, *args, **kwargs):
+            self.settimeout(deadline.left())
+            return super().recv(*args, **kwargs)
+
+        def sendall(self, *args, **kwargs):
+            self.settimeout(deadline.left())
+            return super().sendall(*args, **kwargs)
+
+    return _BoundedSSLSocket
+
+
+def _connection_class(resolver, deadline: Deadline, vet):
     class _VettedHTTPS(http.client.HTTPSConnection):
         """https to the vetted address, the certificate checked against the host's name."""
 
         def connect(self):
-            address = vetted_address(self.host, self.port, resolver)
-            sock = socket.create_connection((address, self.port), self.timeout)
-            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            # The name lookup counts against the deadline too.
+            address = vet(self.host, self.port, lambda name, port: deadline.within(resolver, name, port))
+            sock = socket.create_connection((address, self.port), deadline.left())
+            try:
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            except BaseException:
+                sock.close()
+                raise
 
     return _VettedHTTPS
 
 
 class _VettedHTTPSHandler(urllib.request.HTTPSHandler):
-    def __init__(self, resolver):
-        super().__init__(context=ssl.create_default_context())
-        self._class = _connection_class(resolver)
+    def __init__(self, resolver, deadline: Deadline, vet, context: ssl.SSLContext | None):
+        context = context or ssl.create_default_context()
+        context.sslsocket_class = _bounded_socket_class(deadline)
+        super().__init__(context=context)
+        self._class = _connection_class(resolver, deadline, vet)
 
     def https_open(self, req):
         return self.do_open(self._class, req, context=self._context)
@@ -113,9 +180,13 @@ def check_url(url: str) -> None:
         raise SourceError("the address's port is not a port")
 
 
-def build_opener(resolver=_resolve):
-    """https only, every connection's address vetted, no proxy from the environment."""
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _VettedHTTPSHandler(resolver), _HttpsOnly())
+def build_opener(resolver=_resolve, deadline: Deadline | None = None, *, vet=vetted_address,
+                  context: ssl.SSLContext | None = None):
+    """https only, every connection's address vetted, no proxy from the environment, everything
+    within one deadline (tests may give their own `vet` and a context trusting their own CA)."""
+    deadline = deadline or Deadline(DEADLINE)
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                       _VettedHTTPSHandler(resolver, deadline, vet, context), _HttpsOnly())
 
 
 def read_source(source: CalendarSource, *, resolver=_resolve, opener=None, clock=time.monotonic) -> bytes:
@@ -134,8 +205,9 @@ def read_source(source: CalendarSource, *, resolver=_resolve, opener=None, clock
         check_url(source.url or "")
     except SourceError as exc:
         raise SourceError(f"calendar {source.calendar}: {exc}") from None
-    opener = opener or build_opener(resolver)
-    deadline = clock() + DEADLINE
+    watch = Deadline(DEADLINE, clock)
+    deadline = watch.end
+    opener = opener or build_opener(resolver, watch)
     chunks, size = [], 0
     try:
         with opener.open(urllib.request.Request(source.url, headers={"User-Agent": "personal-data-ark"}),
@@ -143,7 +215,7 @@ def read_source(source: CalendarSource, *, resolver=_resolve, opener=None, clock
             while True:
                 if clock() > deadline:
                     raise SourceError(f"calendar {source.calendar}: the download took longer than {DEADLINE} seconds")
-                chunk = resp.read(CHUNK)
+                chunk = resp.read1(CHUNK) if hasattr(resp, "read1") else resp.read(CHUNK)
                 if not chunk:
                     break
                 size += len(chunk)
@@ -154,6 +226,10 @@ def read_source(source: CalendarSource, *, resolver=_resolve, opener=None, clock
         raise SourceError(str(exc) if str(exc).startswith(f"calendar {source.calendar}:")
                           else f"calendar {source.calendar}: {str(exc).removeprefix('calendar: ')}") from None
     except Exception as exc:  # noqa: BLE001 - the address may hold a private token: never repeat it
+        # urllib wraps a timeout in the connect or the handshake in a URLError.
+        timed_out = isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+        if timed_out and clock() >= deadline:
+            raise SourceError(f"calendar {source.calendar}: the download took longer than {DEADLINE} seconds") from None
         raise SourceError(f"calendar {source.calendar}: could not read its address ({type(exc).__name__})") from None
     return b"".join(chunks)
 
@@ -231,6 +307,28 @@ def occurrences(events: list[dict], window_end: dt.datetime, warnings: list[str]
             if failed is not None:
                 failed.add(e["calendar"])
     return out
+
+
+def event_occurrences(events: list[dict], window_start: dt.datetime, window_end: dt.datetime,
+                      warnings: list[str]):
+    """(event, start UTC, end UTC, all_day) of every occurrence that overlaps the window, for code
+    that lists events (the gateway's records): the same rules as `occurrences`, with the event each
+    occurrence belongs to (a moved occurrence is its own row). An event that fails is left out."""
+    overrides: dict[tuple[str, str], set[str]] = {}
+    for e in events:
+        if e["recurrence_id"]:
+            overrides.setdefault((e["calendar"], e["uid"]), set()).add(e["recurrence_id"])
+    out = []
+    for e in events:
+        try:
+            spans = _event_occurrences(e, overrides, window_end, window_start, warnings)
+        except Exception as exc:  # noqa: BLE001 - by kind, never by its words
+            warnings.append(f"an event's occurrences could not be worked out ({type(exc).__name__}): left out")
+            continue
+        for start, end, all_day in spans:
+            if start < window_end and (start >= window_start or (end or start) > window_start):
+                out.append((e, start, end, all_day))
+    return sorted(out, key=lambda o: (o[1], o[0]["summary"] or "", o[0]["uid"]))
 
 
 def _union_minutes(spans: list[tuple[dt.datetime, dt.datetime]]) -> int:

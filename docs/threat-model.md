@@ -107,7 +107,9 @@ model might follow, to make it leak data, raise a level or act.
   answered only on the user's page (PDA-38).
 - **Records are marked as quoted data** to the caller (PDA-4), and card and
   notification words come from fixed templates, with outside text only as quoted
-  data (PDA-39).
+  data (PDA-39). Each record is one numbered line between fixed marker lines, its
+  words collapsed onto that line, so a record cannot forge the result's footer or an
+  end of the records (a test plants one).
 - **The action agent's words come back as fields** worded by code (PDA-54), so web
   text never reaches the user or the assistant as an instruction.
 
@@ -132,7 +134,9 @@ details have their own placeholders and leave only on a ticket (PDA-24).
 
 **Left over:** inference. A placeholder hides a name, not a pattern; enough
 headlines, times and counts can identify someone to a reader who already knows the
-user's life. Summary exists for domains where that matters.
+user's life. Summary exists for domains where that matters. The `person` selector is
+refused where a domain is at summary, and at basics matches only what the line shows,
+so it cannot turn counts into one person's counts or reveal whose name a note holds.
 
 ### T4. The internet-facing connector
 
@@ -228,7 +232,10 @@ out for any of the threats above. On Docker Desktop, a container on an ordinary
 network reaches every service listening on the machine's localhost.
 
 **Defences:** every container sits on an internal network with no route out, Ollama
-included. The exceptions are named, each on a second network, and each to be
+included. The gateway (stage E) is one of them: on the internal store network alone, no
+port, and its local listener bound to its own loopback with a token made at each start
+and readable inside the container alone, so no other container can reach it (a test
+checks from inside that it reaches neither the internet nor the machine). The exceptions are named, each on a second network, and each to be
 checked by name in CI once CI exists (stage L of the [roadmap](roadmap.md)): (1)
 the Funnel sidecar beside the connector; (2) the page's sidecar (`tailscale
 serve`, tailnet only): the `page-sidecar` service of the opt-in override
@@ -248,7 +255,11 @@ reopens a route from the assistant to the machine; that option is documented as
 such. For development and tests only, an opt-in override (`deploy/compose.dev.yaml`)
 publishes the data store on `127.0.0.1` and, to do so, puts it on a second, ordinary
 network: while it runs, the store has a route out. It is never part of the default
-start and is not for a store holding real data.
+start and is not for a store holding real data. Likewise, for development only, the
+page's dev override (`deploy/compose.page-dev.yaml`) publishes the page's server on
+`127.0.0.1` and puts it on an ordinary network (`page-dev`) while it runs; it serves the
+made-up life alone (the server refuses development mode on any other database) and
+answers only requests addressed to `127.0.0.1` or `localhost` at its own ports.
 
 ### T6b. The sources' credentials and the mail they read
 
@@ -300,7 +311,12 @@ notification carries fixed words and a card's id, never the request's text (PDA-
 **Left over:** anyone holding the owner's unlocked phone, or signed in to the tailnet as
 the owner on another device, is the owner to the page. The dev override
 (`deploy/compose.page-dev.yaml`) trusts any peer on this machine; it is for development
-only and never part of a start in front of real data.
+only, and the server refuses it except for the made-up life. Against DNS rebinding (a
+website pointing its own name at this machine), the server answers only requests
+addressed to its own names: the sidecar's tailnet name (`page.hosts`), or in development
+`127.0.0.1` and `localhost` at its own ports; Origin must be one of them too. Each
+connection has a socket timeout and a deadline, and the number served at once is
+bounded, so a peer cannot hold the server's threads before the sign-in check.
 
 ## 4. What it does not defend against
 
@@ -329,6 +345,19 @@ only and never part of a start in front of real data.
   store does hold (senders, attendees, contacts) is replaced wherever it appears,
   headlines included (PDA-14); and every crossing is logged for the user to read.
   Keep a domain whose headlines name people at summary.
+- **What the scrubber cannot know.** It matches the people and streets the data store
+  holds, in any case and however the data capitalises them, joined, split in two, spaced
+  out, with a digit for a letter, with hidden characters, accents or Cyrillic and Greek
+  look-alike letters, and it reads an organisation's display name as names too; below
+  full it also turns every long number into `[number]` and removes the rest of a clause
+  after a credential word (DR-28). What remains: a nickname or short form the store has
+  never seen (`tobi`), initials, a misspelling, or a name the store does not hold at all
+  (someone only ever named in free text); look-alike letters from scripts outside its
+  table; a town or place named on its own, or a street with no street word and no
+  number the store gave; a phone number or a code written in words with no credential
+  word near it; a password with no credential word before it. It removes too much as
+  well, on purpose: common words that are someone's or an unnamed organisation's name,
+  reference numbers, the rest of a clause after "code" or "pass".
 - **The services it builds on**: Tailscale, the AI provider's sign-in, the push
   services, Docker, the container images and the model weights. Versions are pinned;
   their own compromise is out of scope.
@@ -354,7 +383,7 @@ where.
 | P5 | The connector serves only signed-in, known callers; anything else is refused; the kill switch closes it entirely | contract §4 (PDA-5, PDA-6), §11 (PDA-44 to PDA-47, PDA-49, PDA-50, PDA-55, PDA-56); threat T4 |
 | P6 | Errands are kept only on the user's machine and cross to an outside AI only as the domain's level allows (summary by default) | contract §4 (PDA-11: summary by default), §5 (PDA-12 to PDA-16: `errands` held to its level like every domain); architecture: errands are a local source in the data store, which reaches nothing |
 | P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5 |
-| P8 | Every crossing is logged before the answer leaves | contract §10 The log (PDA-40 to PDA-43) |
+| P8 | Every crossing is logged before the answer leaves | contract §10 The log (PDA-40 to PDA-43); the gateway commits the log entry (and any ticket) before it returns an answer, and a test makes the write fail and sees nothing go out |
 | P9 | Display names come from one file; code never depends on them | [names.md](names.md) |
 | P10 | A stranger can bring the demo up from the README alone | the [demo](../demo/README.md) and its walk-through, to be checked on a clean Windows setup before launch and in CI on Linux (both planned, stage L of the [roadmap](roadmap.md)) |
 

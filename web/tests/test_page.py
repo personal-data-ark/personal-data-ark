@@ -70,6 +70,9 @@ def test_an_unbuilt_page_says_how_to_build_it(make_page, theme, tmp_path):
     assert client.get("/api/session").status == 200, "the API works without the built page"
 
 
+SKIP_NODE_VARIABLE = "PDA_SKIP_NODE_TESTS"  # set to 1 to skip the page's own tests knowingly
+
+
 def run_page_tests(names_json: Path) -> subprocess.CompletedProcess:
     npm = shutil.which("npm") or shutil.which("npm.cmd")
     return subprocess.run([npm, "test"], cwd=APP, capture_output=True, text=True, timeout=200,
@@ -80,7 +83,10 @@ def test_the_pages_own_tests_pass_unchanged_under_each_theme(theme, tmp_path):
     """P9: the Svelte page's tests take the display names from the loader (as /api/session would
     hand them over) and pass with the plain default and with the lighthouse theme alike."""
     if not (shutil.which("npm") or shutil.which("npm.cmd")) or not (APP / "node_modules").is_dir():
-        pytest.skip("the page's Node packages are not installed (npm ci in web/app)")
+        if os.environ.get(SKIP_NODE_VARIABLE) == "1":
+            pytest.skip(f"the page's Node packages are not installed and {SKIP_NODE_VARIABLE}=1")
+        pytest.fail("npm or the page's Node packages are missing, so the page's own tests cannot run: "
+                    f"run npm ci in web/app, or set {SKIP_NODE_VARIABLE}=1 to skip them knowingly")
     names_json = tmp_path / "names.json"
     names_json.write_text(json.dumps(server.page_names(theme)), encoding="utf-8")
     result = run_page_tests(names_json)

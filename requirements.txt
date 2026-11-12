@@ -7,3 +7,6 @@ PyYAML==6.0.3
 # Owned by stage C (the sources): the IANA time zones, which Windows does not ship (the Linux
 # images have them too; the package keeps every machine on the same version).
 tzdata==2026.6
+# Owned by stage E (the gateway): the MCP Python SDK for the local stdio entry, pinned below 2
+# (docs/connector.md: 2.x renamed the server class and changed its interfaces).
+mcp==1.30.0

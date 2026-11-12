@@ -54,7 +54,7 @@ class TestStore:
         cmd = ["docker", "compose", "-p", self.project]
         for f in COMPOSE_FILES:
             cmd += ["-f", str(f)]
-        result = subprocess.run([*cmd, *args], capture_output=True, text=True, env={**self.env, **(env or {})},
+        result = subprocess.run([*cmd, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", env={**self.env, **(env or {})},
                                 timeout=timeout, cwd=REPO)
         if check and result.returncode != 0:
             raise RuntimeError(f"docker compose {' '.join(args)} failed:\n{result.stdout}\n{result.stderr}")

@@ -1,0 +1,126 @@
+"""Callers, contracts and levels, in the store's gateway tables (contract §4, §5).
+
+Each caller has exactly one contract in force; a change makes a new version and keeps the old
+ones, so every log entry can be read against the contract it was answered under (PDA-7). The
+gateway reads the contract in force at every call, so a change takes effect on the caller's next
+call (PDA-19). The settings' `callers` block gives each listed caller its STARTING contract, copied
+in the first time the gateway starts with it (`seed`); a caller not listed starts at summary with
+beyond ask in every domain (PDA-11). After that only the user changes a caller (PDA-9): `change`
+is for the user's own interface (the page, stage F), never on a path a caller can reach.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+
+from gateway import DOMAINS, LEVELS
+
+START = {"level": "summary", "beyond": "ask"}          # PDA-11
+START_BUDGET = {"requests": 500, "minutes": 1440}
+KINDS = ("outside", "local", "assistant")
+
+
+class RuleError(ValueError):
+    """A change the rules refuse."""
+
+
+@dataclass(frozen=True)
+class Contract:
+    caller: str
+    kind: str
+    is_on: bool
+    version: int
+    budget_requests: int
+    budget_period: dt.timedelta
+    levels: dict           # domain -> (level, beyond)
+
+    @property
+    def name(self) -> str:
+        """`<caller>@<version>`, as the footer names it (PDA-8)."""
+        return f"{self.caller}@{self.version}"
+
+
+def _insert_contract(cur, caller: str, version: int, budget: dict, levels: dict) -> None:
+    cur.execute("insert into gateway.contracts (caller_id, version, in_force, budget_requests, budget_period) "
+                "values (%s, %s, true, %s, make_interval(mins => %s))",
+                (caller, version, budget["requests"], budget["minutes"]))
+    for domain in DOMAINS:
+        rule = levels.get(domain, START)
+        cur.execute("insert into gateway.levels (caller_id, version, domain, level, beyond) values (%s, %s, %s, %s, %s)",
+                    (caller, version, domain, rule["level"], rule["beyond"]))
+
+
+def add_caller(conn, caller: str, *, kind: str, levels: dict | None = None, budget: dict | None = None) -> bool:
+    """Add a caller with its first contract, unless it is there already (then nothing changes).
+    True when it was added. Inside the caller's transaction."""
+    if kind not in KINDS:
+        raise RuleError(f"rules: {kind!r} is not a kind of caller")
+    cur = conn.cursor()
+    cur.execute("insert into gateway.callers (caller_id, kind) values (%s, %s) on conflict do nothing", (caller, kind))
+    if cur.rowcount == 0:
+        return False
+    _insert_contract(cur, caller, 1, budget or START_BUDGET, levels or {})
+    return True
+
+
+def seed(conn, settings) -> list[str]:
+    """Copy each caller the settings list into the gateway's tables, if it is not there yet, with
+    its starting contract. Callers already there are left as the user set them."""
+    added = []
+    with conn.transaction():
+        for caller in settings.get("callers"):
+            levels = {d: settings.start_level(caller, d) for d in DOMAINS}
+            if add_caller(conn, caller, kind=settings.caller_kind(caller), levels=levels,
+                          budget=settings.caller_budget(caller)):
+                added.append(caller)
+    return added
+
+
+def contract(conn, caller: str) -> Contract | None:
+    """The caller's contract in force, read now (PDA-19); None for a caller the gateway does not know."""
+    row = conn.execute(
+        "select c.kind, c.is_on, k.version, k.budget_requests, k.budget_period from gateway.callers c "
+        "join gateway.contracts k on k.caller_id = c.caller_id and k.in_force where c.caller_id = %s",
+        (caller,)).fetchone()
+    if row is None:
+        return None
+    kind, is_on, version, requests, period = row
+    levels = {d: (START["level"], START["beyond"]) for d in DOMAINS}
+    for domain, level, beyond in conn.execute(
+            "select domain, level, beyond from gateway.levels where caller_id = %s and version = %s",
+            (caller, version)).fetchall():
+        levels[domain] = (level, beyond)
+    return Contract(caller, kind, is_on, version, requests, period, levels)
+
+
+def change(conn, caller: str, *, levels: dict | None = None, budget: dict | None = None) -> int:
+    """A new contract version for `caller`: the one in force with `levels` ({domain: {level?,
+    beyond?}}) and `budget` ({requests?, minutes?}) changed. The old version stays, out of force.
+    For the user's own interface alone (PDA-9). Returns the new version."""
+    with conn.transaction():
+        current = contract(conn, caller)
+        if current is None:
+            raise RuleError("rules: no such caller")
+        merged = {d: {"level": lv, "beyond": bd} for d, (lv, bd) in current.levels.items()}
+        for domain, rule in (levels or {}).items():
+            if domain not in DOMAINS:
+                raise RuleError(f"rules: {domain!r} is not a domain")
+            merged[domain] = {**merged[domain], **rule}
+            if merged[domain]["level"] not in LEVELS or merged[domain]["beyond"] not in ("ask", "never"):
+                raise RuleError(f"rules: {domain}: not a level and beyond setting")
+        minutes = int(current.budget_period.total_seconds() // 60)
+        new_budget = {"requests": current.budget_requests, "minutes": minutes, **(budget or {})}
+        cur = conn.cursor()
+        cur.execute("update gateway.contracts set in_force = false where caller_id = %s and in_force", (caller,))
+        version = current.version + 1
+        _insert_contract(cur, caller, version, new_budget, merged)
+    return version
+
+
+def switch(conn, caller: str, on: bool) -> None:
+    """Switch a caller off or on (PDA-6). For the user's own interface alone."""
+    with conn.transaction():
+        cur = conn.execute("update gateway.callers set is_on = %s where caller_id = %s", (on, caller))
+        if cur.rowcount != 1:
+            raise RuleError("rules: no such caller")

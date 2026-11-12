@@ -102,5 +102,32 @@ here names the contract version a code release implements.
   `page.today`, `ports.page_dev`, `ports.page_vite`. Tests: the gate, the API, the page under
   both themes (the P9 hook), the server in its container with a stand-in sidecar. Decisions
   DR-21 to DR-23.
+- After Part D's review: the page's development mode serves the made-up life alone and
+  answers only `127.0.0.1`/`localhost` at its own ports; outside it, the page answers only
+  the host names in `page.hosts` (by default the sidecar's tailnet name), so DNS rebinding is
+  refused, and Origin is checked against the same list; connections have a socket timeout, a
+  deadline and a bound; logins compare without ASCII case alone; errand titles refuse lone
+  surrogates, direction overrides and zero-width characters. The calendar download's deadline
+  holds over the connect, the TLS handshake, the headers and the body (a trickling server is
+  cut off); the fetcher refuses NAT64, IPv4-compatible, 6to4 and Teredo forms carrying a
+  non-public address (`pda/addresses.py`, shared with the store's connection, which now
+  resolves `PDA_STORE_HOST` and refuses anything off the compose network). The page's own
+  tests fail without `npm ci` unless `PDA_SKIP_NODE_TESTS=1`.
+- The gateway's core (stage E, `gateway/`): callers, contracts (one in force, past versions
+  kept) and levels in the store, seeded from the settings' `callers` block (new keys `kind` and
+  `budget`; a new local caller `desktop` in the example; `gateway.mode`, `gateway.today`), read
+  at every call so a change applies from the next one; placeholders for people and places per
+  caller and session, in order of first appearance, never derived from the value; the records
+  tool `get_details` over mail, calendar and errands at summary, basics and full, laid out by
+  code with no model, credentials removed at every level, records marked as quoted data, the
+  footer on every result, purpose required first, budgets, beyond never and ask (a waiting
+  ticket row from this stage; its card and `get_answer` are stage F's); the log written and
+  committed before each answer, `unavailable` when it cannot be. `ask` and `get_answer` answer
+  `unavailable` in fixed words until stages G and F. The gateway's container (`gateway`, internal
+  store network, no port, image `pda-gateway:0.1-dev`), its internal API with the local listener
+  (container loopback, a token per start), and the local stdio entry (`python -m gateway stdio
+  --caller ID`, run by `docker compose exec`; MCP Python SDK `mcp==1.30.0`). Decisions DR-24 to
+  DR-27.
 
-Implements contract: v0.1 (no code answers a caller yet).
+Implements contract: v0.1 (`get_details` and the log; `ask`, tickets, cards and the connector
+are later stages).
