@@ -263,8 +263,9 @@ inside the container; never by a port another container can reach.
 - **PDA-49** (operator) Tokens are stored hashed; refresh tokens rotate on use; a
   revoked token is refused at once. Registration happens only inside an enrolment
   window the user opens, and consent is an approval card, not a sign-in page.
-- **PDA-50** (operator) A spike of refused sign-ins or tokens closes the connector,
-  and a card tells the user, who reopens it.
+- **PDA-50** (operator) A spike of refused sign-ins or tokens closes the connector
+  to new sign-ins, and a card tells the user, who reopens it. A build MAY go on
+  serving callers already signed in while it is closed.
 
 ## 12. The assistant and the action agent
 

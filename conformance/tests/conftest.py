@@ -120,8 +120,10 @@ class Reference:
         self.gateway.config.assistant = Model(self.gateway, data["people"][0]["name"])
         self.gateway.conformance = True
         ids = [c["id"] for c in callers]
+        # The conformance mode serves the made-up life alone (DR-46): a gateway of that mode.
         self.door = _serve(connector_api.ConnectorListener(("127.0.0.1", 0), self.gateway, SECRET,
-                                                           trusted_peers=("127.0.0.1",), callers=("claude", *ids)))
+                                                           trusted_peers=("127.0.0.1",), callers=("claude", *ids),
+                                                           mode="demo"))
         self.controls_server = _serve(conformance.ConformanceListener(("127.0.0.1", 0), self.gateway, CONTROLS_TOKEN,
                                                                       callers, data))
         token_file = tmp / "controls.token"

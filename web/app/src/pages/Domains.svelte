@@ -138,7 +138,7 @@
           </button>
         </div>
         {#if connector.closed}
-          <p class="problem" data-closed>Closed by itself after {connector.refused} refused sign-ins in a short time.</p>
+          <p class="problem" data-closed>Closed to new sign-ins by itself after {connector.refused} refused sign-ins in a short time (a client already signed in is still served).</p>
           <button onclick={() => outside({ reopen: true }, 'Reopened.')}>Reopen</button>
         {/if}
         {#if connector.window > 0}

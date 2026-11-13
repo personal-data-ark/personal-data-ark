@@ -54,8 +54,12 @@ services:
       push: {}
 
 networks:
+  # No address of this machine on it (the security review, DR-49; as compose.yaml's). The sender's
+  # way out is push-egress alone.
   push:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
   push-egress: {}
 
 volumes:

@@ -1,11 +1,15 @@
 """The guards (DR-41) and the enrolment window (DR-42): bare 404s for anything but the MCP path and
 OAuth's own endpoints, the Host and Origin checks, size and rate limits (X-Forwarded-For from a
-trusted proxy alone, IPv6 by its /64, a capped table), the spike close (closed until the user
-reopens it, and the gateway told; one address adds a share at most), and `/authorize` outside the
-window: one fixed page, no card, reported and counted; one card per window. Made-up values only."""
+trusted proxy alone, IPv6 by its /64, a capped table; a live token's requests counted apart), the
+spike close (closed to sign-ins until the user reopens it, and the gateway told; only a refusal that
+could be a guess counts, one network adds a share at most; a live sign-in is still served), the
+switch off (no `initialize` nor `tools/list` for a live token, a tool call goes on to the gateway),
+and `/authorize` outside the window: one fixed page, no card, reported, not counted; one card per
+window. Made-up values only."""
 
 from __future__ import annotations
 
+import secrets
 import time
 
 import pytest
@@ -40,13 +44,16 @@ def test_an_oversized_request_is_413_before_anything_reads_it(running):
     assert running.link.refusals == [] and running.link.states == 0
 
 
+SERVED = "/.well-known/oauth-authorization-server"
+
+
 def test_a_burst_past_the_rate_limit_is_429(tmp_path):
     limit = guard.RATE_PER_ADDRESS[0]
     with Running(tmp_path, trusted=("127.0.0.1",)) as r:     # the tests' loopback stands for the tunnel
-        codes = [r.http.get("/nothing-here", headers={"X-Forwarded-For": "203.0.113.7"}).status_code
+        codes = [r.http.get(SERVED, headers={"X-Forwarded-For": "203.0.113.7"}).status_code
                  for _ in range(limit + 2)]
-        assert codes[:limit] == [404] * limit and codes[limit:] == [429, 429]
-        assert r.http.get("/nothing-here", headers={"X-Forwarded-For": "203.0.113.8"}).status_code == 404
+        assert codes[:limit] == [200] * limit and codes[limit:] == [429, 429]
+        assert r.http.get(SERVED, headers={"X-Forwarded-For": "203.0.113.8"}).status_code == 200
 
 
 def test_x_forwarded_for_counts_only_from_a_trusted_proxy(tmp_path):
@@ -54,7 +61,7 @@ def test_x_forwarded_for_counts_only_from_a_trusted_proxy(tmp_path):
     request from one connection counts against that connection's address, whatever it claims."""
     limit = guard.RATE_PER_ADDRESS[0]
     with Running(tmp_path) as r:
-        codes = [r.http.get("/nothing-here", headers={"X-Forwarded-For": f"203.0.113.{i}"}).status_code
+        codes = [r.http.get(SERVED, headers={"X-Forwarded-For": f"203.0.113.{i}"}).status_code
                  for i in range(limit + 1)]
         assert codes[-1] == 429 and list(r.built.door.limits.each) == ["127.0.0.1"]
 
@@ -111,7 +118,7 @@ def test_authorize_outside_the_window_shows_a_fixed_page_raises_no_card_and_is_r
     assert page.status_code == 403 and "window" in page.text
     assert running.link.consents == [], "no card outside the window"
     assert until(lambda: running.link.refusals == [("authorize-window", "127.0.0.1")]), "reported to the log"
-    assert running.built.door.refusals.count() == 1, "counted toward the spike close"
+    assert running.built.door.refusals.count() == 0, "a shut window is no guess: not counted (security review)"
     sign_in(running)
     assert len(running.link.consents) == 1
 
@@ -149,15 +156,20 @@ def test_authorize_while_switched_off_raises_no_card(running):
     assert running.link.consents == []
 
 
+def guesses(n):
+    """Tokens of the store's shape that it never issued: refused, each could be a guess."""
+    return [secrets.token_urlsafe(32) for _ in range(n)]
+
+
 def test_refusals_are_reported_with_the_address_and_a_spike_closes_until_the_user_reopens(tmp_path):
     now = {"t": 1000.0}
     with Running(tmp_path, clock=lambda: now["t"], trusted=("127.0.0.1",)) as r:
-        for i in range(guard.SPIKE[0]):
-            resp = r.http.post("/mcp", json={}, headers={"Authorization": "Bearer made-up-token-number-%d" % i,
-                                                         "X-Forwarded-For": f"198.51.100.{i % 250}"})
+        for i, token in enumerate(guesses(guard.SPIKE[0])):
+            resp = r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer {token}",
+                                                         "X-Forwarded-For": f"2001:db8:{i % 5}::{i + 1}"})
             assert resp.status_code == 401
         assert until(lambda: r.link.spikes == [guard.SPIKE[0]]), "the gateway is told (its card)"
-        assert r.link.refusals[0] == ("mcp-401", "198.51.100.0") and len(r.link.refusals) == guard.SPIKE[0]
+        assert r.link.refusals[0] == ("mcp-401", "2001:db8::1") and len(r.link.refusals) == guard.SPIKE[0]
         for path, method in (("/mcp", "post"), ("/token", "post"), ("/authorize", "get")):
             assert getattr(r.http, method)(path).status_code == 503
         assert r.store.closed()["closed"], "kept across a restart"
@@ -169,19 +181,31 @@ def test_refusals_are_reported_with_the_address_and_a_spike_closes_until_the_use
         assert not r.store.closed()["closed"]
 
 
-def test_one_address_alone_cannot_close_the_connector(tmp_path):
-    with Running(tmp_path) as r:
-        for i in range(guard.SPIKE[0] + 5):
-            assert r.http.post("/token", data={"grant_type": "refresh_token", "client_id": "x",
-                                               "refresh_token": f"made-up-{i}"}).status_code in (400, 401)
+def test_one_network_alone_cannot_close_the_connector(tmp_path):
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        for i, token in enumerate(guesses(guard.SPIKE[0] + 5)):
+            # one /48: five /64s of it, as one ordinary server's allocation
+            assert r.http.post("/token", data={"grant_type": "refresh_token", "client_id": "x", "refresh_token": token},
+                               headers={"X-Forwarded-For": f"2001:db8:77:{i % 5}::{i + 1}"}).status_code in (400, 401)
         assert until(lambda: len(r.link.refusals) == guard.SPIKE[0] + 5), "every refusal is reported"
         assert r.built.door.refusals.count() == guard.SPIKE_SHARE and r.link.spikes == []
         assert not r.store.closed()["closed"]
         assert r.http.post("/mcp", json={}).status_code == 401, "still open"
+    assert guard.share_key("203.0.113.7") == guard.share_key("203.0.113.250") == "203.0.113.0/24"
+    assert guard.share_key("2001:db8:77:4::1") == guard.share_key("2001:db8:77:ffff::9") == "2001:db8:77::/48"
+    assert guard.share_key("::ffff:198.51.100.4") == "198.51.100.0/24" and guard.share_key("x") == "?"
 
 
-def test_tries_outside_the_window_from_many_addresses_close_it(tmp_path):
+def test_junk_and_shut_windows_from_many_networks_do_not_close_it(tmp_path):
+    """The security review: 50 made-up bearer tokens from five networks closed the connector until
+    the user reopened it, refusing signed-in callers too. Only a refusal that could be a guess (a
+    token or code of the store's shape, a wrong pairing code) counts now; junk and tries outside
+    the window are reported alone."""
     with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        for net in range(5):
+            for i in range(10):
+                assert r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer junk-{net}-{i}",
+                                                             "X-Forwarded-For": f"2001:db8:{net}::{i + 1}"}).status_code == 401
         r.link.window = 0
         verifier, challenge = pkce()
         for i in range(guard.SPIKE[0]):
@@ -189,7 +213,60 @@ def test_tries_outside_the_window_from_many_addresses_close_it(tmp_path):
                                              "state": "s", "code_challenge": challenge,
                                              "code_challenge_method": "S256"},
                        headers={"X-Forwarded-For": f"2001:db8:{i}::1"})
-        assert until(lambda: r.link.spikes == [guard.SPIKE[0]]) and r.link.consents == []
+        assert until(lambda: len(r.link.refusals) == 2 * guard.SPIKE[0]), "every one reported"
+        assert r.built.door.refusals.count() == 0 and r.link.spikes == [] and not r.built.door.closed
+
+
+def test_a_spike_close_shuts_sign_in_not_a_live_sign_in(tmp_path):
+    """The security review: a spike close refused the user's own signed-in client too. Now it closes
+    sign-in (/authorize, a code's exchange, an unknown token); a live token's MCP requests and a live
+    refresh token's refresh are served."""
+    from connector.tests.test_oauth import call
+
+    with Running(tmp_path) as r:
+        tokens = sign_in(r)
+        verifier, challenge = pkce()
+        r.built.door.closed = True                 # a spike closed it; the gateway knows
+        r.link.closed = True
+        assert r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer {guesses(1)[0]}"}).status_code == 503
+        assert r.http.get("/authorize").status_code == 503
+        assert r.http.post("/token", data={"grant_type": "authorization_code", "code": guesses(1)[0],
+                                           "redirect_uri": CALLBACK, "client_id": CLIENT,
+                                           "code_verifier": verifier}).status_code == 503
+        answer = call(r, tokens["access_token"], "get_details", {"domain": "errands", "purpose": "planning"})
+        assert "status: ok" in answer and len(r.link.calls) == 1, "the signed-in caller is served"
+        refreshed = r.http.post("/token", data={"grant_type": "refresh_token", "client_id": CLIENT,
+                                                "refresh_token": tokens["refresh_token"]})
+        assert refreshed.status_code == 200 and "access_token" in refreshed.json()
+
+
+def test_anonymous_traffic_cannot_spend_a_live_callers_rate():
+    now = {"t": 0.0}
+    limits = guard.Limits(clock=lambda: now["t"])
+    for i in range(guard.RATE_OVERALL[0]):
+        assert limits.allow(f"203.0.113.{i % 10}-{i // 60}")
+    assert not limits.allow("198.51.100.9"), "anonymous traffic used the overall share up"
+    assert limits.allow("192.0.2.5", live=True), "a live token's request has limits of its own"
+
+
+def test_while_switched_off_a_live_token_gets_no_initialize_nor_tools_list(running):
+    """The security review: MCP `initialize` and `tools/list` were answered while the kill switch was
+    off. Now anything but a tool call gets 503 in fixed words; a tool call goes on to the gateway,
+    which refuses it `connector-off` in fixed words and logs it (PDA-46)."""
+    from connector.tests.test_oauth import ACCEPT, INIT
+
+    tokens = sign_in(running)
+    headers = dict(ACCEPT, Authorization=f"Bearer {tokens['access_token']}")
+    running.link.on = False
+    for body in (INIT, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, [INIT]):
+        off = running.http.post("/mcp", json=body, headers=headers)
+        assert off.status_code == 503 and off.json()["error"]["message"] == guard.OFF
+    assert running.http.get("/mcp", headers=headers).status_code == 503
+    call = {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "get_details", "arguments": {"domain": "errands", "purpose": "planning"}}}
+    assert running.http.post("/mcp", json=call, headers=headers).status_code != 503, "a tool call reaches the gateway"
+    running.link.on = True
+    assert running.http.post("/mcp", json=INIT, headers=headers).status_code == 200
 
 
 def test_a_token_this_connector_issued_that_ended_is_not_counted(tmp_path):
@@ -199,3 +276,88 @@ def test_a_token_this_connector_issued_that_ended_is_not_counted(tmp_path):
         wall["t"] += 7200
         resp = r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer {tokens['access_token']}"})
         assert resp.status_code == 401 and r.link.refusals == []
+
+
+# --- the third review: anonymous traffic cannot starve the signed-in client's refresh ---------------
+
+def _flood(r, path=SERVED, networks=10):
+    """Anonymous traffic from `networks` addresses, each to its own limit: the overall share spent."""
+    for n in range(networks):
+        for _ in range(guard.RATE_PER_ADDRESS[0]):
+            r.http.get(path, headers={"X-Forwarded-For": f"198.51.{n}.7"})
+
+
+def test_a_live_refresh_and_an_expired_access_token_of_a_live_sign_in_are_counted_apart(tmp_path):
+    """A live refresh at /token, and /mcp with an access token that has expired while its sign-in can
+    still refresh, shared the anonymous overall limit: junk from ten addresses locked the user's
+    client out. They are now counted by the live limits, decided before the anonymous ones."""
+    wall = {"t": time.time()}
+    with Running(tmp_path, trusted=("127.0.0.1",), wall=lambda: wall["t"]) as r:
+        tokens = sign_in(r)
+        _flood(r)
+        user = {"X-Forwarded-For": "203.0.113.5"}
+        assert r.http.get(SERVED, headers=user).status_code == 429, "the anonymous share is spent"
+        wall["t"] += 7200                                  # the access token has expired
+        expired = r.http.post("/mcp", json={}, headers={**user, "Authorization": f"Bearer {tokens['access_token']}"})
+        assert expired.status_code == 401, "told to refresh, not 429"
+        refreshed = r.http.post("/token", headers=user, data={
+            "grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": tokens["refresh_token"]})
+        assert refreshed.status_code == 200 and "access_token" in refreshed.json()
+        from connector.tests.test_oauth import ACCEPT, INIT
+
+        fresh = r.http.post("/mcp", json=INIT, headers={**user, **ACCEPT,
+                                                        "Authorization": f"Bearer {refreshed.json()['access_token']}"})
+        assert fresh.status_code == 200
+        # a refresh token that is not live is anonymous: refused by the spent share
+        spent = r.http.post("/token", headers=user, data={
+            "grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": guesses(1)[0]})
+        assert spent.status_code == 429
+
+
+def test_an_expired_access_token_of_a_sign_in_that_cannot_refresh_is_anonymous(tmp_path):
+    wall = {"t": time.time()}
+    with Running(tmp_path, wall=lambda: wall["t"]) as r:
+        tokens = sign_in(r)
+        assert not r.store.renewable(tokens["access_token"]), "live, not ended"
+        wall["t"] += 7200
+        assert r.store.renewable(tokens["access_token"])
+        r.store.sign_out(wall["t"])
+        assert not r.store.renewable(tokens["access_token"]), "signed out: nothing to refresh"
+        assert not r.store.renewable(guesses(1)[0])
+
+
+def test_requests_to_paths_not_served_fill_no_limit(tmp_path):
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        for n in range(12):
+            for _ in range(guard.RATE_PER_ADDRESS[0] + 5):
+                assert r.http.get("/nothing-here", headers={"X-Forwarded-For": f"198.51.{n}.7"}).status_code == 404
+        assert r.http.get(SERVED, headers={"X-Forwarded-For": "203.0.113.5"}).status_code == 200
+        assert r.built.door.limits.overall.count() == 1
+
+
+def test_a_token_is_looked_up_only_within_its_addresss_allowance(tmp_path):
+    """The store was read for every well-formed bearer before any limit. Now a request carrying a
+    token of the store's shape (or a POST to /token) is looked up LOOKUP_PER_ADDRESS times a minute
+    from one address at most, and refused 429 past that before the store is read."""
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        looked = []
+        known, renewable = r.store.known, r.store.renewable
+        r.store.known = lambda raw, kind: looked.append(kind) or known(raw, kind)
+        r.store.renewable = lambda raw: renewable(raw)
+        allowance = guard.LOOKUP_PER_ADDRESS[0]
+        codes = [r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer {token}",
+                                                       "X-Forwarded-For": "198.51.100.7"}).status_code
+                 for token in guesses(allowance + 5)]
+        assert codes[allowance:] == [429] * 5
+        before = len(looked)
+        r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer {guesses(1)[0]}",
+                                              "X-Forwarded-For": "198.51.100.7"})
+        assert len(looked) == before, "past the allowance the store is not read"
+        # another address has its own allowance
+        assert r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer {guesses(1)[0]}",
+                                                     "X-Forwarded-For": "198.51.100.8"}).status_code != 429
+
+
+def test_the_lookup_allowance_is_more_than_the_live_limit():
+    assert guard.LOOKUP_PER_ADDRESS[0] >= 2 * guard.RATE_PER_ADDRESS[0]
+    assert guard.LOOKUP_PER_ADDRESS[1] == guard.RATE_PER_ADDRESS[1]

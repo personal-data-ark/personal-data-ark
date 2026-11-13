@@ -134,10 +134,15 @@ services:
     networks: [model-pull-egress]
 
 networks:
+  # No address of this machine on either (the security review, DR-49; as compose.yaml's).
   assistant:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
   model:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
   model-pull-egress: {}     # exception 5: the model pull's way out, used only while it runs
 
 volumes:

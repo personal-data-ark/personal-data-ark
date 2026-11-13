@@ -13,8 +13,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
 
-COPY requirements.txt /opt/pda/requirements.txt
-RUN python -m pip install --no-compile -r /opt/pda/requirements.txt \
+# requirements.txt's packages from their hash-pinned lock (the security review; deploy/README.md).
+COPY requirements.lock /opt/pda/requirements.lock
+RUN python -m pip install --no-compile --require-hashes --no-deps -r /opt/pda/requirements.lock \
     && useradd --system --uid 10001 --no-create-home pda \
     && install -d -o pda -g pda -m 0700 /run/pda-gateway-page /run/pda-assistant \
        /run/pda-assistant/chat /run/pda-assistant/ask /run/pda-connector

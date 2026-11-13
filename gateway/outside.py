@@ -5,11 +5,17 @@ close the door even if the connector itself were taken over (PDA-55).
 - **The switch** (`gateway.connector.is_on`): off, every call through the connector is refused in
   fixed words (`connector-off`, PDA-46), and no sign-in is taken; on, served. Set on the page alone;
   each change is logged (PDA-55).
-- **The spike close** (`closed_at`): the connector reports a burst of refused sign-ins or tokens
-  and stays closed (as the switch off) until the user reopens it, from the card it raised or the
-  Domains page (PDA-50). Logged both ways.
-- **Signing every outside client out** (`signed_out_at`): the connector refuses every token
-  issued before it, from the next request on; a client signs in again through the window and a card.
+- **The spike close** (`closed_at`): the connector reports a burst of refused guesses and stays
+  closed to sign-ins (no window, no card, no code) until the user reopens it, from the card it
+  raised or the Domains page (PDA-50); the calls of a sign-in already registered are still served
+  (the security review, DR-41). Logged both ways.
+- **The sign-ins** (`gateway.cards.signed_in`): the connector registers each sign-in (its session)
+  when it issues the code for an allowed consent card, once per card, while the card is fresh and
+  answered after the last sign-out; a call through the connector is served only in a session so
+  registered (DR-43). So a connector taken over cannot make a sign-in of its own.
+- **Signing every outside client out** (`signed_out_at`): every sign-in registered before it is
+  refused here, and the connector refuses its tokens from its next request on; a client signs in
+  again through the window and a card the user allows.
 - **The enrolment window**: open for WINDOW_S seconds from the user's tap on the page, in this
   process's memory alone (a restart closes it). Outside it `/authorize` raises no card. Opening it
   makes a **pairing code** (PAIRING_DIGITS digits) that the user's page shows and the sign-in page
@@ -42,6 +48,7 @@ from gateway import cards
 
 WINDOW_S = 300            # the enrolment window: five minutes from the user's tap
 CONSENT_S = 600           # a consent card waits this long, then lapses
+SIGN_IN_S = 600           # an allowed consent card registers its sign-in within this long of its answer
 TOOL = "connector"        # the log's tool name for the connector's own events
 PAIRING_DIGITS = 8        # the window's pairing code: the sign-in page asks for it before any card
 PAIRING_WRONG_MAX = 5     # wrong codes (from anyone) that close the window: guesses per opening, at most
@@ -127,8 +134,15 @@ def state(conn) -> dict:
 
 
 def is_open(conn) -> bool:
+    """Open to new sign-ins: the switch on and no spike close."""
     found = state(conn)
     return found["on"] and not found["closed"]
+
+
+def switched_on(conn) -> bool:
+    """Calls of a registered sign-in are served: the switch on. A spike close shuts new sign-ins
+    alone, never the user's own signed-in client (the security review, DR-41)."""
+    return state(conn)["on"]
 
 
 def _ensure(conn) -> None:
@@ -189,6 +203,41 @@ def raise_consent(conn, *, caller: str, client: str, redirect: str, code: str, n
                  (card, caller, json.dumps(shown), now, now + dt.timedelta(seconds=CONSENT_S)))
     log(conn, entry(now, "consent-card", {"card": card, "client": shown["client"]}, caller=caller))
     return card
+
+
+def register_sign_in(conn, *, card: str, session: str, caller: str, now, log) -> bool:
+    """The connector issued a code for an allowed consent card: its sign-in (the session every call
+    of it carries) is registered here, once per card, only while the card is fresh (answered within
+    SIGN_IN_S) and answered after the user's last sign-out, while the switch is on and no spike
+    closed the door (DR-43). Logged. False: nothing registered (no such allowed card for this
+    caller, used already, stale, a session taken, or the door shut)."""
+    found = state(conn)
+    if not found["on"] or found["closed"]:
+        return False                      # no new sign-in while the switch is off or a spike closed it
+    signed_out = found["signed_out_at"]
+    since = now - dt.timedelta(seconds=SIGN_IN_S)
+    if signed_out is not None:
+        since = max(since, dt.datetime.fromtimestamp(signed_out, dt.timezone.utc))
+    if conn.execute("select 1 from gateway.cards where signed_in = %s", (session,)).fetchone():
+        return False
+    row = conn.execute("update gateway.cards set signed_in = %s, signed_in_at = %s where card_id = %s "
+                       "and kind = 'consent' and state = 'approved' and caller_id = %s and signed_in is null "
+                       "and answered_at > %s returning card_id", (session, now, card, caller, since)).fetchone()
+    if row is None:
+        return False
+    log(conn, entry(now, "signed-in", {"card": card}, caller=caller))
+    return True
+
+
+def signed_in(conn, caller: str, session: str) -> bool:
+    """Whether a connector call's session is a sign-in this gateway registered (an allowed consent
+    card's) after the user's last sign-out."""
+    row = conn.execute("select signed_in_at from gateway.cards where kind = 'consent' and caller_id = %s "
+                       "and signed_in = %s", (caller, session)).fetchone()
+    if row is None or row[0] is None:
+        return False
+    signed_out = state(conn)["signed_out_at"]
+    return signed_out is None or row[0].astimezone(dt.timezone.utc).timestamp() > signed_out
 
 
 def consent_state(conn, card: str, now) -> str:

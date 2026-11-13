@@ -250,6 +250,37 @@ def test_credentials_are_taken_out_and_names_kept_only_where_every_domain_is_ful
     assert someone["name"] not in body(asking(gateway, partly))
 
 
+def test_a_read_at_full_carries_whom_it_showed_and_they_become_placeholders_below_full(connect, caller):
+    """The third review: the scrubber's people below full are those the reads at full recorded as
+    shown in clear (core.Result.shown, carried on the lease), not the store's people sharing a name
+    part with the read's words."""
+    gateway = make(connect)
+
+    class Shown(Model):
+        def ask(self, question, purpose, today):
+            super().ask(question, purpose, today)
+            names = re.findall(r"From: ([^<\n]+?) <([^>\n]+)>", self.seen[0])
+            self.shown_name = next(n for n, a in names if not a.startswith("me@"))
+            return f"{self.shown_name} wrote this week."
+
+    model = Shown(gateway, reads=(("mail", {}), ("calendar", {})))
+    gateway.config.assistant = model
+    name = caller(mail=("full", "never"), calendar=("basics", "never"))
+    captured = []
+    real = ask.place
+
+    def place(conn, config, contract, fork, answer, lease, question=""):
+        captured.append(list(lease.shown))
+        return real(conn, config, contract, fork, answer, lease, question)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ask, "place", place)
+        text = body(asking(gateway, name, question="Who wrote this week?"))
+    assert captured and captured[0], "the mail read at full recorded whom it showed"
+    assert all("@" in address for address, _, _ in captured[0])
+    assert model.shown_name not in text and re.search(r"\bPerson [A-Z]+ wrote this week\.", text), text
+
+
 def test_when_the_log_fails_nothing_goes_out_and_no_placeholder_is_kept(connect, caller):
     def failing(conn, entry):
         if entry["tool"] == "ask":

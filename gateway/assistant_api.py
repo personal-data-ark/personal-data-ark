@@ -106,6 +106,9 @@ def _read(gateway, identity: str, lease, arguments: dict) -> str:
     fields = result.fields
     lease.reads.append({"domain": str(args.get("domain"))[:20], "level": fields.get("level"),
                         "status": fields.get("status")})
+    lease.seen.append((fields.get("level"), result.text))     # what the answer may say back (ask.place)
+    if fields.get("level") == "full":
+        lease.shown.extend(result.shown)       # whom a read at full gave in clear: the scrubber's people (DR-39)
     if fields.get("ticket"):
         lease.tickets.append(fields["ticket"])
     return result.text

@@ -4,8 +4,11 @@
 #   docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.connector-dev.yaml up -d
 #
 # Docker publishes no port of a container on internal networks alone, so this override adds a second,
-# ordinary network to the connector, for the published port; never use it with your own data or a
-# public address. Without it (the default), the connector is on `connector` alone.
+# ordinary network to the connector, for the published port (a way out while it runs: the threat
+# model's T6); never use it with your own data or a public address. The connector refuses to start
+# with it beside a gateway that serves your own store, and such a gateway refuses its every request
+# (it says it is the dev override's on each one; DR-43, as the page's dev override, DR-33). Without
+# it (the default), the connector is on `connector` alone.
 
 services:
   connector:

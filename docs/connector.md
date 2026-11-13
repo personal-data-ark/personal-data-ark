@@ -183,16 +183,24 @@ query is not read; five wrong codes, from anyone, close the window and the page 
 **Allow** on the consent card, which shows that pairing code and a code matching the browser's
 waiting page. Outside the window `/authorize` shows a fixed page
 and raises no card; the page and its status are the same whether the window is shut, the switch
-off or the gateway unreachable, and a try outside the window is logged and counts toward the spike
-close. A window holds **one** consent card: the first sign-in in it closes it, and answering the
+off or the gateway unreachable, and a try outside the window is logged (not counted toward the spike
+close since the security review: no guess at anything). A window holds **one** consent card: the first sign-in in it closes it, and answering the
 card closes it too, so an attacker racing the user's own sign-in raises one card at most, which the
-card tells the user to compare by its code and refuse. Tokens: an access token an hour, a refresh
+card tells the user to compare by its code and refuse. The card, the pairing form and the go-live
+checklist also tell the user to allow only a sign-in they started moments earlier from their own
+Claude settings, in that same browser tab: nothing on the card tells the user's claude.ai account
+from someone else's, so a sign-in link an attacker sends from their own account would connect
+their account (DR-42). Tokens: an access token an hour, a refresh
 token thirty days and once, a code five minutes and once (a refresh token used twice ends its
 sign-in, whoever sends it and however soon; a code used twice ends it when it comes back with its
 client and PKCE verifier). Revocation is **Sign every outside client out** on the Domains page: the connector
 reads it at every `/token` request, before each signed-in MCP request and before an allowed card's
-code, and refuses every token of a sign-in started before it; the gateway refuses a call of such a
-sign-in too. Turning a caller off (PDA-6) refuses it at the gateway at once, whatever its tokens.
+code, and refuses every token of a sign-in started before it. The gateway owns the sign-ins (the
+security review, DR-43): the connector registers each with it when it issues the code for an allowed
+card (once per card, while the card is fresh), and the gateway serves a call only in a session it
+registered after the last sign-out, so a taken-over connector can make no sign-in of its own nor
+carry one past a sign-out. Turning a caller off (PDA-6) refuses it at the gateway at once, whatever
+its tokens.
 
 One caller id covers every surface of one AI account (Claude on the web, the phone,
 and the desktop and coding clients a connector follows into): they share one
@@ -222,14 +230,20 @@ connector cannot tell them apart. They share one contract and one budget.
   publishes its address range, it may be checked on the token and tool paths as an
   extra (never on `/authorize`, which the user's own browser opens), never as the
   lock.
-- **A spike close**: many refused sign-ins or tokens in a short time (starting at 50
-  in 10 minutes) close the connector, and a card tells the user; one tap reopens it
-  (PDA-50).
+- **A spike close**: many refused guesses in a short time (starting at 50 in 10
+  minutes) close the connector to sign-ins, and a card tells the user; one tap reopens it
+  (PDA-50). A caller already signed in is still served (the security review: the close is
+  against guessing, and refused the user's own client too before).
 - As built, the numbers (DR-41): 64 KB on `/mcp` and 16 KB on the forms (413), a body within
   10 s (408), 60 requests a minute per address (an IPv6 address by its /64) and 600 overall (429),
-  a table of 10,000 addresses at most, 4 calls into the gateway at once, the spike close at 50 in
-  10 minutes, of which one address counts 10 at most; a token the connector issued that has merely
-  ended is not counted. No address range is checked yet.
+  counted apart, with the same numbers, for the user's signed-in client (a live token's MCP requests,
+  an expired access token of a sign-in that can still refresh, a live refresh; a token looked up 120
+  times a minute per address at most; unserved paths a 404 before any rate), a table of 10,000
+  addresses at most, 4 calls into the gateway at once, the spike close at 50 guesses in 10
+  minutes (a token or code of the store's shape, a wrong pairing code; junk and tries outside the
+  window are logged, not counted), of which one network (an IPv4 /24, an IPv6 /48) counts 10 at
+  most; a token the connector issued that has merely ended is not counted. No address range is
+  checked yet.
 
 ## The kill switch
 
@@ -239,7 +253,9 @@ Three ways to shut the door, from the most to the least convenient:
    access" by default). Off: the gateway refuses every call through the connector,
    for every caller, in fixed words (`connector-off`, PDA-46). On again: served
    again. Both are logged (PDA-55). The switch is held in the gateway, so it closes
-   the door even if the connector itself were taken over.
+   the door even if the connector itself were taken over. While it is off the connector
+   also answers a live token's MCP requests other than tool calls (`initialize`,
+   `tools/list`) with 503 in fixed words (the security review).
 2. **Stopping the connector's container** (`docker compose stop connector`). Callers
    then see the connector unreachable.
 3. **Turning Funnel off** in Tailscale's admin console, which works from a phone
@@ -262,19 +278,24 @@ The shared secret also makes the connector a trusted position. The connector nam
 the signed-in caller a call is for, and carries callers' live tokens and every answer
 in transit. The gateway serves through it only the caller(s) the settings enrol for
 the connector (`connector.caller`; in the conformance mode, for the made-up life alone, also the
-conformance fixture's two callers, DR-46), refusing any other, and refuses a call of a
-sign-in started before the user's sign-out. So a taken-over connector could act as
-that one caller, within its contract and levels; read the answers passing through;
-and raise a consent card inside a window the user opened (one per window). It could not raise a level, answer a card or reach the data store:
+conformance fixture's two callers, DR-46), refusing any other, and serves only a sign-in
+it registered itself from a consent card the user allowed, after the user's last sign-out
+(DR-43). So a taken-over connector could act as that one caller, within its contract and
+levels, in the sign-ins the user allowed; read the answers passing through; and raise a
+consent card inside a window the user opened (one per window). After a sign-out it has no
+sign-in at all until the user allows a new card. It could not raise a level, answer a card or reach the data store:
 those are the gateway's and the user's page's. What limits it, and why a VM is the
 stronger home for it, is in the [threat model](threat-model.md), T4.
 
 ## What it logs
 
 To the gateway's log, through the internal port: every refused sign-in and token
-(with the caller's address and the reason), every enrolment window and consent card,
-the kill switch's changes, and each forwarded call's caller and tool (the crossing
-itself is logged by the gateway, PDA-40). The connector's own output holds no
+(with the caller's address and the reason; 20 entries a minute, the rest counted into
+one), every enrolment window and consent card, each sign-in registered, the kill
+switch's changes, and each forwarded call's caller and tool (the crossing itself is
+logged by the gateway, PDA-40). A signed-in caller's answers that carry nothing
+(refusals, `get_answer`'s with no detail) take 20 entries a minute per caller; the rest
+of that minute are counted into one entry (the security review). The connector's own output holds no
 question, answer or token.
 
 ## When the machine is off

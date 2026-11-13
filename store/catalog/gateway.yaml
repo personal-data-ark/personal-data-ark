@@ -221,6 +221,15 @@ datasets:
       - name: notified_at
         description: When the page's server took it to send its notification (fixed words and the card's id alone).
         null_means: No notification was sent for it yet.
+      - name: signed_in
+        description: >
+          A consent card's sign-in, as the connector registered it when it issued the code: the
+          sign-in's session, once per allowed card while the card is fresh. A call through the
+          connector is served only for a session registered here after the last sign-out.
+        null_means: Not a consent card, or no sign-in was registered for it.
+      - name: signed_in_at
+        description: When the sign-in was registered (compared with the user's last sign-out).
+        null_means: No sign-in was registered for it.
 
   - id: gateway.connector
     kind: table

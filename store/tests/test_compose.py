@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from pda import settings
@@ -37,10 +38,33 @@ def test_project_name():
     assert BASE["name"] == "pda"
 
 
+INHIBIT = {"com.docker.network.bridge.inhibit_ipv4": "true"}
+
+
 def test_every_network_of_the_default_start_is_internal():
     assert BASE["networks"], "the compose file defines its networks"
     for name, net in BASE["networks"].items():
         assert net.get("internal") is True, f"network {name} must be internal: true"
+
+
+def test_no_internal_network_carries_an_address_of_this_machine():
+    """The security review (DR-49): an internal network's bridge holds its gateway address, where this
+    machine's own kernel answers the containers on it. Every internal network of the Ark but `store`
+    now gives none (as `connector` since Part I); `store` keeps it (the store's address is vetted
+    against a network's first address, which Docker would otherwise give to a container); the
+    ordinary ones (the named exceptions' ways out, the dev overrides' published ports) keep theirs,
+    which they need."""
+    files = ["compose.yaml", "compose.assistant.yaml", "compose.push.yaml", "compose.connector.yaml"]
+    seen = set()
+    for file in files:
+        for name, net in yaml.safe_load((DEPLOY / file).read_text(encoding="utf-8"))["networks"].items():
+            if net and net.get("internal") and name != "store":
+                assert net.get("driver_opts") == INHIBIT, f"{file}: {name}"
+                seen.add(name)
+            else:
+                assert not (net or {}).get("driver_opts"), f"{file}: {name} is a way out and keeps its address"
+    assert seen == {"sources", "page", "gateway-page", "assistant", "model", "push", "connector"}
+    assert BASE["networks"]["store"] == {"internal": True}
 
 
 def test_every_service_is_on_an_internal_network_or_none():
@@ -81,14 +105,46 @@ def test_a_built_image_starts_from_a_pinned_image_and_copies_no_code():
         dockerfile = (DEPLOY.parent / svc["build"]["dockerfile"]).read_text(encoding="utf-8")
         bases = re.findall(r"^FROM\s+(\S+)", dockerfile, re.M)
         assert bases and all(PINNED.match(b) for b in bases), bases
-        assert re.findall(r"^COPY\s+(\S+)", dockerfile, re.M) == ["requirements.txt"]
+        assert re.findall(r"^COPY\s+(\S+)", dockerfile, re.M) == ["requirements.lock"]
+
+
+@pytest.mark.parametrize("dockerfile, lock, source", [
+    ("gateway.Dockerfile", "requirements.lock", "requirements.txt"),
+    ("page.Dockerfile", "requirements.lock", "requirements.txt"),
+    ("sources.Dockerfile", "requirements.lock", "requirements.txt"),
+    ("connector.Dockerfile", "connector/requirements.lock", "connector/requirements.txt"),
+])
+def test_an_image_installs_a_hash_pinned_lock_of_its_requirements(dockerfile, lock, source):
+    """The security review: the images' packages were pinned by version alone (the connector's only
+    two of them). Each image installs a lock (scripts/lock_requirements.py) with --require-hashes:
+    every package pinned, with the hash of each of its files, and each requirement in it as pinned."""
+    text = (DEPLOY / dockerfile).read_text(encoding="utf-8")
+    assert re.findall(r"^COPY\s+(\S+)", text, re.M) == [lock]
+    assert "--require-hashes" in text and "--no-deps" in text
+    assert (DEPLOY / f"{dockerfile}.dockerignore").read_text(encoding="utf-8").splitlines()[-1] == f"!{lock}"
+    locked, name = {}, None
+    for line in (DEPLOY.parent / lock).read_text(encoding="utf-8").splitlines():
+        found = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+) \\$", line)
+        if found:
+            name = found.group(1).lower().replace("_", "-")
+            locked[name] = (found.group(2), [])
+        elif line.strip().startswith("--hash=sha256:"):
+            assert name and re.fullmatch(r"--hash=sha256:[0-9a-f]{64}( \\)?", line.strip()), line
+            locked[name][1].append(line)
+        else:
+            assert not line.strip() or line.startswith("#"), line
+    assert locked and all(hashes for _, hashes in locked.values())
+    for line in (DEPLOY.parent / source).read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            want, version = line.split("==")
+            assert locked[want.split("[")[0].lower()][0] == version.strip(), line
 
 
 def test_the_push_sender_is_the_one_way_out_it_adds_and_holds_the_private_key_alone():
     assert set(PUSH["services"]) == {"push", "page"}
     push = PUSH["services"]["push"]
     assert push["networks"] == ["push", "push-egress"]
-    assert PUSH["networks"] == {"push": {"internal": True}, "push-egress": {}}
+    assert PUSH["networks"] == {"push": {"internal": True, "driver_opts": INHIBIT}, "push-egress": {}}
     assert "ports" not in push and "expose" not in push
     assert push["environment"]["PDA_PUSH_CONTACT"].startswith("${PDA_PUSH_CONTACT:?"), "required, no default"
     keys = [v["source"] for v in push["volumes"] if isinstance(v, dict)]
@@ -298,8 +354,8 @@ def test_each_service_connects_with_its_own_role_and_no_container_reads_a_passwo
 def test_the_assistant_is_internal_and_its_model_pull_the_one_way_out():
     """Stage G: the assistant reaches the gateway and its Ollama alone, Ollama reaches nothing, and the
     model pull (the threat model's exception 5) is the one way out, in a profile of its own."""
-    assert ASSISTANT["networks"] == {"assistant": {"internal": True}, "model": {"internal": True},
-                                     "model-pull-egress": {}}
+    assert ASSISTANT["networks"] == {"assistant": {"internal": True, "driver_opts": INHIBIT},
+                                     "model": {"internal": True, "driver_opts": INHIBIT}, "model-pull-egress": {}}
     s = ASSISTANT["services"]
     assert set(s) == {"gateway", "assistant-setup", "assistant", "assistant-ask", "ollama", "ollama-pull"}
     assert s["ollama"]["networks"] == ["model"]

@@ -112,6 +112,13 @@ create index if not exists cards_waiting on gateway.cards (created_at) where sta
 -- `notified_at` came with stage F: when the page's server took the card to send its notification
 -- (fixed words and the card's id alone). Added at the end of an existing table, as `rule` above.
 alter table gateway.cards add column if not exists notified_at timestamptz;
+-- `signed_in` and `signed_in_at` came with the security review (DR-43): an allowed consent card's
+-- sign-in, as the connector registered it when it issued the code (the sign-in's session, once per
+-- card, while the card is fresh). The gateway serves a connector call only for a session registered
+-- here after the user's last sign-out, so a taken-over connector cannot make a sign-in of its own.
+alter table gateway.cards add column if not exists signed_in text;
+alter table gateway.cards add column if not exists signed_in_at timestamptz;
+create unique index if not exists cards_signed_in on gateway.cards (signed_in) where signed_in is not null;
 
 -- The connector's switch (stage H, DR-44): one row, held in the gateway so it closes the door even
 -- if the connector were taken over (PDA-55). `closed_at`: the connector closed itself on a burst of

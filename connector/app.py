@@ -15,9 +15,10 @@ the sign-in's own two pages, behind the guard. See connector/README.md and docs/
                                                  after the gateway's state is read (every request)
 
 Every tool call goes to the gateway's connector listener as the caller the sign-in enrolled, in
-the session of its sign-in (the token's family: placeholders stay the same across refreshes), with
-the time the sign-in started (the gateway refuses a sign-in begun before the user's sign-out), and
-comes back as the gateway wrote it. The connector sends no progress notifications while `ask`
+the session of its sign-in (the token's family: placeholders stay the same across refreshes), which
+the gateway registered when the user's allowed consent card was turned into a code (the gateway
+serves no other session, nor one registered before the user's sign-out: DR-43), and comes back as
+the gateway wrote it. The connector sends no progress notifications while `ask`
 waits; the transport's own keep-alive holds the call open.
 """
 
@@ -64,7 +65,9 @@ SHUT = {
     "gone": ("This sign-in has ended", "It was not allowed in time, or it was answered already. Connect again."),
 }
 PAIRING = ("<h1>Enter the pairing code</h1><p>The owner of this connector sees a pairing code on their own "
-           "page while sign-ins are open. Type it here to ask for their approval.</p>{again}"
+           "page while sign-ins are open. Type it here to ask for their approval.</p><p>If you are the owner: "
+           "type it only if you started this sign-in yourself, moments ago, from your own Claude settings, in "
+           "this browser tab. A sign-in link someone sent you would connect their account, not yours.</p>{again}"
            "<form method=post action=/authorize>{fields}<p><input name=pairing inputmode=numeric "
            "autocomplete=off maxlength={most} required autofocus aria-label='Pairing code'> "
            "<button>Ask for approval</button></p></form>")
@@ -112,7 +115,10 @@ def build_mcp(door: guard.Door) -> FastMCP:
                                             started=found["started"])
             except LinkError as exc:
                 guard.log({"tool": tool, "outcome": "unavailable", "link": exc.why})
-                if exc.why == "signed-out":         # the gateway knows of a sign-out this store missed
+                if exc.why == "signed-out":
+                    # The gateway did not register this sign-in, or the user signed every client out
+                    # since: it ends here too, so the client's next request is asked to sign in again.
+                    door.store.revoke(family=found["family"])
                     await door.follow()
                 return tools.unavailable()
 
@@ -158,7 +164,10 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         # MCP request came since), and no token is issued or rotated while the switch is off, the
         # connector closed, or the gateway cannot be asked (fail closed). The SDK's handler then
         # reads the grant its `grant_type` names, and that field alone.
-        if guard.shut(await guard.read_state(link, store)):
+        # A live sign-in's refresh is not shut by a spike close (a code's exchange is): DR-41.
+        refreshing = form.get("grant_type") == "refresh_token" and \
+            store.known(str(form.get("refresh_token") or ""), "refresh") == "live"
+        if guard.shut(await guard.read_state(link, store), signing_in=not refreshing):
             return guard.closed_answer("/token")
         # The PKCE verifier, for the provider to tell a used code's own client replaying it (its
         # sign-in ends) from a leaked code alone (nothing ends).

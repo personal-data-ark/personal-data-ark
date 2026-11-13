@@ -31,13 +31,17 @@ without it, it is reachable from your own machine alone, through the test overri
    eight-digit **pairing code** (shown as two groups of four; type it with or without the space).
 2. In Claude, add the connector by its address (`https://<tunnel.connector_hostname>.<your
    tailnet>/mcp`) and connect. Your browser shows the connector's form asking for the pairing code:
-   type it. Without it (or with a wrong one) no card is raised, the try counts toward the spike
-   close, and the window stays open for you; so someone polling the sign-in cannot take your
-   window. Five wrong codes, from anyone, close the window, and your page says so: open it again
+   type it, in the browser tab where you pressed Connect yourself, moments ago, from your own Claude
+   settings: never into a sign-in page reached from a link someone sent you (the card cannot tell
+   your claude.ai account from someone else's, and their link would connect their account). Without
+   it (or with a wrong one) no card is raised, the try counts toward the spike close, and the window
+   stays open for you; so someone polling the sign-in cannot take your window. Five wrong codes, from anyone, close the window, and your page says so: open it again
    (a new code) when you are ready. Then the browser shows a waiting page with a six-letter code.
 3. On your page, **Approvals**: the card "A new sign-in for ..." shows the pairing code it carried,
    the same six-letter code, the client and where answers go. Compare the codes; **Allow** only if
-   they match and it is you, and refuse a card you did not start. The waiting page goes on by itself to Claude.
+   they match and it is the sign-in you started moments ago, in that tab, and refuse any other. The
+   connector then registers the sign-in with the gateway (once per card: DR-43) and the waiting page
+   goes on by itself to Claude.
    The window takes one card: answering it closes the window, so open it again for another sign-in.
 
 From then on Claude asks as the settings' `connector.caller` (`claude` by default), under that
@@ -46,13 +50,21 @@ refresh token is good once (used twice, by anyone, however soon, it ends the sig
 twice ends it only when it comes back with its client and PKCE verifier: a leaked code alone ends
 nothing). **Sign every outside client out** on the Domains page ends every sign-in at once: the
 connector reads it at every `/token` request and before each signed-in MCP request, and the gateway
-refuses a call of a sign-in begun before it.
+refuses every call of a sign-in registered before it. The gateway owns the sign-ins (the security
+review, DR-43): it serves a call only in a session it registered from a consent card you allowed,
+once per card, so a taken-over connector cannot make a sign-in of its own; a sign-in the gateway
+refuses ends in the connector too, and the client is asked to sign in again. A sign-in made before
+this change is unknown to the gateway: sign in again once.
 
 ## The guards and the switch
 
-Size and rate limits, the Host and Origin checks and the spike close (50 refused sign-ins or tokens,
-or tries outside the window, in ten minutes close it until you reopen it on the page; one address
-counts ten at most) are in `guard.py` (DR-41). The rates count the connection's own address: an
+Size and rate limits, the Host and Origin checks and the spike close (50 refused guesses in ten
+minutes close it to sign-ins until you reopen it on the page: a token or code of the store's shape,
+or a wrong pairing code; junk and tries outside the window are logged, not counted; one network, an
+IPv4 /24 or an IPv6 /48, counts ten at most; your own signed-in client is still served while it is
+closed) are in `guard.py` (DR-41, the security review). Your signed-in client (a live token's MCP
+requests, an expired access token of a sign-in that can still refresh, a live refresh) has rate
+limits of its own, which anonymous traffic cannot spend; a path not served is a 404 before any rate. The rates count the connection's own address: an
 `X-Forwarded-For` is believed only from a proxy in the settings' `connector.trusted_proxies`
 (`--trusted-proxy`, or `PDA_CONNECTOR_TRUSTED_PROXIES`; empty by default; the Funnel override sets
 its sidecar's fixed address, and Funnel sets the header to the caller's own address), and an IPv6
@@ -60,7 +72,16 @@ address counts by its /64. The connector refuses to start with an https address 
 proxy (DR-41). The kill switch
 is held in the gateway: **Off** on the Domains page refuses every call through the connector in
 fixed words (`connector-off`), and no sign-in is taken; **On** serves again; both are in the log
-(DR-44).
+(DR-44). While it is off, a live token's MCP request other than a tool call (`initialize`,
+`tools/list`, the event stream) gets 503 in fixed words from the connector itself.
+
+**The dev override** (`deploy/compose.connector-dev.yaml`, plain http on 127.0.0.1, for tests on
+this machine): the connector starts with it only beside a gateway that says it serves the made-up
+life, and says it is the dev override's on every request, which a gateway serving your own store
+refuses (DR-43, as the page's dev override, DR-33). Every connector also sends its public address on
+every request (`X-Ark-Connector-Public`); a gateway serving your own store serves only the settings'
+https address (`connector.public_url`, else the Funnel's), so a connector started with any other is
+refused `connector-url-refused`.
 
 ## The conformance suite's clients (stage H2)
 
@@ -83,6 +104,7 @@ before every code and token. The suite itself is [conformance/](../conformance/R
 | `link.py` | its one way out: the gateway's connector listener, with the secret |
 | `__main__.py` | `python -m connector serve --public-url ...` (`--conformance-caller ID`: the conformance suite's client for a fixture caller, stage H2) |
 | `requirements.txt` | its own pinned packages (the MCP SDK below 2, uvicorn) |
+| `requirements.lock` | the image's hash-pinned lock of them (`scripts/lock_requirements.py`, deploy/README.md) |
 
 Run in compose (deploy/README.md, "The connector"):
 
@@ -98,8 +120,12 @@ refused; a signed-in caller gets the three tools as the caller it enrolled; rota
 after the sign-out with no MCP request between, a code from before it, a stale store the gateway
 catches; no token while off whatever the form carries; no code from an allowed card while shut; a
 reused code, a refresh race and a duplicate refresh seconds apart ending the sign-in, the `pda`
-scope), `test_guard.py` (404s, Host and Origin, 413, 429,
-trusted proxies and IPv6 /64s, the capped table, the spike close and one address's share,
+scope; the sign-in registered with the gateway once, kept through a refresh, no code when the
+gateway will not register it, a token it never registered refused and ended; the dev override's
+start check), `test_guard.py` (404s, Host and Origin, 413, 429,
+trusted proxies and IPv6 /64s, the capped table, a live token's own rates, the spike close and one
+network's share, junk and shut windows not counted, a live sign-in served while closed, no
+`initialize` or `tools/list` while switched off,
 `/authorize` outside the window: one page whatever shut it, reported, no card; one card per window), `test_pairing.py` (the pairing
 code: none, the form; wrong, nothing raised and counted; an outside poller takes nothing; the form
 escapes what it carries; a code in a GET's query is not read; the fifth wrong code shuts the

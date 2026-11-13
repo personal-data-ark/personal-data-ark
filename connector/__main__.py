@@ -56,6 +56,34 @@ def check_proxies(public: str, trusted: tuple) -> None:
                          "on the internet\")")
 
 
+def is_dev(public: str) -> bool:
+    """Plain http (on 127.0.0.1 alone, check_public): the dev override, deploy/compose.connector-dev.yaml."""
+    return urlparse(public).scheme == "http"
+
+
+def check_dev(link, tries: int = 15, pause: float = 2.0) -> None:
+    """The dev override's connector serves the made-up life alone: it starts only beside a gateway that
+    answers that it serves the made-up life (as the page's dev override, DR-33), and that gateway is
+    the only kind that answers it (the link says it is a dev connector on every request)."""
+    import asyncio
+    import time
+
+    from connector.link import LinkError
+
+    for _ in range(tries):
+        try:
+            found = asyncio.run(link.health())
+        except LinkError:
+            time.sleep(pause)
+            continue
+        if found.get("mode") == "demo":
+            return
+        raise SystemExit("connector: plain http (the dev override) serves the made-up life alone, and this gateway "
+                         "serves your own store: refused (DR-33)")
+    raise SystemExit("connector: plain http (the dev override) needs the gateway to say it serves the made-up life, "
+                     "and the gateway could not be asked")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m connector", description="The Ark's internet-facing connector.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -94,7 +122,9 @@ def main(argv: list[str] | None = None) -> int:
 
     public = check_public(args.public_url)
     check_proxies(public, trusted)
-    built = build_app(public, args.caller, GatewayLink(args.gateway, args.secret_file),
+    if is_dev(public):
+        check_dev(GatewayLink(args.gateway, args.secret_file, dev=True, public=public))
+    built = build_app(public, args.caller, GatewayLink(args.gateway, args.secret_file, dev=is_dev(public), public=public),
                       Store(args.state_dir / "connector.sqlite"), trusted_proxies=trusted,
                       providers=PROVIDERS + conformance_providers(fixture_callers))
     print(f"connector: serving {public} on {args.bind}:{args.port}, as {args.caller}", file=sys.stderr, flush=True)

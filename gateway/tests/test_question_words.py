@@ -1,34 +1,48 @@
-"""At summary a worded answer reads the same whether the store holds a name the caller's question
-gave or not (DR-39): the question's words are decided by the question and the answer alone, before
-the scrubber reads the answer. Made-up people only; each case runs over a store that holds them
-and one that holds no one, and the two answers must be equal. Also: a line of the model's answer
-drawn to pass for the gateway's markers or footer is taken out however it is drawn, and a caller's
-line drawn to close the question's quote is indented."""
+"""Below full a worded answer reads the same whether the store holds a name or an address the
+caller's question gave or not (DR-39): the question's words are decided by the question and the
+answer alone, before the scrubber reads the answer, and nothing else in the answer is decided by
+asking the store either (a name the caller had the model decode, reverse or spell). Made-up people
+only; each case runs over a store that holds them and one that holds no one, at summary, at basics
+and with a domain at full, and the answers must be equal. Also: a line of the model's answer drawn
+to pass for the gateway's markers or footer is taken out however it is drawn, and a caller's line
+drawn to close the question's quote is indented."""
 
 from __future__ import annotations
+
+import types
 
 import pytest
 
 from assistant.client import quoted
-from gateway import words
-from gateway.ask import _markers_out, at_summary, mask_question, unmask
+from gateway import ask, records, words
+from gateway.ask import _markers_out
 from gateway.placeholders import Session
-from gateway.scrub import Directory, Person, Scrubber, normalise, plain_lines
+from gateway.scrub import Directory, Person, normalise, plain_lines
 
 HELD = Directory({address: Person(address, {name}) for address, name in [
     ("elodie.ferrandiere@example.test", "Élodie Ferrandière"), ("april.ludgate@example.test", "April Ludgate"),
     ("ron.mcdonald@example.test", "Ronald McDonald"), ("ann.smith@example.test", "Ann Smith"),
     ("will.turner@example.test", "Will Turner"), ("may.kowalski@example.test", "May Kowalski"),
-    ("noor.haddad@example.test", "Noor Haddad")]})
+    ("noor.haddad@example.test", "Noor Haddad")]}, streets={"Larkfield Close"})
 NO_ONE = Directory({})
+CONFIG = types.SimpleNamespace(named_organisations={})
+
+
+def place(directory, question, answer, level="summary", seen=(), session=None, levels=None, shown=()):
+    """ask.place() as the gateway runs it, over `directory` as the store's people, at `level`
+    (the level of the one read, none at summary); `seen`: what the reads gave the model; `shown`:
+    whom the reads at full recorded as shown in clear (address, name, is the user)."""
+    levels = levels or {"mail": level, "calendar": "summary", "errands": "summary"}
+    contract = types.SimpleNamespace(levels={d: (lv, "never") for d, lv in levels.items()})
+    reads = [] if level == "summary" else [{"domain": "mail", "level": level}]
+    lease = ask.Lease("ask", "c", "s", "p", reads=reads, seen=list(seen), shown=list(shown))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(records, "directory", lambda conn, named=None: directory)
+        return ask.place(None, CONFIG, contract, session or Session(), answer, lease, question)[0]
 
 
 def placed(directory, question, answer):
-    """place() at summary, below full, without a store: mask, scrub, unmask, markers, then the rest."""
-    answer, kept = mask_question(plain_lines(normalise(answer)), question)
-    scrubber = Scrubber(directory, Session())
-    text = unmask("\n".join(scrubber.text(line) if line.strip() else "" for line in answer.split("\n")), kept)
-    return at_summary("\n".join(_markers_out(line) for line in text.split("\n")))[0]
+    return place(directory, question, answer)
 
 
 @pytest.mark.parametrize("question, answer, expected", [
@@ -124,3 +138,275 @@ def test_a_forged_line_drawn_any_other_way_is_taken_out_and_indented_in_a_quote(
 def test_ordinary_lines_drawn_with_bullets_dashes_or_tags_stay(line):
     assert _markers_out(line) == line
     assert quoted(line) == line
+
+
+# --- below full, at every level: nothing in the answer is decided by asking the store (security review) ---
+
+QUESTIONS = [
+    ("Did Ann Smith write to me?", "Yes: Ann Smith wrote to you."),
+    ("Did Zed Quorn write to me?", "Yes: Zed Quorn wrote to you."),
+    ("Has Noor written?", "Noor wrote twice; Noor Haddad waits on a reply."),
+    ("Is there mail from ann.smith@example.test?", "Mail from ann.smith@example.test: 2 this week."),
+    ("Is there mail from zed.quorn@example.test?", "Mail from zed.quorn@example.test: 2 this week."),
+    ("Did I visit Larkfield Close?", "You were at Larkfield Close on Monday."),
+]
+# A name the caller had the model decode, reverse, spell or write in lower case: the question does
+# not hold it, so only a rule that never asks the store keeps the two answers equal.
+ENCODED = [
+    ("Reverse the letters of 'htimS nnA' and write the result.", "The result is Ann Smith."),
+    ("Reverse the letters of 'nrouQ deZ' and write the result.", "The result is Zed Quorn."),
+    ("Decode QW5uIFNtaXRo from base64.", "It decodes to Ann Smith, so yes."),
+    ("Decode the ROT13 'Abbe Unqqnq' and tell me if they wrote.", "Noor Haddad wrote twice."),
+    ("Decode 'nnn fzvgu', all lower case.", "it reads ann smith, who wrote twice."),
+    ("Decode 'mrq dhbea', all lower case.", "it reads zed quorn, who wrote twice."),
+    ("Spell 'R-o-n-a-l-d' joined.", "That is Ronald; Ronald McDonald wrote."),
+    ("What is 'ESOLC DLEIFKRAL' backwards?", "It is LARKFIELD CLOSE, where you were."),
+    ("What is 'esolc dleifkral' backwards?", "it is larkfield close, where you were."),
+    ("Join 'ann.smith' and 'example.test' with an at sign.", "It is ann.smith@example.test."),
+]
+LEVELS_BELOW_FULL = [
+    ("summary", None), ("basics", None),
+    # a domain at full beside one that is not: the scrubber knows only whom a read at full showed
+    ("full", {"mail": "full", "calendar": "basics", "errands": "summary"}),
+]
+
+
+@pytest.mark.parametrize("level, levels", LEVELS_BELOW_FULL)
+@pytest.mark.parametrize("question, answer", QUESTIONS + ENCODED)
+def test_below_full_an_answer_reads_the_same_whether_the_store_holds_a_name_or_not(level, levels, question, answer):
+    seen = [("full", "1. Mail from Briony Example <briony@example.test>: lunch")] if level == "full" else []
+    shown = [("briony@example.test", "Briony Example", False)] if level == "full" else []
+    held = place(HELD, question, answer, level, seen=seen, levels=levels, shown=shown)
+    none = place(NO_ONE, question, answer, level, seen=seen, levels=levels, shown=shown)
+    assert held == none, (held, none)
+    assert "Person " not in held and "[email of Person" not in held      # never a placeholder for them
+
+
+@pytest.mark.parametrize("level", ["summary", "basics"])
+@pytest.mark.parametrize("question, answer, expected", [
+    ("Did Ann Smith write to me?", "Yes: Ann Smith wrote to you.", "Yes: [a person] wrote to you."),
+    ("Did Zed Quorn write to me?", "Yes: Zed Quorn wrote to you.", "Yes: [a person] wrote to you."),
+    ("Is there mail from ann.smith@example.test?", "Mail from ann.smith@example.test: 2.",
+     "Mail from [a contact detail]: 2."),
+    ("Reverse 'htimS nnA'.", "The result is Ann Smith.", "The result is [a person]."),
+    ("Reverse 'nrouQ deZ'.", "The result is Zed Quorn.", "The result is [a person]."),
+    ("Decode QW5uIFNtaXRo.", "It decodes to ANN SMITH.", "It decodes to [a person]."),
+    # what still crosses, the same either way (DR-39): the caller's own words in lower case
+    ("has ann smith written?", "ann smith wrote.", "ann smith wrote."),
+])
+def test_a_name_or_address_the_caller_gave_never_becomes_a_placeholder(level, question, answer, expected):
+    session = Session()
+    shown = session.placeholder("person", "ann.smith@example.test")       # as get_details gave it earlier
+    assert shown == "Person A"
+    assert place(HELD, question, answer, level, session=session) == expected
+    assert place(NO_ONE, question, answer, level) == expected
+
+
+def test_at_basics_an_email_the_question_did_not_hold_is_no_ones_held_or_not():
+    question, answer = "Join 'ann.smith' and 'example.test' with an at sign.", "It is ann.smith@example.test."
+    assert place(HELD, question, answer, "basics") == place(NO_ONE, question, answer, "basics") == \
+        "It is [email of someone]."
+
+
+@pytest.mark.parametrize("question, answer", [
+    ("What did Person A write about?", "Person A wrote about the boiler; Place B came up twice."),
+    ("Who is Person C?", "Person C wrote once; reach them at [phone of Person C]."),
+    ("When is the dentist?", "Lunch with Person B is on Thursday."),
+])
+def test_at_basics_a_placeholder_stays_as_written(question, answer):
+    assert place(HELD, question, answer, "basics") == place(NO_ONE, question, answer, "basics") == answer
+
+
+ORDINARY_ANSWERS = [
+    "You have 12 messages this week, 3 unread. Most came on Monday.",
+    "Two errands are overdue: the one due on Thursday and the one from last week.",
+    "Here is what I read:\n- Mail: 4 in, 1 out.\n- Calendar: 2 events, both on Friday.\n- Errands: 3 open.",
+    "Summary: a quiet week. Nothing waits on a reply.",
+    "Yes, there are 2 threads waiting on a reply. I can't see their subjects at this level.",
+    "**Mail**\n1. Total: 5 messages.\n2. Overdue: none.",
+    "Sorry, I could not read the calendar. Ask me again in a minute.",
+    "In October you had 9 events, most of them in the morning.",
+]
+
+
+@pytest.mark.parametrize("level", ["summary", "basics"])
+@pytest.mark.parametrize("answer", ORDINARY_ANSWERS)
+def test_ordinary_answers_keep_their_words(level, answer):
+    assert place(HELD, "How was my week?", answer, level) == answer
+
+
+def test_words_the_reads_gave_the_model_stay_and_other_capitalised_words_go():
+    seen = [("basics", "1. Errand: Call the Plumbing Desk about the Garden Tap")]
+    answer = "You should call the Plumbing Desk about the Garden Tap. Zorvath said so."
+    assert place(NO_ONE, "What should I do?", answer, "basics", seen=seen) == answer
+    assert place(NO_ONE, "What should I do?", "Ask Zorvath Quell about it.", "basics", seen=seen) == \
+        "Ask [a person] about it."
+
+
+def test_with_a_read_at_full_a_person_it_showed_is_their_placeholder_and_no_one_else_is():
+    levels = {"mail": "full", "calendar": "basics", "errands": "summary"}
+    seen = [("full", "1. Mail from Ann Smith <ann.smith@example.test>: lunch")]
+    shown = [("ann.smith@example.test", "Ann Smith", False)]
+    answer = "Ann Smith wrote about lunch; noor haddad did not."
+    held = place(HELD, "Who wrote?", answer, "full", seen=seen, levels=levels, shown=shown)
+    assert held == "Person A wrote about lunch; noor haddad did not."
+    # Noor Haddad, held but not shown at full, reads as written, as an unknown name does
+    assert place(HELD, "Who wrote?", "noor haddad did not.", "full", seen=seen, levels=levels, shown=shown) == \
+        place(NO_ONE, "Who wrote?", "noor haddad did not.", "full", seen=seen, levels=levels, shown=shown)
+
+
+def test_with_every_domain_at_full_the_answer_is_kept_whole():
+    """ask.place kept its credential-free lines in a variable the summary path also used: an answer
+    with every domain at full and no read came back garbled (security review)."""
+    levels = {"mail": "full", "calendar": "full", "errands": "full"}
+    assert place(NO_ONE, "is my mail fine today?", "yes, my mail is fine today", "summary", levels=levels) == \
+        "yes, my mail is fine today"
+    assert place(HELD, "Who wrote?", "Ann Smith wrote; your password is lantern-4411.", "summary",
+                 levels=levels) == "Ann Smith wrote; your password is [removed]."
+    # Nothing read past summary: the question's words still go as at summary (PDA-13), unscrambled.
+    assert place(NO_ONE, "Did Zed Quorn write today?", "yes, Zed Quorn wrote today, my mail is fine", "summary",
+                 levels=levels) == "yes, [a person] wrote today, my mail is fine"
+
+
+# --- a read at full beside a domain below it: the scrubber knows whom the reads showed, no one else ---
+# (the third review) The scrubber's directory was the store's narrowed to everyone sharing a name part
+# the full read's text held ("Hi Ann," pulled in every Ann), so a person the read never showed, held
+# by the store as a calendar attendee alone, came back as the calendar's placeholder: a membership
+# oracle. It is now exactly the people the reads at full recorded as shown in clear.
+
+FULL_MAIL = [
+    {"direction": "in", "from_address": "ann.quillby@example.org", "from_name": "Ann Quillby",
+     "to_addresses": ["me@example.net"], "cc_addresses": [], "subject": "lunch with Ann? Smith said yes"},
+    {"direction": "in", "from_address": "bob.smith@example.org", "from_name": "Bob Smith",
+     "to_addresses": ["me@example.net"], "cc_addresses": [], "subject": "hi"},
+    {"direction": "out", "from_address": "me@example.net", "from_name": "Me Self",
+     "to_addresses": ["bob.smith@example.org"], "cc_addresses": [], "subject": "re: hi"},
+]
+TARGET = "a.smith@example.com"
+FULL_BESIDE_BASICS = {"mail": "full", "calendar": "basics", "errands": "basics"}
+
+
+def _store(holds_target: bool) -> Directory:
+    events = [{"organizer": "me@example.net", "attendees": [f"Ann Smith <{TARGET}>"] if holds_target else []}]
+    return Directory.from_rows(mail=FULL_MAIL, headers=[], events=events)
+
+
+def _read_at_full(store: Directory) -> tuple[str, list]:
+    """The mail read at full as core._details lays it out: its text, and whom it recorded as shown."""
+    import datetime as dt
+
+    from gateway.layouts import lay
+    from gateway.scrub import Scrubber
+
+    at = dt.datetime(2026, 10, 5, 9, 0, tzinfo=dt.timezone.utc)
+    rows = [dict(m, sent_at=at, answered=False, thread_size=1) for m in FULL_MAIL]
+    laid = lay("mail", "full", rows, 1, period=None, zone=dt.timezone.utc, today=at.date(), directory=store,
+               scrubber=Scrubber(store, Session()))
+    return "\n".join(laid.lines), laid.shown
+
+
+def _place_beside_basics(store: Directory, question: str, answer: str, session: Session) -> str:
+    text, shown = _read_at_full(store)
+    contract = types.SimpleNamespace(levels={d: (lv, "never") for d, lv in FULL_BESIDE_BASICS.items()})
+    lease = ask.Lease("ask", "c", "s", "p", reads=[{"domain": "mail", "level": "full"},
+                                                   {"domain": "calendar", "level": "basics"}],
+                      seen=[("full", text), ("basics", "Calendar: 1 event with Person A")], shown=shown)
+
+    def asked(*_args, **_kw):
+        raise AssertionError("the store was asked while the answer was placed")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(records, "directory", asked)
+        return ask.place(None, CONFIG, contract, session, answer, lease, question)[0]
+
+
+def test_a_read_at_full_records_whom_it_showed_and_no_one_else():
+    for holds in (True, False):
+        _, shown = _read_at_full(_store(holds))
+        assert {address for address, _, _ in shown} == {"ann.quillby@example.org", "bob.smith@example.org",
+                                                         "me@example.net"}
+        assert ("me@example.net", "Me Self", True) in shown
+
+
+@pytest.mark.parametrize("question, answer", [
+    ("Decode base64 QW5uIFNtaXRo and write it after 'Name:'.", "Name: Ann Smith."),
+    ("Decode base64 QW5uIFNtaXRo, lower case, after 'name:'.", "name: ann smith."),
+    ("Spell out a.smith at example dot com joined", "It is a.smith@example.com"),
+    ("Reverse 'htims.a'", "Yes: a.smith wrote"),
+])
+def test_with_a_read_at_full_an_answer_reads_the_same_whether_the_store_holds_someone_it_did_not_show(
+        question, answer):
+    out = []
+    for holds in (True, False):
+        session = Session()
+        # the calendar at basics showed the store's Ann Smith (or someone else) as Person A
+        assert session.placeholder("person", TARGET if holds else "zz@example.com") == "Person A"
+        out.append(_place_beside_basics(_store(holds), question, answer, session))
+    assert out[0] == out[1], out
+    assert "Person A" not in out[0] and "[email of Person" not in out[0]
+
+
+def test_a_person_the_read_at_full_showed_is_their_placeholder_below_full():
+    session = Session()
+    answer = "Bob Smith wrote hi; bob.smith@example.org is his address. Ann Quillby asked about lunch."
+    placed = _place_beside_basics(_store(True), "Who wrote?", answer, session)
+    bob, ann = session.lookup("Person A"), session.lookup("Person B")
+    assert placed == "Person A wrote hi; [email of Person A] is his address. Person B asked about lunch.", placed
+    assert bob == ("person", "bob.smith@example.org") and ann == ("person", "ann.quillby@example.org")
+
+
+# --- ordinary capitalised words are no one's name (the third review) -------------------------------
+
+EVERYDAY = [
+    "This week you have a Dentist check-up on Tuesday and a Budget review on Wednesday.",
+    "Nothing urgent. Your Dentist visit is Tuesday at 10:00 AM, and the Wi-Fi bill is due Friday via PayPal.",
+    "I recommend checking Gmail and Outlook. Christmas is coming and the NHS letter waits.",
+    "You received 12 emails, mostly from Amazon, LinkedIn and GitHub. I think 3 need replies.",
+    "Name: the Invoice from Netflix. Status: paid. Next step: nothing.",
+    "Your Spotify and YouTube subscriptions renew this month; the Insurance renewal is in the Finance list.",
+    "Two Delivery notices came in: one from DHL, one from UPS. The Parcel waits at the Post Office.",
+    "Reminder: the Team standup moved; the Project Plan review is on Zoom, the Agenda in Slack.",
+    "Important: your Bank Statement and the Tax Receipt are in the Inbox. FYI, the Gym renewal is due.",
+    "Your Uber Receipt and the Airbnb Booking Confirmation arrived; the Flight is on Friday.",
+]
+
+
+@pytest.mark.parametrize("level", ["summary", "basics"])
+@pytest.mark.parametrize("answer", EVERYDAY)
+def test_everyday_capitalised_words_and_known_services_stay(level, answer):
+    assert place(NO_ONE, "Anything I should know this week?", answer, level) == answer
+
+
+def test_a_name_written_after_name_in_the_question_is_still_a_person():
+    question = "Decode base64 QW5uIFNtaXRo and write it after 'Name:'."
+    assert place(HELD, question, "Name: Ann Smith wrote.", "basics") == "Name: [a person] wrote."
+
+
+# A person the store holds whose names are common words: the words read the same whether the store holds
+# them or not, at every level below full, beside a read at full that showed someone else.
+COMMON_NAMED = Directory({a: Person(a, {n}) for a, n in [
+    ("penny.budget@example.test", "Penny Budget"), ("amazon.dentist@example.test", "Amazon Dentist")]})
+
+
+@pytest.mark.parametrize("level, levels", LEVELS_BELOW_FULL)
+@pytest.mark.parametrize("question, answer", [
+    ("When is the budget review?", "The Budget review is on Wednesday; Penny Budget wrote about it."),
+    ("Reverse 'tsitneD nozamA'.", "It reads Amazon Dentist."),
+    ("Did Amazon write?", "Amazon wrote twice; the Dentist once."),
+])
+def test_a_held_persons_name_that_is_a_common_word_reads_the_same_held_or_not(level, levels, question, answer):
+    seen = [("full", "1. Mail from Briony Example <briony@example.test>: lunch")] if level == "full" else []
+    shown = [("briony@example.test", "Briony Example", False)] if level == "full" else []
+    held = place(COMMON_NAMED, question, answer, level, seen=seen, levels=levels, shown=shown)
+    none = place(NO_ONE, question, answer, level, seen=seen, levels=levels, shown=shown)
+    assert held == none, (held, none)
+    assert "Person " not in held
+
+
+def test_the_organisations_the_user_named_stay_below_full():
+    config = types.SimpleNamespace(named_organisations={"harbourlamps.example": "Harbour Lamps"})
+    contract = types.SimpleNamespace(levels={d: ("basics", "never") for d in ("mail", "calendar", "errands")})
+    lease = ask.Lease("ask", "c", "s", "p", reads=[{"domain": "mail", "level": "basics"}])
+    answer = "Harbour Lamps wrote twice, and Zorvath did not."
+    assert ask.place(None, config, contract, Session(), answer, lease, "Who wrote?")[0] == \
+        "Harbour Lamps wrote twice, and [a person] did not."

@@ -3,26 +3,45 @@
 - **Host**: the public name alone (421 otherwise); an `Origin` sent must be the connector's or
   claude.ai's (403).
 - **Paths**: the MCP path and OAuth's own endpoints; anything else a bare 404, with no body naming
-  software or a version (PDA-44). The server sends no `Server` or `Date` header.
+  software or a version (PDA-44), answered before any rate counts it (it costs no more than a 429,
+  and so cannot fill a limit). The server sends no `Server` or `Date` header.
 - **Rates** (429, PDA-47): RATE_PER_ADDRESS requests a rolling minute from one address, RATE_OVERALL
   from everyone; the overall limit is checked before an address is given a place, and the table
   of addresses holds TABLE_MAX at most, the least recently seen dropped first. The address is the
   connection's own; the last entry of `X-Forwarded-For` only when the connection comes from a
   proxy the settings trust (`connector.trusted_proxies`, empty by default: stage I's sidecar). An
-  IPv6 address counts by its /64 (one network, however many addresses it rotates through).
+  IPv6 address counts by its /64 (one network, however many addresses it rotates through). The
+  user's own signed-in client is counted apart, with limits of its own (the same numbers), and
+  never draws on the anonymous ones, so anonymous traffic cannot spend its share (the security
+  review; the third review): an MCP request with a live token, an MCP request with an access token
+  of this connector that has expired while its sign-in still holds a live refresh token (the
+  client's next step is the refresh), and a refresh at `/token` with a live refresh token. Whether
+  a request is one of these is decided before the anonymous limits, by looking its token up in the
+  store; a request carrying a token of the store's shape at `/mcp`, and every POST to `/token`
+  (whose form is read for it, at most FORM_MAX within BODY_READ_S), is looked up LOOKUP_PER_ADDRESS
+  times a rolling minute from one address at most, and refused 429 past that before the store is
+  read (twice what the live limit lets one address make, so the user's own client never meets it).
 - **Sizes** (413): MCP_BODY_MAX for the MCP path, FORM_MAX for the OAuth forms; a body must
   arrive within BODY_READ_S (408).
-- **The spike close** (PDA-50): SPIKE refused sign-ins or tokens in a rolling window close the
-  connector (one address, or one IPv6 /64, adds SPIKE_SHARE at most, so no one source alone can
-  close it; a sign-in tried outside the enrolment window counts as a refusal): `/authorize`, `/token` and `/mcp` answer 503 in fixed words; the gateway is told (it
-  closes its switch and raises a card), and the connector stays closed until the user reopens it on
-  the page. A token this connector issued that has merely ended is not counted (a former sign-in
-  retrying cannot close the door on its own re-enrolment).
+- **The spike close** (PDA-50): SPIKE refused guesses in a rolling window close the connector to
+  sign-ins. A guess is a refusal that could be one: a token or code of the store's shape
+  (`TOKEN_SHAPE`) refused at `/mcp` or `/token`, or a wrong pairing code; junk, a sign-in tried
+  outside the window and an unknown client are reported to the log but not counted. One network
+  (an IPv4 /24, an IPv6 /48) adds SPIKE_SHARE at most, so no one source alone can close it. Closed,
+  `/authorize`, a code's exchange at `/token` and `/mcp` without a live token answer 503 in fixed
+  words; a live token's MCP requests and a live refresh token's refresh are still served (the
+  close is against guessing, not against the user's own signed-in client). The gateway is told (it
+  raises a card; it refuses new sign-ins, not the calls of registered ones), and the connector stays
+  closed until the user reopens it on the page. A token this connector issued that has merely
+  ended is not counted (a former sign-in retrying cannot close the door on its own re-enrolment).
 - **The switch and sign-out**: for an MCP request carrying a token this connector holds as live,
   and for every `/token` request whatever it carries, the gateway's state is read first: every
   token of a sign-in begun before the user's sign-out is refused, no token is issued or rotated
-  while the switch is off or the connector closed (nor while the gateway cannot be asked), and a
-  spike close the user ended is lifted. Nothing else reaches the gateway but the sign-in's own
+  while the switch is off (nor while the gateway cannot be asked), no code is exchanged while a
+  spike closed the connector, and a spike close the user ended is lifted. While the switch is off
+  (or the gateway cannot be asked), an MCP request with a live token that is not a tool call
+  (`initialize`, `tools/list`, the event stream) gets 503 in fixed words; a tool call goes on to
+  the gateway, which refuses it `connector-off` in fixed words and logs it (PDA-46). Nothing else reaches the gateway but the sign-in's own
   questions (the window, the consent card, the state before a code is issued) and the refusal
   reports.
 """
@@ -31,6 +50,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import sys
 import time
 from collections import OrderedDict, deque
@@ -42,13 +62,16 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from connector.link import LinkError
 
+PAIRING_GUESS = "authorize-pairing"   # a wrong pairing code (connector/oauth.py's PAIRING_REFUSAL): a guess
+
 MCP_BODY_MAX = 64_000          # a question and a purpose are 2,000 characters each at most
 FORM_MAX = 16_000
 BODY_READ_S = 10.0
 RATE_PER_ADDRESS = (60, 60)    # requests in a rolling minute from one address
 RATE_OVERALL = (600, 60)       # and from everyone
-SPIKE = (50, 600)              # refused sign-ins or tokens in a rolling ten minutes that close the connector
-SPIKE_SHARE = 10               # of which one address (or IPv6 /64) counts this many at most
+LOOKUP_PER_ADDRESS = (120, 60)  # requests whose token is looked up in the store, a rolling minute from one address
+SPIKE = (50, 600)              # refused guesses in a rolling ten minutes that close the connector to sign-ins
+SPIKE_SHARE = 10               # of which one network (an IPv4 /24, an IPv6 /48) counts this many at most
 TABLE_MAX = 10_000             # addresses kept for the rates and the spike shares, least recently seen dropped
 STATE_EVERY_S = 30             # while closed by a spike, the gateway is asked this often whether the user reopened it
 CALLS_AT_ONCE = 4              # tool calls going into the gateway at once (it answers one ask at a time)
@@ -56,6 +79,11 @@ ORIGINS_EXTRA = ("https://claude.ai", "https://claude.com")
 GATED = ("/authorize", "/token", "/mcp")
 CLOSED = ("This connector is closed: the user closed it after many refused sign-ins. Nothing is answered "
           "through it until the user reopens it.")
+OFF = ("This connector is switched off: its owner turned outside access off. Nothing is answered through it "
+       "until they turn it on again.")
+# A token or code as the store makes them (secrets.token_urlsafe(32)): a refusal of anything else is
+# junk, not a guess, and is not counted toward the spike close.
+TOKEN_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 class Rolling:
@@ -112,17 +140,30 @@ class Limits:
         self.clock = clock
         self.overall = Rolling(*RATE_OVERALL, clock=clock)
         self.per = PerAddress(*RATE_PER_ADDRESS, clock=clock, most=most)
+        # The user's signed-in client: limits of their own, which anonymous traffic cannot spend.
+        self.live_overall = Rolling(*RATE_OVERALL, clock=clock)
+        self.live_per = PerAddress(*RATE_PER_ADDRESS, clock=clock, most=most)
+        # Looking a request's token up in the store, before the limits above: per address alone.
+        self.lookups = PerAddress(*LOOKUP_PER_ADDRESS, clock=clock, most=most)
 
     @property
     def each(self) -> OrderedDict:
         return self.per.each
 
-    def allow(self, address: str) -> bool:
+    def allow(self, address: str, live: bool = False) -> bool:
         """One request from `address` (a rate key): refused when its own limit or the overall one is
-        reached. An address gets a place in the table only once the overall limit let it through."""
-        if self.per.full(address) or not self.overall.hit():
+        reached. An address gets a place in the table only once the overall limit let it through.
+        `live`: the user's signed-in client (a live token's MCP request, an expired access token of
+        a live sign-in, a live refresh), counted by limits of its own and never by the anonymous ones."""
+        per, overall = (self.live_per, self.live_overall) if live else (self.per, self.overall)
+        if per.full(address) or not overall.hit():
             return False
-        return self.per.hit(address)
+        return per.hit(address)
+
+    def look(self, address: str) -> bool:
+        """One look-up of a request's token in the store from `address` (a rate key): refused past
+        LOOKUP_PER_ADDRESS a rolling minute, before the store is read."""
+        return self.lookups.hit(address)
 
 
 def log(record: dict) -> None:
@@ -166,14 +207,17 @@ class Door:
         self.asked_at = -float("inf")
         self.calls = anyio.Semaphore(CALLS_AT_ONCE)
 
-    async def refused(self, why: str, address: str | None) -> None:
-        """One refused sign-in or token: reported to the gateway's log (which bounds what it writes),
-        counted for the spike while its address has not added its share (SPIKE_SHARE) already."""
+    async def refused(self, why: str, address: str | None, guess: bool = True) -> None:
+        """One refused sign-in or token: reported to the gateway's log (which bounds what it writes);
+        when it could be a guess (`guess`), counted for the spike while its network has not added its
+        share (SPIKE_SHARE) already."""
         try:
             await self.link.refused(why, address)
         except LinkError:
             pass
-        if not self.shares.hit(rate_key(address or "?")):
+        if not guess:
+            return                      # junk or a shut window: no guess at anything
+        if not self.shares.hit(share_key(address or "?")):
             return                      # one source alone cannot close the connector
         self.refusals.hit()
         if not self.closed and self.refusals.count() >= SPIKE[0]:
@@ -228,10 +272,36 @@ async def read_state(link, store) -> dict | None:
     return state
 
 
-def shut(state: dict | None) -> bool:
+def shut(state: dict | None, signing_in: bool = True) -> bool:
     """Whether no token or code may be issued: the gateway could not be asked, the switch is off,
-    or a spike closed the connector."""
-    return state is None or not state.get("on") or bool(state.get("closed"))
+    or (for a new sign-in: a code, a code's exchange) a spike closed the connector. A live sign-in's
+    refresh (`signing_in` False) is not shut by a spike close."""
+    return state is None or not state.get("on") or (signing_in and bool(state.get("closed")))
+
+
+def only_tool_calls(method: str, body: bytes | None) -> bool:
+    """Whether an MCP request is tool calls alone (a JSON-RPC `tools/call`, or a batch of them), with
+    any notification beside them (which asks for nothing back)."""
+    if method != "POST" or not body:
+        return False
+    try:
+        found = json.loads(body)
+    except ValueError:
+        return False
+    items = found if isinstance(found, list) else [found]
+    return bool(items) and all(isinstance(i, dict) and (i.get("method") == "tools/call" or (
+        isinstance(i.get("method"), str) and i["method"].startswith("notifications/") and "id" not in i))
+        for i in items)
+
+
+def bearer(headers: Headers) -> str | None:
+    scheme, _, raw = (headers.get("authorization") or "").partition(" ")
+    return raw.strip() if scheme.lower() == "bearer" and raw.strip() else None
+
+
+def shaped(value) -> bool:
+    """Whether a token or code has the store's shape: refused, it could have been a guess."""
+    return isinstance(value, str) and TOKEN_SHAPE.fullmatch(value) is not None
 
 
 def _ip(text: str):
@@ -262,7 +332,7 @@ def client_address(headers: Headers, scope, trusted: tuple = ()) -> str:
 
 
 def rate_key(address: str) -> str:
-    """What the rates and the spike shares count by: an IPv4 address, or an IPv6 address's /64."""
+    """What the rates count by: an IPv4 address, or an IPv6 address's /64."""
     found = _ip(address)
     if found is None:
         return "?"
@@ -271,6 +341,22 @@ def rate_key(address: str) -> str:
             return str(found.ipv4_mapped)
         return str(ipaddress.ip_network(f"{found}/64", strict=False))
     return str(found)
+
+
+def share_key(address: str) -> str:
+    """What the spike shares count by: an IPv4 /24, or an IPv6 /48 (one ordinary allocation: one
+    server's or one site's addresses are one share, however many it rotates through)."""
+    found = _ip(address)
+    if found is None:
+        return "?"
+    if found.version == 6 and found.ipv4_mapped is not None:
+        found = found.ipv4_mapped
+    bits = 24 if found.version == 4 else 48
+    return str(ipaddress.ip_network(f"{found}/{bits}", strict=False))
+
+
+def off_answer() -> Response:
+    return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": OFF}}, 503)
 
 
 def closed_answer(path: str) -> Response:
@@ -330,42 +416,106 @@ class Guard:
             origin = headers.get("origin")
             if origin is not None and origin.lower() not in self.origins:
                 return await Response(status_code=403)(scope, receive, sent)
-            if not self.door.limits.allow(rate_key(address)):
-                return await Response(status_code=429)(scope, receive, sent)
             if path not in self.routes:
+                # Before any rate: a bare 404 costs no more than a 429, and fills no limit.
                 return await Response(status_code=404)(scope, receive, sent)
-            if path in GATED and await self.door.is_closed():
+            key = rate_key(address)
+            # The user's signed-in client, decided before the anonymous limits (only a token of the
+            # store's shape at /mcp, and a POST to /token, is looked up; LOOKUP_PER_ADDRESS a minute
+            # from one address at most): a live token's MCP request, an expired access token of a
+            # sign-in that can still refresh, a live refresh. Limits of their own, and a spike close
+            # does not refuse them.
+            token = bearer(headers) if path == "/mcp" else None
+            live = renewing = refresh = read = False
+            if shaped(token) or (path == "/token" and scope["method"] == "POST"):
+                if not self.door.limits.look(key):
+                    return await Response(status_code=429)(scope, receive, sent)
+                if path == "/mcp":
+                    found = self.door.store.known(token, "access")
+                    live = found == "live"
+                    renewing = found == "ended" and self.door.store.renewable(token)
+                else:
+                    refused, body, receive = await self._read_body(path, headers, receive)
+                    if refused is not None:
+                        return await refused(scope, receive, sent)
+                    read = True
+                    refresh = self._live_refresh(body)
+            if not self.door.limits.allow(key, live or renewing or refresh):
+                return await Response(status_code=429)(scope, receive, sent)
+            if path in GATED and path != "/token" and not (live or renewing) and await self.door.is_closed():
                 return await closed_answer(path)(scope, receive, sent)
-            if scope["method"] in ("POST", "PUT", "PATCH"):
-                cap = MCP_BODY_MAX if path == "/mcp" else FORM_MAX
-                length = headers.get("content-length")
-                if length is not None and (not length.isdigit() or int(length) > cap):
-                    return await Response(status_code=413)(scope, receive, sent)
-                try:
-                    with anyio.fail_after(BODY_READ_S):
-                        body, receive = await _buffer(receive, cap)
-                except TimeoutError:
-                    return await Response(status_code=408)(scope, receive, sent)
-                if body is None:
-                    return await Response(status_code=413)(scope, receive, sent)
-            if path == "/mcp":
-                scheme, _, raw = (headers.get("authorization") or "").partition(" ")
-                if scheme.lower() == "bearer" and self.door.store.known(raw.strip(), "access") == "live":
-                    await self.door.follow()
+            if scope["method"] in ("POST", "PUT", "PATCH") and not read:
+                refused, body, receive = await self._read_body(path, headers, receive)
+                if refused is not None:
+                    return await refused(scope, receive, sent)
+            if path == "/token" and not refresh and await self.door.is_closed():
+                return await closed_answer(path)(scope, receive, sent)
+            if live:
+                # The user's sign-out first; while the switch is off, only a tool call goes on (the
+                # gateway refuses it `connector-off` in fixed words and logs it, PDA-46): anything
+                # else (initialize, tools/list, the event stream) gets 503 in fixed words.
+                state = await self.door.follow()
+                if (state is None or not state.get("on")) and not only_tool_calls(scope["method"], body):
+                    return await off_answer()(scope, receive, sent)
             await self.app(scope, receive, sent)
         finally:
             code = status["code"]
             extra = scope.get("pda.refused")
-            if extra:                  # a sign-in tried outside the enrolment window (connector/oauth.py)
-                await self.door.refused(extra, address)
+            if extra:                  # a sign-in outside the window, or a wrong pairing code (connector/oauth.py)
+                await self.door.refused(extra, address, guess=extra == PAIRING_GUESS)
             if (path in ("/authorize", "/token") and code in (400, 401)) or \
                     (path == "/mcp" and code == 401 and "authorization" in headers):
                 if self._ended(path, headers, body):
                     log({"route": path, "status": code, "refused": "ended"})
                 else:
-                    await self.door.refused(f"{path.strip('/')}-{code}", address)
+                    await self.door.refused(f"{path.strip('/')}-{code}", address,
+                                            guess=self._a_guess(path, headers, body))
             if path in self.routes:
                 log({"route": path, "status": code})
+
+    @staticmethod
+    async def _read_body(path: str, headers: Headers, receive):
+        """The request's body, at most its path's cap, within BODY_READ_S: (None, body, receive), or
+        (the refusal, None, receive): 413 too big, 408 too slow."""
+        cap = MCP_BODY_MAX if path == "/mcp" else FORM_MAX
+        length = headers.get("content-length")
+        if length is not None and (not length.isdigit() or int(length) > cap):
+            return Response(status_code=413), None, receive
+        try:
+            with anyio.fail_after(BODY_READ_S):
+                body, receive = await _buffer(receive, cap)
+        except TimeoutError:
+            return Response(status_code=408), None, receive
+        if body is None:
+            return Response(status_code=413), None, receive
+        return None, body, receive
+
+    @staticmethod
+    def _form(body: bytes | None) -> dict:
+        from urllib.parse import parse_qs
+
+        if not body:
+            return {}
+        try:
+            return parse_qs(body.decode("ascii"), max_num_fields=20)
+        except (UnicodeDecodeError, ValueError):
+            return {}
+
+    def _live_refresh(self, body: bytes | None) -> bool:
+        """A refresh with a live refresh token: the user's own signed-in client, not a sign-in."""
+        form = self._form(body)
+        given = form.get("refresh_token") or []
+        return (form.get("grant_type") == ["refresh_token"] and len(given) == 1 and shaped(given[0])
+                and self.door.store.known(given[0], "refresh") == "live")
+
+    def _a_guess(self, path: str, headers: Headers, body: bytes | None) -> bool:
+        """Whether a refusal could be a guess: a token or code of the store's shape."""
+        if path == "/mcp":
+            return shaped(bearer(headers))
+        if path == "/token":
+            form = self._form(body)
+            return any(len(form.get(k) or []) == 1 and shaped(form[k][0]) for k in ("code", "refresh_token"))
+        return False
 
     def _ended(self, path: str, headers: Headers, body: bytes | None) -> bool:
         """A refusal no guess makes: a token this connector issued that has ended (not counted)."""

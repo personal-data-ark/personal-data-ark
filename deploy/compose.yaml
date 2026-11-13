@@ -255,16 +255,30 @@ services:
     restart: unless-stopped
 
 networks:
+  # No address of this machine on them but `store` (the security review, DR-49): an internal
+  # network's bridge otherwise holds its gateway address, where this machine's own kernel answers
+  # the containers on it (and any service of this machine listening on all its addresses). No
+  # container here needs that address: an internal network has no route out, Docker's own name
+  # server is inside each container, and a port the dev overrides publish goes through their own
+  # ordinary network. `store` keeps it: every service vets the store's address (store/db.py,
+  # `vetted_store_host`) and refuses a network's first address as this machine's, which without
+  # the bridge's address Docker may give to the store itself.
   store:
     internal: true
   sources:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
   page:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
   # The gateway's page listener and the page's server alone (stage F, DR-29): the gateway binds
   # its page listener to its address here (`gateway-for-page`) and answers `page-for-gateway` alone.
   gateway-page:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
 
 volumes:
   # The token the gateway makes at each start for its page listener; the page's server reads it.

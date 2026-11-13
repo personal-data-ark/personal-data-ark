@@ -1,3 +1,3 @@
-# The page server's image needs requirements.txt alone from the repository (the code is mounted).
+# The page server's image needs requirements.txt's hash-pinned lock alone from the repository (the code is mounted).
 *
-!requirements.txt
+!requirements.lock

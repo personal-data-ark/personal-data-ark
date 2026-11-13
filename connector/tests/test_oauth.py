@@ -243,8 +243,16 @@ def test_a_refresh_made_before_the_connector_synced_a_sign_out_is_refused_by_the
     time.sleep(0.02)
     stale = _refresh(running, tokens["refresh_token"]).json()
     assert "access_token" in stale, "the connector's own check was missed"
-    text = call(running, stale["access_token"], "get_details", {"domain": "errands", "purpose": "planning"})
-    assert text == tools.unavailable() and running.link.calls == [], "the gateway refused it"
+    got = []
+
+    async def work(session):
+        got.append((await session.call_tool("get_details", {"domain": "errands", "purpose": "planning"})).content[0].text)
+
+    with pytest.raises(BaseException):           # the client's closing request is refused: the sign-in ended
+        asyncio.run(_session(running, stale["access_token"], work))
+    assert got in ([], [tools.unavailable()]) and running.link.calls == [], "the gateway refused it"
+    # The gateway's refusal ends the sign-in in the connector too: the client is asked to sign in again.
+    assert mcp_post(running, stale["access_token"]).status_code == 401
 
 
 def test_no_token_is_issued_while_off_whatever_fields_a_request_carries(running):
@@ -327,3 +335,81 @@ def test_a_token_without_the_pda_scope_is_refused(running):
     access, _, _ = store.issue(CLIENT, "claude", ["offline_access"])
     resp = mcp_post(running, access)
     assert resp.status_code == 403 and "insufficient_scope" in resp.headers.get("www-authenticate", "")
+
+
+# --- the gateway owns the sign-in (security review, DR-43) ---------------------------------------------
+
+def test_a_sign_in_is_registered_with_the_gateway_once_and_its_calls_carry_that_session(running):
+    tokens = sign_in(running)
+    card = running.link.consents[-1]["card"]
+    assert running.link.registered == {card} and len(running.link.sign_ins) == 1
+    session = next(iter(running.link.sign_ins))
+    call(running, tokens["access_token"], "get_details", {"domain": "errands", "purpose": "planning"})
+    refreshed = _refresh(running, tokens["refresh_token"]).json()
+    call(running, refreshed["access_token"], "get_details", {"domain": "errands", "purpose": "planning"})
+    assert [c[1] for c in running.link.calls] == [session, session], "a refresh keeps the registered session"
+
+
+def test_an_allowed_card_the_gateway_will_not_register_gives_no_code(running):
+    running.link.window = 300
+    verifier, challenge = pkce()
+    wait = authorize(running, challenge=challenge).headers["location"]
+    running.http.get(wait)
+    card = running.link.consents[-1]["card"]
+    running.link.cards[card] = "approved"
+    running.link.registered.add(card)               # its one registration was taken already
+    shut = running.http.get(wait)
+    assert shut.status_code == 403 and "code=" not in shut.headers.get("location", "")
+    assert running.link.sign_ins == {}
+
+
+def test_a_sign_in_the_gateway_never_registered_is_refused_and_ended(running):
+    """A taken-over connector minting a token of its own (or a sign-in from before this change): the
+    gateway serves no session it did not register, and the connector ends it on that refusal."""
+    access, _, _ = running.store.issue(CLIENT, "claude", ["pda", "offline_access"])
+    got = []
+
+    async def work(session):
+        got.append((await session.call_tool("get_details", {"domain": "errands", "purpose": "planning"})).content[0].text)
+
+    with pytest.raises(BaseException):
+        asyncio.run(_session(running, access, work))
+    assert got in ([], [tools.unavailable()]) and running.link.calls == []    # nothing was served
+    assert mcp_post(running, access).status_code == 401
+
+
+def test_the_dev_overrides_connector_starts_beside_a_gateway_serving_the_made_up_life_alone(tmp_path):
+    """The security review: plain http (the dev override) refuses to start unless the gateway says it
+    serves the made-up life (DR-33's rule), and says it is the dev override's on every request."""
+    from connector import __main__ as main
+    from connector.link import DEV_HEADER
+
+    class Health:
+        def __init__(self, found):
+            self.found, self.asked = found, 0
+
+        async def health(self):
+            self.asked += 1
+            if isinstance(self.found, Exception):
+                raise self.found
+            return self.found
+
+    assert main.is_dev("http://127.0.0.1:7405") and not main.is_dev("https://pda.example.test")
+    main.check_dev(Health({"ok": True, "mode": "demo"}))
+    with pytest.raises(SystemExit, match="made-up life"):
+        main.check_dev(Health({"ok": True, "mode": "own"}))
+    down = Health(LinkError("ConnectError"))
+    with pytest.raises(SystemExit, match="could not be asked"):
+        main.check_dev(down, tries=2, pause=0)
+    assert down.asked == 2
+    from connector.link import GatewayLink
+
+    secret = tmp_path / "secret"
+    secret.write_text("made-up-secret", encoding="ascii")
+    assert GatewayLink("http://x", secret, dev=True)._headers()[DEV_HEADER] == "1"
+    assert DEV_HEADER not in GatewayLink("http://x", secret)._headers()
+    from connector.link import PUBLIC_HEADER
+
+    # the connector's public address on every request: a gateway serving the user's own store checks it
+    assert GatewayLink("http://x", secret, public="https://pda-connector.example")._headers()[PUBLIC_HEADER] == \
+        "https://pda-connector.example"

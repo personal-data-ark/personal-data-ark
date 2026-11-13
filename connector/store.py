@@ -114,23 +114,26 @@ class Store:
                   (client_id, caller, self.clock()))
 
     def put_code(self, code: str, *, client_id: str, caller: str, scopes: list[str], challenge: str,
-                 redirect_uri: str, explicit: bool) -> None:
-        self._run("insert into codes (hash, client_id, caller, scopes, challenge, redirect_uri, explicit, expires) "
-                  "values (?, ?, ?, ?, ?, ?, ?, ?)", (digest(code), client_id, caller, json.dumps(scopes), challenge,
-                                                       redirect_uri, int(explicit), self.clock() + CODE_S))
+                 redirect_uri: str, explicit: bool, family: str | None = None) -> None:
+        """A code, with the sign-in (family) the gateway registered for it, when one was."""
+        self._run("insert into codes (hash, client_id, caller, scopes, challenge, redirect_uri, explicit, expires, "
+                  "family) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  (digest(code), client_id, caller, json.dumps(scopes), challenge, redirect_uri, int(explicit),
+                   self.clock() + CODE_S, family))
 
     def code(self, code: str) -> dict | None:
         """A live code: unused, unexpired, issued after the last sign-out."""
-        rows = self._run("select client_id, caller, scopes, challenge, redirect_uri, explicit, expires from codes "
-                         "where hash = ? and used = 0 and expires > ?", (digest(code), self.clock()))
+        rows = self._run("select client_id, caller, scopes, challenge, redirect_uri, explicit, expires, family "
+                         "from codes where hash = ? and used = 0 and expires > ?", (digest(code), self.clock()))
         if not rows:
             return None
-        client_id, caller, scopes, challenge, redirect_uri, explicit, expires = rows[0]
+        client_id, caller, scopes, challenge, redirect_uri, explicit, expires, family = rows[0]
         made = expires - CODE_S
         if made <= self.signed_out():
             return None
         return {"client_id": client_id, "caller": caller, "scopes": json.loads(scopes), "challenge": challenge,
-                "redirect_uri": redirect_uri, "explicit": bool(explicit), "expires": expires, "made": made}
+                "redirect_uri": redirect_uri, "explicit": bool(explicit), "expires": expires, "made": made,
+                "family": family}
 
     def take_code(self, code: str, family: str | None = None) -> bool:
         """Marks a live code used, noting the family it is exchanged for; False when it was not live
@@ -138,8 +141,8 @@ class Store:
         with self._lock:
             con = self._con()
             try:
-                cur = con.execute("update codes set used = 1, family = ? where hash = ? and used = 0 and expires > ?",
-                                  (family, digest(code), self.clock()))
+                cur = con.execute("update codes set used = 1, family = coalesce(family, ?) where hash = ? and used = 0 "
+                                  "and expires > ?", (family, digest(code), self.clock()))
                 return cur.rowcount == 1
             finally:
                 con.close()
@@ -208,6 +211,18 @@ class Store:
         if not raw or self._row(raw, kind) is None:
             return None
         return "live" if self.token(raw, kind) else "ended"
+
+    def renewable(self, raw: str) -> bool:
+        """An access token this connector issued that has ended while its sign-in still holds a live
+        refresh token (unused, unexpired, not revoked, begun after the last sign-out): the user's own
+        client, whose next step is the refresh (connector/guard.py counts it apart)."""
+        row = self._row(raw, "access") if raw else None
+        if row is None or self.token(raw, "access"):
+            return False
+        rows = self._run("select 1 from tokens where family = ? and kind = 'refresh' and used = 0 and revoked = 0 "
+                         "and expires > ? and min(coalesce(started, made), made) > ? limit 1",
+                         (row[2], self.clock(), self.signed_out()))
+        return bool(rows)
 
     def use_refresh(self, raw: str, client_id: str | None = None) -> bool:
         """Spends a live refresh token; a used one coming back revokes its whole family (the pair its

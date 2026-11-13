@@ -227,7 +227,9 @@ def serve(args) -> int:
         door = connector_api.ConnectorListener((connector_bind_address(connector_bind), args.connector_port), gateway,
                                                secret, trusted_peers=args.connector_peer or (connector_api.PEER,),
                                                callers=(settings.get("connector.caller"),
-                                                        *(c["id"] for c in fixture_callers)), mode=reported)
+                                                        *(c["id"] for c in fixture_callers)), mode=reported,
+                                               public_url=settings.connector_public_url()
+                                               or settings_module.NO_PUBLIC_URL)
         gateway.connector_set_up = True
         threading.Thread(target=door.serve_forever, name="connector-listener", daemon=True).start()
         print(f"gateway: the connector listener is on {connector_bind}:{args.connector_port} (the connector "

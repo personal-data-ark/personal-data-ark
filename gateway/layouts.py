@@ -33,6 +33,9 @@ class Laid:
     removed: int = 0                 # credentials removed
     contacts: int = 0                # contact details given as a placeholder
     persons: set = field(default_factory=set)
+    # at full: each person the page showed in clear, (address, name shown, is the user): the read's
+    # own record of whom it gave, which a worded answer's scrubber knows alone (ask.place, DR-39)
+    shown: list = field(default_factory=list)
 
 
 def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
@@ -96,13 +99,17 @@ SUMMARY = {"mail": mail_summary, "calendar": calendar_summary, "errands": errand
 
 # --- basics and full -------------------------------------------------------------------------------------
 
+def _shown_name(directory: Directory, address: str, fallback: str | None = None) -> str:
+    person = directory.get(address)
+    name = (fallback or "").strip() or (person.shown_name if person else "")
+    return full_text(one_line(name))[0]
+
+
 def _named(directory: Directory, address: str | None, fallback: str | None = None) -> str:
     """A person at full: name and address (credentials out of the name too, PDA-16)."""
     if not address:
         return "someone"
-    person = directory.get(address)
-    name = (fallback or "").strip() or (person.shown_name if person else "")
-    name = full_text(one_line(name))[0]
+    name = _shown_name(directory, address, fallback)
     return f"{name} <{address}>" if name and name != address else address
 
 
@@ -121,6 +128,7 @@ class Lines:
     def __init__(self, level: str, directory: Directory, scrubber: Scrubber | None, zone, today: dt.date):
         self.level, self.directory, self.scrub, self.zone, self.today = level, directory, scrubber, zone, today
         self.removed = 0
+        self.shown: list[tuple[str, str, bool]] = []      # at full: whom the page gave in clear
 
     def words(self, value: str | None, owner: str | None = None) -> str:
         if self.level == "full":
@@ -130,7 +138,13 @@ class Lines:
         return self.scrub.text(one_line(value), owner)
 
     def who(self, address: str | None, name: str | None = None) -> str:
-        return _named(self.directory, address, name) if self.level == "full" else self.scrub.who(address, name)
+        if self.level != "full":
+            return self.scrub.who(address, name)
+        if address:
+            person = self.directory.get(address)
+            self.shown.append((address.strip().lower(), _shown_name(self.directory, address, name),
+                               bool(person and person.is_self)))
+        return _named(self.directory, address, name)
 
     def mail(self, r: dict) -> dict:
         f = {}
@@ -245,7 +259,7 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
         body.append(f"Page {page} is past the last ({pages} pages, {len(records)} records).")
     return Laid(body, records=len(chosen), total=len(records),
                 removed=lines.removed + (scrubber.removed if scrubber else 0),
-                contacts=scrubber.contacts if scrubber else 0)
+                contacts=scrubber.contacts if scrubber else 0, shown=lines.shown)
 
 
 def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, *, zone, today: dt.date,

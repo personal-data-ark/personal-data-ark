@@ -256,12 +256,21 @@ class ConnectorProvider:
             if guard.shut(await guard.read_state(self.link, self.store)):
                 self._note("sign-in", "shut")
                 return "shut", None
+            # The sign-in's session, registered with the gateway before the code is issued: the
+            # gateway serves only a session it registered from a card the user allowed, once per
+            # card (DR-43), so this connector cannot make a sign-in of its own.
+            family = secrets.token_urlsafe(18)
+            try:
+                await self.link.sign_in(found.card, family, found.caller)
+            except LinkError:
+                self._note("sign-in", "not-registered")
+                return "shut", None
             code = secrets.token_urlsafe(32)
             self.store.enrol(found.client.client_id, found.caller)
             self.store.put_code(code, client_id=found.client.client_id, caller=found.caller,
                                 scopes=found.params.scopes or [], challenge=found.params.code_challenge,
                                 redirect_uri=str(found.params.redirect_uri),
-                                explicit=found.params.redirect_uri_provided_explicitly)
+                                explicit=found.params.redirect_uri_provided_explicitly, family=family)
             return "allow", construct_redirect_uri(str(found.params.redirect_uri), code=code,
                                                    state=found.params.state)
         self.pending.pop(req, None)
@@ -293,7 +302,8 @@ class ConnectorProvider:
 
     async def exchange_authorization_code(self, client, authorization_code: AuthorizationCode) -> OAuthToken:
         found = self.store.code(authorization_code.code)
-        family = secrets.token_urlsafe(18)
+        # The session the gateway registered when the code was issued (a code from before that, none).
+        family = (found or {}).get("family") or secrets.token_urlsafe(18)
         if found is None or not self.store.take_code(authorization_code.code, family):
             if found is None:
                 self.store.code_reused(authorization_code.code, client.client_id, noted("verifier"))

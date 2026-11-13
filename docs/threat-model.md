@@ -5,9 +5,10 @@ and what it does not defend against. Read with the
 [architecture](architecture.md) and [the contract](contract/CONTRACT.md); the
 contract's numbered requirements (`PDA-n`) are what the defences below promise.
 
-This is a reference implementation, not a hardened product. The design has not yet
-had its independent security review (it comes before the repository turns public,
-after the connector is built), and this document will change with it.
+This is a reference implementation, not a hardened product. Its independent security review (two
+reviewers, of the connector and the gateway against this document, before the repository turns
+public) found gaps that are now closed; each threat below says what changed ("the security
+review") and what is left over.
 
 ## 1. What is protected
 
@@ -107,13 +108,19 @@ model might follow, to make it leak data, raise a level or act.
   (PDA-23, PDA-24, PDA-58). A model can be talked into saying something; it cannot
   be talked into being given more. As built (stage G, DR-36): while a caller's question
   is open, the assistant's ask profile reads **as that caller**, at its levels and with its
-  purpose (the model sets neither); its answer is then run through the same scrubber as the
-  records (names, personal places and contact details as the session's placeholders,
-  credentials out), and where nothing past summary was read no person is named at all, not by a
-  placeholder however written nor by a name the question held; a name the question held is
-  decided by the question and the answer alone, so the answer reads the same whether the store
-  holds that person or not (DR-39: what still crosses is a name said back exactly as the caller
-  wrote it, the same either way). A profile gets no second question
+  purpose (the model sets neither); its answer is then held to the caller's levels by code
+  (credentials out) without asking the store whether it holds a name, at every level below full
+  (DR-39; the security review closed the levels above summary, where a name the caller guessed
+  came back as the session's placeholder if the store held that person, and a name the caller had
+  the model decode, where it came back as written if the store did not): a name or address the
+  question held is decided by the question and the answer alone (`[a person]`, `[a contact
+  detail]`, never a placeholder), any other capitalised word the reads did not give the model is
+  `[a person]`, and the scrubber knows only the people the reads at full recorded as shown in clear
+  (and the streets their words name), nobody sharing a name part with them;
+  where nothing past summary was read no person is named at all, not by a placeholder however
+  written. **What still crosses**, the same whether the store holds it or not, so it tells the
+  caller nothing it did not write: a name in lower case the caller wrote or had the model write, a
+  capitalised one standing alone at a sentence's start, a name the model makes up. A profile gets no second question
   while a run of the first may still read: a run the gateway stopped waiting for reads fixed words
   until the assistant's own API server says it is over (Hermes sends nothing per request that
   would bind a read to its question); past its longest run it shows as stuck on the page, and a
@@ -143,6 +150,10 @@ model might follow, to make it leak data, raise a level or act.
 **Left over:** a model can still be misled within what it was given: an injected mail
 could make the assistant word a misleading answer from data the caller was allowed
 to see. The checks hold the line on what crosses, not on whether the words are true.
+Below full, the worded path takes out as `[a person]` a capitalised word the model wrote
+that is no common word and was not in what it read (an ordinary word now and then), and
+a name the model writes in lower case crosses as written whether the store holds it or
+not.
 
 ### T3. Leaked placeholders
 
@@ -157,7 +168,10 @@ Monday").
 derived from the value (PDA-25, PDA-26, PDA-57); a selector matches only what that
 caller was shown in that session, and an unknown one matches nothing,
 indistinguishably from a person with no records (PDA-27); the map stays inside (PDA-28); contact
-details have their own placeholders and leave only on a ticket (PDA-24).
+details have their own placeholders and leave only on a ticket (PDA-24). A worded answer below
+full never turns a name or an address the caller wrote, or had the model decode or spell, into
+a placeholder, so a caller cannot link a placeholder to a name it guessed, nor learn from the
+answer whether the store holds that name (the security review, DR-39; T2).
 
 **Left over:** inference. A placeholder hides a name, not a pattern; enough
 headlines, times and counts can identify someone to a reader who already knows the
@@ -188,8 +202,8 @@ connector over, or break out of its container.
 - **Tokens**: stored hashed, refresh tokens rotated on use, revocation at once
   (PDA-49).
 - **Guards**: bare 404s for unserved paths, limits on size and rate applied before
-  the gateway, a spike of refused sign-ins closes the connector and tells the user
-  (PDA-44, PDA-47, PDA-50, PDA-56).
+  the gateway, a spike of refused guesses closes the connector to sign-ins and tells
+  the user (PDA-44, PDA-47, PDA-50, PDA-56).
 - **Kill switches**, three of them: the switch on the user's page, held in the
   gateway, so it works even against a taken-over connector (PDA-46, PDA-55);
   stopping the connector's container; and turning Funnel off in Tailscale's admin
@@ -210,7 +224,10 @@ connector over, or break out of its container.
 
   It could not raise a level, answer a card, read the log or reach the data store:
   those live in the gateway and on the user's page, and no connector call changes
-  them (PDA-9, PDA-38, PDA-43). What limits it: each caller's contract, levels and
+  them (PDA-9, PDA-38, PDA-43). Nor could it make a sign-in of its own, or carry one
+  past the user's sign-out: the gateway registers each sign-in itself from a consent
+  card the user allowed, once per card, and serves only those registered after the
+  last sign-out (the security review, DR-43). What limits it: each caller's contract, levels and
   budget are enforced in the gateway, not the connector, so the most it can get is
   what those callers could get; the gateway logs every forwarded call, so calls the
   user did not make show up on the log; the kill switches close it at once; the
@@ -253,7 +270,8 @@ connector over, or break out of its container.
   or the last `X-Forwarded-For` entry from a proxy in `connector.trusted_proxies` alone;
   an IPv6 address by its /64; a table of 10,000 addresses at most), a body within 10 s, at
   most 4 calls into the gateway at once, the spike close at 50 refusals in 10 minutes, of
-  which one address counts 10 at most (tries outside the window count too). The secret is
+  which one address counts 10 at most (tries outside the window count too; the security review
+  changed this, below). The secret is
   made by the gateway in a volume the two alone mount; the connector listener also
   admits the connector's address alone, on a network the two alone share, and serves the
   connector's own caller alone. A window holds one consent card: the first sign-in in it
@@ -261,13 +279,37 @@ connector over, or break out of its container.
   the card's own words tell the user to compare by its code and refuse. Revocation is
   "sign every outside client out" on the page: the connector reads the time before each
   signed-in MCP request, at every `/token` request and before an allowed card's code, and
-  refuses every token of a sign-in started before it; each call carries its sign-in's
-  start and the gateway refuses one begun before the sign-out itself, so a taken-over
-  connector cannot ignore it, nor the switch, which the gateway enforces on every call.
+  refuses every token of a sign-in started before it; the gateway refuses every call of a
+  sign-in it registered before the sign-out (until the security review it took the
+  connector's word for when a sign-in started: below), so a taken-over connector cannot
+  ignore it, nor the switch, which the gateway enforces on every call.
   What a taken-over connector could still do is as above; in particular it could raise a
   consent card in a window the user opened, so a card the user did not expect (no sign-in
   of theirs under way, or a code that does not match) is the sign to refuse it and turn
   the switch off.
+- **As built (the security review, DR-41 to DR-44).** *Sign-ins owned by the gateway*: the
+  connector registers each sign-in (its session, kept through every refresh) when it issues the
+  code for an allowed consent card; the gateway takes one registration per card, while the card is
+  fresh and answered after the last sign-out, and serves a call only in a session so registered
+  after the last sign-out; the connector ends a sign-in the gateway refuses. *The spike close
+  against guessing*: only a refusal that could be a guess counts (a token or code of the store's
+  shape, a wrong pairing code; junk and tries outside the window are logged alone), one IPv4 /24
+  or IPv6 /48 counts 10 at most, and the close shuts sign-in (`/authorize`, a code's exchange,
+  unknown tokens) while a live token's MCP requests and refreshes are served; the signed-in
+  client (a live token, an expired access token of a sign-in that can still refresh, a live
+  refresh) has rate limits of its own and never draws on the anonymous ones (the third review). *The switch off*: a live token's MCP requests other than
+  tool calls (`initialize`, `tools/list`) get 503 in fixed words; a tool call is refused by the
+  gateway (PDA-46). *An ask under way* when the user signs out gives nothing once the model
+  answers. *The log*: a signed-in caller's answers that carry nothing take 20 entries a minute,
+  the rest counted into one. *Whose account*: the card, the pairing page and the go-live checklist
+  say to allow only a sign-in the user started moments earlier from their own Claude settings, in
+  that same browser tab. **Left over:** nothing the connector sees tells the user's claude.ai
+  account from another's (the client id and callback are claude.ai's for every account), so a user
+  who opens a sign-in link an attacker sent from the attacker's own account, types the pairing code
+  and allows the card connects the attacker's account as the connector's caller; the log shows its
+  calls and the sign-out ends it (DR-42). Anonymous traffic still shares one rate (600 a minute),
+  so a flood from ten addresses can hold off a new sign-in, not a signed-in caller; five networks of
+  guesses still close sign-in until the user reopens it (the page says so).
 
 #### The connector in a container, or in a VM
 
@@ -390,7 +432,26 @@ answers only requests addressed to `127.0.0.1` or `localhost` at its own ports, 
 reaches a gateway serving the user's own store: the override gives it no gateway network,
 address or token, the server refuses to start in development mode beside a gateway that does
 not answer that it serves the made-up life, and such a gateway refuses a development page's
-every request (DR-33).
+every request (DR-33). And for tests on this machine only, the connector's dev override
+(`deploy/compose.connector-dev.yaml`) publishes the connector on `127.0.0.1` over plain http and,
+to do so, puts it on an ordinary network (`connector-dev`) while it runs: the connector then has a
+way out. The same rule holds it to the made-up life (the security review, DR-43): the connector
+starts with a plain http address only beside a gateway that answers that it serves the made-up
+life, and says so on every request, which a gateway serving the user's own store refuses; and every
+connector sends its public address on every request, which such a gateway refuses unless it is the
+settings' https address (the third review: a dev-override connector given an https address is
+refused too; a connector taken over can lie here, and the kill switch remains the control); a test
+checks both. **No address of this machine on an internal network** (the security review, DR-49):
+an internal network's bridge holds its gateway address, where this machine's own kernel answers
+the containers on it; every internal network of the Ark but `store` (`sources`, `page`,
+`gateway-page`, `assistant`, `model`, `push`, `connector`) now gives none
+(`com.docker.network.bridge.inhibit_ipv4`), since no container there needs it; the ordinary
+networks above (the exceptions' ways out and the dev overrides') keep theirs, which they need,
+and a test holds both. **Left over:** `store` keeps its bridge address, so the store, the gateway,
+the page's server and the sources still reach this machine's kernel through it (a service of this
+machine listening on all its addresses would answer them): every service refuses a network's
+first address as the store's (a defence against a store address pointing at this machine), and
+without the bridge's address Docker may give that address to the store itself (DR-49).
 
 ### T6b. The sources' credentials and the mail they read
 
@@ -513,7 +574,8 @@ its signature; they see no content (the fixed words are encrypted to the device 
   store does hold (senders, attendees, contacts) is replaced wherever it appears,
   headlines included (PDA-14); and every crossing is logged for the user to read.
   Keep a domain whose headlines name people at summary.
-- **What the scrubber cannot know.** It matches the people and streets the data store
+- **What the scrubber cannot know.** (On the records path; the worded path below full does
+  not ask it about names the caller could have guessed, T2.) It matches the people and streets the data store
   holds, in any case and however the data capitalises them, joined, split in two, spaced
   out, with a digit for a letter, with hidden characters, accents or Cyrillic and Greek
   look-alike letters, and it reads an organisation's display name as names too; below
@@ -531,7 +593,10 @@ its signature; they see no content (the fixed words are encrypted to the device 
   their own compromise is out of scope.
 - **Denial of service at internet scale.** The connector's limits keep the user's
   machine usable under ordinary noise; a determined flood can still take the
-  connector offline (which fails closed: no data leaves).
+  connector offline (which fails closed: no data leaves). Since the security review a
+  signed-in caller has rate limits of its own and the spike close shuts sign-in alone,
+  so a cheap flood of guesses no longer locks the user's own client out; a flood can
+  still hold off a new sign-in.
 - **Physical access, backups and disk encryption.** The user's machine's own
   protection is the user's.
 - **A user who sets every level to full.** The Ark then does what it is told, and
@@ -558,7 +623,8 @@ where.
 ## 6. Open, and to be tested
 
 - The independent security review of the connector and the gateway against this
-  document, before the repository turns public.
+  document: done before the repository turns public; its findings are closed or stated as
+  left over above (each marked "the security review").
 - The leak scan from inside the connector's container showing only the gateway's port
   reachable, run by the user at go-live with the Funnel sidecar up (built in stage I and
   passing on the tests' project without Funnel; deploy/README.md, "Going live").

@@ -876,6 +876,66 @@ both the question and the answer, and a name that is itself a KEEP word (`May`, 
 said back as the caller wrote them; a name the caller asks the model to spell another way (`A.n.n`);
 and a name the model makes up (it read none at summary).
 
+**Below full, at every level, and whatever the caller had the model write** (the security review).
+The rule above ran at summary alone. Above it (basics, or a domain at full beside one that is not),
+the scrubber still turned a name the store holds into the session's placeholder and left an unknown
+one as written: a caller at basics asking "Did Ann Smith write to me?" read back "Person A wrote..."
+for a held name and the name for an unknown one, so it learned that the store holds that person and
+that Person A is them, and `get_details(person="Person A")` then gave that person's records. And at
+summary a name the caller had the model decode (reversed, in ROT13 or base64) was not a word of the
+question: the scrubber made a held one `[a person]` and left an unknown one as written. Now, below
+full, at every level, nothing in the answer is decided by asking the store whether it holds a name
+(`ask.place`):
+
+- **The question's words and contacts** are decided by the two texts alone (`mask_question`), at
+  every level: a name the caller wrote is `[a person]` (or kept as written, as above), never a
+  placeholder; an address or a link the question holds is `[a contact detail]`, held or not. Above
+  summary a placeholder (`Person A`, `[phone of Person B]`) the question or the answer holds stays
+  as written (the caller's own, or a read's): it is no word of either text.
+- **Any other name-like word** (`names_out`): every word of the answer written with a capital past a
+  sentence's start that is neither a common word (`ask.COMMON`: the question words, days and
+  months, the words an answer about mail, a calendar or errands is written with) nor a word of what
+  the reads gave the model (`Lease.seen`, kept for this and never logged) is `[a person]`, and so is
+  a capitalised word next to one (`May`, `Will` and the months among them; no other common word).
+  A decoded name reads the same held or not. (The third review: `Dentist`, `Budget`, `Amazon`,
+  `LinkedIn`, `GitHub` and the like read `[a person]`. `COMMON` now holds a modest lexicon of
+  nouns an answer writes with a capital and of widely known services and public bodies, generic
+  and fixed in the code, with no common given name in it; the words of the organisations the user
+  named as safe to name (their labels and domains) count as words the reads gave; and a word of
+  the question that is a COMMON word is kept as written, as a KEEP word is, so a question's own
+  `Name:` stays. None of it is read from the store, so a common word reads the same whether the
+  store holds it as someone's name or not: tested with a held person whose names are common words.)
+- **The scrubber's directory** (`ask._directory`): no person and no street when no read was at
+  full, so whether the store holds a name is never asked; with a read at full (a domain at full
+  beside one that is not), exactly the people those reads themselves recorded as shown in clear
+  and nobody else: each read at full notes whom it gave by name and address as it lays its page
+  out (`layouts.Lines.who`: address, the name shown, whether it is the user), the note travels on
+  the read's result (`core.Result.shown`, kept inside, never sent or logged) to the question's
+  lease (`Lease.shown`, beside `seen`), and the directory is built from those notes alone
+  (`Directory.of_shown`: each person's names are the name shown and the one their address's local
+  part spells), with the streets those reads' own words name. The store is not asked at all while
+  the answer is placed. (The third review: the first version narrowed the store's directory to
+  everyone sharing a name part that stood anywhere in the full read's text, so "Hi Ann," pulled in
+  every Ann the store held, and a person the read never showed, held as a calendar attendee alone,
+  came back as the calendar's placeholder when decoded, in lower case, by address or reversed.)
+  The people it does hold the caller may see at full anyway, and each becomes the session's
+  placeholder where the levels require it, as before. Contact details still become contact
+  placeholders, owned by no one (`[email of someone]`, `[phone]`).
+
+Tested over a store that holds the names and one that holds no one, at summary, at basics and with
+a domain at full, plainly asked, reversed, in base64, in ROT13, spelt out, in capitals and in lower
+case, with names and with addresses: the answers are equal, and none is a placeholder
+(`gateway/tests/test_question_words.py`); ordinary answers keep their words. **What still crosses**,
+the same whether the store holds it or not: a name in lower case the caller wrote or had the model
+write (`ann smith`), and a capitalised one at a sentence's start standing alone (`Ann.`), said back
+as the model wrote it; a name the model makes up. **What it costs**: below full, a capitalised word
+the model wrote that is no common word and not in what it read is `[a person]` too (`the Garden
+Tap` reads `the [a person]` unless the reads held those words); a name the store holds that only a
+lower-level domain's records name, said in lower case, is no longer a placeholder (the same as one
+it does not hold). `place` no longer overwrites the question's kept words with a line of the answer
+when every domain is at full (a variable it shared with the summary path: "yes, my mail is fine
+today" came back garbled).
+
 **Marker and footer look-alikes.** A line is first split on every kind of line break (`\r`,
 U+2028, U+2029, U+0085, vertical tab...: a reader may break a line at any of them), and each piece
 is compared by its skeleton (`scrub.skeleton`): HTML entities read and HTML tags and comments taken
@@ -987,14 +1047,16 @@ Outermost, before the SDK and before anything reaches the gateway (`connector/gu
 | Guard | Number | Answer |
 |---|---|---|
 | Host: the public name alone; an Origin, when sent, the connector's or claude.ai's | | 421, 403 |
-| Paths: `/mcp`, the two metadata documents (and RFC 9728's path form), `/authorize` and its two pages, `/token` | | anything else a bare 404, no body, no `Server` or `Date` header (PDA-44) |
+| Paths: `/mcp`, the two metadata documents (and RFC 9728's path form), `/authorize` and its two pages, `/token` | | anything else a bare 404, no body, no `Server` or `Date` header (PDA-44), before any rate counts it (the third review) |
 | Size of a request | 64,000 bytes on `/mcp`, 16,000 on the OAuth forms; headers 16 KB | 413 (PDA-47) |
 | Time for a body to arrive | 10 s | 408 |
 | Rate per address (the connection's own; the last `X-Forwarded-For` entry only from a proxy in `connector.trusted_proxies`; an IPv6 address by its /64) | 60 a rolling minute | 429 (PDA-47) |
+| The user's signed-in client: a live token's MCP requests (the security review); an MCP request with an expired access token of a sign-in that still holds a live refresh token, and a refresh at `/token` with a live refresh token (the third review) | the same two limits, counted apart; never by the anonymous ones | 429 |
+| Looking a request's token up in the store to tell (a token of the store's shape at `/mcp`, every POST to `/token`, its form read first), before any other limit (the third review) | 120 a rolling minute per address | 429, before the store is read |
 | Rate overall (checked before an address is given a place in the table) | 600 a rolling minute | 429 |
 | Addresses kept for the rates and the spike shares | 10,000, the least recently seen dropped | |
 | Calls into the gateway at once | 4 (the gateway answers one `ask` at a time) | they wait |
-| Spike close | 50 refused sign-ins or tokens (and tries outside the enrolment window) in a rolling 10 minutes, of which one address (or IPv6 /64) counts 10 at most | 503 in fixed words on `/authorize`, `/token`, `/mcp` (PDA-50) |
+| Spike close | 50 refused guesses (a token or code of the store's shape, a wrong pairing code) in a rolling 10 minutes, of which one network (an IPv4 /24, an IPv6 /48) counts 10 at most (the security review, below; before it, every refused sign-in or token and every try outside the window, one address or IPv6 /64 counting 10) | 503 in fixed words on `/authorize`, a code's exchange at `/token`, `/mcp` without a live token (PDA-50); a live sign-in still served |
 
 `connector.trusted_proxies` is empty by default: no request's own `X-Forwarded-For` is believed
 (each was its own rate bucket before the review of stage H). Stage I puts its tunnel sidecar there.
@@ -1041,6 +1103,75 @@ its subnet, the subnet's lower half (`10.240.74.0/29` by default; `PDA_CONNECTOR
 from `tunnel.connector_subnet` with the subnet and the address), from which Docker hands out every
 other address there; the sidecar's, the last host, is in the upper half. A /29 subnet leaves the
 range two addresses for the connector and the gateway, which is all that network holds.
+
+**The spike close against guessing, not against the user** (the security review). Fifty made-up
+bearer tokens from five IPv4 addresses, or from five IPv6 /64s of one /48 (one ordinary server's
+allocation), closed the connector until the user reopened it, refusing live signed-in callers too;
+and ten addresses could spend the 600 a minute everyone shares. Now:
+
+- **What counts**: only a refusal that could be a guess (`guard.TOKEN_SHAPE`, `Guard._a_guess`): a
+  token or code of the store's shape (43 URL-safe characters, as `secrets.token_urlsafe(32)` makes
+  them) refused at `/mcp` or `/token`, or a wrong pairing code. Junk, a sign-in tried outside the
+  window, an unknown client or a callback off the list are still reported to the log (bounded
+  there) but not counted.
+- **Shares by network**: one IPv4 /24 or one IPv6 /48 adds SPIKE_SHARE (10) at most
+  (`guard.share_key`); an attacker needs five such networks.
+- **What it closes**: sign-in alone. Closed, `/authorize`, a code's exchange at `/token` and an MCP
+  request without a live token get 503 in fixed words; an MCP request with a live token and a
+  refresh with a live refresh token are served (the switch off and the sign-out still apply). The
+  gateway refuses new sign-ins while closed (no window, no consent card, no registration: DR-43)
+  and serves the calls of registered ones (`outside.switched_on`; `is_open` is for sign-ins).
+- **Rates of their own for a live token**: an MCP request with a live token is counted by its own
+  per-address and overall limits (the same numbers), so anonymous traffic cannot spend a signed-in
+  caller's share. Only a token of the store's shape is looked up to tell.
+
+**The signed-in client never draws on the anonymous limits** (the third review). Only `/mcp` with a
+live token used the limits above: a live refresh at `/token`, and `/mcp` once the access token had
+expired (the request that makes the client refresh), shared the anonymous 600 a minute, so junk from
+ten addresses at 60 a minute each (any path, even a 404) held the user's client off until the flood
+stopped, within the hour its access token lives. Now:
+
+- **Who is the user's client**, decided before the anonymous limits: an MCP request with a live
+  access token; an MCP request with an access token this connector issued that has ended while its
+  sign-in (its family) still holds a live refresh token (`Store.renewable`: unused, unexpired, not
+  revoked, begun after the last sign-out), which the SDK answers 401 so the client refreshes; and a
+  POST to `/token` whose form is a refresh with a live refresh token (the form is read for it first,
+  at most 16,000 bytes within 10 s). Each is counted by the live limits alone; a spike close does not
+  refuse them. Anything else is anonymous.
+- **A bare 404 fills no limit**: a path the connector does not serve is answered 404 before any
+  rate counts it (a 404 costs no more than the 429 it would otherwise get), so junk at made-up paths
+  spends nothing, not even the anonymous share a new sign-in needs.
+- **The look-up itself is bounded** (the review's low finding: the store was read for every
+  well-formed bearer before any limit): a request whose token would be looked up (a token of the
+  store's shape at `/mcp`, every POST to `/token`) is counted first by a per-address allowance of
+  its own, `LOOKUP_PER_ADDRESS`, 120 a rolling minute, and refused 429 past it before the store is
+  read. Chosen over an in-memory cache of live token hashes, which would have to follow every
+  rotation, revocation, sign-out and expiry the store already decides: the allowance is twice what
+  the live per-address limit lets one address make, so the user's own client never meets it, and
+  traffic from other addresses cannot spend it; it is not the anonymous limit, which a live
+  request never meets.
+
+What remains: anonymous traffic still shares its 600 a minute at the served paths, so a flood from
+ten addresses can hold off a new sign-in (not a signed-in caller, whose refresh and expired token are
+now its own); five networks of guesses still close sign-in until the user reopens it, which the page
+shows; a token look-up costs a hashed read of the connector's SQLite, at most 120 a minute from one
+address (many addresses can still make many); someone holding an expired access token of the user's
+live sign-in is counted with the user's client (they hold the user's token: the sign-out ends it).
+
+**No MCP while the switch is off** (the security review). With the switch off, a live token's
+`initialize` and `tools/list` were answered by the connector itself (a tool call was refused by the
+gateway, PDA-46). Now, when the state read before a live token's MCP request shows the switch off,
+or the gateway cannot be asked, anything but tool calls (and notifications beside them) gets 503 in
+fixed words (`guard.OFF`); a tool call goes on to the gateway, which refuses it `connector-off` in
+fixed words and logs it, so PDA-46's answer is unchanged for a session already open.
+
+**A signed-in caller's refusals, counted** (the security review). Refusals through the connector
+(over budget, `connector-off`, a bad request) and `get_answer`'s with nothing to give wrote one
+entry each, about 60 a minute per address. Now each caller's first 20 a minute
+(`core.QUIET_PER_MINUTE`) get their own entries and the rest of that minute are counted into one
+(`{"calls": "more", "count", "minute"}`), written once the minute is over (by the next such answer or
+the connector listener's timer), as the connector's sign-in refusals are. What crosses always gets
+its own entry.
 
 ## DR-42: The enrolment window and the consent card (stage H)
 
@@ -1115,6 +1246,18 @@ recurs, the user turns the switch off, or stops the Funnel sidecar, until the po
 blind poller learns nothing else (the fixed page is one page with one status), and a closing by
 wrong codes is logged.
 
+**Whose claude.ai account** (the security review). Nothing the connector or the card sees tells the
+user's own claude.ai account from another's: the client id is claude.ai's public one for every
+account, and the callback is claude.ai's. So an attacker can start a sign-in from their own account
+and send the user its authorize link; a user who opens it, types the pairing code and allows the card
+connects the attacker's account to the Ark, as the connector's caller. The pairing code does not
+stop this (the user types it themselves). The card's words, the pairing page and the go-live
+checklist now say to allow only a sign-in the user started moments earlier from their own Claude
+settings, in that same browser tab, and never one reached from a link someone sent. **What is left**:
+a user who follows such a link anyway and allows the card; the window, the code and the card make it
+a deliberate act, but no code can tell the accounts apart. The log shows the attacker's calls, and
+signing every outside client out ends the sign-in.
+
 ## DR-43: The connector's one internal port and its shared secret (stage H)
 
 The gateway serves a **connector listener** (`gateway/connector_api.py`, port 7414) bound to its
@@ -1140,6 +1283,45 @@ if the connector's own store missed the sign-out. It cannot raise a level, answe
 window or turn the switch on, which are the page listener's alone. Stage I adds the Funnel sidecar to `connector` with a way out
 of its own.
 
+**The gateway owns the sign-ins** (the security review). The sign-in's start came from the connector,
+so a taken-over connector could stamp a token of its own with any start and carry a sign-in past the
+user's sign-out; the threat model said the gateway enforced it. Now the gateway registers each
+sign-in itself: when the connector turns an allowed consent card into a code, it first posts
+`/v1/connector/sign-in {card, session, caller}` (the session is the sign-in's token family, which
+every refresh keeps); the gateway accepts one registration per card, only for an approved consent
+card of that caller, answered within `outside.SIGN_IN_S` (ten minutes) and after the user's last
+sign-out, while the switch is on and no spike closed the door, and logs it (`signed-in`);
+`gateway.cards.signed_in` and `signed_in_at` hold it, a session at most once. `/v1/connector/call`
+then serves only a session so registered, after the last sign-out; any other gets 403 `signed-out`
+(logged, bounded per caller as DR-41's refusals), and the connector ends that sign-in in its own
+store so the client signs in again. A `started` the connector still sends is read for its shape
+alone. So a taken-over connector can act only in the sign-ins the user allowed, and after a sign-out
+in none, until the user allows a new card. **Migration**: a sign-in made before this change was
+never registered: its next call is refused and it signs in again through the window and a card.
+
+**The dev override, guarded** (the security review). `deploy/compose.connector-dev.yaml` publishes
+the connector on 127.0.0.1 over plain http, with an ordinary network for the published port, and had
+no code guard. Now the connector with a plain http address (the override's) says so on every request
+to the gateway (`X-Ark-Connector-Dev`), and asks the gateway's health at its start: it starts only
+when the gateway answers that it serves the made-up life (`mode: demo`), and a gateway serving the
+user's own store refuses its every request but the health check (403 `dev-connector-refused`), as
+DR-33 does for the page's dev override. The threat model's T6 lists the override.
+
+**The gateway checks the connector's public address** (the third review). Whether the connector was
+the dev override's was the connector's own decision (`is_dev`: its public address is http), so a
+dev-override connector started with an https address said nothing and was served beside the user's
+own store. Now the connector sends its public address on every request (`X-Ark-Connector-Public`,
+`connector/link.py`), and a gateway serving the user's own store refuses, 403
+`connector-url-refused`, every request but the health check whose address is missing, not https, or
+not the settings' (`connector.public_url`, else the Funnel sidecar's, else the `.invalid`
+placeholder: `Settings.connector_public_url`, compared lower case without a trailing slash; the
+gateway is given it at its start, `ConnectorListener(public_url=...)`). A gateway serving the made-up
+life serves any address, plain http too (the dev override, the conformance mode). **What it does not
+do**: a connector taken over can send whatever address it likes here (the header is its word, as
+the caller it names is); the check stops a dev-override or misconfigured connector, not an attacker
+inside the connector, against whom the kill switch, the sign-out and the gateway's own registration
+of sign-ins remain the controls (T4).
+
 ## DR-44: The kill switch and signing every outside client out (stage H)
 
 The switch is a row in the gateway's store (`gateway.connector`), not the connector's, so it closes
@@ -1156,6 +1338,12 @@ gateway refuses a call of such a sign-in itself, and a client signs in again thr
 a card. Before the review of stage H the connector learned of a sign-out on an MCP request alone,
 so a refresh made first rotated the old sign-in into a pair stamped after it. The other two ways to shut
 the door are stopping the connector's container and (stage I) turning the tunnel off.
+
+From the security review: the gateway refuses every call of a sign-in it registered before the
+sign-out (DR-43), whatever the connector says; and a worded answer under way when the user signs
+every outside client out gives nothing once the model answers (`ask.complete` reads the sign-out
+again after the model: `unavailable`, logged with `sign_in: signed-out`), as for the switch. The
+spike close no longer shuts a signed-in caller out (DR-41): the switch does.
 
 ## DR-45: The conformance fixture: one JSON file, read by the demo's own loader (stage H2)
 
@@ -1388,3 +1576,28 @@ compose make it again: an install that ran before this takes its project down on
 Ark's other internal networks (`store`, `page`, `gateway-page`, `sources`, `assistant`, `model`,
 `push`) keep their bridge address: their containers are not the internet-facing one, and P4 is the
 connector's; the security review may weigh the same option there.
+
+**Every internal network but `store`, from the security review.** Weighed one by one: no container
+on `sources`, `page`, `gateway-page` (compose.yaml), `assistant`, `model` (compose.assistant.yaml)
+or `push` (compose.push.yaml) needs its bridge's address. An internal network has no route out
+whatever its gateway; Docker's own name server is inside each container (127.0.0.11), not on the
+bridge; the dev overrides publish their ports (the store's, the page's, the connector's) through
+ordinary networks of their own (`dev`, `page-dev`, `connector-dev`), which keep their addresses, as
+do the named exceptions' ways out (`page-egress`, `push-egress`, `sources-egress`,
+`model-pull-egress`, `connector-egress`), which need them. So each internal network now carries
+`com.docker.network.bridge.inhibit_ipv4: "true"`, as `connector` has since Part I: a flaw in a
+container there (the sources reading mail written by anyone, the page facing the tailnet, the
+assistant reading what the model says) no longer reaches this machine's kernel through the bridge.
+A test holds it (`store/tests/test_compose.py`), and the stack's tests ran after it. **`store`
+keeps its address.** With it taken off, the stack's tests failed: every service vets the store's
+address before connecting (`store/db.py`, `vetted_store_host`) and refuses a network's first
+address as this machine's bridge (a defence against `PDA_STORE_HOST` pointing at this machine);
+without the bridge's address Docker may give that first address to a container, here the store
+itself, and every service then refused it. Taking the store network's address off too would need
+either a fixed subnet for `store` with a range that leaves its first address out (a subnet the
+user's own networks may clash with) or loosening that check; neither was done here. So the
+containers on `store` (the store, the gateway, the page's server, the sources) still reach this
+machine's kernel through that bridge, as before; the assistant, its model, the push sender's
+internal side, the fake mail server and the page's and gateway's other networks no longer do. As
+before, changing a network's options makes compose make it again: an install that ran before this
+takes its project down once.

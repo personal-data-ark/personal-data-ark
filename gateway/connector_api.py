@@ -10,7 +10,16 @@ Only the connector may use it, and two things say so, both required on every req
    the two alone mount (`connector-secret`: the gateway writes it, the connector reads it). A
    request without it is refused 401 `no-secret` and reaches nothing.
 
-    GET   /v1/health                       {"ok": true}
+A gateway serving the user's own store also refuses, 403 `connector-url-refused`, every request
+but the health check whose `X-Ark-Connector-Public` (the connector's public address, which it sends
+on every request) is missing, not https, or not the settings' (`connector.public_url`, else the
+Funnel sidecar's, else the `.invalid` placeholder): a connector of the dev override, or one started
+with another address, is never served beside the user's own store (the third review). A connector
+taken over can send whatever it likes here; the kill switch remains the control (DR-43).
+
+    GET   /v1/health                       {"ok": true, "mode": "own" | "demo"}: the connector of the
+                                           dev override asks it at its start, and serves only beside
+                                           a gateway serving the made-up life (DR-33's rule)
     POST  /v1/connector/state              {"on", "closed", "window", "signed_out_at", "conformance"}:
                                            the switch, a spike close, the enrolment window's seconds
                                            left, whether the conformance mode is on (stage H2)
@@ -25,12 +34,20 @@ Only the connector may use it, and two things say so, both required on every req
                                            `window-shut` or `closed`, 403 `not-outside` or
                                            `not-the-connectors-caller`
     POST  /v1/connector/consent-state      {"card"} -> {"state": waiting | approved | declined | lapsed}
-    POST  /v1/connector/call               {"caller", "session", "tool", "arguments", "started"} ->
+    POST  /v1/connector/sign-in            {"card", "session", "caller"} -> {}: the connector issued a
+                                           code for an allowed consent card; the sign-in (the session
+                                           its calls carry, kept through every refresh) is registered,
+                                           once per card, while the card is fresh (answered within
+                                           outside.SIGN_IN_S) and answered after the user's last
+                                           sign-out, logged; else 403 `no-sign-in` (DR-43)
+    POST  /v1/connector/call               {"caller", "session", "tool", "arguments"} ->
                                            {"text", "fields"}: core.call with door="connector", as
                                            that caller, under its contract, levels and budget; 403
                                            `not-the-connectors-caller` for any other caller, 403
-                                           `signed-out` for a sign-in started before the user's
-                                           "sign every outside client out" (logged)
+                                           `signed-out` for a session this gateway did not register,
+                                           or registered before the user's "sign every outside
+                                           client out" (logged); a `started` the connector still
+                                           sends is read for its shape alone
     POST  /v1/connector/spike              {"refused"} -> {"card" | null}: closed until the user reopens
     POST  /v1/connector/refused            {"why", "address"} -> {}: a refused sign-in or token, logged:
                                            REFUSED_PER_MINUTE entries a minute at most, the rest
@@ -40,10 +57,12 @@ Only the connector may use it, and two things say so, both required on every req
                                            it is an IP address ("?" otherwise)
 
 The connector names the caller a call is for, and the gateway serves only the caller(s) the
-settings enrol for the connector (`connector.caller`): a connector taken over can act as that one
-caller, within its contract, levels and budget, and as no other (docs/threat-model.md, T4). It
-cannot raise a level, answer a card, open the window or turn the switch on: those are the page
-listener's alone.
+settings enrol for the connector (`connector.caller`), and only in a sign-in the gateway itself
+registered from a consent card the user allowed: a connector taken over can act as that one caller,
+within its contract, levels and budget, in the sign-ins the user allowed, and as no other
+(docs/threat-model.md, T4); after the user's sign-out it has no sign-in at all until the user allows
+a new card. It cannot raise a level, answer a card, open the window or turn the switch on: those are
+the page listener's alone.
 """
 
 from __future__ import annotations
@@ -59,6 +78,13 @@ from gateway import api, outside, page_api
 from gateway.core import Gateway
 
 PORT = 7414
+# A connector of the dev override (deploy/compose.connector-dev.yaml: plain http on 127.0.0.1) says so
+# on every request; a gateway serving the user's own store refuses its every request but the health
+# check (the security review; as the page's dev override, DR-33).
+DEV_HEADER = "X-Ark-Connector-Dev"
+# The connector's public address, on every request: a gateway serving the user's own store serves only
+# the settings' https address (the third review; DR-43).
+PUBLIC_HEADER = "X-Ark-Connector-Public"
 PEER = "connector-for-gateway"
 SECRET_FILE = "/run/pda-connector/secret"
 MAX_BODY = 65_536
@@ -84,8 +110,11 @@ class ConnectorListener(page_api.PageListener):
     `callers`: the caller(s) the settings enrol for the connector (`connector.caller`); none, and
     every call and consent is refused."""
 
-    def __init__(self, address, gateway: Gateway, secret: str, *, trusted_peers=(PEER,), callers=(), **kwargs):
+    def __init__(self, address, gateway: Gateway, secret: str, *, trusted_peers=(PEER,), callers=(),
+                 public_url: str | None = None, **kwargs):
         self.callers = set(callers)
+        # the settings' connector address: the only one served beside the user's own store (none: none)
+        self.public_url = same_public(public_url) if public_url else None
         self._refused_lock = threading.Lock()
         self._refused_minute: tuple = (None, 0, 0)    # (the minute, entries written, more counted)
         super().__init__(address, gateway, secret, trusted_peers=trusted_peers, **kwargs)
@@ -96,6 +125,7 @@ class ConnectorListener(page_api.PageListener):
         while not self._stop.wait(FLUSH_S):
             try:
                 self.flush_refused(self.gateway.config.clock())
+                self.gateway.flush_quiet(self.gateway.config.clock())
             except Exception as exc:  # noqa: BLE001 - the kind alone; tried again at the next tick
                 sys.stderr.write(f"gateway: connector refusal count not written ({type(exc).__name__})\n")
 
@@ -139,6 +169,14 @@ class ConnectorListener(page_api.PageListener):
             return False, done
 
 
+def same_public(url) -> str | None:
+    """A public address as compared: https alone, lower case, no trailing slash; else None."""
+    if not isinstance(url, str) or len(url) > 300:
+        return None
+    url = url.strip().rstrip("/").lower()
+    return url if re.fullmatch(r"https://[a-z0-9.-]+(?::\d{1,5})?", url) else None
+
+
 class _Handler(page_api._Handler):
     server: ConnectorListener
 
@@ -154,6 +192,13 @@ class _Handler(page_api._Handler):
             if not (given.startswith("Bearer ") and
                     hmac.compare_digest(given[7:].encode(), self.server.token.encode())):
                 raise page_api._Refused(401, "no-secret")
+            if (self.headers.get(DEV_HEADER) is not None and self.server.mode != "demo"
+                    and urlsplit(self.path).path != "/v1/health"):
+                raise page_api._Refused(403, "dev-connector-refused")
+            if self.server.mode != "demo" and urlsplit(self.path).path != "/v1/health":
+                given = same_public(self.headers.get(PUBLIC_HEADER))
+                if given is None or self.server.public_url is None or given != self.server.public_url:
+                    raise page_api._Refused(403, "connector-url-refused")
             self._route(method, urlsplit(self.path))
         except page_api._Refused as exc:
             self._reply(exc.status, {"error": exc.code})
@@ -167,12 +212,13 @@ class _Handler(page_api._Handler):
         now = gateway.config.clock()
         log = gateway.config.log
         if path == "/v1/health" and method == "GET":
-            return self._reply(200, {"ok": True})
+            return self._reply(200, {"ok": True, "mode": self.server.mode})
         if method != "POST":
             raise page_api._Refused(404, "not-found")
         body = self._body(MAX_BODY)
         if path == "/v1/connector/state":
             self.server.flush_refused(now)
+            gateway.flush_quiet(now)
             with gateway.config.connect() as conn:
                 found = outside.state(conn)
             return self._reply(200, {"on": found["on"], "closed": found["closed"], "window": gateway.window.left(),
@@ -188,15 +234,29 @@ class _Handler(page_api._Handler):
             if body["caller"] not in self.server.callers:
                 raise page_api._Refused(403, "not-the-connectors-caller")
             with gateway.config.connect() as conn:
-                signed_out = outside.state(conn)["signed_out_at"]
-                if signed_out is not None and (started is None or float(started) <= signed_out):
-                    # The connector's own check missed the user's sign-out: refused here too.
-                    log(conn, outside.entry(now, "refused", {"sign_in": "signed-out"}, caller=body["caller"]))
+                if not outside.signed_in(conn, body["caller"], body["session"]):
+                    # A sign-in this gateway did not register from an allowed card, or one from before
+                    # the user's sign-out: the connector's word is not taken for it (DR-43).
+                    gateway.log_quiet(conn, outside.entry(now, "refused", {"sign_in": "signed-out"},
+                                                          caller=body["caller"]), now)
                     conn.commit()
                     raise page_api._Refused(403, "signed-out")
             result = gateway.call(body["caller"], body["session"], body["tool"], body.get("arguments") or {},
                                   door="connector")
             return self._reply(200, {"text": result.text, "fields": result.fields})
+        if path == "/v1/connector/sign-in":
+            card, session, caller = (body.get(k) for k in ("card", "session", "caller"))
+            if not (isinstance(card, str) and _CARD.match(card) and isinstance(session, str)
+                    and api.SESSION.match(session) and isinstance(caller, str) and api.CALLER.match(caller)):
+                raise page_api._Refused(400, "bad-request")
+            if caller not in self.server.callers:
+                raise page_api._Refused(403, "not-the-connectors-caller")
+            with gateway.config.connect() as conn:
+                done = outside.register_sign_in(conn, card=card, session=session, caller=caller, now=now, log=log)
+                conn.commit()
+            if not done:
+                raise page_api._Refused(403, "no-sign-in")
+            return self._reply(200, {})
         if path == "/v1/connector/consent":
             caller, client, redirect, code = (body.get(k) for k in ("caller", "client", "redirect", "code"))
             pairing = body.get("pairing")

@@ -4,6 +4,14 @@ The contract is versioned apart from the code. A version changes when the meanin
 of a requirement changes; wording fixes that change no meaning are noted as such
 and keep the version. Requirement numbers are never reused.
 
+## 0.1, amended before release (the security review, 2026-11-13)
+
+PDA-50 said a spike of refused sign-ins or tokens "closes the connector". A spike close that shut
+out callers already signed in let anyone with a few addresses lock the user's own client out with
+made-up tokens, so the requirement now closes the connector **to new sign-ins** and lets a build go
+on serving callers already signed in. This narrows what PDA-50 asks; 0.1 has not been released, so
+the version stays 0.1 (draft). No other requirement changes.
+
 ## 0.1, a wording note (stage H2, 2026-11-12)
 
 Section 13 now points to what a build must offer the conformance suite (its README) instead of

@@ -21,18 +21,18 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `compose.push.yaml` | **notifications on your phone** (stage F): the push sender, the threat model's exception 3, and the page's side of it (below) |
 | `push.Dockerfile` | the push sender's image: the pinned Python image plus `push/requirements.txt` (the code is mounted read-only) |
 | `compose.page-dev.yaml` | **development only, the made-up life only**: publishes the demo's page on `127.0.0.1`, trusting any peer |
-| `sources.Dockerfile` | the sources' image: the pinned Python image plus `requirements.txt` (the code is mounted read-only) |
+| `sources.Dockerfile` | the sources' image: the pinned Python image plus `requirements.txt`'s packages from its hash-pinned lock, `requirements.lock` (the code is mounted read-only) |
 | `page.Dockerfile` | the page server's image: the same, for `web/` (the code and the built page are mounted read-only) |
 | `gateway.Dockerfile` | the gateway's image: the same, for `gateway/` (stage E; the code is mounted read-only) |
 | `compose.assistant.yaml` | **the assistant** (stage G): Hermes Agent in its two profiles, the Ark's own Ollama, the gateway's doors for them, and the one-off model pull, the threat model's exception 5 (below) |
 | `assistant.Dockerfile` | the assistant's image: Hermes Agent at a pinned commit on a pinned Ubuntu (nothing of the Ark copied in) |
 | `compose.connector.yaml` | **the connector** (stage H): the internet-facing door on its own internal network with the gateway alone, and the gateway's connector listener (below) |
-| `compose.connector-dev.yaml` | **tests on this machine only**: publishes the connector on `127.0.0.1` (`ports.connector_dev`, 7405) |
+| `compose.connector-dev.yaml` | **tests on this machine only, the made-up life only**: publishes the connector on `127.0.0.1` (`ports.connector_dev`, 7405); the connector refuses to start with it beside a gateway serving your own store, and such a gateway refuses it |
 | `compose.funnel.yaml` | **the connector on the internet** (stage I): the Funnel sidecar on `connector` at a fixed address and a way out of its own, the connector's trusted proxy ([below](#the-connector-on-the-internet)) |
 | `funnel-serve.json` | the Funnel sidecar's serve configuration: HTTPS on 443 to the connector alone, Funnel on for that one address |
 | `leakscan.py` | the leak scan, `python -m deploy.leakscan`: from inside the connector's container, what it can reach (P4) |
 | `compose.conformance.yaml` | **the conformance suite only, the made-up life only** (stage H2): the fixture in place of the made-up life, the gateway's conformance mode and the connector's conformance clients (below) |
-| `connector.Dockerfile` | the connector's image: the pinned Python image plus `connector/requirements.txt` (the MCP SDK below 2, uvicorn; no database driver; the code is mounted read-only) |
+| `connector.Dockerfile` | the connector's image: the pinned Python image plus `connector/requirements.txt`'s packages from its hash-pinned lock, `connector/requirements.lock` (the MCP SDK below 2, uvicorn; no database driver; the code is mounted read-only) |
 | `demo-certs.sh` | makes the demo's own certificate authority and the fake IMAP server's certificate |
 | `.env` | gitignored; written from your settings file by `python -m pda.settings env --write` |
 | `services.local.yaml` | gitignored; your settings file without any password, written by the same command: what the gateway and `sources-real` mount |
@@ -45,7 +45,27 @@ docker compose -f deploy/compose.yaml --profile demo up -d    # and the made-up 
 Images are pinned by exact version and digest (`postgres:17.11-alpine`,
 `python:3.12.16-slim`, `tailscale/tailscale:v1.104.4`). The sources' image (`pda-sources:0.1-dev`)
 and the page server's (`pda-page:0.1-dev`) are built from the pinned Python image and the pinned
-packages of `requirements.txt`; building them downloads those, at build time only. The page
+packages of `requirements.txt`; building them downloads those, at build time only.
+
+**The images' packages** (the security review). The gateway's, the page server's and the sources'
+images install `requirements.txt`'s packages from `requirements.lock`, and the connector's
+`connector/requirements.txt`'s from `connector/requirements.lock`: every package each installs,
+its dependencies too, pinned to a version with the SHA-256 of each of its files on PyPI, installed
+with `pip install --require-hashes --no-deps`, so a build installs exactly those files or fails.
+`requirements.txt` itself stays the list a developer installs on any machine. After changing a
+requirement, refresh its lock (it runs the images' pinned Python image once, `docker run --rm`,
+to let pip choose the versions there, then reads the hashes from PyPI), review the diff, and
+rebuild:
+
+```sh
+python scripts/lock_requirements.py requirements.txt requirements.lock
+python scripts/lock_requirements.py connector/requirements.txt connector/requirements.lock
+```
+
+(`--freeze FILE` takes the versions from a `pip freeze` of an image already built instead.) A test
+checks each lock holds every requirement as pinned, with hashes. The push sender's image
+(`push/requirements.txt`) and the assistant's (Hermes's own installer) are not locked this way yet:
+stage L of the [roadmap](../docs/roadmap.md). The page
 itself is built on this machine first (`npm ci` and `npm run build` in `web/app`, with the
 packages pinned in its `package-lock.json`); without it the page's server answers its API and
 shows a line saying how to build the page.
@@ -128,7 +148,14 @@ that need them: stage C brought the fourth (your own sources), stage D the secon
 sidecar, below), stage F the third (the push sender, below), stage G the fifth (the model pull,
 [below](#the-assistant)), stage I the first (the Funnel sidecar beside the connector,
 [below](#the-connector-on-the-internet)). The leak scan (`python -m deploy.leakscan`) checks the
-connector's side from inside its container.
+connector's side from inside its container. No internal network but `store` carries an address of
+this machine (`com.docker.network.bridge.inhibit_ipv4`, the security review, DR-49): an internal
+network's bridge otherwise holds its gateway address, where this machine's own kernel answers the
+containers on it. `store` keeps it (every service refuses a network's first address as the
+store's, which Docker could otherwise give to the store), and so do the ordinary networks (the
+exceptions' ways out, the dev overrides'). An install from
+before this takes its project down once (`docker compose ... down`, which keeps the volumes), since
+compose makes a network again when its options change.
 
 **Your own mail and calendars** (the threat model's exception 4) are read by the
 `sources-real` service of an opt-in override, the only way a source gets a route out:
@@ -452,12 +479,17 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
 6. **Add the connector in claude.ai**: Settings, Connectors, "Add custom connector", the address
    `https://pda-connector.<your tailnet>/mcp`. It follows your account into every Claude client.
 7. **Open the window and pair.** On your page, Domains, Outside access, **Open sign-ins**: the page
-   shows an eight-digit **pairing code**. In claude.ai press Connect; the sign-in page asks for the
-   pairing code: type it. The page then waits, showing a short code. (Five wrong codes, from
-   anyone, close the window; your page says so. Open it again for a new code.)
+   shows an eight-digit **pairing code**. In claude.ai, in your own Settings, Connectors, press
+   Connect yourself; the sign-in page opens in that browser tab and asks for the pairing code: type
+   it there. The page then waits, showing a short code. (Five wrong codes, from anyone, close the
+   window; your page says so. Open it again for a new code.) Never type the code into a sign-in page
+   you reached from a link someone sent you, or one you did not open moments ago from your own
+   Claude settings: the card cannot tell your claude.ai account from someone else's, and that link
+   would connect their account to your Ark (DR-42).
 8. **Approve the card.** On Approvals (or from the notification), the consent card shows the pairing
-   code you typed and the short code: if both match and the client is claude.ai, **Allow**. The
-   sign-in page goes back to claude.ai, connected.
+   code you typed and the short code: if both match, the client is claude.ai, and the sign-in is the
+   one you started moments ago in that tab, **Allow**. The sign-in page goes back to claude.ai,
+   connected. Anything else, **Not this time**.
 9. **Ask a question on the demo**: in a new chat, ask Claude to use the connector, for instance
    "what errands do I have this week, for planning my weekend" (a purpose). It calls `get_details`;
    the answer is at your levels for the caller `claude`, and the Log page shows the call (door

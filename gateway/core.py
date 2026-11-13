@@ -46,6 +46,7 @@ import datetime as dt
 import json
 import re
 import secrets
+import threading
 from dataclasses import dataclass, field
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -65,6 +66,46 @@ ARGUMENTS = {"get_details": {"domain", "purpose", "level", "period", "person", "
              "ask": {"question", "purpose"}, "get_answer": {"ticket"}}
 PLACEHOLDER = re.compile(r"\b(?:Person|Place|Organisation) [A-Z]{1,3}\b")
 DOMAIN_TITLE = {"mail": "Mail", "calendar": "Calendar", "errands": "Errands"}
+# Through the connector, the log takes this many entries a minute per caller of answers that carry
+# nothing (refusals, and get_answer's with no detail); the rest of that minute are counted into one
+# entry, written once the minute is over (security review; as the connector's sign-in refusals).
+QUIET_PER_MINUTE = 20
+NOTHING_GIVEN = ("refused", "unknown", "waiting", "collected", "declined", "lapsed")
+
+
+class Folds:
+    """Per caller and minute: the first QUIET_PER_MINUTE answers through the connector that carry
+    nothing get an entry each; the rest are counted, and written as one entry once the minute is
+    over (by the next such answer of any caller, or the connector listener's timer)."""
+
+    def __init__(self, most: int = QUIET_PER_MINUTE):
+        self.most, self._lock, self._minutes = most, threading.Lock(), {}   # caller -> [minute, written, more]
+
+    def _finished(self, minute) -> list[tuple]:
+        done = []
+        for caller, (at, _written, more) in list(self._minutes.items()):
+            if at != minute:
+                if more:
+                    done.append((caller, at, more))
+                del self._minutes[caller]
+        return done
+
+    def slot(self, caller: str, now) -> tuple[bool, list[tuple]]:
+        """Whether this answer gets its own entry, and the finished minutes' counts to write
+        (caller, minute, how many)."""
+        minute = now.replace(second=0, microsecond=0)
+        with self._lock:
+            done = self._finished(minute)
+            found = self._minutes.setdefault(caller, [minute, 0, 0])
+            if found[1] < self.most:
+                found[1] += 1
+                return True, done
+            found[2] += 1
+            return False, done
+
+    def finished(self, now) -> list[tuple]:
+        with self._lock:
+            return self._finished(now.replace(second=0, microsecond=0))
 
 
 class Refusal(Exception):
@@ -77,6 +118,8 @@ class Refusal(Exception):
 class Result:
     text: str
     fields: dict
+    # a read at full: the people it showed in clear (layouts.Laid.shown); kept inside, never sent
+    shown: list = field(default_factory=list)
 
     @property
     def status(self) -> str:
@@ -140,6 +183,29 @@ class Gateway:
         # listener (gateway/connector_api.py). Its switch is in the store (gateway/outside.py).
         self.window = outside.Window()
         self.connector_set_up = False
+        self.folds = Folds()
+
+    def log_quiet(self, conn, entry: dict, now) -> None:
+        """An entry of an answer through the connector that carries nothing: written while its
+        caller's share of this minute lasts (QUIET_PER_MINUTE), else counted; finished minutes'
+        counts are written as one entry each."""
+        own, done = self.folds.slot(entry.get("caller_id") or "?", now)
+        self._write_folded(conn, done, now)
+        if own:
+            self.config.log(conn, entry)
+
+    def flush_quiet(self, now) -> None:
+        """Writes the finished minutes' counts (the connector listener's timer)."""
+        done = self.folds.finished(now)
+        if done:
+            with self.config.connect() as conn:
+                self._write_folded(conn, done, now)
+                conn.commit()
+
+    def _write_folded(self, conn, done: list[tuple], now) -> None:
+        for caller, minute, count in done:
+            self.config.log(conn, outside.entry(now, "refused", {"calls": "more", "count": int(count),
+                                                                 "minute": minute.isoformat()}, caller=caller))
 
     # --- the one entry ---------------------------------------------------------------------------
 
@@ -155,8 +221,8 @@ class Gateway:
         `via` marks the assistant's own reads while it answers this caller's question (`ask`) or
         the user's chat (`chat`): get_details alone, at the level allowed (assistant_api.py).
         `door` is "connector" for a call through the internet-facing connector (connector_api.py):
-        refused `connector-off` while its switch is off or a spike closed it (PDA-46), and served
-        to outside callers alone."""
+        refused `connector-off` while its switch is off (PDA-46; a spike close shuts new sign-ins
+        alone, DR-41), and served to outside callers alone."""
         now = self.config.clock()
         arguments = arguments if isinstance(arguments, dict) else {}
         contract = None
@@ -188,7 +254,7 @@ class Gateway:
                              **({"via": via} if via else {}), **({"door": door} if door else {})}}
         try:
             sweep(conn, now, self.config.lapse)
-            if door == "connector" and not outside.is_open(conn):
+            if door == "connector" and not outside.switched_on(conn):
                 raise Refusal("connector-off")      # the kill switch, held here (PDA-46, PDA-55)
             if contract is None or not contract.is_on:
                 raise Refusal("caller-off")
@@ -317,8 +383,11 @@ class Gateway:
                                     asked=asked if beyond_level else "full", held=json.loads(detail)["kind"],
                                     now=now, lapses_at=lapses_at)
             entry["crossed"]["card"] = card
-        return self._finish(conn, entry, session, fork, text, status, contract, now, reason=reason, level=given,
-                            ticket=ticket)
+        result = self._finish(conn, entry, session, fork, text, status, contract, now, reason=reason, level=given,
+                              ticket=ticket)
+        if given == "full":
+            result.shown = list(laid.shown)
+        return result
 
     # --- get_answer -------------------------------------------------------------------------------
 
@@ -384,7 +453,10 @@ class Gateway:
         name = contract.name if contract else None
         full = text + "\n" + words.footer(status=status, now=now, reason=reason, contract=name, level=level,
                                           ticket=ticket)
-        self.config.log(conn, entry)
+        if (entry.get("crossed") or {}).get("door") == "connector" and status in NOTHING_GIVEN:
+            self.log_quiet(conn, entry, now)   # nothing crossed: a caller's flood of these is counted
+        else:
+            self.config.log(conn, entry)
         conn.commit()                       # the log entry (and any ticket) is in before the answer leaves
         if fork is not None:
             session.keep(fork)

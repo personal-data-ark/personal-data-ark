@@ -130,11 +130,16 @@ profile's reads through its door are answered **as this caller, in this session,
 with its purpose** (its `level` and `purpose` are not the model's to set), each logged as
 `get_details` with `via: ask` and not counted against the budget a second time. Then the answer is
 placed by code (PDA-58): credentials removed; below `full` (unless every domain is at full),
-names, personal places and contact details become the session's placeholders, with the same
-scrubber as `get_details`; where nothing past summary was read, no person is named at all
-(`[a person]`: a placeholder however written, and a name the question held, decided by the
-question and the answer alone before the scrubber reads it, so the answer reads the same whether
-the store holds that name or not, DR-39; every contact placeholder `[a contact detail]`); every
+nothing in the answer is decided by asking the store whether it holds a name (DR-39, the security
+review): a word or an address the question held is decided by the question and the answer alone
+(a name the caller wrote is `[a person]`, an address `[a contact detail]`, held or not, never a
+placeholder), any other capitalised word that is neither a common word nor a word of what the reads
+gave the model is `[a person]`, and the scrubber knows no person or street but those a read at full
+showed in clear (each then the session's placeholder; none without a read at full), so the answer
+reads the same whether the store holds a guessed name or not, however the caller had the model
+write it; above summary a placeholder stays as written. Where nothing past summary was read, no
+person is named at all (`[a person]`: a placeholder however written; every contact placeholder
+`[a contact detail]`); every
 kind of line break is one, and a line that would pass for the gateway's markers or footer, by its
 skeleton (combining marks, look-alike dashes, box drawing and Markdown's marks off), is taken out.
 Past its longest run the ask profile shows as stuck on the Domains page (`ask` in
@@ -199,7 +204,8 @@ the connector's address alone (`connector-for-gateway`) and the **shared secret*
 | `POST /v1/connector/state` | `{"on", "closed", "window", "signed_out_at"}`: the switch, a spike close, the enrolment window's seconds left, the last sign-out |
 | `POST /v1/connector/consent` | `{"caller", "client", "redirect", "code"}` -> `{"card"}`: the window's one consent card (raising it closes the window), inside the window alone (409 `window-shut`, 409 `closed`), for the connector's own caller alone (403 `not-the-connectors-caller`), an outside one (403 `not-outside`) |
 | `POST /v1/connector/consent-state` | `{"card"}` -> `{"state": "waiting" \| "approved" \| "declined" \| "lapsed"}` |
-| `POST /v1/connector/call` | `{"caller", "session", "tool", "arguments", "started"}` -> `{"text", "fields"}`: `core.call(..., door="connector")`, as that caller, under its contract, levels and budget; the connector's own caller alone (`connector.caller`; any other 403 `not-the-connectors-caller`), an outside one (others `caller-off`); a sign-in started before the user's sign-out 403 `signed-out` (logged); `connector-off` while the switch is off or a spike closed it |
+| `POST /v1/connector/sign-in` | `{"card", "session", "caller"}` -> `{}`: the connector registers an allowed consent card's sign-in (its session) when it issues the code: once per card, while the card is fresh (answered within `outside.SIGN_IN_S`, ten minutes) and answered after the last sign-out, while the switch is on and no spike closed it; logged (`signed-in`); else 403 `no-sign-in` (the security review, DR-43) |
+| `POST /v1/connector/call` | `{"caller", "session", "tool", "arguments"}` -> `{"text", "fields"}`: `core.call(..., door="connector")`, as that caller, under its contract, levels and budget; the connector's own caller alone (`connector.caller`; any other 403 `not-the-connectors-caller`), an outside one (others `caller-off`); a session this gateway did not register, or registered before the user's sign-out, 403 `signed-out` (logged); `connector-off` while the switch is off (a spike close shuts new sign-ins alone); a `started` the connector still sends is read for its shape alone |
 | `POST /v1/connector/spike` | `{"refused"}`: closed until the user reopens it; a spike card (one at a time) |
 | `POST /v1/connector/refused` | `{"why", "address"}`: a refused sign-in or token, logged: 20 entries a minute at most, the rest counted into one entry; the address only when it is an IP address (`?` otherwise) |
 
@@ -281,6 +287,14 @@ made-up person's details: placeholders at basics and no one named at summary, th
 the level allowed with the caller's purpose, reads counted once, a held detail's ticket, a forged
 footer taken out, credentials out and names kept only where every domain is full, P8, an assistant
 failing or busy; the chat reading as `assistant` and bringing back its proposals.
+`test_question_words.py`: below full (summary, basics, a domain at full), an answer reads the same
+over a store that holds a name or address and one that holds no one, plainly asked or decoded,
+reversed or in lower case; with a read at full, the scrubber knows only whom that read showed; a
+placeholder kept at basics; ordinary answers, known services and everyday nouns keep their words.
+`test_connector.py` also: the sign-in registered once per allowed card and refused before or after
+its time, a spike close serving a registered sign-in, an ask answered after a sign-out giving
+nothing, a flood of refusals counted, the dev override's connector refused in own mode, and a connector
+whose public address is not the settings' https one refused in own mode.
 `test_assistant_api.py`: the doors through the MCP SDK's own client: each profile's tools, its
 token and peer, reads outside and inside a lease. The real chain (Hermes, the stand-in or the real
 model) is tested in `assistant/tests/test_compose_assistant.py`.

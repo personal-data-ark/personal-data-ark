@@ -39,6 +39,8 @@ class FakeLink:
         self.calls: list[tuple] = []
         self.refusals: list[tuple] = []
         self.spikes: list[int] = []
+        self.sign_ins: dict[str, float] = {}      # session -> when the gateway registered it
+        self.registered: set[str] = set()         # cards whose sign-in was registered (once each)
         self.states = 0
         self.down = False
 
@@ -71,9 +73,17 @@ class FakeLink:
         self._up()
         return self.cards.get(card, "lapsed")
 
+    async def sign_in(self, card, session, caller):
+        self._up()
+        if self.cards.get(card) != "approved" or card in self.registered or session in self.sign_ins:
+            raise LinkError("no-sign-in", 403)
+        self.registered.add(card)
+        self.sign_ins[session] = time.time()
+
     async def call(self, caller, session, tool, arguments, started=None):
         self._up()
-        if self.signed_out_at is not None and (started is None or started <= self.signed_out_at):
+        at = self.sign_ins.get(session)
+        if at is None or (self.signed_out_at is not None and at <= self.signed_out_at):
             raise LinkError("signed-out", 403)
         self.calls.append((caller, session, tool, arguments))
         if not self.on:

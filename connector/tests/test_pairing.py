@@ -26,6 +26,8 @@ def test_a_sign_in_without_the_pairing_code_gets_the_form_and_raises_nothing(run
     fields = _form(form.text)
     assert fields["client_id"] == CLIENT and fields["redirect_uri"] == CALLBACK and fields["code_challenge"] == challenge
     assert form.headers["x-frame-options"] == "DENY" and form.headers["referrer-policy"] == "no-referrer"
+    # The owner is told to pair only a sign-in they started themselves, in this tab (security review)
+    assert "from your own Claude settings, in this browser tab" in form.text and "someone sent you" in form.text
     assert running.link.refusals == []          # the form's first showing is not a refusal
 
 

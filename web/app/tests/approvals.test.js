@@ -184,7 +184,8 @@ describe('domains (S2)', () => {
     expect(shown.querySelector('[data-pairing]').textContent).toBe('48291375');
     expect(shown.textContent).toContain('auth_callback');
     expect(shown.textContent).toContain('Compare the code below with the one on the sign-in page');
-    expect(shown.textContent).toContain('If you did not start this sign-in, refuse it');
+    expect(shown.textContent).toContain('If you did not start this sign-in moments ago, refuse it');
+    expect(shown.textContent).toContain('this card cannot tell your own account from someone else');
     const allow = [...shown.querySelectorAll('button')].find((b) => b.textContent === 'Allow');
     allow.click();
     await settle();

@@ -10,6 +10,63 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Security
+
+The independent security review's findings, fixed (three reviewers in turn, the connector and the
+gateway against docs/threat-model.md):
+
+- **The worded path below full is no oracle** (DR-39). Above summary, a name the caller guessed
+  came back as the session's placeholder when the store held that person (telling the caller so and
+  linking the placeholder to the name), and at summary a name the caller had the model decode came
+  back as written when the store did not. Now, at every level below full, nothing in a worded
+  answer is decided by asking the store whether it holds a name: the question's words and addresses
+  by the question and the answer alone, any other capitalised word the reads did not give the model
+  as `[a person]`, the scrubber knowing only the people a read at full showed. Below full a
+  capitalised word the model wrote that is no common word and not in what it read now reads
+  `[a person]`.
+- **The gateway owns the connector's sign-ins** (DR-43). The connector registers each sign-in with
+  the gateway (`POST /v1/connector/sign-in`) when it issues the code for an allowed consent card,
+  once per card, while the card is fresh; the gateway serves only a session it registered after the
+  last sign-out, so a taken-over connector cannot make a sign-in of its own. New columns
+  `gateway.cards.signed_in` and `signed_in_at` (added by `python -m store migrate`).
+- **The spike close shuts sign-in alone and counts guesses alone** (DR-41): only a token or code of
+  the store's shape or a wrong pairing code counts, by IPv4 /24 and IPv6 /48; a signed-in caller is
+  still served while it is closed and has rate limits of its own. Contract PDA-50 is amended to
+  match (docs/contract/CHANGELOG.md).
+- While the switch is off, the connector answers a live token's MCP requests other than tool calls
+  (`initialize`, `tools/list`) 503 in fixed words; an `ask` under way when the user signs every
+  outside client out gives nothing once the model answers; a signed-in caller's refusals take 20 log
+  entries a minute, the rest counted into one (DR-41, DR-44).
+- The connector's dev override starts only beside a gateway serving the made-up life, and such a
+  gateway alone answers it (DR-43, T6). The consent card, the pairing page and the go-live checklist
+  say to allow only a sign-in the user started moments earlier, in that browser tab (DR-42).
+- The images install hash-pinned locks of their packages (`requirements.lock`,
+  `connector/requirements.lock`, `--require-hashes`; `scripts/lock_requirements.py` refreshes
+  them: deploy/README.md). No internal network but `store` carries an address of this machine any
+  more (`inhibit_ipv4`; `store` keeps its address for the store-address check, DR-49).
+- **The third review, fixed.** With one domain at full beside one below it, the worded answer's
+  scrubber knew everyone the store held who shared a name part with the full read's words, so a
+  person that read never showed came back as another domain's placeholder when the caller had the
+  model decode them: it now knows exactly the people the reads at full recorded as shown in clear
+  (DR-39). A live refresh at `/token`, and `/mcp` with an expired access token of a sign-in that can
+  still refresh, are counted by the signed-in client's own rate limits, never the anonymous ones; a
+  path not served is a bare 404 before any rate counts it; a token is looked up in the store 120
+  times a minute per address at most (DR-41). Below full, everyday capitalised nouns and widely known
+  services no longer read `[a person]` (a fixed lexicon, never read from the store; the named
+  organisations' words kept). The connector sends its public address on every request, and a
+  gateway serving the user's own store refuses any connector whose address is not the settings'
+  https one (`connector-url-refused`, DR-43).
+
+**Upgrading an install from before this**: every outside sign-in was made before the gateway kept
+them, so each is refused once and signs in again (open the window, pair, allow the card); run `python
+-m store migrate`; and, since the internal networks' options changed, take the project down once
+(`docker compose ... down`, which keeps the volumes) before `up -d --build`.
+
+### Fixed
+
+- `ask` with every domain at full and no read came back garbled ("yes, my mail is fine today"):
+  `ask.place` overwrote the question's kept words with a line of the answer.
+
 ### Added
 
 - The connector's deployment (stage I, DR-48, DR-49): `deploy/compose.funnel.yaml` adds the Funnel

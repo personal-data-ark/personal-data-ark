@@ -338,6 +338,9 @@ def _credentials(text: str) -> tuple[str, int]:
             replaced = REMOVED
         else:
             value = m.group("v")
+            if REMOVED[:-1] in text[m.start("v"):m.end("v") + 1]:
+                at = found.end()        # taken out already (a second pass): the marker stays whole
+                continue
             first = re.match(r"[^\W_]+", found.group("v").casefold())
             word = first.group(0) if first else ""
             sep = "sym" if found.group("sym") is not None else "is" if found.group("is") is not None else "none"
@@ -526,6 +529,27 @@ def _named(named) -> dict[str, str | None]:
     return {str(d).strip().lower().rstrip("."): (str(label).strip() or None) if label else None for d, label in items}
 
 
+def _settle(people: dict) -> None:
+    """Organisations by their address; a name the user's own addresses carry is the user's, whoever
+    else it was read for."""
+    selves = {k for k, p in people.items() if p.is_self}
+    for key, person in people.items():
+        person.is_org = not person.is_self and is_role(key)
+        if not person.is_self and any(person.names & people[s].names for s in selves):
+            person.names -= set().union(*(people[s].names for s in selves))
+
+
+def _streets(texts) -> set[str]:
+    """The streets some texts name (a number and a street of a capital's word)."""
+    streets = set()
+    for t in texts:
+        if t:
+            for m in ADDRESS.finditer(normalise(t)):
+                if m.group("street") and m.group("street")[0].isupper():
+                    streets.add(" ".join(m.group("street").split()))
+    return streets
+
+
 @dataclass
 class Person:
     key: str                                  # the gateway's handle: the person's address
@@ -620,20 +644,8 @@ class Directory:
             for a in [e.get("organizer"), *(e.get("attendees") or [])]:
                 name, address = parseaddr(a or "")
                 add(address or a, name)
-        selves = {k for k, p in people.items() if p.is_self}
-        for key, person in people.items():
-            person.is_org = not person.is_self and is_role(key)
-            # A name the user's own addresses carry is the user's, whoever else it was read for.
-            if not person.is_self and any(person.names & people[s].names for s in selves):
-                person.names -= set().union(*(people[s].names for s in selves))
-        streets = set()
-        for t in texts:
-            if t:
-                text = normalise(t)
-                for m in ADDRESS.finditer(text):
-                    if m.group("street") and m.group("street")[0].isupper():
-                        streets.add(" ".join(m.group("street").split()))
-        return cls(people, streets=streets, named_organisations=named_organisations)
+        _settle(people)
+        return cls(people, streets=_streets(texts), named_organisations=named_organisations)
 
     @classmethod
     def load(cls, conn, named_organisations=frozenset(), texts: list[str] = ()) -> "Directory":
@@ -650,6 +662,25 @@ class Directory:
         return cls.from_rows(
             mail=mail, headers=rows("select header_from, header_to, header_cc from bronze.mail_messages"),
             events=events, texts=texts, named_organisations=named_organisations)
+
+    @classmethod
+    def of_shown(cls, shown, texts: list[str] = (), named_organisations=frozenset()) -> "Directory":
+        """The directory of exactly the people some reads at full showed in clear, from those reads'
+        own record of them (`shown`: (address, name shown, is the user) as `layouts.Lines` noted
+        each), and the streets those reads' own words name. Nothing here asks the store: whether it
+        holds anyone else, or anything else of these people, is never read (DR-39)."""
+        people: dict[str, Person] = {}
+        for address, name, is_self in shown:
+            key = (address or "").strip().lower()
+            if "@" not in key:
+                continue
+            person = people.setdefault(key, Person(key))
+            person.is_self = person.is_self or bool(is_self)
+            for each in (_plain_name(name), _name_from_local(key)):
+                if each and each.lower() != key:
+                    person.names.add(each)
+        _settle(people)
+        return cls(people, streets=_streets(texts), named_organisations=named_organisations)
 
     def get(self, address: str | None) -> Person | None:
         return self.people.get((address or "").strip().lower()) if address else None
