@@ -51,6 +51,13 @@ export function fakeServer({ names = testNames(), today = '2026-10-05', errands 
       return reply(200, { ...found });
     }
     if (path === '/api/domains' && method === 'GET') return reply(200, { callers: server.callers, connector: server.connector });
+    if (path === '/api/connector' && method === 'PATCH') {
+      if ('on' in body) server.connector.switch = body.on;
+      if (body.reopen) Object.assign(server.connector, { closed: false, refused: 0 });
+      if (body.window) server.connector.window = body.window === 'open' ? server.connector.window_seconds : 0;
+      if (body.sign_out) server.connector.signed_out_at = 1;
+      return reply(200, { ...server.connector });
+    }
     const caller = /^\/api\/callers\/([a-z0-9_-]+)$/.exec(path);
     if (caller && method === 'PATCH') {
       const found = server.callers.find((c) => c.caller === caller[1]);

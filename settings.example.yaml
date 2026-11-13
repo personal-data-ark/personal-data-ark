@@ -40,6 +40,7 @@ ports:
   store_test: 7402
   page_dev: 7403                # the page's server, published by its dev override only (deploy/compose.page-dev.yaml)
   page_vite: 7404               # the page's development server (npm run dev in web/app), 127.0.0.1 only
+  connector_dev: 7405           # the connector, published by its local test override only (deploy/compose.connector-dev.yaml)
 
 paths:
   names: null                   # the display names file; null: names.yaml at the root, if there is one
@@ -74,6 +75,21 @@ page:
 # Apple refuses a made-up one (localhost, example.com). The VAPID keys are made once: python -m push keys.
 push:
   contact: null
+
+# The connector (stage H, opt-in: deploy/compose.connector.yaml): the internet-facing door for an
+# outside AI such as Claude, signed in by OAuth with your approval on the page. It reaches the
+# gateway alone; the tunnel that gives it a public address is stage I's.
+connector:
+  # The address callers reach it at: https://<tunnel.connector_hostname>.<your tailnet>.ts.net once
+  # the tunnel is set up (stage I). null: not reachable from outside yet.
+  public_url: null
+  # The caller a sign-in through it enrols (an outside caller under callers below): its contract,
+  # levels and budget apply to every call through the connector.
+  caller: claude
+  # The proxies whose X-Forwarded-For the connector believes (addresses or networks, such as
+  # 172.30.0.5 or 172.30.0.0/28): stage I's tunnel sidecar. Empty: the connection's own address
+  # counts for the rate limits, whatever a request says it came from.
+  trusted_proxies: []
 
 # The gateway (stage E): the one part that answers callers, under their contracts and levels.
 gateway:

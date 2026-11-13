@@ -49,6 +49,7 @@ export const getCard = (id) => api('GET', `/api/cards/${encodeURIComponent(id)}`
 export const answerCard = (id, answer) => api('POST', `/api/cards/${encodeURIComponent(id)}/answer`, { answer });
 export const loadDomains = () => api('GET', '/api/domains');
 export const changeCaller = (id, change) => api('PATCH', `/api/callers/${encodeURIComponent(id)}`, change);
+export const changeConnector = (change) => api('PATCH', '/api/connector', change);
 export const loadLog = (before) => api('GET', `/api/log${before ? `?before=${before}` : ''}`).then((data) => data.entries);
 export const pushInfo = () => api('GET', '/api/push');
 export const subscribePush = (subscription) => api('POST', '/api/push/subscribe', subscription);

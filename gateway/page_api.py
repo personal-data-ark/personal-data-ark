@@ -16,11 +16,18 @@ Only the page's server may use it, and two things say so, both required on every
     GET   /v1/page/cards/<card>                        one card
     POST  /v1/page/cards/<card>/answer {"answer": "send-once" | "not-this-time"}
     POST  /v1/page/cards/claim                         ids of waiting cards no notice was sent for
-    GET   /v1/page/domains                             each caller: kind, on/off, contract, levels
+    GET   /v1/page/domains                             each caller: kind, on/off, contract, levels;
+                                                       the assistant's ask profile ({"state": free |
+                                                       answering | closed | stuck, "seconds"?})
     PATCH /v1/page/callers/<id> {"levels"?: {domain: {level?, beyond?}}, "on"?: bool}
     GET   /v1/page/log[?before=N][&most=N]             log entries, newest first
     POST  /v1/page/chat {"messages": [{role, text}]}   one turn of the user's chat with the assistant
                                                        (ask.converse): {"text", "proposals", "reads"}
+    GET   /v1/page/connector                           the connector (stage H): set up, its switch, a
+                                                       spike close, the enrolment window's seconds left
+    PATCH /v1/page/connector {"on"?: bool, "window"?: "open" | "close", "reopen"?: true,
+                              "sign_out"?: true}       the kill switch, the window, a reopen after a
+                                                       spike, every outside sign-in ended; logged
 
 A level change makes a new contract version (rules.change), in force from the caller's next call
 (PDA-19); a level change and a switch are logged like any crossing. Refusals are bare HTTP errors
@@ -46,7 +53,7 @@ from typing import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from gateway import ask, cards, rules
+from gateway import ask, cards, outside, rules
 from gateway.core import Gateway
 from pda import deadlines
 
@@ -83,6 +90,7 @@ def bind_address(name: str, resolver: Callable = socket.gethostbyname) -> str:
 
 class PageListener(ThreadingHTTPServer):
     daemon_threads = True
+    handler = None               # the request handler; another listener of the same shape names its own
 
     def __init__(self, address, gateway: Gateway, token: str, *, trusted_peers=(PAGE_PEER,), mode: str = "own",
                  resolver: Callable = lambda name: [i[4][0] for i in socket.getaddrinfo(name, None)]):
@@ -96,7 +104,7 @@ class PageListener(ThreadingHTTPServer):
         # Approvals, Domains and Log pages are answered whatever the chats do.
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS + CHAT_SLOTS)
         self.chats = threading.BoundedSemaphore(CHAT_SLOTS)
-        super().__init__(address, _Handler)
+        super().__init__(address, self.handler or _Handler)
 
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):
@@ -246,10 +254,14 @@ class _Handler(BaseHTTPRequestHandler):
                     found = cards.answer(conn, match.group(1), ANSWERS[choice], now, log)
             except cards.CardError as exc:
                 raise _Refused(404 if exc.code == "not-found" else 409, exc.code) from None
+            if found.get("kind") == "consent" and hasattr(gateway, "window"):
+                gateway.window.close()     # a sign-in allowed or not: the window it came through closes
             return self._reply(200, found)
         if path == "/v1/page/domains" and method == "GET":
             with gateway.config.connect() as conn:
-                return self._reply(200, domains(conn))
+                found = domains(conn, gateway=gateway)
+            # The assistant's ask profile as it stands: closed after a question, or stuck (DR-39).
+            return self._reply(200, {**found, "ask": gateway.leases.state("ask")})
         match = _CALLER.match(path)
         if match and method == "PATCH":
             return self._reply(200, self._change(match.group(1), self._body(), now, log))
@@ -267,6 +279,11 @@ class _Handler(BaseHTTPRequestHandler):
                 raise _Refused(409 if exc.code == "busy" else 503, exc.code) from None
             finally:
                 self.server.chats.release()
+        if path == "/v1/page/connector" and method == "GET":
+            with gateway.config.connect() as conn:
+                return self._reply(200, connector(conn, gateway))
+        if path == "/v1/page/connector" and method == "PATCH":
+            return self._reply(200, self._connector(self._body(), now, log))
         if path == "/v1/page/log" and method == "GET":
             try:
                 before = int(query["before"][0]) if "before" in query else None
@@ -276,6 +293,33 @@ class _Handler(BaseHTTPRequestHandler):
             with gateway.config.connect() as conn:
                 return self._reply(200, {"entries": log_entries(conn, before=before, most=most)})
         raise _Refused(404, "not-found")
+
+    def _connector(self, body: dict, now, log) -> dict:
+        """The user's own controls for the connector (DR-42, DR-44): each change logged."""
+        allowed = {"on": bool, "window": str, "reopen": bool, "sign_out": bool}
+        if not body or set(body) - set(allowed) or not all(isinstance(body[k], allowed[k]) for k in body):
+            raise _Refused(400, "bad-request")
+        if (body.get("window") not in (None, "open", "close") or body.get("reopen") is False
+                or body.get("sign_out") is False):
+            raise _Refused(400, "bad-request")
+        gateway = self.server.gateway
+        with gateway.config.connect() as conn:
+            if "on" in body:
+                outside.switch(conn, body["on"], now, log)
+            if body.get("reopen"):
+                outside.reopen(conn, now, log)
+            if body.get("sign_out"):
+                outside.sign_out(conn, now, log)
+            if "window" in body:
+                if body["window"] == "open" and not outside.is_open(conn):
+                    raise _Refused(409, "closed")               # no sign-in while the door is shut
+                log(conn, outside.entry(now, "window-" + body["window"], {}))
+            conn.commit()
+            if body.get("window") == "open":
+                gateway.window.open()
+            elif body.get("window") == "close":
+                gateway.window.close()
+            return connector(conn, gateway)
 
     def _change(self, caller: str, body: dict, now, log) -> dict:
         levels, on = body.get("levels"), body.get("on")
@@ -313,9 +357,19 @@ def _entry(now, caller, contract, tool, status, rule, crossed) -> dict:
             "ticket_id": None, "crossed": crossed}
 
 
-def domains(conn, only: str | None = None) -> dict:
-    """Every caller (or one) with its contract in force: what it may see of each domain. The
-    connector's kill switch comes with the connector (stage H): until then it is not set up."""
+def connector(conn, gateway) -> dict:
+    """The connector as the page shows it: whether this gateway serves it (`set_up`), the switch,
+    a spike close, the enrolment window's seconds left, and when every sign-in was last ended."""
+    found = outside.state(conn)
+    return {"set_up": bool(getattr(gateway, "connector_set_up", False)), "switch": found["on"],
+            "closed": found["closed"], "refused": found["refused"],
+            "window": gateway.window.left() if hasattr(gateway, "window") else 0,
+            "window_seconds": outside.WINDOW_S, "signed_out_at": found["signed_out_at"]}
+
+
+def domains(conn, only: str | None = None, gateway=None) -> dict:
+    """Every caller (or one) with its contract in force: what it may see of each domain, and the
+    connector's switch as it stands (stage H)."""
     ids = [r[0] for r in conn.execute("select caller_id from gateway.callers order by caller_id").fetchall()
            if only is None or r[0] == only]
     callers = []
@@ -325,7 +379,8 @@ def domains(conn, only: str | None = None) -> dict:
             continue
         callers.append({"caller": caller, "kind": found.kind, "on": found.is_on, "contract": found.name,
                         "levels": {d: {"level": lv, "beyond": bd} for d, (lv, bd) in found.levels.items()}})
-    return {"callers": callers, "connector": {"set_up": False, "switch": None}}
+    found = connector(conn, gateway) if gateway is not None else {"set_up": False, "switch": None}
+    return {"callers": callers, "connector": found}
 
 
 LOG_FIELDS = ("log_id", "at", "caller_id", "contract", "tool", "domain", "purpose", "question", "status", "reason",
@@ -344,7 +399,8 @@ def log_entries(conn, *, before: int | None = None, most: int = 50) -> list[dict
         entry["at"] = entry["at"].isoformat()
         crossed = entry["crossed"] if isinstance(entry["crossed"], dict) else json.loads(entry["crossed"] or "{}")
         entry["crossed"] = {k: crossed[k] for k in ("text", "records", "total", "page", "removed", "placeholders",
-                                                    "arguments", "card", "answer", "levels", "via") if k in crossed}
+                                                    "arguments", "card", "answer", "levels", "via", "door", "sign_in", "address", "switch",
+                                                    "spike") if k in crossed}
         out.append(entry)
     return out
 

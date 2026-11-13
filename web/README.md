@@ -56,7 +56,9 @@ the method, the path and the refusal's kind, never a login, a header or a body.
 | `GET /api/cards[?state=waiting\|answered\|all]` | approval cards, newest first, each read from its ticket's stored detail (the gateway's) |
 | `GET /api/cards/<card>` | one card (the page opens at it from a notification) |
 | `POST /api/cards/<card>/answer` | `{answer: send-once \| not-this-time}`: the owner's one answer; 409 `answered` or `lapsed` after that |
-| `GET /api/domains` | each caller: kind, on or off, the contract in force, and per domain its level and what happens beyond it; the connector's switch (`set_up: false` until stage H) |
+| `GET /api/domains` | each caller: kind, on or off, the contract in force, and per domain its level and what happens beyond it; the connector (stage H): `set_up`, its switch, a spike close, the window's seconds left; the assistant's profile for outside questions (`ask`) |
+| `GET /api/connector` | the connector alone, as above |
+| `PATCH /api/connector` | `{on?, window?: "open" \| "close", reopen?: true, sign_out?: true}`: the owner's controls, passed to the gateway (409 `closed`: no window while it is off or closed) |
 | `PATCH /api/callers/<id>` | `{levels?: {domain: {level?, beyond?}}, on?}`: a level change (a new contract version, in force from the caller's next call) or a switch; logged |
 | `GET /api/log[?before=N]` | the log, newest first, 50 at a time: who, contract, tool, domain, purpose, status, the rule and the level given, the ticket, what crossed |
 | `POST /api/chat` | `{messages: [{role: user \| assistant, text}]}` (20 at most, 2,000 characters each, the last the user's): one turn of the chat, through the gateway, which holds the assistant (stage G): `{text, proposals: [{title, due}], reads}`; 503 `no-assistant` or `assistant-unavailable`, 409 `busy` |
@@ -117,11 +119,19 @@ Approvals at one card, marked.
   (the value, read from the same stored detail the release reads), to whom (the caller and its
   contract), why (the caller's purpose, as quoted text), the ticket and when it lapses, and two
   buttons: **Send once** and **Not this time** (their words from the names file). An answer is for
-  that ticket alone and changes no level. Below them, this device's notifications: on or off.
+  that ticket alone and changes no level. A stage H card about the connector shows its own facts:
+  **a new sign-in** (the caller, the client, where answers go and the code its sign-in page shows:
+  **Allow** or **Not this time**), or **outside access closed itself** (**Reopen** or **Keep
+  closed**). Below them, this device's notifications: on or off.
 - **Domains**: each caller, its contract version and its switch; for Email, Calendar and Errands
   what it may see (summary, basics, full) and what happens beyond (ask: a card for you; never).
-  A change is saved at once and in force from the caller's next call. The connector's switch is
-  shown as it stands (not set up until stage H, which brings its control).
+  A change is saved at once and in force from the caller's next call. **Outside access** (stage H,
+  the connector): its kill switch (Off refuses every call through it, in fixed words; On serves
+  again; both logged), **Open sign-ins** (the enrolment window, five minutes, which a new sign-in
+  needs; it takes one sign-in's card, and answering that card closes it), **Reopen** after it closed itself on a burst of refused sign-ins, and **Sign every
+  outside client out**. Without the connector it says so. Below the callers, when the assistant's
+  profile for outside questions is not free: answering, paused after a question that was given up
+  on, or stuck past its longest run (restart the assistant).
 - **Chat** (stage G): you talk with the assistant (its name and greeting from the names file); each
   turn is answered whole (a local model can take a minute), shown as text, never markup. The
   conversation lives in the page alone (the last 20 turns are sent with each one) and is gone when
@@ -132,7 +142,8 @@ Approvals at one card, marked.
 - **Log**: every crossing, newest first: who, under which contract, the tool and domain, the
   purpose (quoted), the status, the rule and the level it was given by, any ticket, and what
   crossed (as text); card answers, level changes and switches too; a read the assistant made for
-  a caller's question or for your chat says so. It is read here alone.
+  a caller's question or for your chat says so; a call through the connector, the connector's own
+  events (its switch, the window, a refused sign-in with its address) too. It is read here alone.
 
 Every sentence on a card is a fixed template (`lib/cards.js`); caller text and values are shown
 as text, never markup. The service worker (`app/public/sw.js`) keeps a copy of the page's own

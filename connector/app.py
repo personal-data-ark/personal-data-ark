@@ -1,0 +1,224 @@
+"""The connector's web application (stage H): Streamable HTTP MCP on one path, OAuth's endpoints,
+the sign-in's own two pages, behind the guard. See connector/README.md and docs/connector.md.
+
+    /mcp                                         MCP (streamable HTTP), a signed-in caller alone
+    /.well-known/oauth-protected-resource[/mcp]  RFC 9728: this resource and its authorization server
+    /.well-known/oauth-authorization-server      RFC 8414: no registration endpoint, S256 alone,
+                                                 client ID metadata documents, public clients
+    /authorize                                   the SDK's handler, over connector/oauth.py
+    /authorize/wait, /authorize/shut             the page that waits on the consent card; the fixed page
+                                                 (one page and one status, whatever kept the door shut)
+    /token                                       the SDK's handler (form-encoded), codes and refresh tokens,
+                                                 after the gateway's state is read (every request)
+
+Every tool call goes to the gateway's connector listener as the caller the sign-in enrolled, in
+the session of its sign-in (the token's family: placeholders stay the same across refreshes), with
+the time the sign-in started (the gateway refuses a sign-in begun before the user's sign-out), and
+comes back as the gateway wrote it. The connector sends no progress notifications while `ask`
+waits; the transport's own keep-alive holds the call open.
+"""
+
+from __future__ import annotations
+
+import html
+import time
+from dataclasses import dataclass
+from urllib.parse import urlencode, urlparse
+
+from mcp.server.auth.handlers.authorize import AuthorizationHandler
+from mcp.server.auth.handlers.token import TokenHandler
+from mcp.server.auth.json_response import PydanticJSONResponse
+from mcp.server.auth.middleware.auth_context import AuthContextMiddleware
+from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
+from mcp.server.auth.middleware.client_auth import ClientAuthenticator
+from mcp.server.auth.provider import ProviderTokenVerifier
+from mcp.server.auth.routes import build_metadata, build_resource_metadata_url
+from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
+from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.server import StreamableHTTPASGIApp
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.shared.auth import ProtectedResourceMetadata
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from connector import guard
+from connector.link import LinkError
+from connector.oauth import PROVIDERS, REQUEST_NOTE, SCOPES, ConnectorProvider, same_url
+from connector.store import Store
+from pda import tools
+
+PAGE_REFRESH_S = 3
+# One page for every shut door (the window shut, the switch off, the gateway unreachable): an outside
+# caller cannot tell them apart from it (DR-42).
+SHUT = {
+    "shut": ("Not open for sign-ins", "This connector takes a new sign-in only while it is switched on and its "
+             "owner has opened the window on their own page, for a few minutes. Ask them to open it, then "
+             "connect again."),
+    "gone": ("This sign-in has ended", "It was not allowed in time, or it was answered already. Connect again."),
+}
+WAITING = ("<h1>Waiting for approval</h1><p>The owner of this connector approves this sign-in on their own "
+           "page. The approval card there shows this code:</p><p class=code>{code}</p><p>This page goes on by "
+           "itself once it is approved.</p>")
+
+
+def page(title: str, body: str, refresh: str | None = None) -> str:
+    head = f'<meta http-equiv="refresh" content="{PAGE_REFRESH_S};url={html.escape(refresh)}">' if refresh else ""
+    return (f"<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+            f"{head}<title>{html.escape(title)}</title><style>body{{font:16px system-ui;max-width:32em;margin:3em "
+            f"auto;padding:0 1em}}.code{{font:700 2em monospace;letter-spacing:.2em}}</style></head>"
+            f"<body>{body}</body></html>")
+
+
+@dataclass
+class Built:
+    app: Starlette
+    door: guard.Door
+    provider: ConnectorProvider
+    store: Store
+
+
+def who(store: Store, ctx) -> dict | None:
+    """The sign-in a tool call carries, read again from its own Authorization header."""
+    request = getattr(getattr(ctx, "request_context", None), "request", None)
+    auth = request.headers.get("authorization", "") if request is not None else ""
+    scheme, _, raw = auth.partition(" ")
+    return store.token(raw.strip(), "access") if scheme.lower() == "bearer" and raw.strip() else None
+
+
+def build_mcp(door: guard.Door) -> FastMCP:
+    server = FastMCP(name="personal-data-ark", instructions=tools.INSTRUCTIONS, log_level="WARNING",
+                     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+    async def forward(tool: str, arguments: dict, ctx) -> str:
+        found = who(door.store, ctx)
+        if found is None:
+            return tools.unavailable()
+        async with door.calls:
+            try:
+                return await door.link.call(found["caller"], found["family"], tool, arguments,
+                                            started=found["started"])
+            except LinkError as exc:
+                guard.log({"tool": tool, "outcome": "unavailable", "link": exc.why})
+                if exc.why == "signed-out":         # the gateway knows of a sign-out this store missed
+                    await door.follow()
+                return tools.unavailable()
+
+    tools.register(server, forward)
+    return server
+
+
+def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDERS, clock=time.monotonic,
+              wall=time.time, trusted_proxies=()) -> Built:
+    """The connector at `public` (its address without /mcp), enrolling sign-ins as `caller`;
+    `trusted_proxies` (connector.trusted_proxies) are the proxies whose X-Forwarded-For it believes."""
+    public = public.rstrip("/")
+    door = guard.Door(store, link, clock=clock)
+    provider = ConnectorProvider(public, caller, store, link, providers=providers, clock=wall)
+    resource = public + "/mcp"
+    mcp = build_mcp(door)
+    mcp.streamable_http_app()           # makes its session manager
+    prm_url = build_resource_metadata_url(resource)
+    as_meta = build_metadata(public, None, ClientRegistrationOptions(enabled=False), RevocationOptions(enabled=False))
+    as_meta.client_id_metadata_document_supported = True
+    as_meta.token_endpoint_auth_methods_supported = ["none"]
+    as_meta.scopes_supported = SCOPES
+    prm = ProtectedResourceMetadata(resource=resource, authorization_servers=[public], scopes_supported=SCOPES)
+    token_handler = TokenHandler(provider, ClientAuthenticator(provider))
+
+    async def protected_resource(request: Request) -> Response:
+        return PydanticJSONResponse(content=prm, headers={"Cache-Control": "no-store"})
+
+    async def authorization_server(request: Request) -> Response:
+        return PydanticJSONResponse(content=as_meta, headers={"Cache-Control": "no-store"})
+
+    async def token(request: Request) -> Response:
+        if not (request.headers.get("content-type") or "").lower().startswith("application/x-www-form-urlencoded"):
+            return JSONResponse({"error": "invalid_request", "error_description": "the body must be form-encoded"},
+                                400)
+        form = await request.form()
+        sent = form.get("resource")
+        if sent is not None and not same_url(str(sent), resource):
+            return JSONResponse({"error": "invalid_target", "error_description": "the resource is not this server"},
+                                400)
+        # Every request, whatever its fields: the gateway's state first. The user's sign-out is
+        # applied before any grant is read (a refresh token made before it is refused, even if no
+        # MCP request came since), and no token is issued or rotated while the switch is off, the
+        # connector closed, or the gateway cannot be asked (fail closed). The SDK's handler then
+        # reads the grant its `grant_type` names, and that field alone.
+        if guard.shut(await guard.read_state(link, store)):
+            return guard.closed_answer("/token")
+        return await token_handler.handle(request)
+
+    authorization_handler = AuthorizationHandler(provider)
+
+    async def authorize(request: Request) -> Response:
+        note: dict = {}
+        mark = REQUEST_NOTE.set(note)
+        try:
+            response = await authorization_handler.handle(request)
+        finally:
+            REQUEST_NOTE.reset(mark)
+        if note.get("refused"):
+            request.scope["pda.refused"] = note["refused"]     # the guard reports and counts it
+        return response
+
+    async def wait(request: Request) -> Response:
+        req = request.query_params.get("req") or ""
+        state, value = await provider.consent_answer(req)
+        if state == "waiting":
+            return HTMLResponse(page("Waiting for approval", WAITING.format(code=html.escape(value)),
+                                     refresh=f"/authorize/wait?{urlencode({'req': req})}"),
+                                headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+        if state in ("allow", "refuse"):
+            return RedirectResponse(value, 302, headers={"Cache-Control": "no-store"})
+        if state == "shut":
+            return shut_page("shut")
+        title, words = SHUT["gone"]
+        return HTMLResponse(page(title, f"<h1>{html.escape(title)}</h1><p>{html.escape(words)}</p>"), 400,
+                            headers={"Cache-Control": "no-store"})
+
+    def shut_page(kind: str) -> Response:
+        title, words = SHUT[kind]
+        return HTMLResponse(page(title, f"<h1>{html.escape(title)}</h1><p>{html.escape(words)}</p>"), 403,
+                            headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+    async def shut(request: Request) -> Response:
+        return shut_page("shut")         # whatever its query says: one page, one status
+
+    mcp_app = StreamableHTTPASGIApp(mcp.session_manager)
+    routes = [
+        Route("/mcp", endpoint=RequireAuthMiddleware(mcp_app, ["pda"], prm_url)),
+        Route(urlparse(str(prm_url)).path, protected_resource, methods=["GET"]),
+        Route("/.well-known/oauth-protected-resource", protected_resource, methods=["GET"]),
+        Route("/.well-known/oauth-authorization-server", authorization_server, methods=["GET"]),
+        Route("/authorize", endpoint=authorize, methods=["GET", "POST"]),
+        Route("/authorize/wait", wait, methods=["GET"]),
+        Route("/authorize/shut", shut, methods=["GET"]),
+        Route("/token", token, methods=["POST"]),
+    ]
+    served = tuple(r.path for r in routes)
+
+    async def bare(request, exc):
+        return Response(status_code=getattr(exc, "status_code", 404))
+
+    def note(event: str, why: str) -> None:
+        guard.log({"event": event, "why": why})
+
+    provider.note = note
+    app = Starlette(
+        routes=routes,
+        middleware=[
+            Middleware(guard.Guard, door=door,
+                       settings=guard.Settings(public, guard.trusted_networks(trusted_proxies)), routes=served),
+            Middleware(AuthenticationMiddleware,
+                       backend=BearerAuthBackend(ProviderTokenVerifier(provider), resource_server_url=resource)),
+            Middleware(AuthContextMiddleware),
+        ],
+        exception_handlers={404: bare, 405: bare, 500: bare},
+        lifespan=lambda _app: mcp.session_manager.run(),
+    )
+    return Built(app, door, provider, store)

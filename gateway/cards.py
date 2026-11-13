@@ -8,6 +8,11 @@ the caller and its contract, the domain and the levels (given, asked), the purpo
 wrote it (shown as quoted data), and the ticket's id. The page words all of it from its own fixed
 templates (PDA-39); this module gives fields, not sentences.
 
+Stage H adds two cards with no ticket (gateway/outside.py): a **consent** card for a sign-in
+through the connector (the client, its callback and the short code its sign-in page shows: Allow
+is Send once), and a **spike** card telling the user the connector closed itself (Reopen is Send
+once; Not this time leaves it closed).
+
 `answer` is the user's one decision on a card: **Send once** releases that ticket alone (PDA-35),
 **Not this time** declines it and wipes its detail (PDA-32). There is no standing permission: a
 card changes no level (PDA-38). Each answer is logged as it happens (PDA-41). Only the page's
@@ -83,6 +88,8 @@ def _view(row) -> dict:
     return {"card": card, "kind": kind, "state": state, "caller": caller, "contract": shown.get("contract"),
             "domain": shown.get("domain"), "given": shown.get("given"), "asked": shown.get("asked"),
             "held": shown.get("held"), "purpose": purpose, "ticket": ticket, "ticket_state": ticket_state,
+            "client": shown.get("client"), "redirect": shown.get("redirect"), "code": shown.get("code"),
+            "refused": shown.get("refused"),
             "value": value(detail), "wiped": detail is None, "created_at": stamp(created),
             "lapses_at": stamp(lapses), "answered_at": stamp(answered)}
 
@@ -122,6 +129,8 @@ def answer(conn, card: str, send: bool, now: dt.datetime, log) -> dict:
         row = conn.execute("select state, caller_id, purpose, shown, lapses_at from gateway.cards "
                            "where card_id = %s for update", (card,)).fetchone()
         state, caller, purpose, shown, lapses_at = row
+        if ticket is None:
+            return _answer_ticketless(conn, card, send, now, log, state, caller, shown, lapses_at)
         ticket_state, ticket_lapses = ticket_row if ticket_row else (None, None)
         due = [t for t in (lapses_at, ticket_lapses) if t is not None]
         if state == "lapsed" or (state == "waiting" and (ticket_state == "lapsed" or any(t <= now for t in due))):
@@ -144,6 +153,30 @@ def answer(conn, card: str, send: bool, now: dt.datetime, log) -> dict:
                    "tool": "card", "domain": shown.get("domain"), "purpose": purpose, "question": None,
                    "status": new_state, "reason": None, "rule": None, "level": None, "ticket_id": ticket,
                    "crossed": {"card": card, "answer": "send once" if send else "not this time"}})
+    return view(conn, card)
+
+
+def _answer_ticketless(conn, card, send, now, log, state, caller, shown, lapses_at) -> dict:
+    """A consent or spike card (stage H): the card alone changes, under its lock; a spike card's
+    Send once reopens the connector in the same transaction."""
+    if state == "lapsed" or (state == "waiting" and lapses_at is not None and lapses_at <= now):
+        raise CardError("lapsed")
+    if state != "waiting":
+        raise CardError("answered")
+    shown = shown if isinstance(shown, dict) else json.loads(shown or "{}")
+    kind = conn.execute("select kind from gateway.cards where card_id = %s", (card,)).fetchone()[0]
+    new_state = "approved" if send else "declined"
+    conn.execute("update gateway.cards set state = %s, answered_at = %s where card_id = %s and state = 'waiting'",
+                 (new_state, now, card))
+    words = {"consent": ("allow", "not this time"), "spike": ("reopen", "keep closed")}.get(kind, ("send once",
+                                                                                                "not this time"))
+    log(conn, {"at": now, "caller_id": caller, "contract": None, "session_id": None, "tool": "card", "domain": None,
+               "purpose": None, "question": None, "status": new_state, "reason": None, "rule": None, "level": None,
+               "ticket_id": None, "crossed": {"card": card, "answer": words[0] if send else words[1]}})
+    if kind == "spike" and send:
+        from gateway import outside
+
+        outside.reopen(conn, now, log)
     return view(conn, card)
 
 

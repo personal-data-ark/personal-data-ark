@@ -70,6 +70,13 @@ def _once(args, settings) -> int:
 
     plan, database, user_database = _plan(args, settings)
     with connect(settings, database, test=args.test) as conn:
+        if not plan.demo:
+            from store import db
+
+            # Your own accounts into your own store: never with a password every clone shares.
+            refusal = db.own_store_refusal(conn, settings, "sources")
+            if refusal:
+                raise SystemExit(refusal)         # the schedule stops: no later run would differ
         runner.check_target(conn, demo=plan.demo, database=database, user_database=user_database)
         report = runner.run(conn, plan, reference_date=args.reference_date)
     for line in report.lines():

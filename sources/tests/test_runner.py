@@ -196,3 +196,38 @@ def test_the_command_line_runs_the_demo_over_tls_and_twice_changes_nothing(demo_
     assert "mail demo: new 302" in first and "new 0" in second and "reference date 2026-10-05" in first
     for name in ("Prize Desk", "@", "made-up-mailbox"):  # no person, address or password is printed
         assert name not in first + second
+
+
+def test_your_own_run_refuses_a_password_every_clone_shares(monkeypatch):
+    """`sources-real` (your own accounts into your own store) stops on one of the example's
+    passwords, as the gateway and the page do; the tests' own project (marked) is let through."""
+    from pda import settings as settings_module
+    from sources import __main__ as entry
+    from store import db
+
+    class Conn:
+        def __init__(self, tests):
+            self.tests = tests
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, args=()):
+            return type("R", (), {"fetchone": lambda _: ("on" if self.tests else None,)})()
+
+    checked = []
+    monkeypatch.setattr(entry, "connect", lambda *a, **k: Conn(False))
+    monkeypatch.setenv(db.HOST_VARIABLE, "store")
+    monkeypatch.setenv("PDA_STORE_PASSWORD", sorted(settings_module.example_passwords())[0])
+    from sources import runner
+    monkeypatch.setattr(runner, "check_target", lambda *a, **k: checked.append(1))
+    with pytest.raises(SystemExit, match="sources: refused: it would serve your own store"):
+        entry.main(["run", "--test"])
+    assert checked == [], "nothing is read before the refusal"
+    monkeypatch.setattr(entry, "connect", lambda *a, **k: Conn(True))
+    monkeypatch.setattr(runner, "run", lambda conn, plan, reference_date=None: type(
+        "Report", (), {"ok": True, "lines": lambda self: []})())
+    assert entry.main(["run", "--test"]) == 0 and checked == [1]

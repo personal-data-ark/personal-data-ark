@@ -195,6 +195,48 @@ here names the contract version a code release implements.
   test probes from both profiles' containers. `env --write` and `check` say when Docker Compose
   cannot be asked its version, and a development page refuses to start beside the gateway's
   token.
+- Before stage H (stage G's second review, DR-39): at summary, a name the caller's question held
+  is decided by the question and the answer alone, before the scrubber reads the answer, so the
+  answer reads the same whether the store holds that person or not (accented, Mc/Mac, ALL-CAPS and
+  single-word names included); every contact placeholder is `[a contact detail]`, held or not. A
+  marker or footer line is found by its skeleton (combining marks, look-alike dashes, box drawing
+  and Markdown's marks off), in the answer and in the question's quote. Past its longest run the
+  ask profile shows as stuck on the Domains page (never reopened on a guess), and a caller whose
+  questions kept it closed twice in an hour gets `unavailable` for a while. The assistant's answer
+  is one deadline in all (a trickling server too), and the deadline tests check behaviour.
+  `store migrate` sets the superuser's password from the settings; `sources-real` refuses the
+  example's passwords on your own store.
+- The connector (stage H, DR-40 to DR-44): `connector/`, streamable HTTP MCP on `/mcp` with OAuth
+  through the MCP SDK (below 2): claude.ai admitted by its client metadata document on a fixed
+  list (nothing fetched), no registration, S256 PKCE, listed callbacks alone, hashed short-lived
+  tokens with refresh rotation in the connector's own SQLite. The guards: bare 404s, Host and
+  Origin, size and rate limits, the spike close (50 refusals in 10 minutes, closed until you
+  reopen it). Every sign-in needs the enrolment window you open on the page and a consent card
+  you allow there. The gateway's connector listener (its own internal network, the connector's
+  address and a shared secret) answers calls as the enrolled outside caller; the kill switch is
+  held in the gateway (`connector-off`, both ways logged). The page's Domains gains Outside access
+  (switch, window, reopen, sign every client out), Approvals the sign-in and spike cards.
+  `deploy/compose.connector.yaml` (opt-in; no port, the `connector` network with the gateway
+  alone) and `compose.connector-dev.yaml` (127.0.0.1:7405, tests only); settings `connector.*` and
+  `ports.connector_dev`. The tools' words are shared by the stdio entry and the connector
+  (`pda/tools.py`). The tunnel that gives it a public address is stage I's.
+- The connector after its review (stage H, DR-39, DR-41 to DR-44): every `/token` request reads
+  the gateway's state first, whatever it carries, so a refresh after "sign every outside client
+  out" is refused even with no MCP request between, and no token is issued while the switch is off
+  (a junk `refresh_token` beside a live code no longer skipped the check); an allowed card issues
+  its code only after the state is read again. A sign-in keeps its start through rotations; a code
+  from before the sign-out is refused, and the gateway refuses a call of a sign-in begun before it
+  (403 `signed-out`). The gateway's connector listener serves the settings' `connector.caller`
+  alone (403 `not-the-connectors-caller`). A window holds one consent card (raising it closes the
+  window, answering it too); the card says to compare its code and refuse one you did not start;
+  the shut sign-in page is the same whatever shut the door, and a try outside the window is logged
+  and counts toward the spike close, of which one address counts ten at most. Rates believe
+  `X-Forwarded-For` only from `connector.trusted_proxies` (new setting, empty by default), count
+  an IPv6 address by its /64, and keep a capped table. A reused code or the loser of a refresh race
+  ends its sign-in; `/mcp` needs the `pda` scope; refusal reports are bounded in the log. Forged
+  marker lines are found however a line is broken or drawn (HTML, colon and dash look-alikes by
+  name, one bullet at most). The store's passwords reach psql through its environment, never its
+  command line.
 
-Implements contract: v0.1 (`ask`, `get_details`, tickets, cards, `get_answer` and the log; the
-connector is a later stage).
+Implements contract: v0.1 (`ask`, `get_details`, tickets, cards, `get_answer`, the log and the
+connector; its public address is stage I's).

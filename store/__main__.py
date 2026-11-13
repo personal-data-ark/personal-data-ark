@@ -4,7 +4,9 @@
         apply the schema files again to the running store's two databases (the user's and the
         demo's), inside the store's own container (`docker compose exec`): no port, no copy;
         then make each service's own role where it is missing and grant it what it needs
-        (store/initdb/20_roles.sh, DR-32), with the passwords of the settings.
+        (store/initdb/20_roles.sh, DR-32), with the passwords of the settings; and set the store's
+        superuser's password to the settings' store.password (the image sets it at the first start
+        alone, so a store made with the example's would keep it).
 
 The schema files are idempotent (`create ... if not exists`, and an `alter table ... add column
 if not exists` for each column added after stores were first made), so migrating is safe on a
@@ -31,10 +33,11 @@ APPLY = ('set -eu; for db in "$POSTGRES_DB" "$PDA_DEMO_DATABASE"; do '
          'echo "data store: schemas applied to $db"; done; sh /docker-entrypoint-initdb.d/20_roles.sh')
 ROLE_VARIABLES = tuple(f"PDA_STORE_{name}_{key}" for name in ("SOURCES", "PAGE", "GATEWAY", "PAGE_DEV")
                        for key in ("USER", "PASSWORD"))
+SUPERUSER_VARIABLE = "PDA_STORE_SUPERUSER_PASSWORD"   # store.password: the superuser's, set again on each migrate
 
 
 def migrate_command(project: str) -> list[str]:
-    handed = [arg for name in ROLE_VARIABLES for arg in ("-e", name)]
+    handed = [arg for name in (*ROLE_VARIABLES, SUPERUSER_VARIABLE) for arg in ("-e", name)]
     return ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), "exec", "-T", *handed, "store",
             "sh", "-c", APPLY]
 
@@ -48,7 +51,7 @@ def migrate(args) -> int:
         print(problem, file=sys.stderr)
         return 2
     project = settings.get("compose.test_project" if args.test else "compose.project")
-    env = {**os.environ, **settings.compose_env(test=args.test)}
+    env = {**os.environ, **settings.compose_env(test=args.test), SUPERUSER_VARIABLE: settings.get("store.password")}
     result = subprocess.run(migrate_command(project), env=env, cwd=REPO, text=True, capture_output=True, timeout=300)
     sys.stdout.write(result.stdout)
     if result.returncode != 0:

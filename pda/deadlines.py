@@ -35,6 +35,8 @@ ASK_WORST = LEASE_WAIT + ANSWER + GATEWAY_WORK   # the longest an `ask` or a cha
 
 # --- the gateway's callers -------------------------------------------------------------------------
 STDIO_WAIT = ASK_WORST + 30          # the local stdio entry waits for the gateway's answer
+CONNECTOR_WAIT = ASK_WORST + 30      # the connector waits for the gateway's answer to a tool call
+CONNECTOR_DEADLINE = CONNECTOR_WAIT + 15   # a call through the connector, from its request to its answer
 PAGE_CHAT_WAIT = ASK_WORST + 15      # the page's server waits for the gateway's chat answer
 PAGE_CHAT_DEADLINE = PAGE_CHAT_WAIT + 15   # the page's connection for a chat, once its request is read
 CHAT_SLOTS = 2           # chats served at once by the page listener, apart from its other requests

@@ -38,8 +38,11 @@ done
 : "${PDA_STORE_GATEWAY_PASSWORD:?data store: no password for the gateway role (store.roles in settings.yaml)}"
 : "${PDA_STORE_PAGE_DEV_PASSWORD:?data store: no password for the development page role (store.roles in settings.yaml)}"
 
+# A password never goes on psql's command line, where another process could read it: psql reads it
+# from its own environment (\getenv), set for that one command alone.
 role() {  # name password: made when missing, its password the settings', never a superuser
-    psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d postgres -v name="$1" -v pass="$2" <<'SQL'
+    PDA_ROLE_PASSWORD="$2" psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d postgres -v name="$1" <<'SQL'
+\getenv pass PDA_ROLE_PASSWORD
 select format('create role %I login', :'name') where not exists (select from pg_roles where rolname = :'name') \gexec
 select format('alter role %I login password %L nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls',
               :'name', :'pass') \gexec
@@ -92,3 +95,14 @@ commit;
 SQL
     echo "data store: roles granted in $db"
 done
+
+# The superuser's own password, set again from the settings when `python -m store migrate` hands it
+# (PDA_STORE_SUPERUSER_PASSWORD): the image sets it only at the store's first start, so a store made
+# with the example's password would keep it after the settings were given one of their own.
+if [ -n "${PDA_STORE_SUPERUSER_PASSWORD:-}" ]; then
+    psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d postgres -v name="$POSTGRES_USER" <<'SQL'
+\getenv pass PDA_STORE_SUPERUSER_PASSWORD
+select format('alter role %I password %L', :'name', :'pass') \gexec
+SQL
+    echo "data store: the superuser's password set from the settings"
+fi

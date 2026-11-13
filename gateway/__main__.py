@@ -4,7 +4,8 @@
         the gateway: copies the settings' new callers in, then answers the local listener on the
         container's loopback (in compose: the `gateway` service, on the internal store network)
         and, with --page-bind, the page listener (gateway/page_api.py) on the network it shares
-        with the page's server alone
+        with the page's server alone; with --connector-bind, the connector listener
+        (gateway/connector_api.py) on the network it shares with the connector alone
     python -m gateway stdio --caller ID [--api URL] [--token-file F]
         the local MCP entry, run inside the gateway's container by a client on this machine
 
@@ -167,6 +168,20 @@ def serve(args) -> int:
         threading.Thread(target=page.serve_forever, name="page-listener", daemon=True).start()
         print(f"gateway: the page listener is on {args.page_bind}:{args.page_port} (the page's server alone)",
               flush=True)
+    connector_bind = args.connector_bind or os.environ.get("PDA_GATEWAY_CONNECTOR_BIND")
+    if connector_bind:
+        from gateway import connector_api
+        from gateway.assistant_api import ensure_secret
+
+        # The connector's one internal port (DR-43): its network alone, its peer alone, the secret.
+        secret = ensure_secret(args.connector_secret_file)
+        door = connector_api.ConnectorListener((page_bind_address(connector_bind), args.connector_port), gateway,
+                                               secret, trusted_peers=args.connector_peer or (connector_api.PEER,),
+                                               callers=(settings.get("connector.caller"),), mode=reported)
+        gateway.connector_set_up = True
+        threading.Thread(target=door.serve_forever, name="connector-listener", daemon=True).start()
+        print(f"gateway: the connector listener is on {connector_bind}:{args.connector_port} (the connector "
+              "alone, with its secret)", flush=True)
     print(f"gateway: serving the {mode} store on the local listener (127.0.0.1:{args.local_port}, "
           f"this container alone); today is {today.isoformat()}; callers added: {', '.join(added) or 'none'}",
           flush=True)
@@ -200,6 +215,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--assistant-bind", help="the assistant's doors' address, or the gateway's name on the assistant's "
                    "network (deploy/compose.assistant.yaml); without it, ask answers unavailable and there is no chat")
     s.add_argument("--assistant-keys", type=Path, default=Path("/run/pda-assistant"))
+    s.add_argument("--connector-bind", help="the connector listener's address, or the gateway's name on the "
+                   "connector's network (stage H; default: PDA_GATEWAY_CONNECTOR_BIND)")
+    s.add_argument("--connector-port", type=int, default=7414)
+    s.add_argument("--connector-secret-file", type=Path, default=Path("/run/pda-connector/secret"))
+    s.add_argument("--connector-peer", action="append", help="the connector's name there (default: "
+                   "connector-for-gateway)")
     s.add_argument("--assistant-chat-host", default="assistant")
     s.add_argument("--assistant-ask-host", default="assistant-ask")
     t = sub.add_parser("stdio", help="the local MCP entry, for a client on this machine")

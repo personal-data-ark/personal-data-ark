@@ -34,8 +34,9 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from gateway import DOMAINS, rank, records, rules, words
-from gateway.scrub import Scrubber, normalise, plain_lines, without_credentials
+from gateway import DOMAINS, outside, rank, records, rules, words
+from gateway import scrub as scrub_module
+from gateway.scrub import EMAIL, LINK, SHARED_NAME, Scrubber, fold_key, normalise, plain_lines, without_credentials
 from pda import deadlines
 
 ASK_WAIT = deadlines.LEASE_WAIT   # seconds a question waits for the assistant's ask profile to be free
@@ -45,18 +46,29 @@ PERSON = re.compile(r"\b(?:Person|Place) [A-Z]{1,3}\b")
 SUMMARY_PLACEHOLDER = re.compile(r"\b(?i:(?P<kind>person|place|organi[sz]ation|org))"
                                  r"(?:[\s_.\-:#]+(?:[A-Z]{1,3}|[a-z])|[A-Z]{1,3})(?![A-Za-z])")
 SUMMARY_WORDS = {"person": "[a person]", "place": "[a place]"}     # else "[an organisation]"
-CONTACT = re.compile(r"\[(?:email|phone|address)(?: \d+)? of [^\]]{1,40}\]")
-# A name as a question may hold one: two capitalised words or more in a row ("Ann Smith"), less the
-# words a question starts with or a date is named by.
-NAME_LIKE = re.compile(r"\b[A-Z][a-z'’\-]+(?:[ \t]+[A-Z][a-z'’\-]+){1,4}\b")
-NOT_NAMES = frozenset(
+# Every contact placeholder, held or not: "[email of Person A]", "[email of someone]", "[phone]".
+CONTACT = re.compile(r"\[(?:email|phone|address)(?: \d+)?(?: of [^\]]{1,40})?\]")
+# A word as the question and the answer hold it: letters of any script, no digits or joiners.
+WORD = re.compile(r"[^\W\d_]+")
+# Words of a question kept as written in the answer at summary, capitalised or not: the words a
+# question is asked with, the days and months, the domains. (A name among them is the residual
+# DR-39 states: it crosses as the caller wrote it, the same whether the store holds it or not.)
+KEEP = frozenset(
     "who whom whose what when where which why how did does do is are was were has have had can could will would "
     "should any anyone tell show list give please the this that these those my me i and or but for from with "
     "today tomorrow yesterday week month year monday tuesday wednesday thursday friday saturday sunday january "
     "february march april may june july august september october november december mail email calendar errand "
     "errands".split())
+_PERSON_MARK = "\U0010fffd"                     # private use: a word of the question taken out
+_KEPT_BASE = 0x100000                           # private use: a word of the question kept as written
+_NEXT_TO = "[ \t'’-]{1,3}"                  # what joins two words of one name
 MAX_ANSWER = 6000       # characters of the model's answer kept; more is cut, and says so
 GRACE = 1.0             # seconds with no read after Hermes says it runs nothing, before a profile reopens
+# A caller whose questions left the ask profile closed after their answers (the gateway stopped
+# waiting while Hermes still ran) this many times in OVERRUN_WINDOW seconds gets `unavailable` at
+# once, without the assistant, until the oldest of them is that old (DR-39).
+MOST_OVERRUNS = 2
+OVERRUN_WINDOW = 3600
 
 
 class LeaseBusy(Exception):
@@ -78,6 +90,7 @@ class Lease:
     last_seen: float = field(default_factory=time.monotonic)   # the last read of this profile, served or not
     active: int = 0                # reads being served under it now
     probe: object = None           # whether the Hermes that runs this question runs nothing now
+    stuck: bool = False            # past the longest run while Hermes still says it runs: shown on the page
 
 
 def idle_of(client) -> bool | None:
@@ -122,6 +135,7 @@ class Leases:
         self.probes = dict(probes or {})
         self.cap = cap or {identity: deadlines.run_cap(identity) for identity in self._locks}
         self.quiet, self.poll, self.grace = quiet, poll, grace
+        self._overruns: dict[str, list[float]] = {}     # caller -> when its questions left the profile closed
 
     @contextlib.contextmanager
     def open(self, identity: str, caller: str, session_id: str, purpose: str, wait: float = ASK_WAIT,
@@ -178,6 +192,26 @@ class Leases:
         with self._guard:
             return identity in self._open
 
+    def state(self, identity: str) -> dict:
+        """The profile as the page shows it: `free`, `answering` (a question is open), `closed` (a
+        run is waited out after its question), or `stuck` (past the longest run its profile allows,
+        while Hermes still says it runs: it stays closed, and restarting the assistant ends it),
+        with the seconds since it was taken."""
+        with self._guard:
+            lease = self._open.get(identity)
+            if lease is None:
+                return {"state": "free"}
+            state = "answering" if lease.serving else ("stuck" if lease.stuck else "closed")
+            return {"state": state, "seconds": round(time.monotonic() - lease.opened)}
+
+    def held_back(self, caller: str) -> bool:
+        """Whether this caller's questions left the ask profile closed MOST_OVERRUNS times lately."""
+        now = time.monotonic()
+        with self._guard:
+            times = [t for t in self._overruns.get(caller, []) if now - t < OVERRUN_WINDOW]
+            self._overruns[caller] = times
+            return len(times) >= MOST_OVERRUNS
+
     def _end(self, lease: Lease, over: bool) -> None:
         with self._guard:
             lease.serving = False
@@ -186,6 +220,9 @@ class Leases:
         if over:
             self._close(lease)
         else:
+            if lease.caller and lease.identity == "ask":
+                with self._guard:
+                    self._overruns.setdefault(lease.caller, []).append(time.monotonic())
             print(f"gateway: the assistant's {lease.identity} profile stays closed until Hermes's run is over",
                   file=sys.stderr, flush=True)
             self._drain_in_thread(lease)
@@ -208,6 +245,15 @@ class Leases:
                 break                     # Hermes runs nothing, twice in a row, and nothing read since
             elif said is False:
                 idle_since = None
+                if now >= cap_at and not lease.stuck:
+                    # Past the longest run its profile allows, and Hermes still says it runs: it is
+                    # not reopened on a guess (a late read would be served under the next question);
+                    # the page shows it, and restarting the assistant ends the run.
+                    with self._guard:
+                        lease.stuck = True
+                    print(f"gateway: the assistant's {lease.identity} profile is still running past its longest "
+                          "run; it stays closed until the run ends (restart the assistant to end it)",
+                          file=sys.stderr, flush=True)
             elif said is None:
                 idle_since = None
                 if now >= cap_at and now - last >= self.quiet:
@@ -240,32 +286,112 @@ class Pending:
     now: object
 
 
+FOOTER_KEYS = scrub_module.FOOTER_KEYS
+
+
+def marker_like(line: str) -> bool:
+    """Whether a line would pass for the gateway's own markers or footer however it is drawn
+    (scrub.marker_like: split on every line break, then each piece by its skeleton: HTML and
+    Markdown off, look-alike dashes and colons folded, at most one list bullet off)."""
+    return scrub_module.marker_like(line)
+
+
 def _markers_out(line: str) -> str:
     """A line of the model's answer that would pass for the gateway's own markers or footer."""
-    bare = line.strip()
-    if bare.startswith(words.FOOTER_LINE) or bare.startswith("---") or bare in (words.BEGIN, words.END):
-        return "(a line was taken out)"
-    if re.match(r"^(status|reason|contract|level|ticket|given_at)\s*:", bare, re.IGNORECASE):
-        return "(a line was taken out)"
-    return line
+    return "(a line was taken out)" if marker_like(line) else line
 
 
-def _names_asked(question: str) -> list[str]:
-    """The names a caller's question holds, as far as code can tell: runs of two capitalised words
-    or more ("Ann Smith"), less the words a question starts with or a date is named by."""
-    found = []
-    for m in NAME_LIKE.finditer(plain_lines(normalise(question))):
-        kept = [w for w in m.group().split() if w.casefold() not in NOT_NAMES]
-        if len(kept) >= 2:
-            found.append(" ".join(kept))
-    return found
+def _sentence_start(text: str, at: int) -> bool:
+    before = text[:at].rstrip(" \t\"'(“‘")
+    return not before or before[-1] in ".!?:;\n"
 
 
-def at_summary(text: str, question: str) -> tuple[str, int]:
-    """Nothing past summary was read: no person, place or contact may be named (PDA-13). Taken out:
-    a placeholder however it is written ("person a", "PERSON B", "Person-C", "Organisation A"), a
-    contact placeholder, and every name the caller's question held, whole or word by word (a name
-    the store does not hold is no one's to the scrubber; said back, it would confirm or deny it)."""
+def _outside_links(text: str) -> str:
+    """The text with its addresses and links blanked: their words are a contact detail's, read whole."""
+    for pattern in (LINK, EMAIL):
+        text = pattern.sub(lambda m: " " * len(m.group()), text)
+    return text
+
+
+def question_words(question: str) -> tuple[frozenset, frozenset]:
+    """The question's words as keys (scrub.fold_key: accents, case and look-alikes off), and those
+    of them written with a capital past a sentence's start (a name the question held)."""
+    text = _outside_links(plain_lines(normalise(question)))
+    keys, capital = set(), set()
+    for m in WORD.finditer(text):
+        key = fold_key(m.group())
+        if len(key) < 2:
+            continue
+        keys.add(key)
+        if m.group()[0].isupper() and not _sentence_start(text, m.start()):
+            capital.add(key)
+    return frozenset(keys), frozenset(capital)
+
+
+def _is_upper(word: str, kept: list[str]) -> bool:
+    if len(word) == 1 and _KEPT_BASE <= ord(word) < _KEPT_BASE + len(kept):
+        word = kept[ord(word) - _KEPT_BASE]
+    return word[:1].isupper()
+
+
+def mask_question(answer: str, question: str) -> tuple[str, list[str]]:
+    """At summary, before the scrubber reads the answer (DR-39): every word of the answer that the
+    question holds is decided by the two texts alone, never by what the store holds. Written with a
+    capital (in the answer, or in the question past a sentence's start) and not a KEEP word, it is
+    taken out ("[a person]"), and so is a capitalised word next to one; otherwise it is kept as
+    written, out of the scrubber's sight. Either way the scrubber never sees a word the caller
+    supplied, so the answer reads the same whether the store holds that name or not."""
+    keys, capital = question_words(question)
+    if not keys:
+        return answer, []
+    blank = _outside_links(answer)
+    kept: list[str] = []
+    out, last = [], 0
+    for m in WORD.finditer(blank):
+        word = answer[m.start():m.end()]
+        key = fold_key(word)
+        if key not in keys:
+            continue
+        out.append(answer[last:m.start()])
+        if key not in KEEP and (word[0].isupper() or key in capital):
+            out.append(_PERSON_MARK)
+        else:
+            kept.append(word)
+            out.append(chr(_KEPT_BASE + len(kept) - 1))
+        last = m.end()
+    out.append(answer[last:])
+    # A capitalised word, kept or not, next to a word taken out is part of the same name.
+    tokens = re.split(rf"({_NEXT_TO})", "".join(out))
+    changed = True
+    while changed:
+        changed = False
+        for i in range(0, len(tokens), 2):
+            word = tokens[i]
+            if word == _PERSON_MARK or not word:
+                continue
+            near = [j for j in (i - 2, i + 2) if 0 <= j < len(tokens) and tokens[j] == _PERSON_MARK]
+            lone = re.fullmatch("[^\\W\\d_]+|[\U00100000-\U0010fffc]", word)
+            if near and lone and _is_upper(word, kept):
+                tokens[i] = _PERSON_MARK
+                changed = True
+    text = "".join(tokens)
+    text = re.sub(rf"{_PERSON_MARK}(?:{_NEXT_TO}{_PERSON_MARK})+", _PERSON_MARK, text)
+    return text, kept
+
+
+def unmask(text: str, kept: list[str]) -> str:
+    text = text.replace(_PERSON_MARK, "[a person]")
+    return re.sub("[\U00100000-\U0010fffc]",
+                  lambda m: kept[ord(m.group()) - _KEPT_BASE] if ord(m.group()) - _KEPT_BASE < len(kept) else "",
+                  text)
+
+
+def at_summary(text: str) -> tuple[str, int]:
+    """Nothing past summary was read: no person, place or contact may be named (PDA-13). Taken out
+    after the scrubber: a placeholder however it is written ("person a", "PERSON B", "Person-C",
+    "Organisation A"), a name several people share, and every contact placeholder whole, held or
+    not ("[email of Person A]" and "[phone]" both "[a contact detail]"); the words the caller's
+    question held went before it (`mask_question`)."""
     def placeholder(m: re.Match) -> str:
         return SUMMARY_WORDS.get(m.group("kind").casefold(), "[an organisation]")
 
@@ -273,13 +399,9 @@ def at_summary(text: str, question: str) -> tuple[str, int]:
     # stray bracket that would tell a held address from an unknown one.
     text, m = CONTACT.subn("[a contact detail]", text)
     text, n = SUMMARY_PLACEHOLDER.subn(placeholder, text)
-    names = _names_asked(question)
-    parts = {w for name in names for w in name.split() if len(w) >= 3}
-    for what in [*sorted(names, key=len, reverse=True), *sorted(parts, key=len, reverse=True)]:
-        text, k = re.subn(r"(?<!\w)" + re.escape(what) + r"(?!\w)", "[a person]", text,
-                          flags=re.IGNORECASE if " " in what else 0)
-        n += k
-    return text, n + m
+    text, k = re.subn(re.escape(SHARED_NAME), "[a person]", text)
+    text = re.sub(rf"\[a person\](?:{_NEXT_TO}\[a person\])+", "[a person]", text)
+    return text, n + m + k
 
 
 def place(conn, config, contract, fork, answer: str, lease: Lease, question: str = "") -> tuple[str, str, dict]:
@@ -291,6 +413,9 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
     read = [r["level"] for r in lease.reads if r.get("level")]
     top = max(read, key=rank) if read else "summary"
     counts = {"removed": 0, "names": 0, "contacts": 0}
+    summary = rank(top) == rank("summary")
+    if summary:
+        answer, kept = mask_question(answer, question)
     if all(level == "full" for level in levels.values()):
         lines = []
         for line in answer.split("\n"):
@@ -303,9 +428,12 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         lines = [scrubber.text(line) if line.strip() else "" for line in answer.split("\n")]
         counts["removed"] = scrubber.removed
         counts["contacts"] = len(scrubber.held)
-    text = "\n".join(_markers_out(line) for line in lines).strip()
-    if rank(top) == rank("summary"):
-        text, counts["names"] = at_summary(text, question)
+    text = "\n".join(lines)
+    if summary:
+        text = unmask(text, kept)
+    text = "\n".join(_markers_out(line) for line in text.split("\n")).strip()
+    if summary:
+        text, counts["names"] = at_summary(text)
     if cut:
         text += "\n" + words.ANSWER_CUT
     return text or words.ANSWER_EMPTY, top, counts
@@ -316,12 +444,14 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
     config, entry, now = gateway.config, pending.entry, pending.now
     answer, failure, lease, started = None, None, None, time.monotonic()
     try:
+        if gateway.leases.held_back(caller):
+            raise LeaseBusy("held-back")
         with gateway.leases.open("ask", caller, session_id, pending.purpose,
                                  wait=getattr(config, "ask_wait", ASK_WAIT),
                                  probe=functools.partial(idle_of, config.assistant)) as lease:
             answer = config.assistant.ask(pending.question, pending.purpose, config.today)
-    except LeaseBusy:
-        failure = "busy"
+    except LeaseBusy as exc:
+        failure = "held-back" if str(exc) == "held-back" else "busy"
     except Exception as exc:  # noqa: BLE001 - whatever the assistant did, nothing of it goes out
         failure = _failure(exc)
         print(f"gateway: the assistant did not answer a question ({failure})", file=sys.stderr, flush=True)
@@ -330,8 +460,15 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
     if lease is not None:
         entry["crossed"]["reads"] = lease.reads
     with config.connect() as conn:
+        # The gateway's work after the answer (GATEWAY_WORK): no statement of it may take longer.
+        conn.execute(f"set statement_timeout = {int(deadlines.GATEWAY_WORK * 1000)}")
         current = rules.contract(conn, caller)
         with session.guard:
+            if entry["crossed"].get("door") == "connector" and not outside.is_open(conn):
+                # The kill switch went off while the model worked: nothing goes out (PDA-46).
+                entry.update(status="refused", reason="connector-off")
+                return gateway._finish(conn, entry, session, None, words.REFUSED["connector-off"], "refused",
+                                       current, now, reason="connector-off")
             if current is None or not current.is_on:
                 entry.update(status="refused", reason="caller-off")
                 return gateway._finish(conn, entry, session, None, words.REFUSED["caller-off"], "refused", current,

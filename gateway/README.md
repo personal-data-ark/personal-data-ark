@@ -132,8 +132,14 @@ with its purpose** (its `level` and `purpose` are not the model's to set), each 
 placed by code (PDA-58): credentials removed; below `full` (unless every domain is at full),
 names, personal places and contact details become the session's placeholders, with the same
 scrubber as `get_details`; where nothing past summary was read, no person is named at all
-(`[a person]`: a placeholder however written, and a name the question held); every kind of line
-break is one, and a line that would pass for the gateway's markers or footer is taken out. It is
+(`[a person]`: a placeholder however written, and a name the question held, decided by the
+question and the answer alone before the scrubber reads it, so the answer reads the same whether
+the store holds that name or not, DR-39; every contact placeholder `[a contact detail]`); every
+kind of line break is one, and a line that would pass for the gateway's markers or footer, by its
+skeleton (combining marks, look-alike dashes, box drawing and Markdown's marks off), is taken out.
+Past its longest run the ask profile shows as stuck on the Domains page (`ask` in
+`GET /v1/page/domains`), and a caller whose questions kept it closed twice in an hour gets
+`unavailable` for a while (DR-39). It is
 logged (question, purpose, reads, the answer as sent) and committed before it is returned:
 
 ```
@@ -179,6 +185,36 @@ lease they read nothing. The page reaches the chat through the page listener:
 The gateway seeds the caller `assistant` (kind `assistant`, full everywhere, beyond never) when it
 starts with the doors; the user changes it on the Domains page like any caller.
 
+### The connector listener and the kill switch (stage H)
+
+`gateway/connector_api.py` and `gateway/outside.py`, DR-42 to DR-44. With `--connector-bind
+gateway-for-connector` (or `PDA_GATEWAY_CONNECTOR_BIND`, which `deploy/compose.connector.yaml` sets)
+the gateway joins the internal `connector` network and serves the **connector listener** on 7414:
+the connector's address alone (`connector-for-gateway`) and the **shared secret** on every request
+(`Authorization: Bearer`; made once, 0600, in the volume `connector-secret` the two alone mount;
+401 `no-secret` without it).
+
+| Method and path | What it does |
+|---|---|
+| `POST /v1/connector/state` | `{"on", "closed", "window", "signed_out_at"}`: the switch, a spike close, the enrolment window's seconds left, the last sign-out |
+| `POST /v1/connector/consent` | `{"caller", "client", "redirect", "code"}` -> `{"card"}`: the window's one consent card (raising it closes the window), inside the window alone (409 `window-shut`, 409 `closed`), for the connector's own caller alone (403 `not-the-connectors-caller`), an outside one (403 `not-outside`) |
+| `POST /v1/connector/consent-state` | `{"card"}` -> `{"state": "waiting" \| "approved" \| "declined" \| "lapsed"}` |
+| `POST /v1/connector/call` | `{"caller", "session", "tool", "arguments", "started"}` -> `{"text", "fields"}`: `core.call(..., door="connector")`, as that caller, under its contract, levels and budget; the connector's own caller alone (`connector.caller`; any other 403 `not-the-connectors-caller`), an outside one (others `caller-off`); a sign-in started before the user's sign-out 403 `signed-out` (logged); `connector-off` while the switch is off or a spike closed it |
+| `POST /v1/connector/spike` | `{"refused"}`: closed until the user reopens it; a spike card (one at a time) |
+| `POST /v1/connector/refused` | `{"why", "address"}`: a refused sign-in or token, logged: 20 entries a minute at most, the rest counted into one entry; the address only when it is an IP address (`?` otherwise) |
+
+The switch lives in the store (`gateway.connector`), the window in the gateway's memory (five
+minutes from the user's tap; a restart closes it; its one consent card closes it, and answering
+that card on the page closes it too). The page listener gains:
+
+| Method and path | What it does |
+|---|---|
+| `GET /v1/page/connector` | `{"set_up", "switch", "closed", "refused", "window", "window_seconds", "signed_out_at"}` (also as `connector` in `GET /v1/page/domains`) |
+| `PATCH /v1/page/connector` | `{"on"?: bool, "window"?: "open" \| "close", "reopen"?: true, "sign_out"?: true}`: the kill switch, the window (409 `closed` while off or closed), a reopen after a spike, every outside sign-in ended; each logged (`tool: connector`) |
+
+A consent or spike card is answered like any card (`POST /v1/page/cards/<card>/answer`): Send once
+allows the sign-in, or reopens the connector; Not this time refuses it, or keeps it closed.
+
 ## Modules
 
 | Module | What it holds |
@@ -196,10 +232,9 @@ starts with the doors; the user changes it on the Domains page like any caller.
 | `assistant_api.py` | the assistant's two MCP doors (stage G, DR-34): the read tool, and the chat's errand proposal |
 | `api.py` | the internal API and its local listener (DR-25) |
 | `page_api.py` | the page listener (DR-29): cards, callers' levels and switch, the log, for the page's server alone |
-| `stdio.py` | the local MCP entry (the MCP Python SDK, pinned below 2) |
-
-The connector's listener (stage H) is sketched in DR-25: a new listener class over the same
-`Gateway`, like the page's.
+| `stdio.py` | the local MCP entry (the MCP Python SDK, pinned below 2); its tools' words are `pda/tools.py`, shared with the connector |
+| `connector_api.py` | the connector listener (stage H, DR-43): the connector alone, with the shared secret |
+| `outside.py` | the kill switch, the spike close, the sign-out, the enrolment window and the consent cards (DR-42, DR-44) |
 
 ## Tests
 

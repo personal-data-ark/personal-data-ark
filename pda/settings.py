@@ -66,6 +66,17 @@ MAIL_KEYS = ("account", "host", "port", "username", "password_secret", "folders"
 CALENDAR_KEYS = ("calendar", "url_secret", "file")
 
 
+def _network(text: str) -> bool:
+    """An IP address or network (`172.30.0.5`, `172.30.0.0/28`, `fd00::/64`)."""
+    import ipaddress
+
+    try:
+        ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
 class SettingsError(ValueError):
     """A settings file that cannot be used; the message names the key."""
 
@@ -141,6 +152,8 @@ def demo_password_problem(settings: "Settings") -> str | None:
             "letters, digits and ._~+=-), then `python -m store migrate`; for the made-up life alone, set "
             "gateway.mode and page.mode to demo")
 
+
+NO_PUBLIC_URL = "https://pda-connector.invalid"   # connector.public_url null: an address no one reaches
 
 SERVICE_VARIABLE = "PDA_SETTINGS_SERVICE"  # set by compose for a container that mounts the settings
 
@@ -225,6 +238,16 @@ def _validate(s: dict) -> None:
     # ... and the page's sidecar named like the page's server would reach itself, not the server.
     _need(t["page_hostname"] not in PAGE_SERVICES, "tunnel.page_hostname",
           f"must differ from the page server's own name ({', '.join(PAGE_SERVICES)})")
+
+    cn = s["connector"]
+    url = cn["public_url"]
+    _need(url is None or (isinstance(url, str) and bool(re.match(r"^https://[a-z0-9.-]+(:\d{1,5})?/?$", url))),
+          "connector.public_url", "must be null or an https address alone (no path)")
+    _need(isinstance(cn["caller"], str) and bool(re.match(r"^[a-z][a-z0-9_-]{0,31}$", cn["caller"])),
+          "connector.caller", "must be a caller id")
+    proxies = cn["trusted_proxies"]
+    _need(isinstance(proxies, list) and len(proxies) <= 16 and all(isinstance(x, str) and _network(x) for x in proxies),
+          "connector.trusted_proxies", "must be a list of IP addresses or networks (at most 16)")
 
     pg = s["page"]
     owner = pg["owner_login"]
@@ -470,6 +493,11 @@ class Settings:
             "PDA_SOURCES_INTERVAL": str(self.data["sources"]["interval_minutes"]),
             "PDA_SETTINGS_FILE": self.file_for_compose(),
             "PDA_ASSISTANT_MODEL": self.data["assistant"]["model"],
+            # null: an address no one reaches (stage I gives it a public one)
+            "PDA_CONNECTOR_PUBLIC_URL": (self.data["connector"]["public_url"] or NO_PUBLIC_URL).rstrip("/"),
+            "PDA_CONNECTOR_CALLER": self.data["connector"]["caller"],
+            "PDA_CONNECTOR_TRUSTED_PROXIES": ",".join(self.data["connector"]["trusted_proxies"]),
+            "PDA_CONNECTOR_DEV_PORT": str(self.data["ports"]["connector_dev"]),
         }
 
     def file_for_compose(self) -> str:

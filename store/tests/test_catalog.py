@@ -19,7 +19,7 @@ EXPECTED = {
     "bronze.calendar_events", "gold.calendar_days",
     "errands.errands",
     "gateway.callers", "gateway.contracts", "gateway.levels", "gateway.log",
-    "gateway.cards", "gateway.tickets",
+    "gateway.cards", "gateway.tickets", "gateway.connector",
 }
 
 

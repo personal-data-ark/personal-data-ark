@@ -1,7 +1,7 @@
 // Stage F's pages in jsdom, against a fake page's server: Approvals (a card shows what would leave,
 // to whom, why as quoted text, and its ticket; Send once and Not this time go to the page's server
 // with its write header; a notification's address opens the page at its card), Domains (S2, docs/scenarios.md: Email
-// from basics to summary; the connector's switch shown, read-only), the Log (newest first, with
+// from basics to summary; the connector's controls, stage H's S5), the Log (newest first, with
 // each answer's rule and level), and the service worker's push and tap.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -132,6 +132,49 @@ describe('domains (S2)', () => {
     expect(change.headers['X-Ark-Request']).toBe('page');
     expect(target.querySelector('[data-domain="mail"] select.level').value).toBe('summary');
     expect(target.querySelector('.hint').textContent).toContain('claude@2');
+  });
+
+  test("S5: the connector's switch turns off and on, the window opens, a spike close reopens", async () => {
+    const connector = { set_up: true, switch: true, closed: true, refused: 52, window: 0, window_seconds: 300,
+      signed_out_at: null };
+    const server = await open('#/domains', { callers: [CALLER], connector });
+    const section = target.querySelector('.connector');
+    expect(section.dataset.connector).toBe('set-up');
+    expect(section.querySelector('[data-closed]').textContent).toContain('52');
+    const button = (words) => [...section.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(words));
+    expect(button('Open sign-ins').disabled).toBe(true);
+    button('Reopen').click();
+    await settle();
+    expect(server.requests.at(-1)).toMatchObject({ method: 'PATCH', path: '/api/connector', body: { reopen: true } });
+    expect(server.requests.at(-1).headers['X-Ark-Request']).toBe('page');
+    section.querySelector('button.switch').click();
+    await settle();
+    expect(server.requests.at(-1).body).toEqual({ on: false });
+    expect(section.querySelector('[data-switch]').dataset.switch).toBe('off');
+    section.querySelector('button.switch').click();
+    await settle();
+    expect(section.querySelector('[data-switch]').dataset.switch).toBe('on');
+    button('Open sign-ins').click();
+    await settle();
+    expect(server.requests.at(-1).body).toEqual({ window: 'open' });
+    expect(section.querySelector('[data-window]').textContent).toContain('5:00');
+  });
+
+  test('a consent card shows its code, client and callback, and Allow answers it', async () => {
+    const consent = { card: CARD, kind: 'consent', state: 'waiting', caller: 'claude', code: 'K7Q2MX',
+      client: 'https://claude.ai/oauth/mcp-oauth-client-metadata', redirect: 'https://claude.ai/api/mcp/auth_callback',
+      created_at: '2026-10-05T09:00:00+00:00', lapses_at: '2026-10-05T09:10:00+00:00', value: [], purpose: null };
+    const server = await open('#/approvals', { cards: [consent] });
+    const shown = target.querySelector('[data-kind="consent"]');
+    expect(shown.textContent).toContain('K7Q2MX');
+    expect(shown.textContent).toContain('auth_callback');
+    expect(shown.textContent).toContain('Compare the code below with the one on the sign-in page');
+    expect(shown.textContent).toContain('If you did not start this sign-in, refuse it');
+    const allow = [...shown.querySelectorAll('button')].find((b) => b.textContent === 'Allow');
+    allow.click();
+    await settle();
+    expect(server.requests.at(-1)).toMatchObject({ method: 'POST', path: `/api/cards/${CARD}/answer`,
+      body: { answer: 'send-once' } });
   });
 
   test("the connector's switch is shown as it stands, with no control before the connector exists", async () => {

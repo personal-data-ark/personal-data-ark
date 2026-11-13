@@ -43,9 +43,10 @@ after the connector is built), and this document will change with it.
   shared secret, tells the gateway which signed-in caller each call is for, and
   carries callers' live tokens and every answer in transit. "Holds no personal
   data" is true of it at rest only. If it is taken over, the attacker can act as
-  any caller the gateway serves through it, within that caller's contract and
-  levels, read the answers in transit, and raise consent and enrolment cards; the
-  attacker cannot raise a level, answer a card or reach the data store (T4).
+  the one caller the settings enrol for the connector (the gateway serves no other
+  through it), within that caller's contract and levels, read the answers in
+  transit, and raise consent cards inside a window the user opened; the attacker
+  cannot raise a level, answer a card or reach the data store (T4).
 - **The local entry** (stdio MCP) is not a boundary of its own: it is a process the
   operator runs inside the gateway's own container (`docker compose exec`), adding
   no network route, and it runs as a named local caller with its own contract and
@@ -108,10 +109,14 @@ model might follow, to make it leak data, raise a level or act.
   purpose (the model sets neither); its answer is then run through the same scrubber as the
   records (names, personal places and contact details as the session's placeholders,
   credentials out), and where nothing past summary was read no person is named at all, not by a
-  placeholder however written nor by a name the question held. A profile gets no second question
+  placeholder however written nor by a name the question held; a name the question held is
+  decided by the question and the answer alone, so the answer reads the same whether the store
+  holds that person or not (DR-39: what still crosses is a name said back exactly as the caller
+  wrote it, the same either way). A profile gets no second question
   while a run of the first may still read: a run the gateway stopped waiting for reads fixed words
   until the assistant's own API server says it is over (Hermes sends nothing per request that
-  would bind a read to its question). The
+  would bind a read to its question); past its longest run it shows as stuck on the page, and a
+  caller whose questions keep it closed is held back for an hour (DR-39). The
   question and purpose reach the model between quoted markers, the records inside the
   gateway's quoted-data markers (and Hermes's own untrusted-data wrapper). The tests plant a
   stranger's instruction in a mail's subject and run a test model that obeys it and repeats
@@ -191,13 +196,16 @@ connector over, or break out of its container.
 - **Nothing stored inside, but a trusted position**: the connector stores no
   personal data and holds no database credential, and reaches only the gateway's
   internal port, which refuses any call without the connector's shared secret
-  (PDA-48). But it is not a caller with no token. It holds that secret, the gateway
-  takes its word for which signed-in caller is calling, and live tokens and every
-  answer pass through it. Taken over, it could:
-  - act as any caller the gateway serves through it, within that caller's contract
-    and levels (collecting that caller's released tickets among them);
+  (PDA-48). But it is not a caller with no token. It holds that secret, it names
+  the signed-in caller each call is for, and live tokens and every answer pass
+  through it. The gateway serves through it only the caller(s) the settings enrol
+  for the connector (`connector.caller`), refusing any other
+  (`not-the-connectors-caller`). Taken over, it could:
+  - act as that caller, within its contract, levels and budget (collecting its
+    released tickets among them), and as no other caller;
   - read every answer in transit, released details included;
-  - raise consent and enrolment cards on the user's page.
+  - raise a consent card on the user's page while a window the user opened is open
+    (one per window: the card closes it).
 
   It could not raise a level, answer a card, read the log or reach the data store:
   those live in the gateway and on the user's page, and no connector call changes
@@ -209,6 +217,33 @@ connector over, or break out of its container.
   guessing) loud; and a VM, below, is the stronger home for it.
 - **TLS ends inside the Funnel sidecar** on the user's machine; Tailscale's relays
   carry encrypted traffic and read nothing.
+- **As built (stage H, DR-40 to DR-44).** The clients that may sign in are a fixed
+  list written into the connector (claude.ai's client metadata document's address and
+  its callbacks): nothing is fetched at sign-in, and there is no registration at all, so
+  "registration only inside a window" holds as "every sign-in only inside a window": a
+  sign-in needs the user's tap on **Open sign-ins** (five minutes) and then **Allow** on
+  a consent card showing the same code as the browser's waiting page. Tokens: an hour
+  (access), thirty days and once (refresh), five minutes and once (code), SHA-256 only, in
+  the connector's own SQLite. The guards' numbers: 64 KB on `/mcp`, 16 KB on the forms,
+  60 requests a minute per address and 600 overall (the address is the connection's own,
+  or the last `X-Forwarded-For` entry from a proxy in `connector.trusted_proxies` alone;
+  an IPv6 address by its /64; a table of 10,000 addresses at most), a body within 10 s, at
+  most 4 calls into the gateway at once, the spike close at 50 refusals in 10 minutes, of
+  which one address counts 10 at most (tries outside the window count too). The secret is
+  made by the gateway in a volume the two alone mount; the connector listener also
+  admits the connector's address alone, on a network the two alone share, and serves the
+  connector's own caller alone. A window holds one consent card: the first sign-in in it
+  closes it, so an attacker racing the user's own sign-in raises one card at most, which
+  the card's own words tell the user to compare by its code and refuse. Revocation is
+  "sign every outside client out" on the page: the connector reads the time before each
+  signed-in MCP request, at every `/token` request and before an allowed card's code, and
+  refuses every token of a sign-in started before it; each call carries its sign-in's
+  start and the gateway refuses one begun before the sign-out itself, so a taken-over
+  connector cannot ignore it, nor the switch, which the gateway enforces on every call.
+  What a taken-over connector could still do is as above; in particular it could raise a
+  consent card in a window the user opened, so a card the user did not expect (no sign-in
+  of theirs under way, or a code that does not match) is the sign to refuse it and turn
+  the switch off.
 
 #### The connector in a container, or in a VM
 
@@ -220,7 +255,9 @@ among them, and through Docker Desktop's integration, possibly services on the
 user's machine. The container is to be hardened against the easier routes when it
 is built (stage I of the [roadmap](roadmap.md)): not root, a read-only file system,
 every capability dropped, no new privileges, the default seccomp profile, no Docker
-socket, memory and CPU capped. That is not a hypervisor.
+socket, memory and CPU capped. That is not a hypervisor. (As built in stage H,
+`deploy/compose.connector.yaml`: uid 10001, a read-only root, every capability
+dropped, no new privileges, 256 MB, one CPU, 128 processes; stage I adds the sidecar.)
 
 A **virtual machine** for the connector is the stronger option: a separate kernel,
 and a host-enforced wall on its network adapter. It costs a VM build and its upkeep,

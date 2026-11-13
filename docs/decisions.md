@@ -769,11 +769,10 @@ see, and checked by code after the model (PDA-58), `gateway/ask.py`:
    placeholders (the same scrubber as `get_details`, over the store's directory); where no read
    went past `summary`, no person is named at all (PDA-13): not by placeholder however it is
    written (`person a`, `PERSON B`, `Person-C`, `Organisation A`), and not by a name the caller's
-   question held (two capitalised words or more, whole or word by word: a name the store does not
-   hold is no one's to the scrubber, and said back it would confirm or deny it). Still crossing at
-   summary: a name the question gave as one word or in lower case, and a name the model makes up
-   (it read none). Every kind of line break (`str.splitlines()`'s) is one before the answer is
-   read line by line; a line that would pass for the gateway's markers or footer is taken out;
+   question held, which is decided by the question and the answer alone, before the scrubber reads
+   the answer (DR-39, amended in stage H's step 0). Every kind of line break (`str.splitlines()`'s) is one before the answer is
+   read line by line; a line that would pass for the gateway's markers or footer, however it is
+   drawn (DR-39), is taken out;
    the answer is cut at 6,000 characters. It is sent between fixed quoted-data words and markers (PDA-4).
 4. It is logged (question, purpose, the reads, the answer as sent, the placeholders) and committed
    before it is returned (P8). An assistant that fails, is busy, or answers nothing gives
@@ -852,3 +851,210 @@ shared with another model, start the assistant only when at least 9 GB are free
 network (the Ark's range), never on a port of the machine. Without a GPU Docker can pass through,
 the model does not run: the tests use a stand-in model server (`assistant/tests/standin.py`), and
 so can CI (stage L).
+
+## DR-39: At summary, the question's words decide; marker look-alikes; the ask profile bounded (stage H, step 0)
+
+Part G's second review found these gaps, closed here.
+
+**A name the question held, at summary.** The scrubber turns a name the store holds into a
+placeholder and leaves a name it does not hold as written, so a model saying a question's name back
+told the caller whether the store holds that person. The rule now never asks the store: before the
+scrubber reads the answer, every word of the answer that the question also holds (compared folded:
+accents, case and look-alike letters off, so `Élodie Ferrandière`, `Elodie Ferrandiere` and `ÉLODIE FERRANDIÈRE` are
+one) is decided by the two texts alone (`ask.mask_question`). Written with a capital in the answer,
+or with a capital past a sentence's start in the question, and not one of a short list of words a
+question is asked with (`ask.KEEP`: question words, days, months, the domains), it is taken out as
+`[a person]`, and so is a capitalised word next to one (`May Kowalski`, `Will Turner`, `O'Brien`,
+`Mary-Jane` each one `[a person]`); any other word of the question is kept as the caller wrote it,
+out of the scrubber's sight. Addresses and links are read whole, never word by word. After the
+scrubber, every contact placeholder becomes `[a contact detail]`, held or not (`[email of Person
+A]` and `[phone]` alike), and a name several people share (`[a name]`) `[a person]`. Tested with
+names the store does not hold beside ones it does: the two answers are equal
+(`gateway/tests/test_question_words.py`). **What still crosses**, the same whether the store holds
+the name or not, so it tells the caller nothing it did not write: a name written in lower case in
+both the question and the answer, and a name that is itself a KEEP word (`May`, `Will`, `April`),
+said back as the caller wrote them; a name the caller asks the model to spell another way (`A.n.n`);
+and a name the model makes up (it read none at summary).
+
+**Marker and footer look-alikes.** A line is first split on every kind of line break (`\r`,
+U+2028, U+2029, U+0085, vertical tab...: a reader may break a line at any of them), and each piece
+is compared by its skeleton (`scrub.skeleton`): HTML entities read and HTML tags and comments taken
+away (`<b>status</b>: ok` shows as `status: ok`), normalised, folded (combining marks off,
+look-alike letters as Latin), Markdown's escapes off, every dash-like character `-` (dash
+punctuation, and every character whose Unicode name makes it a dash, hyphen or minus: the minus
+sign, the modifier letter minus, the heavy minus, the hyphen bullet, the prolonged sound mark, box
+drawing; the two- and three-em dashes and the long horizontal strokes as two), every colon look-alike
+`:` (the triangular and raised modifier colons, the ratio sign, the Armenian full stop...), Markdown's
+marks off, spaces collapsed, and **at most one** list bullet taken off (taking off every bullet let
+`- - - end of question - - -` through). A piece whose skeleton starts with a dash, or with a footer
+key and a colon, or that stands between dashes (`— pda —`), is marker-like (`scrub.marker_like`):
+taken out of an answer. The caller's question and purpose are normalised before the model sees
+them, and a line drawn to close their quote is indented by the same test (`assistant/client.py`,
+`quoted`). The review of stage H added the line breaks, HTML, the colon look-alikes, the dashes by
+name and the one bullet, each with a table of cases (`gateway/tests/test_question_words.py`).
+
+**The ask profile, bounded where the user sees it.** A question that outlasts the answer's
+deadline keeps the ask profile closed until Hermes's run ends (DR-36), which an outside caller
+could use to keep it closed. Past the longest run its profile allows (`deadlines.run_cap`) while
+Hermes still says it runs, the profile is not reopened on a guess (a late read would be served
+under the next question): it is shown as **stuck** on the Domains page (`GET /v1/page/domains`
+carries `ask: {state: free | answering | closed | stuck}`), logged once, and restarting the
+assistant ends it. A caller whose questions left the profile closed **twice in an hour**
+(`ask.MOST_OVERRUNS`, `OVERRUN_WINDOW`) gets `unavailable` at once, without the assistant, until
+the older of the two is an hour old (logged as `held-back`); another caller is not held back.
+
+**Deadlines tested by behaviour.** The assistant's answer is one deadline in all: urllib's timeout
+is per socket operation, so each request to Hermes runs in a thread of its own and is given up on
+at the deadline (`HermesClient._exchange`); each store statement of the gateway's work after the
+answer is held to `GATEWAY_WORK` (`statement_timeout`). `pda/tests/test_deadlines.py` checks what
+each part does (a slow and a trickling server, a redraft, the page listener with every chat slot
+held), not its source.
+
+**The store's passwords.** `python -m store migrate` also sets the store's superuser's password
+to the settings' `store.password` (the image sets it at the store's first start alone, so a store
+made with the example's kept it after the settings were given their own); psql reads that password
+and the roles' from its own environment (`\getenv`), never from its command line, where another
+process in the container could read it. `sources-real`
+refuses, as the gateway and the page do, to read your own accounts into your own store with a
+password every clone shares (`store.db.own_store_refusal`).
+
+## DR-40: The connector's sign-in: OAuth through the SDK, a fixed client list, short-lived hashed tokens (stage H)
+
+The connector (`connector/`) is Starlette with the MCP SDK's own OAuth handlers (`mcp==1.30.0`,
+below 2): the authorization and token handlers, the bearer middleware that answers 401 with
+`WWW-Authenticate: Bearer ... resource_metadata=` (PDA-5), and the RFC 9728 and RFC 8414 metadata.
+The authorization server metadata names **no registration endpoint**, `S256` alone, public clients
+(`token_endpoint_auth_methods_supported: ["none"]`) and `client_id_metadata_document_supported`.
+
+- **Who may sign in**: the client ids on a fixed list written into the connector
+  (`connector/oauth.py`, `PROVIDERS`), each the address of a client ID metadata document, with its
+  callbacks beside it: claude.ai's (`https://claude.ai/oauth/mcp-oauth-client-metadata`, its
+  callbacks on claude.ai and claude.com). Chosen over fetching the document at sign-in (a fetch is a
+  way out and a parser facing the internet) and over dynamic registration (anyone could register):
+  nothing is fetched, a client id not on the list is unknown, `/register` is a bare 404.
+- **PKCE `S256` alone**, a callback on the client's list alone (the SDK refuses either before
+  anything is shown), RFC 8707's `resource`, when sent, this connector's MCP address alone.
+- **Tokens**: an access token lives an hour, a refresh token thirty days and is good once (rotation:
+  a used one coming back ends its whole sign-in), a code five minutes and once. All are kept by their
+  SHA-256 in the connector's own SQLite file on its own volume (`connector/store.py`), never in clear
+  (PDA-49); nothing of the user's and no database credential is there (PDA-48). A used code coming
+  back ends the sign-in it was exchanged for (RFC 6749 section 4.1.2); of two uses of one refresh
+  token at once, the loser ends the chain too (it is a reuse). Revocation is the user's, on the page
+  ("sign every outside client out", DR-44): the gateway keeps the time; the connector reads it before
+  each signed-in MCP request, at every `/token` request and before an allowed card's code is issued,
+  and refuses every token of a sign-in that **started** before it. A sign-in starts when its code is
+  issued and keeps that time through every rotation, so a refresh cannot carry a sign-in past a
+  sign-out. `/mcp` requires the `pda` scope.
+- **One caller per connector** (`connector.caller` in the settings, `claude` by default): every
+  sign-in through it enrols that outside caller, whose contract, levels and budget apply; its
+  session is the sign-in (the token's family), so placeholders hold across refreshes and a new
+  sign-in starts afresh.
+- **Transport**: streamable HTTP on `/mcp`, with sessions and server-sent events, so the transport's
+  own keep-alive holds a long `ask` open; no progress notifications. The connector waits for the
+  gateway's answer `deadlines.CONNECTOR_WAIT` (the longest `ask` in the gateway, plus 30 s), and the
+  tool descriptions say a worded answer takes time.
+
+## DR-41: The connector's guards and their numbers (stage H)
+
+Outermost, before the SDK and before anything reaches the gateway (`connector/guard.py`, PDA-56):
+
+| Guard | Number | Answer |
+|---|---|---|
+| Host: the public name alone; an Origin, when sent, the connector's or claude.ai's | | 421, 403 |
+| Paths: `/mcp`, the two metadata documents (and RFC 9728's path form), `/authorize` and its two pages, `/token` | | anything else a bare 404, no body, no `Server` or `Date` header (PDA-44) |
+| Size of a request | 64,000 bytes on `/mcp`, 16,000 on the OAuth forms; headers 16 KB | 413 (PDA-47) |
+| Time for a body to arrive | 10 s | 408 |
+| Rate per address (the connection's own; the last `X-Forwarded-For` entry only from a proxy in `connector.trusted_proxies`; an IPv6 address by its /64) | 60 a rolling minute | 429 (PDA-47) |
+| Rate overall (checked before an address is given a place in the table) | 600 a rolling minute | 429 |
+| Addresses kept for the rates and the spike shares | 10,000, the least recently seen dropped | |
+| Calls into the gateway at once | 4 (the gateway answers one `ask` at a time) | they wait |
+| Spike close | 50 refused sign-ins or tokens (and tries outside the enrolment window) in a rolling 10 minutes, of which one address (or IPv6 /64) counts 10 at most | 503 in fixed words on `/authorize`, `/token`, `/mcp` (PDA-50) |
+
+`connector.trusted_proxies` is empty by default: no request's own `X-Forwarded-For` is believed
+(each was its own rate bucket before the review of stage H). Stage I puts its tunnel sidecar there.
+A refused sign-in or token is reported to the gateway's log with its reason and the caller's
+address; a token this connector issued that has merely ended (an hour's lapse, a sign-out) is not
+counted, so a former sign-in retrying cannot close the door. One address alone cannot close it
+either (its share is 10 of the 50): an attacker needs five sources or more, and the user sees every
+refusal in the log. On a spike the connector closes itself,
+keeps that in its own store (a restart keeps it closed), tells the gateway (which closes its switch
+and raises a spike card), and stays closed until the user reopens it on the page; it asks the
+gateway every 30 s, never reopens alone, and never while the gateway cannot be asked. The state is
+read for an MCP request carrying a live token, and for **every** `/token` request whatever its
+fields (before the review of stage H only for a grant the connector held as live; choosing the
+grant by `refresh_token or code` let a junk `refresh_token` beside a live code skip the switch):
+no token is issued or rotated while the switch is off, the connector closed or the gateway cannot
+be asked (fail closed), and the SDK's handler then reads the one field `grant_type` names. So an
+unknown `/token` request now reaches the gateway, as a read of its state alone (no grant, no data,
+within the rates). Nothing else without a live token reaches it but the refusal reports and a
+sign-in's own questions (the window, the consent card, the state before an allowed card's code).
+
+## DR-42: The enrolment window and the consent card (stage H)
+
+A sign-in needs two taps of the user's on the page: **the window** (Domains, "Open sign-ins": five
+minutes, `outside.WINDOW_S`, kept in the gateway's memory, so a restart closes it; refused while the
+switch is off or a spike closed it), then **the consent card**. Outside the window `/authorize`
+shows a fixed page and raises no card. Inside it the gateway raises a card of kind `consent`
+showing the caller, the client id, the callback and a six-letter code, and the browser waits on the
+connector's page showing the same code (it refreshes itself every 3 s, no script). Allow (Send once)
+sends the browser to the callback with a code (once the gateway's state is read again: the switch,
+a spike close, the sign-out); Not this time with `access_denied`; unanswered, the card lapses after
+ten minutes. The card goes through the page's Approvals and its notification like every card. No
+password or sign-in form faces the internet. Chosen over a sign-in page of the connector's own: the
+page is the user's alone (its tailnet and the owner's login, DR-24), so the approval is too.
+
+**One card per window** (the review of stage H). An attacker could poll `/authorize`, raise a card
+the moment the user opened the window, and raise many. Now the first sign-in in the window takes
+its one card and closes the window (`Window.take`); a second `/authorize` in it gets the fixed page
+and raises nothing; answering the card on the page, either way, closes the window. The card says to
+compare its code with the one on the sign-in page and to refuse a card the user did not start. A
+try outside the window is reported to the gateway's log (bounded: 20 entries a minute, the rest
+counted into one) and counts toward the spike close (DR-41). The fixed page is one page with one
+status (403) whether the window is shut, the switch off or the gateway unreachable, and
+`/authorize` sends every one of them to the same address. **What still crosses** to an outside
+caller: whether the window is open, by taking it (a redirect to the waiting page instead of the
+fixed one), which raises the card the user then sees and refuses, and closes the window, so the
+user's own sign-in waits for the window opened again; a spike close (503 in fixed words, the
+connector's own); and the timing of the answers.
+
+## DR-43: The connector's one internal port and its shared secret (stage H)
+
+The gateway serves a **connector listener** (`gateway/connector_api.py`, port 7414) bound to its
+address on the `connector` network, an internal network it shares with the connector alone (alias
+`gateway-for-connector`), answering the connector's address alone (`connector-for-gateway`,
+resolved every 30 s) and requiring the **shared secret** on every request: 32 random bytes the
+gateway makes once (0600) in the volume `connector-secret`, which the gateway mounts read-write and
+the connector read-only. A request without it gets 401 `no-secret` and reaches nothing (PDA-48). The
+connector's container is on `connector` alone (never `store`, `assistant`, `model`, `page` or
+`gateway-page`), unprivileged, with a read-only root, no capabilities, no new privileges, memory and
+CPU capped, and publishes no port; `deploy/compose.connector-dev.yaml` publishes it on 127.0.0.1 for
+tests on the user's machine (and adds an ordinary network for that, since Docker publishes no port
+of a container on internal networks alone). The listener's calls: the state (switch, spike, window,
+sign-out), a consent card and its state, a tool call (`core.call(..., door="connector")`, as the
+caller the connector names: outside callers alone, a local or the assistant's caller refused
+`caller-off`), the spike, and a refusal for the log. **The caller is pinned** (the review of stage
+H): the listener serves only the caller(s) the settings enrol for the connector
+(`connector.caller`), and refuses a call or a consent card for any other with 403
+`not-the-connectors-caller`, so a connector taken over can act as that one caller within its
+contract, levels and budget, and as no other (threat model, T4). A call carries the time its
+sign-in started; one begun before the user's sign-out is refused 403 `signed-out` and logged, even
+if the connector's own store missed the sign-out. It cannot raise a level, answer a card, open the
+window or turn the switch on, which are the page listener's alone. Stage I adds the Funnel sidecar to `connector` with a way out
+of its own.
+
+## DR-44: The kill switch and signing every outside client out (stage H)
+
+The switch is a row in the gateway's store (`gateway.connector`), not the connector's, so it closes
+the door even if the connector were taken over (PDA-55). Off (Domains, Outside access): every call
+through the connector is refused in fixed words with the footer (`connector-off`, PDA-46), whatever
+the tool, and logged as a crossing; `/authorize` raises no card and `/token` issues no token. On:
+served again. Each change is logged (`connector`, `off` / `on`), as are the window's opening and
+closing, a spike close and a reopen, a consent card, a refused sign-in and a sign-out. A worded
+answer that was under way when the switch went off is refused too, after the model answered, before
+anything goes out. Turning a single caller off (PDA-6) stays on the caller's own switch. "Sign every
+outside client out" keeps the time; the connector refuses every token of a sign-in started before it
+from its next request on (an MCP request, any `/token` request, an allowed card's code), the
+gateway refuses a call of such a sign-in itself, and a client signs in again through the window and
+a card. Before the review of stage H the connector learned of a sign-out on an MCP request alone,
+so a refresh made first rotated the old sign-in into a pair stamped after it. The other two ways to shut
+the door are stopping the connector's container and (stage I) turning the tunnel off.

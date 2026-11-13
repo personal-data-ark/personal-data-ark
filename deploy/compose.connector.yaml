@@ -1,0 +1,75 @@
+# The connector (stage H): the internet-facing door for an outside AI, opt-in. Added after
+# compose.yaml (and after compose.assistant.yaml, for worded answers):
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml up -d
+#
+# The connector's container is on the `connector` network alone (internal: no route to this machine
+# or the internet), which it shares with the gateway alone: it reaches the gateway's connector
+# listener (gateway-for-connector:7414) with the shared secret and nothing else; never the store,
+# the page, the page listener, the assistant or its model. No port is published: the tunnel that
+# gives it a public address is stage I's (a Funnel sidecar on `connector` and on a way out of its
+# own, the threat model's exception 1, proxying to connector:7440). For tests on this machine,
+# deploy/compose.connector-dev.yaml publishes it on 127.0.0.1.
+#
+#   gateway    joins `connector` (alias gateway-for-connector) with its connector listener, which
+#              answers `connector-for-gateway` alone; it makes the secret once, in `connector-secret`
+#   connector  runs `python -m connector serve` as an unprivileged user with a read-only root, no
+#              capabilities and no new privileges, memory and CPU capped; its state (clients and
+#              hashed tokens) in `connector-state`; the secret read-only. No database credential.
+
+services:
+  gateway:
+    environment:
+      PDA_GATEWAY_CONNECTOR_BIND: gateway-for-connector
+    volumes:
+      - connector-secret:/run/pda-connector
+    networks:
+      connector:
+        aliases: [gateway-for-connector]
+
+  connector:
+    build:
+      context: ..
+      dockerfile: deploy/connector.Dockerfile
+    image: pda-connector:0.1-dev
+    depends_on:
+      gateway: {condition: service_healthy}
+    command: ["python", "-m", "connector", "serve",
+              "--public-url", "${PDA_CONNECTOR_PUBLIC_URL:-https://pda-connector.invalid}",
+              "--caller", "${PDA_CONNECTOR_CALLER:-claude}",
+              "--gateway", "http://gateway-for-connector:7414"]
+    environment:
+      # connector.trusted_proxies: the proxies whose X-Forwarded-For it believes (stage I's sidecar)
+      PDA_CONNECTOR_TRUSTED_PROXIES: "${PDA_CONNECTOR_TRUSTED_PROXIES:-}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+    tmpfs: [/tmp]
+    volumes:
+      - ../connector:/src/connector:ro
+      - ../pda:/src/pda:ro
+      - connector-state:/state
+      - connector-secret:/run/pda-connector:ro
+    networks:
+      connector:
+        aliases: [connector-for-gateway]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 7440), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+networks:
+  # The connector and the gateway alone (DR-43). Stage I adds the Funnel sidecar here.
+  connector:
+    internal: true
+
+volumes:
+  # The secret the gateway makes once for its connector listener; the connector reads it.
+  connector-secret:
+  # The connector's own SQLite: enrolled clients, hashed codes and tokens, its spike close.
+  connector-state:

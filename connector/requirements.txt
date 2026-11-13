@@ -1,0 +1,5 @@
+# The connector's own packages (pinned): the MCP Python SDK below 2 (docs/connector.md) and the
+# server it runs under. httpx, Starlette and pydantic come with the SDK. Nothing that reaches a
+# database: the connector holds no database credential (PDA-48).
+mcp==1.30.0
+uvicorn==0.54.0

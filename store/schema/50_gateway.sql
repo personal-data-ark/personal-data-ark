@@ -112,3 +112,17 @@ create index if not exists cards_waiting on gateway.cards (created_at) where sta
 -- `notified_at` came with stage F: when the page's server took the card to send its notification
 -- (fixed words and the card's id alone). Added at the end of an existing table, as `rule` above.
 alter table gateway.cards add column if not exists notified_at timestamptz;
+
+-- The connector's switch (stage H, DR-44): one row, held in the gateway so it closes the door even
+-- if the connector were taken over (PDA-55). `closed_at`: the connector closed itself on a burst of
+-- refused sign-ins (PDA-50) until the user reopens it; `signed_out_at`: every token issued before it
+-- is refused. No row: on, never closed (the gateway writes it on the first change). The enrolment
+-- window lives in the gateway's memory alone.
+create table if not exists gateway.connector (
+    one            boolean     primary key default true check (one),
+    is_on          boolean     not null default true,
+    closed_at      timestamptz,
+    refused        integer     not null default 0,
+    signed_out_at  timestamptz,
+    changed_at     timestamptz not null default now()
+);

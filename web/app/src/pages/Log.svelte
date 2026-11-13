@@ -28,7 +28,7 @@
   onMount(() => load());
 
   const TOOL_WORDS = { get_details: 'records', ask: 'a question', get_answer: 'a ticket collected',
-    card: 'your answer to a card', levels: 'levels changed', switch: 'caller switched' };
+    card: 'your answer to a card', levels: 'levels changed', switch: 'caller switched', connector: 'its door' };
   // Stage G: a read by the assistant, for a caller's question or for your chat (it crosses nothing itself).
   const VIA_WORDS = { ask: 'for its question', chat: 'for your chat' };
 </script>
@@ -43,13 +43,14 @@
       {#each entries as entry (entry.log_id)}
         <li class="entry {entry.status}" data-entry={entry.log_id}>
           <div class="entry-head">
-            <span class="who">{callerName(names, entry.caller_id || 'unknown')}</span>
-            <span class="what">{TOOL_WORDS[entry.tool] || entry.tool}{entry.domain ? `: ${names[`domains.${entry.domain}`] || entry.domain}` : ''}{entry.crossed?.via ? `, read by ${names['assistant.name']} ${VIA_WORDS[entry.crossed.via] || ''}` : ''}</span>
+            <span class="who">{entry.tool === 'connector' && !entry.caller_id ? names['pages.connector'] : callerName(names, entry.caller_id || 'unknown')}</span>
+            <span class="what">{TOOL_WORDS[entry.tool] || entry.tool}{entry.crossed?.door === 'connector' ? `, through ${names['pages.connector']}` : ''}{entry.domain ? `: ${names[`domains.${entry.domain}`] || entry.domain}` : ''}{entry.crossed?.via ? `, read by ${names['assistant.name']} ${VIA_WORDS[entry.crossed.via] || ''}` : ''}</span>
             <span class="status">{entry.status}{entry.reason ? ` (${entry.reason})` : ''}</span>
           </div>
           <div class="quiet small">
             {clock(entry.at)}{entry.contract ? ` · ${entry.contract}` : ''}{entry.level ? ` · given at ${names[`levels.${entry.level}`] || entry.level}` : ''}
           </div>
+          {#if entry.crossed?.sign_in}<div class="small">Refused: <code>{entry.crossed.sign_in}</code>{entry.crossed.address ? `, from ${entry.crossed.address}` : ''}</div>{/if}
           {#if entry.rule}<div class="rule small">Rule: <code>{entry.rule}</code></div>{/if}
           {#if entry.purpose}<blockquote class="quoted purpose">{entry.purpose}</blockquote>{/if}
           {#if entry.ticket_id}<div class="small">Ticket <code>{entry.ticket_id}</code></div>{/if}

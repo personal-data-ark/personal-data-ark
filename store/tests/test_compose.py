@@ -132,7 +132,7 @@ def test_compose_defaults_are_the_example_settings():
     text = "".join((DEPLOY / name).read_text(encoding="utf-8")
                    for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml",
                                 "compose.page-dev.yaml", "compose.page-tailnet.yaml", "compose.push.yaml",
-                                "compose.assistant.yaml"))
+                                "compose.assistant.yaml", "compose.connector.yaml", "compose.connector-dev.yaml"))
     defaults: dict[str, set[str]] = {}
     for var, value in re.findall(r"\$\{(PDA_[A-Z_]+):-([^}]*)\}", text):
         defaults.setdefault(var, set()).add(value)
@@ -151,7 +151,7 @@ def test_compose_defaults_are_the_example_settings():
 
 def test_default_ports_are_in_the_arks_range():
     s = settings.load(settings.EXAMPLE_FILE)
-    for key in ("store_dev", "store_test", "page_dev", "page_vite"):
+    for key in ("store_dev", "store_test", "page_dev", "page_vite", "connector_dev"):
         assert 7400 <= s.get(f"ports.{key}") <= 7499
 
 

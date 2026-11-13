@@ -196,7 +196,8 @@ internal store network, with no port and no way out. Everything reaches it throu
 its **internal API** (JSON over HTTP, one request per tool call), on listeners that
 each admit one kind of client: the local entry's on the container's own loopback,
 with a token made at each start and readable inside the container alone (stage E);
-the connector's on their shared network with the shared secret (stage H); the page's
+the connector's on the internal `connector` network they alone share, admitting the
+connector's address alone and the shared secret it holds (stage H, DR-43); the page's
 for cards, levels and the log (stage F), bound to the gateway's address on
 `gateway-page`, an internal network it shares with the page's server alone, admitting
 that server's address alone and a token made at each start on a volume the two alone
@@ -206,7 +207,10 @@ assistant). The assistant (stage G) reaches the gateway through two MCP doors on
 the assistant and Ollama share the internal `model` network, and the assistant is on no other
 (not the store's, the page's or `gateway-page`). The gateway holds the sessions' placeholders
 in its memory and reads the contract in force at every call; see
-[gateway/README.md](../gateway/README.md) and DR-25 to DR-38 in the [decision record](decisions.md).
+[gateway/README.md](../gateway/README.md) and DR-25 to DR-44 in the [decision record](decisions.md).
+The connector (stage H) is on `connector` alone; its kill switch is a row in the gateway's store,
+so it holds even if the connector were taken over, and a new sign-in needs the user's window and
+card on the page (DR-42, DR-44).
 
 ## What code holds, what the model does
 

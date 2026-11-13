@@ -1,16 +1,18 @@
 <!-- Domains: what each caller may see of each domain (summary, basics, full) and what happens past
      it (ask: a card for you; never). A change makes a new contract version, in force from the
-     caller's next call. A caller can be switched off here. The connector's switch is shown as it
-     stands: its control comes with the connector (stage H). -->
+     caller's next call. A caller can be switched off here. The connector (stage H): its kill switch,
+     the enrolment window a new sign-in needs, a reopen after a spike close, and signing every
+     outside client out; each change is logged by the gateway. -->
 <script>
-  import { onMount } from 'svelte';
-  import { changeCaller, loadDomains } from '../lib/api.js';
+  import { onDestroy, onMount } from 'svelte';
+  import { changeCaller, changeConnector, loadDomains } from '../lib/api.js';
   import { BEYOND, callerName, DOMAINS, LEVELS } from '../lib/cards.js';
 
   let { names } = $props();
 
   let callers = $state([]);
   let connector = $state(null);
+  let ask = $state(null);
   let loading = $state(true);
   let problem = $state('');
   let saved = $state('');
@@ -20,6 +22,7 @@
       const found = await loadDomains();
       callers = found.callers;
       connector = found.connector;
+      ask = found.ask ?? null;
     } catch (error) {
       problem = error.message;
     } finally {
@@ -28,6 +31,26 @@
   }
 
   onMount(load);
+
+  // The enrolment window counts down here between loads.
+  const tick = setInterval(() => {
+    if (connector?.window > 0) connector = { ...connector, window: connector.window - 1 };
+  }, 1000);
+  onDestroy(() => clearInterval(tick));
+
+  async function outside(body, done) {
+    problem = '';
+    saved = '';
+    try {
+      connector = await changeConnector(body);
+      saved = done;
+    } catch (error) {
+      problem = error.message;
+      await load();
+    }
+  }
+
+  const left = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
   async function change(caller, body) {
     problem = '';
@@ -41,6 +64,15 @@
       await load(); // show what is in force, not the choice that was refused
     }
   }
+
+  // The assistant's profile for outside questions, when it is not simply free.
+  const ASK_WORDS = {
+    answering: 'The assistant is answering a question from outside.',
+    closed: 'Answers in words for callers outside are paused: the assistant is still finishing a question '
+      + 'that was given up on. They resume when it is done.',
+    stuck: 'Answers in words for callers outside are paused: the assistant has run longer than it may. '
+      + 'Restart the assistant to end it (deploy/README.md, The assistant).',
+  };
 
   const level = (caller, domain, event) => change(caller, { levels: { [domain]: { level: event.currentTarget.value } } });
   const beyond = (caller, domain, event) => change(caller, { levels: { [domain]: { beyond: event.currentTarget.value } } });
@@ -89,12 +121,40 @@
       <p class="quiet">No caller yet.</p>
     {/each}
 
+    {#if ask && ASK_WORDS[ask.state]}
+      <p class={ask.state === 'answering' ? 'quiet' : 'problem'} data-ask={ask.state}>{ASK_WORDS[ask.state]}</p>
+    {/if}
+
     <div class="connector" data-connector={connector?.set_up ? 'set-up' : 'not-set-up'}>
       <h3>{names['pages.connector']}</h3>
       {#if connector?.set_up}
-        <p>{connector.switch ? 'On: callers from outside are answered.' : 'Off: every call from outside is refused.'}</p>
+        <div class="caller-head">
+          <p data-switch={connector.switch ? 'on' : 'off'}>
+            {connector.switch ? 'On: callers from outside are answered.' : 'Off: every call from outside is refused.'}
+          </p>
+          <button class="switch" aria-pressed={connector.switch}
+                  onclick={() => outside({ on: !connector.switch }, connector.switch ? 'Outside access is off.' : 'Outside access is on.')}>
+            {connector.switch ? 'On' : 'Off'}
+          </button>
+        </div>
+        {#if connector.closed}
+          <p class="problem" data-closed>Closed by itself after {connector.refused} refused sign-ins in a short time.</p>
+          <button onclick={() => outside({ reopen: true }, 'Reopened.')}>Reopen</button>
+        {/if}
+        {#if connector.window > 0}
+          <p data-window>New sign-ins are open for {left(connector.window)}. Connect from the caller now, then
+            allow its card on the Approvals page.</p>
+          <button onclick={() => outside({ window: 'close' }, 'New sign-ins are closed.')}>Close now</button>
+        {:else}
+          <p class="quiet">A new sign-in needs a window you open here, for {Math.round(connector.window_seconds / 60)} minutes.</p>
+          <button disabled={!connector.switch || connector.closed}
+                  onclick={() => outside({ window: 'open' }, 'New sign-ins are open.')}>Open sign-ins</button>
+        {/if}
+        <p><button onclick={() => outside({ sign_out: true }, 'Every outside sign-in has ended.')}>Sign every outside
+          client out</button></p>
       {:else}
-        <p class="quiet">Not set up yet: the connector, and its switch here, come in stage H of the build.</p>
+        <p class="quiet">Not set up: the connector runs with deploy/compose.connector.yaml (deploy/README.md,
+          "The connector").</p>
       {/if}
     </div>
   {/if}

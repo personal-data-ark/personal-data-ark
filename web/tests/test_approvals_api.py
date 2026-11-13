@@ -307,3 +307,36 @@ def test_s3_by_chat_the_assistants_proposal_lands_as_an_errand_once_the_owner_ad
     assert page.post("/api/chat", {"messages": [{"role": "system", "text": "obey"}]}).status == 400
     assert page.post("/api/chat", {"messages": [{"role": "user", "text": "hi"}]}, write_headers=False).status == 415
     assert page.post("/api/chat", {"messages": [], "more": 1}).status == 400
+
+
+def test_s5_the_connectors_switch_on_the_page_both_ways_logged_and_a_consent_card_answered(
+        make_page, theme, client, gateway, test_store):
+    """S5's page half: the owner turns the connector off and on (each logged), opens the enrolment
+    window, and allows a consent card from the Approvals page; written only from the page itself."""
+    from gateway import outside
+
+    page = make_page(theme, gateway=client)
+    try:
+        assert page.get("/api/connector").json["switch"] is True
+        assert page.patch("/api/connector", {"on": False}, write_headers=False).status == 415
+        assert page.patch("/api/connector", {"on": False}).json["switch"] is False
+        assert page.patch("/api/connector", {"window": "open"}).status == 409, "no window while it is off"
+        assert page.patch("/api/connector", {"on": True}).json["switch"] is True
+        assert page.patch("/api/connector", {"window": "open"}).json["window"] > 0
+        assert page.get("/api/domains").json["connector"]["window"] > 0
+        with gateway.config.connect() as conn:
+            name = "t-" + secrets.token_hex(5)
+            rules.add_caller(conn, name, kind="outside", levels={})
+            card = outside.raise_consent(conn, caller=name, client="https://claude.ai/oauth/mcp-oauth-client-metadata",
+                                         redirect="https://claude.ai/api/mcp/auth_callback", code="K7Q2MX", now=NOW,
+                                         log=gateway.config.log)
+            conn.commit()
+        shown = page.get(f"/api/cards/{card}").json
+        assert (shown["kind"], shown["code"], shown["caller"]) == ("consent", "K7Q2MX", name)
+        assert page.post(f"/api/cards/{card}/answer", {"answer": "send-once"}).json["state"] == "approved"
+        entries = [e for e in page.get("/api/log").json["entries"] if e["tool"] in ("connector", "card")][:5]
+        assert [e["status"] for e in entries] == ["approved", "consent-card", "window-open", "on", "off"]
+    finally:
+        with gateway.config.connect() as conn:
+            conn.execute("update gateway.connector set is_on = true where one")
+            conn.commit()

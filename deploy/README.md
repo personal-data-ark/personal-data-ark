@@ -26,6 +26,9 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `gateway.Dockerfile` | the gateway's image: the same, for `gateway/` (stage E; the code is mounted read-only) |
 | `compose.assistant.yaml` | **the assistant** (stage G): Hermes Agent in its two profiles, the Ark's own Ollama, the gateway's doors for them, and the one-off model pull, the threat model's exception 5 (below) |
 | `assistant.Dockerfile` | the assistant's image: Hermes Agent at a pinned commit on a pinned Ubuntu (nothing of the Ark copied in) |
+| `compose.connector.yaml` | **the connector** (stage H): the internet-facing door on its own internal network with the gateway alone, and the gateway's connector listener (below) |
+| `compose.connector-dev.yaml` | **tests on this machine only**: publishes the connector on `127.0.0.1` (`ports.connector_dev`, 7405) |
+| `connector.Dockerfile` | the connector's image: the pinned Python image plus `connector/requirements.txt` (the MCP SDK below 2, uvicorn; no database driver; the code is mounted read-only) |
 | `demo-certs.sh` | makes the demo's own certificate authority and the fake IMAP server's certificate |
 | `.env` | gitignored; written from your settings file by `python -m pda.settings env --write` |
 | `services.local.yaml` | gitignored; your settings file without any password, written by the same command: what the gateway and `sources-real` mount |
@@ -98,7 +101,10 @@ service its own role alone and writes `deploy/services.local.yaml`, the settings
 password, for the containers that mount the settings (a container handed a file that holds a
 password, such as a stale `.env` naming `settings.yaml` itself, refuses to start). A store made before the roles gets them
 from `python -m store migrate` ([store/README.md](../store/README.md#a-store-made-by-an-earlier-stage)),
-which also sets each role's password to the settings' after you change one.
+which also sets each role's password to the settings' after you change one, and the store's
+superuser's to `store.password` (the store sets it at its first start alone). `sources-real`
+refuses, like the gateway and the page, to read your own accounts into your own store with one of
+the example's passwords.
 The settings refuse port 5432 for any `ports.*` value (the standard Postgres port, most
 likely another database on this machine), and a demo database named like your own
 (`store.demo_database` equal to `store.database`). The `demo` profile cannot write your own
@@ -300,3 +306,38 @@ Without the override the gateway answers `ask` with `unavailable` in fixed words
 Chat says the assistant is not set up. A GPU Docker cannot pass through leaves the model unable to
 run; Ollama natively on the machine is possible but gives the assistant a route to this machine,
 which the Ark does not set up for you.
+
+## The connector
+
+The connector (stage H, [connector/README.md](../connector/README.md), DR-40 to DR-44) is the door
+an outside AI such as Claude signs in through. It is opt-in:
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml up -d
+# with worded answers too: add -f deploy/compose.assistant.yaml before the connector's file
+```
+
+- **Its container** (`pda-connector:0.1-dev`) is on the internal `connector` network alone, which it
+  shares with the gateway alone; it runs as an unprivileged user with a read-only root, no
+  capabilities, no new privileges, 256 MB and one CPU; its own state (enrolled clients, hashed
+  tokens, a spike close) is in the `connector-state` volume. It holds no database credential and
+  publishes no port. It is never on `store`, `page`, `gateway-page`, `assistant` or `model`
+  (`connector/tests/test_compose_connector.py` checks it with every override added).
+- **The gateway** joins `connector` (alias `gateway-for-connector`) and serves its connector
+  listener on 7414 to the connector's address alone, with the secret it makes once in the
+  `connector-secret` volume (the connector mounts it read-only).
+- **Settings**: `connector.caller` (the outside caller a sign-in enrols, `claude` by default; the
+  gateway's connector listener serves this caller alone), `connector.public_url` (the address
+  callers reach it at, from stage I's tunnel; until then `https://pda-connector.invalid`, reachable
+  from nowhere) and `connector.trusted_proxies` (the proxies whose `X-Forwarded-For` the rate
+  limits believe: stage I's sidecar; empty by default, so the connection's own address counts).
+  Run `python -m pda.settings env --write` after a change.
+- **Its public address is stage I's**: a Funnel sidecar beside it, on `connector` and a way out of
+  its own (the threat model's exception 1). Until then, for tests on this machine alone, add
+  `-f deploy/compose.connector-dev.yaml`: it serves the connector as `http://127.0.0.1:7405`
+  (and gives it an ordinary network for that published port; never with your own data).
+- **On your page**: Domains, **Outside access**: the kill switch, **Open sign-ins** before a client
+  connects, **Reopen** after a spike close, **Sign every outside client out**; a new sign-in's
+  card on Approvals. Stopping the container (`docker compose ... stop connector`) is the second
+  way to shut the door; turning the tunnel off (stage I) the third.
+

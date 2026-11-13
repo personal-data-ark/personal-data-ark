@@ -63,3 +63,35 @@ def test_migrate_makes_the_roles_of_a_store_made_before_them(test_store):
                 conn.rollback()
     with test_store.connect(databases[0]) as conn:
         assert conn.execute("select count(*) from errands.errands").fetchone()[0] == kept
+
+
+def test_migrate_sets_the_superusers_password_from_the_settings(test_store, capsys):
+    """The image sets the superuser's password at the store's first start alone: a store made with
+    another password (the example's, before the settings were given one of their own) gets the
+    settings' store.password from migrate."""
+    import psycopg
+
+    settings = test_store.settings
+    user, port = settings.get("store.user"), settings.get("ports.store_test")
+    with test_store.connect(settings.get("store.database"), autocommit=True) as conn:
+        conn.execute(f"alter role \"{user}\" password 'made-at-another-time'")
+    try:
+        psycopg.connect(host="127.0.0.1", port=port, dbname=settings.get("store.database"), user=user,
+                        password=settings.get("store.password"), connect_timeout=10).close()
+        raise AssertionError("the store took a password it no longer holds")
+    except psycopg.OperationalError:
+        pass
+    assert main(["migrate", "--test"]) == 0
+    assert "the superuser's password set from the settings" in capsys.readouterr().out
+    with test_store.connect(settings.get("store.database")) as conn:
+        assert conn.execute("select current_user").fetchone()[0] == user
+
+
+def test_no_password_goes_on_psqls_command_line():
+    """The roles' and the superuser's passwords reach psql through its environment (\getenv), never
+    its arguments, where another process in the container could read them."""
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parent.parent / "initdb" / "20_roles.sh").read_text(encoding="utf-8")
+    assert "pass=" not in script.replace("PDA_ROLE_PASSWORD=", "")
+    assert script.count("\getenv pass ") == 2

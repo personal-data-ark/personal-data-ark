@@ -25,6 +25,28 @@ export function cardAbout(card, names) {
   return `Its level here is ${given}: this is what the higher level adds.`;
 }
 
+// Stage H's cards about the connector: a new sign-in's consent, and the spike close.
+export const OUTSIDE = {
+  consent: { yes: 'Allow', no: 'Not this time', approved: 'Allowed', declined: 'Refused' },
+  spike: { yes: 'Reopen', no: 'Keep closed', approved: 'Reopened', declined: 'Kept closed' },
+};
+
+export function outsideHeading(card, names) {
+  if (card.kind === 'spike') return `${names['pages.connector']} closed itself`;
+  return `A new sign-in for ${callerName(names, card.caller)}`;
+}
+
+export function outsideAbout(card, names) {
+  if (card.kind === 'spike') {
+    return `${card.refused} sign-ins or tokens were refused in a short time, so ${names['pages.connector']} `
+      + 'closed. Reopen it once you are sure no one is trying to get in.';
+  }
+  return `Compare the code below with the one on the sign-in page you opened. Allow it only if they match `
+    + `and you are connecting ${callerName(names, card.caller)} yourself just now; it may then ask under its `
+    + 'contract and levels. If you did not start this sign-in, refuse it (Not this time): someone else may be '
+    + 'trying to get in. The window takes this one card; answering it closes the window.';
+}
+
 export const STATE_WORDS = {
   waiting: 'Waiting for your answer',
   approved: 'Sent once',

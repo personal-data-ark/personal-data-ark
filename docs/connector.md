@@ -167,6 +167,21 @@ expects of a custom connector:
    reused one revokes the family); both stored only as hashes. Revoking a caller on
    the web page refuses its tokens at once.
 
+As built (stage H, DR-40, DR-42; [connector/README.md](../connector/README.md)): there is no
+registration of any kind, and **every** sign-in, a listed client's included, needs the window: the
+user taps **Open sign-ins** on the Domains page (five minutes), then **Allow** on the consent card,
+whose code matches the browser's waiting page. Outside the window `/authorize` shows a fixed page
+and raises no card; the page and its status are the same whether the window is shut, the switch
+off or the gateway unreachable, and a try outside the window is logged and counts toward the spike
+close. A window holds **one** consent card: the first sign-in in it closes it, and answering the
+card closes it too, so an attacker racing the user's own sign-in raises one card at most, which the
+card tells the user to compare by its code and refuse. Tokens: an access token an hour, a refresh
+token thirty days and once, a code five minutes and once (a code or a refresh token used twice ends
+its sign-in). Revocation is **Sign every outside client out** on the Domains page: the connector
+reads it at every `/token` request, before each signed-in MCP request and before an allowed card's
+code, and refuses every token of a sign-in started before it; the gateway refuses a call of such a
+sign-in too. Turning a caller off (PDA-6) refuses it at the gateway at once, whatever its tokens.
+
 One caller id covers every surface of one AI account (Claude on the web, the phone,
 and the desktop and coding clients a connector follows into): they share one
 callback, and what a client says about itself is not authenticated, so the
@@ -175,25 +190,33 @@ connector cannot tell them apart. They share one contract and one budget.
 ## Guards
 
 - **Token check first**, and cheap: no tool call goes to the gateway without a valid
-  token. Without one, only three things reach the gateway, all from the connector
-  itself and none carrying a token: the log entries for refused sign-ins and tokens
-  (the reason and the caller's address); the question whether an enrolment window is
-  open; and, from `/authorize` (for a client on the fixed list, or inside an
-  enrolment window), the request to raise a consent card showing the client, its
-  redirect address and the short code. Nothing from the data store answers any of
-  them.
+  token. Without one, only these reach the gateway, all from the connector itself and
+  none carrying a token: the log entries for refused sign-ins and tokens (the reason
+  and the caller's address; the gateway writes 20 a minute at most and counts the
+  rest); the gateway's state (the switch, whether an enrolment window is open, the
+  last sign-out), read for `/authorize`, for every `/token` request and before an
+  allowed card's code; and, from `/authorize` inside an enrolment window, the request
+  to raise its one consent card showing the client, its redirect address and the
+  short code. Nothing from the data store answers any of them.
 - **Bare 404** for any path but the MCP path and the OAuth endpoints, with no body
   naming software or a version (PDA-44).
 - **Limits**: the size of a request (413), the time it may take, the rate per
   address and overall (429), and the number of calls into the gateway at once, on
   top of each caller's budget (PDA-47, PDA-10).
-- **The caller's address**, as the tunnel passes it on, is logged; where a provider
+- **The caller's address**, as the tunnel passes it on (an `X-Forwarded-For` is
+  believed only from a proxy in `connector.trusted_proxies`, the tunnel's sidecar;
+  otherwise the connection's own address counts), is logged; where a provider
   publishes its address range, it may be checked on the token and tool paths as an
   extra (never on `/authorize`, which the user's own browser opens), never as the
   lock.
 - **A spike close**: many refused sign-ins or tokens in a short time (starting at 50
   in 10 minutes) close the connector, and a card tells the user; one tap reopens it
   (PDA-50).
+- As built, the numbers (DR-41): 64 KB on `/mcp` and 16 KB on the forms (413), a body within
+  10 s (408), 60 requests a minute per address (an IPv6 address by its /64) and 600 overall (429),
+  a table of 10,000 addresses at most, 4 calls into the gateway at once, the spike close at 50 in
+  10 minutes, of which one address counts 10 at most; a token the connector issued that has merely
+  ended is not counted. No address range is checked yet.
 
 ## The kill switch
 
@@ -210,8 +233,9 @@ Three ways to shut the door, from the most to the least convenient:
    even when the user is away from the machine.
 
 A caller can also be switched off alone (PDA-6), leaving the others served: that
-switch is on the Domains page from stage F. The connector's own switch is shown there
-as it stands (not set up) until stage H brings the connector and the switch's control.
+switch is on the Domains page from stage F. The connector's own switch is there too, under
+Outside access, from stage H (DR-44): a row in the gateway's store, checked on every call through
+the connector, so a worded answer under way when it goes off is refused too.
 
 ## The internal port
 
@@ -221,12 +245,13 @@ gateway checks; the gateway refuses any call without it (PDA-48), so no other
 program on the network can pose as the connector. The connector forwards; it does
 not interpret. Levels, placeholders, tickets and the log are the gateway's.
 
-The shared secret also makes the connector a trusted position. The gateway takes
-the connector's word for which signed-in caller a call is for, and the connector
-carries callers' live tokens and every answer in transit. So a taken-over connector
-could act as any caller the gateway serves through it, within that caller's
-contract and levels; read the answers passing through; and raise consent and
-enrolment cards. It could not raise a level, answer a card or reach the data store:
+The shared secret also makes the connector a trusted position. The connector names
+the signed-in caller a call is for, and carries callers' live tokens and every answer
+in transit. The gateway serves through it only the caller(s) the settings enrol for
+the connector (`connector.caller`), refusing any other, and refuses a call of a
+sign-in started before the user's sign-out. So a taken-over connector could act as
+that one caller, within its contract and levels; read the answers passing through;
+and raise a consent card inside a window the user opened (one per window). It could not raise a level, answer a card or reach the data store:
 those are the gateway's and the user's page's. What limits it, and why a VM is the
 stronger home for it, is in the [threat model](threat-model.md), T4.
 

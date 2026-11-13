@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import queue
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -64,11 +66,14 @@ def today_line(today: dt.date) -> str:
 
 def quoted(text: str) -> str:
     """A caller's words for inside the markers: every line break one "\\n", and a line that would
-    pass for a marker ("--- end of question ---") indented, so the words cannot close the quote."""
-    from gateway.scrub import plain_lines
+    pass for a marker or footer line ("--- end of question ---") indented, so the words cannot close
+    the quote. The words are normalised first (no zero-width or format characters, no fillers), and
+    a line is marker-like as gateway.scrub.marker_like reads it (HTML and Markdown off, look-alike
+    dashes and colons folded, at most one list bullet off), however it is drawn."""
+    from gateway.scrub import marker_like, normalise, plain_lines
 
-    lines = plain_lines(text).strip().split("\n")
-    return "\n".join(("  " + line) if line.lstrip().startswith("---") else line for line in lines)
+    lines = plain_lines(normalise(text)).strip().split("\n")
+    return "\n".join(("  " + line.strip()) if marker_like(line) else line for line in lines)
 
 
 def ask_messages(question: str, purpose: str, today: dt.date) -> list[dict]:
@@ -108,8 +113,7 @@ class HermesClient:
             data=json.dumps(body).encode("utf-8") if body is not None else None,
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
         try:
-            with self._opener.open(request, timeout=max(timeout, 0.1)) as resp:
-                raw = resp.read(2_000_000)
+            raw = self._exchange(request, max(timeout, 0.1))
         except urllib.error.HTTPError as exc:
             raise AssistantError(f"HTTP {exc.code}") from None          # Hermes answered: the run is over
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -123,6 +127,28 @@ class HermesClient:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
             raise AssistantError("not JSON") from None
+
+    def _exchange(self, request, timeout: float) -> bytes:
+        """The request and its whole answer within `timeout` seconds in all: urllib's own timeout is
+        per socket operation (a server that sends a byte now and then would hold it for ever), so
+        the exchange runs in a thread of its own and is given up on at the deadline."""
+        done: queue.Queue = queue.Queue(maxsize=1)
+
+        def exchange():
+            try:
+                with self._opener.open(request, timeout=timeout) as resp:
+                    done.put((True, resp.read(2_000_000)))
+            except BaseException as exc:  # noqa: BLE001 - handed to the caller
+                done.put((False, exc))
+
+        threading.Thread(target=exchange, name="assistant-request", daemon=True).start()
+        try:
+            ok, value = done.get(timeout=timeout)
+        except queue.Empty:
+            raise TimeoutError("the answer did not come in time") from None
+        if not ok:
+            raise value
+        return value
 
     def enabled_toolsets(self) -> list[str]:
         """Names of the built-in toolsets Hermes says are on (a locked-down profile has none)."""

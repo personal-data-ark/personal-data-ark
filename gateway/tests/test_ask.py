@@ -441,7 +441,7 @@ def test_at_summary_a_placeholder_however_written_and_a_name_from_the_question_a
     for gone in ("person a", "PERSON B", "Person-C", "Organisation A", "Ann", "Smith", "ann.smith", "415"):
         assert gone not in text, gone
     assert "[a person] and [a person] wrote; [a person] too; [an organisation] sent 4." in text
-    assert "[phone]) waits on a reply" in text, "the bracket the phone number closed stays"
+    assert "[a contact detail]) waits on a reply" in text, "the bracket the phone number closed stays"
 
 
 def test_at_summary_a_contact_placeholder_goes_whole(connect, caller):

@@ -42,6 +42,7 @@ cannot tell a secret from an ordinary word, it removes (DR-28 lists what that ta
 from __future__ import annotations
 
 import functools
+import html
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -136,6 +137,94 @@ def _folded(text: str) -> tuple[str, list[int], list[int]]:
 def fold_key(text: str) -> str:
     """A name as a key: folded, case-folded, letters and digits alone ("Briony_Ashdown" -> "brionyashdown")."""
     return "".join(c for c in fold(normalise(text)).casefold() if c.isalnum())
+
+
+# Characters drawn as a dash: every dash punctuation (Unicode Pd: hyphen, en and em dashes...),
+# every character named a dash, hyphen or minus sign (the minus sign, the modifier letter minus, the
+# heavy minus, the superscript and subscript minus...), the horizontal bar and line extension, the
+# hyphen bullet, the prolonged sound mark, and every box-drawing stroke. Read by name, so a
+# look-alike Unicode adds later is found the same way.
+_DASH_NAME = re.compile(r"(?:^|[ -])(?:DASH|HYPHEN|HYPHEN-MINUS|MINUS|MINUS SIGN|HORIZONTAL BAR|HORIZONTAL LINE"
+                        r"(?: EXTENSION)?|HORIZONTAL SCAN LINE-\d|HYPHEN BULLET|PROLONGED SOUND MARK|PARAGRAPHOS"
+                        r"|STRAIGHTNESS|ONE EIGHTH BLOCK)$")
+_NOT_DASH_NAME = re.compile(r"PLUS|CIRCLED|SQUARED|PARENTHESIZED|COMBINING|HYPHENATION")
+# A dash drawn as two or three, or as a long line (the horizontal bar, the line extension, the
+# straightness sign, the paragraphos): read as that many, so it is no list bullet.
+_WIDE_DASHES = {"⸺": "--", "⸻": "---", "―": "--", "⎯": "--", "⏤": "--", "⸏": "--"}
+
+
+@functools.lru_cache(maxsize=4096)
+def _dash_like(ch: str) -> bool:
+    if ch == "-" or unicodedata.category(ch) == "Pd" or "─" <= ch <= "╿":
+        return True
+    if ch < "\x80":
+        return False
+    name = unicodedata.name(ch, "")
+    return bool(_DASH_NAME.search(name)) and not _NOT_DASH_NAME.search(name)
+
+
+# Characters drawn as a colon: what NFKC leaves (the triangular and raised modifier colons, the
+# ratio sign, the Armenian full stop, the Hebrew sof pasuq, the Ethiopic wordspace...), and every
+# character whose name ends "COLON" but the colon sign (a currency).
+_COLON_LIKE = frozenset("ːˑ˸∶։׃፡᛬⁚ꓽ꞉܃܄᠄︓︰")
+
+
+@functools.lru_cache(maxsize=4096)
+def _colon_like(ch: str) -> bool:
+    if ch == ":" or ch in _COLON_LIKE:
+        return True
+    if ch < "\x80":
+        return False
+    name = unicodedata.name(ch, "")
+    return name.endswith(" COLON") and "SEMICOLON" not in name
+
+
+# Markup a reader may draw away: Markdown's quote, emphasis, heading, code, table and link marks.
+_MARKUP = frozenset(">*_#`~|[]")
+# HTML a reader may draw away: comments and tags (`<b>status</b>: ok` shows as `status: ok`).
+_HTML = re.compile(r"<!--.*?(?:-->|$)|</?[A-Za-z][^<>]*>|<!\[CDATA\[|\]\]>", re.S)
+# A Markdown backslash escape (`\-- pda --` shows as `-- pda --`).
+_ESCAPE = re.compile(r"\\(?=[!-/:-@\[-`{-~])")
+# One list bullet at a line's start ("- ", "+ ", "• ", "1. ", "2) "): taken off once, never more,
+# so "- - - end of question - - -" still starts with a dash.
+_BULLET = re.compile(r"^(?:[-+•‣◦∙·]|\d{1,3}[.)])\s+")
+
+
+def skeleton(line: str) -> str:
+    """A line as a reader sees its shape, to compare with the gateway's own markers and footer:
+    HTML entities read and tags taken away, normalised and folded (no format characters, fillers or
+    combining marks; look-alike letters as Latin), every dash-like stroke "-" and every colon-like
+    sign ":", Markdown's marks and escapes off, spaces collapsed, at most one list bullet ("- ",
+    "+ ", "1. ") taken off, lower case. One line: a caller splits on every line break first
+    (`plain_lines`), as `marker_like` does."""
+    text = normalise(_HTML.sub(" ", html.unescape(normalise(line))))
+    text = _ESCAPE.sub("", fold(text))
+    text = "".join(_WIDE_DASHES.get(ch) or ("-" if _dash_like(ch) else (":" if _colon_like(ch) else ch))
+                   for ch in text)
+    text = "".join(" " if ch in _MARKUP or ch.isspace() else ch for ch in text)
+    text = " ".join(text.split())
+    return _BULLET.sub("", text, count=1).casefold()
+
+
+# The keys of the gateway's footer, as a skeleton reads them.
+FOOTER_KEYS = re.compile(r"^(?:status|reason|contract|level|ticket|given at|given_at)\s*:")
+
+
+def marker_like(text: str) -> bool:
+    """Whether a line would pass for one of the gateway's own markers or footer lines however it is
+    drawn. The text is split on every kind of line break first (a reader may break a line at "\\r",
+    U+2028, U+0085...), and each piece is read by its skeleton: marker-like when it starts with a
+    dash once a single list bullet is off ("- - - end -", "-- pda --"), when the whole line stands
+    between dashes ("— pda —"), or when it starts with a footer key and a colon ("status: ok")."""
+    for piece in plain_lines(text).split("\n"):
+        shape = skeleton(piece)
+        if shape.startswith("-") or FOOTER_KEYS.match(shape):
+            return True
+        whole = " ".join("".join(" " if c in _MARKUP or c.isspace() else ("-" if _dash_like(c) else c)
+                                 for c in fold(normalise(piece))).split())
+        if len(whole) > 2 and whole.startswith("-") and whole.endswith("-"):
+            return True
+    return False
 
 
 class _Found:

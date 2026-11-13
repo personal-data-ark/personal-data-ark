@@ -102,7 +102,8 @@ def test_a_caller_switched_off_on_the_page_is_refused_next_and_bad_changes_are_r
                 {"on": "yes"}, {}, {"levels": {"mail": {"level": "full"}}, "kind": "local"}):
         assert call(listener, "PATCH", f"/v1/page/callers/{name}", bad)[0] == 400, bad
     assert call(listener, "PATCH", "/v1/page/callers/nobody-here", {"on": False})[0] == 404
-    assert call(listener, "GET", "/v1/page/domains")[1]["connector"] == {"set_up": False, "switch": None}
+    shown = call(listener, "GET", "/v1/page/domains")[1]["connector"]
+    assert shown["set_up"] is False and shown["switch"] is True, "not served by this gateway; the switch as it stands"
 
 
 def test_the_bind_address_of_a_name_is_what_it_resolves_to():

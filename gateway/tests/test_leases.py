@@ -99,6 +99,48 @@ def test_while_hermes_says_a_run_is_live_the_profile_stays_closed_past_the_cap()
             pass
 
 
+def test_past_the_longest_run_a_live_run_shows_as_stuck_and_still_never_reads_as_the_next_caller():
+    """Bounded where the user can see it (DR-39): past the cap while Hermes says it runs, the
+    profile is `stuck` on the page (not reopened on a guess); the run ending reopens it."""
+    running = {"live": True}
+    gateway = FakeGateway(probe=lambda: not running["live"], cap={"ask": 0.15, "chat": 0.15}, quiet=0.1)
+    assert gateway.leases.state("ask") == {"state": "free"}
+    with gateway.leases.open("ask", "a", "s", "p"):
+        assert gateway.leases.state("ask")["state"] == "answering"
+        raise_after = True
+    with pytest.raises(AssistantError):
+        with gateway.leases.open("ask", "a", "s", "p"):
+            raise AssistantError("TimeoutError", outstanding=True)
+    assert raise_after and gateway.leases.state("ask")["state"] == "closed"
+    time.sleep(0.4)
+    assert gateway.leases.state("ask")["state"] == "stuck"
+    assert assistant_api.read(gateway, "ask", {"domain": "mail"}) == words.NO_QUESTION
+    running["live"] = False
+    with gateway.leases.open("ask", "b", "s", "p", wait=5):
+        assert assistant_api.read(gateway, "ask", {"domain": "errands"}) == "records of b"
+    assert gateway.calls == [("b", "s", "p", "errands")]
+    assert gateway.leases.state("ask") == {"state": "free"}
+
+
+def test_a_caller_whose_questions_keep_the_profile_closed_is_held_back_for_a_while(monkeypatch):
+    """Two questions of one caller that outlast the gateway's wait in an hour: its next asks are
+    `unavailable` at once, without the assistant; another caller is not held back."""
+    gateway = FakeGateway(probe=lambda: True)
+    for _ in range(ask.MOST_OVERRUNS):
+        assert not gateway.leases.held_back("outsider")
+        with pytest.raises(AssistantError):
+            with gateway.leases.open("ask", "outsider", "s", "p", wait=5):
+                raise AssistantError("TimeoutError", outstanding=True)
+    assert gateway.leases.held_back("outsider") and not gateway.leases.held_back("other")
+    with gateway.leases.open("ask", "other", "s", "p", wait=5):
+        pass
+    with gateway.leases.open("ask", "outsider", "s", "p", wait=5):
+        pass                                 # a question answered in time never counts
+    later = time.monotonic() + ask.OVERRUN_WINDOW + 1
+    monkeypatch.setattr(ask.time, "monotonic", lambda: later)
+    assert not gateway.leases.held_back("outsider"), "an hour on, it may ask again"
+
+
 def test_with_no_word_from_hermes_the_profile_waits_out_the_longest_run_then_quiet():
     gateway = FakeGateway(probe=lambda: None, cap={"ask": 0.6, "chat": 0.6}, quiet=0.3)
     started = time.monotonic()

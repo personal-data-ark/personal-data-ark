@@ -50,7 +50,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from gateway import DOMAINS, LEVELS, ask, cards, rank, records, rules, words
+from gateway import DOMAINS, LEVELS, ask, cards, outside, rank, records, rules, words
 from gateway.layouts import beyond as held_beyond, lay, release
 from gateway.periods import BadPeriod, parse as parse_period
 from gateway.placeholders import Session, Sessions
@@ -136,6 +136,10 @@ class Gateway:
         # until Hermes says the run is over (ask.Leases): Hermes is asked through the profile's client.
         self.leases = ask.Leases(probes={"ask": lambda: ask.idle_of(self.config.assistant),
                                          "chat": lambda: ask.idle_of(self.config.chat)})
+        # The connector (stage H): its enrolment window, in memory; whether this gateway serves its
+        # listener (gateway/connector_api.py). Its switch is in the store (gateway/outside.py).
+        self.window = outside.Window()
+        self.connector_set_up = False
 
     # --- the one entry ---------------------------------------------------------------------------
 
@@ -145,10 +149,14 @@ class Gateway:
             sweep(conn, self.config.clock(), self.config.lapse)
             conn.commit()
 
-    def call(self, caller: str, session_id: str, tool: str, arguments: dict | None, *, via: str | None = None) -> Result:
+    def call(self, caller: str, session_id: str, tool: str, arguments: dict | None, *, via: str | None = None,
+             door: str | None = None) -> Result:
         """Answer one tool call of `caller` in its session. Never raises: a failure is `unavailable`.
         `via` marks the assistant's own reads while it answers this caller's question (`ask`) or
-        the user's chat (`chat`): get_details alone, at the level allowed (assistant_api.py)."""
+        the user's chat (`chat`): get_details alone, at the level allowed (assistant_api.py).
+        `door` is "connector" for a call through the internet-facing connector (connector_api.py):
+        refused `connector-off` while its switch is off or a spike closed it (PDA-46), and served
+        to outside callers alone."""
         now = self.config.clock()
         arguments = arguments if isinstance(arguments, dict) else {}
         contract = None
@@ -159,7 +167,8 @@ class Gateway:
                 session = (self.sessions.get(caller, session_id) if contract is not None and contract.is_on
                            else Session())
                 with session.guard:
-                    result = self._answer(conn, contract, session, caller, session_id, tool, arguments, now, via)
+                    result = self._answer(conn, contract, session, caller, session_id, tool, arguments, now, via,
+                                          door)
             if isinstance(result, ask.Pending):   # the model works with no lock and no connection held
                 return ask.complete(self, result, caller, session_id, session, contract)
             return result
@@ -169,21 +178,26 @@ class Gateway:
                 {"status": "unavailable", **({"contract": contract.name} if contract else {}),
                  "given_at": words.given_at(now)})
 
-    def _answer(self, conn, contract, session: Session, caller, session_id, tool, arguments, now, via=None):
+    def _answer(self, conn, contract, session: Session, caller, session_id, tool, arguments, now, via=None,
+                door=None):
         entry = {"at": now, "caller_id": caller, "contract": contract.name if contract else None,
                  "session_id": session_id, "tool": tool if tool in ARGUMENTS else "unknown",
                  "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
                  "level": None, "ticket_id": None,
                  "crossed": {"arguments": {k: _short(v) for k, v in list(arguments.items())[:10]},
-                             **({"via": via} if via else {})}}
+                             **({"via": via} if via else {}), **({"door": door} if door else {})}}
         try:
             sweep(conn, now, self.config.lapse)
+            if door == "connector" and not outside.is_open(conn):
+                raise Refusal("connector-off")      # the kill switch, held here (PDA-46, PDA-55)
             if contract is None or not contract.is_on:
                 raise Refusal("caller-off")
             # The assistant's own caller (DR-35) is read as by the chat alone, never at a door; a
             # door caller is never read as by the chat (an `assistant` from before the assistant).
             if via == "chat":
                 admitted = caller == rules.ASSISTANT and contract.kind == "assistant"
+            elif door == "connector":
+                admitted = contract.kind == "outside"
             else:
                 admitted = caller != rules.ASSISTANT and contract.kind != "assistant"
             if not admitted:

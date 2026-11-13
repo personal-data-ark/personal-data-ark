@@ -90,6 +90,8 @@ def test_callers_starting_levels(tmp_path):
     ("store:\n  password: \"has space in it\"\n", "store.password"),
     ("compose:\n  test_project: pda\n", "compose.test_project"),
     ("tunnel:\n  page_hostname: pda-connector\n", "tunnel.page_hostname"),
+    ("connector:\n  trusted_proxies: [not-an-address]\n", "connector.trusted_proxies"),
+    ("connector:\n  trusted_proxies: 172.30.0.5\n", "connector.trusted_proxies"),
     ("callers:\n  claude:\n    mail: {level: everything}\n", "callers.claude.mail.level"),
     ("callers:\n  claude:\n    mail: {beyond: maybe}\n", "callers.claude.mail.beyond"),
     ("callers:\n  claude:\n    photos: {level: full}\n", "callers.claude.photos"),
@@ -407,3 +409,11 @@ def test_where_the_overrides_are_about_to_be_used_a_compose_that_cannot_be_asked
     (tmp_path / ".env").unlink()
     assert settings.main(["env", "--write"]) == 2 and not (tmp_path / ".env").exists()
     assert "older than 2.24.4" in capsys.readouterr().err
+
+
+def test_the_connectors_trusted_proxies_are_none_by_default_and_reach_compose(tmp_path):
+    """connector.trusted_proxies (stage I's sidecar): empty by default, so no X-Forwarded-For is
+    believed; addresses or networks go to the connector's container comma-separated."""
+    assert settings.load(settings.EXAMPLE_FILE).compose_env()["PDA_CONNECTOR_TRUSTED_PROXIES"] == ""
+    s = settings.load(user_file(tmp_path, "connector:\n  trusted_proxies: [172.30.0.5, 'fd00:1::/64']\n"))
+    assert s.compose_env()["PDA_CONNECTOR_TRUSTED_PROXIES"] == "172.30.0.5,fd00:1::/64"

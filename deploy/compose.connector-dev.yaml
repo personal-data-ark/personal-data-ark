@@ -1,0 +1,22 @@
+# FOR TESTS ON THIS MACHINE ONLY. Publishes the connector on 127.0.0.1 (ports.connector_dev, 7405
+# by default) and serves it there as http://127.0.0.1:<port>, after compose.connector.yaml:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.connector-dev.yaml up -d
+#
+# Docker publishes no port of a container on internal networks alone, so this override adds a second,
+# ordinary network to the connector, for the published port; never use it with your own data or a
+# public address. Without it (the default), the connector is on `connector` alone.
+
+services:
+  connector:
+    command: ["python", "-m", "connector", "serve",
+              "--public-url", "http://127.0.0.1:${PDA_CONNECTOR_DEV_PORT:-7405}",
+              "--caller", "${PDA_CONNECTOR_CALLER:-claude}",
+              "--gateway", "http://gateway-for-connector:7414"]
+    ports:
+      - "127.0.0.1:${PDA_CONNECTOR_DEV_PORT:-7405}:7440"
+    networks:
+      connector-dev: {}
+
+networks:
+  connector-dev: {}

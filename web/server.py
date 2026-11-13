@@ -34,6 +34,8 @@ API:
     POST  /api/cards/<card>/answer  {answer: send-once | not-this-time}: the owner's one answer
     GET   /api/domains              each caller's levels per domain; the connector's switch
     PATCH /api/callers/<id>         {levels?: {domain: {level?, beyond?}}, on?}: a level change, a switch
+    GET   /api/connector            the connector (stage H): its switch, a spike close, the enrolment window
+    PATCH /api/connector            {on?, window?: open | close, reopen?, sign_out?}: the owner's controls
     GET   /api/log[?before=N]       the log, newest first
     POST  /api/chat                 {messages: [{role, text}]}: one turn of the chat with the assistant,
                                     through the gateway (which holds the assistant): {text, proposals}
@@ -105,7 +107,8 @@ GATEWAY_WORDS = {"no-gateway": "the page cannot reach the gateway just now", "an
                  "bad-request": "the gateway could not take that change",
                  "no-assistant": "the assistant is not set up (deploy/README.md, \"The assistant\")",
                  "assistant-unavailable": "the assistant could not answer just now",
-                 "busy": "the assistant is answering something else; try again in a minute"}
+                 "busy": "the assistant is answering something else; try again in a minute",
+                 "closed": "the connector is switched off or closed: turn it on or reopen it first"}
 NOT_BUILT = ("<!doctype html><meta charset='utf-8'><title>{title}</title><p>{title}: the page is not built "
              "yet. Run <code>npm ci</code> and <code>npm run build</code> in <code>web/app</code>, then reload.</p>")
 
@@ -450,6 +453,11 @@ class Handler(BaseHTTPRequestHandler):
         elif caller and method == "PATCH":
             self._check_write()
             upstream = ("PATCH", f"/v1/page/callers/{caller.group(1)}", self._body())
+        elif path == "/api/connector" and method == "GET":
+            upstream = ("GET", "/v1/page/connector", None)
+        elif path == "/api/connector" and method == "PATCH":
+            self._check_write()
+            upstream = ("PATCH", "/v1/page/connector", self._body())
         elif path == "/api/log" and method == "GET":
             before = query.get("before", [""])[0]
             if before and not (before.isascii() and before.isdigit() and len(before) <= 18):
@@ -462,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(400, "invalid", "a chat is its messages", "messages")
             upstream = ("POST", "/v1/page/chat", {"messages": body["messages"]})
             extend_deadline(CHAT_DEADLINE)
-        elif path in ("/api/cards", "/api/domains", "/api/log", "/api/chat") or card or caller:
+        elif path in ("/api/cards", "/api/domains", "/api/log", "/api/chat", "/api/connector") or card or caller:
             raise Refused(405, "not-allowed", "not with this method")
         else:
             raise Refused(404, "not-found", "no such address")

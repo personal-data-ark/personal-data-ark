@@ -1,4 +1,4 @@
-# The gateway's own tables: callers, contracts, levels, the log, tickets and cards.
+# The gateway's own tables: callers, contracts, levels, the log, tickets, cards and the connector's switch.
 # Durable. Stage B makes them; the gateway's stages (E, F) give them their behaviour.
 # The connector's registered clients and hashed tokens are not here: they live outside
 # Postgres, in the connector's own file on its own volume.
@@ -221,3 +221,29 @@ datasets:
       - name: notified_at
         description: When the page's server took it to send its notification (fixed words and the card's id alone).
         null_means: No notification was sent for it yet.
+
+  - id: gateway.connector
+    kind: table
+    lifecycle: durable
+    grain: One row, the connector's switch.
+    description: >
+      The kill switch for every call through the internet-facing connector (PDA-46), held in the
+      gateway so it closes the door even if the connector were taken over (PDA-55); whether the
+      connector closed itself on a burst of refused sign-ins (PDA-50); and when the user signed
+      every outside client out. The enrolment window is not here: it lives in the gateway's memory.
+    refresh: Changed by the user on the page; closed by the connector's spike report (stage H).
+    fields:
+      - name: one
+        description: Always true; the table holds one row.
+      - name: is_on
+        description: Whether calls through the connector are served; off, each is refused (connector-off).
+      - name: closed_at
+        description: When the connector closed itself on a burst of refused sign-ins or tokens.
+        null_means: Not closed by a spike.
+      - name: refused
+        description: How many refusals the spike that closed it counted.
+      - name: signed_out_at
+        description: When the user signed every outside client out; tokens issued before it are refused.
+        null_means: Never.
+      - name: changed_at
+        description: When any of these last changed.
