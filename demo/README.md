@@ -40,6 +40,11 @@ settings name them otherwise, use yours. Do not reach for `down -v` here: it del
 database. (The tests' own project, `pda-test`, is made from nothing with `down -v`; that is
 safe because it holds no data of yours.)
 
+The conformance suite's fixture (`conformance/fixture/life.json`, stage H2) goes through the same
+loader: `python -m demo generate --fixture conformance/fixture/life.json` (and `load --fixture`)
+writes it in the same shape, with the same database checks, in place of the generated life
+(`demo/fixture.py`, DR-45).
+
 `--out` is replaced only when it holds a previous run's output and nothing else (its
 manifest carries the generator's own schema id and lists every file); any other folder is
 refused untouched. What it writes:

@@ -16,7 +16,7 @@ once you approve it. The same Ark serves your own life directly: a local assista
 answers your questions, keeps your errands, and can act for you through an action
 agent that sees only what a card you approved carries, for that one task. The **Personal Data Ark contract** says what any
 such system must do, so it can be built more than once; this repository is its
-reference implementation, and a conformance suite will test any build against it.
+reference implementation, and a conformance suite tests any build against it.
 
 **Status:** v0.1 is being built in stages (the [roadmap](docs/roadmap.md)). The
 front door (the design, the threat model, the contract, the repository's hooks), the

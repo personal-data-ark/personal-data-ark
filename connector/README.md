@@ -52,6 +52,16 @@ is held in the gateway: **Off** on the Domains page refuses every call through t
 fixed words (`connector-off`), and no sign-in is taken; **On** serves again; both are in the log
 (DR-44).
 
+## The conformance suite's clients (stage H2)
+
+Only with `--conformance-caller ID` (set by `deploy/compose.conformance.yaml` alone), the fixed list
+gains one client per fixture caller, `http://localhost/pda-conformance/client/<ID>`, with one callback
+on the loopback (`http://127.0.0.1/pda-conformance/callback`; the suite reads the code from the
+redirect), each enrolling its own caller. Such a client is shut out (the fixed page, no card) unless
+the gateway says its conformance mode is on, which it refuses for anything but the made-up life
+(DR-46). The sign-in is otherwise the same: the window, the consent card, S256, the state read
+before every code and token. The suite itself is [conformance/](../conformance/README.md).
+
 ## Files
 
 | File | What |
@@ -61,7 +71,7 @@ fixed words (`connector-off`), and no sign-in is taken; **On** serves again; bot
 | `store.py` | its own SQLite: enrolled clients, hashed codes and tokens, the spike close |
 | `guard.py` | the guards, the spike close, following the gateway's sign-out |
 | `link.py` | its one way out: the gateway's connector listener, with the secret |
-| `__main__.py` | `python -m connector serve --public-url ...` |
+| `__main__.py` | `python -m connector serve --public-url ...` (`--conformance-caller ID`: the conformance suite's client for a fixture caller, stage H2) |
 | `requirements.txt` | its own pinned packages (the MCP SDK below 2, uvicorn) |
 
 Run in compose (deploy/README.md, "The connector"):
@@ -79,5 +89,7 @@ after the sign-out with no MCP request between, a code from before it, a stale s
 catches; no token while off whatever the form carries; no code from an allowed card while shut; a
 reused code, a refresh race, the `pda` scope), `test_guard.py` (404s, Host and Origin, 413, 429,
 trusted proxies and IPv6 /64s, the capped table, the spike close and one address's share,
-`/authorize` outside the window: one page whatever shut it, reported, no card; one card per window), `test_compose_connector.py` (P4 in the tests' compose project). S5 end to end, with
+`/authorize` outside the window: one page whatever shut it, reported, no card; one card per window), `test_compose_connector.py` (P4 in the tests' compose project; the
+conformance override sets the mode and publishes no control), `test_conformance_clients.py` (the
+conformance clients: listed only with the flag, shut out unless the gateway's mode is on, each its own caller). S5 end to end, with
 the real gateway: `gateway/tests/test_connector.py`.

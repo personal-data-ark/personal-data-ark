@@ -131,3 +131,28 @@ def test_the_connector_is_on_no_other_network_whatever_is_added():
     on_connector = {name for name, s in services.items() if "connector" in (s.get("networks") or {})}
     assert on_connector == {"connector", "gateway"}
     assert json.loads(found.stdout)["networks"]["connector"]["internal"] is True
+
+
+def _config(*names: str) -> dict:
+    command = ["docker", "compose", "-p", "pda-test"]
+    for name in names:
+        command += ["-f", str(DEPLOY / name)]
+    found = subprocess.run([*command, "--profile", "demo", "config", "--format", "json"], capture_output=True,
+                           text=True, timeout=60, cwd=testing.REPO, env=testing.TestStore().env)
+    assert found.returncode == 0, found.stderr
+    return json.loads(found.stdout)["services"]
+
+
+def test_the_conformance_mode_is_the_overrides_alone_and_publishes_no_control():
+    """Stage H2 (DR-46): without compose.conformance.yaml nothing of the mode is set; with it the gateway
+    gets the fixture, the connector the fixture's clients and the loader the fixture, and still no
+    port of the gateway is published (its controls are reached by `docker compose exec` alone)."""
+    base = ["compose.yaml", "compose.connector.yaml", "compose.connector-dev.yaml"]
+    plain = _config(*base)
+    assert "PDA_GATEWAY_CONFORMANCE" not in (plain["gateway"].get("environment") or {})
+    assert "PDA_CONNECTOR_CONFORMANCE_CALLERS" not in (plain["connector"].get("environment") or {})
+    tested = _config(*base, "compose.conformance.yaml")
+    assert tested["gateway"]["environment"]["PDA_GATEWAY_CONFORMANCE"] == "/conformance/life.json"
+    assert tested["connector"]["environment"]["PDA_CONNECTOR_CONFORMANCE_CALLERS"] == "conformance-1,conformance-2"
+    assert "--fixture" in tested["demo-generate"]["command"]
+    assert not tested["gateway"].get("ports") and set(tested["gateway"]["networks"]) == set(plain["gateway"]["networks"])

@@ -290,7 +290,10 @@ first; the fixture also sets two conformance callers: caller 1 with `mail` at
 `summary` (beyond `ask`), and caller 2 with every domain at `summary`. Approving or
 declining a card, switching a caller or the connector off, and a short lapse time
 need the user's side: the build offers a conformance mode for them, off by default
-(its shape is settled with the suite).
+and refused for anyone's real data. What a build must offer to be tested (the fixture
+loaded, the suite's clients, the controls) is in the suite's
+[README](../../conformance/README.md#against-another-build); the reference build's
+mode is DR-46, and what the suite cannot check from outside is DR-47.
 
 | Requirement | The suite checks |
 |---|---|

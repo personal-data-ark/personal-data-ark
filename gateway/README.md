@@ -215,6 +215,18 @@ that card on the page closes it too). The page listener gains:
 A consent or spike card is answered like any card (`POST /v1/page/cards/<card>/answer`): Send once
 allows the sign-in, or reopens the connector; Not this time refuses it, or keeps it closed.
 
+### The conformance mode (stage H2, DR-46)
+
+`python -m gateway serve --mode demo --conformance FIXTURE` (`PDA_GATEWAY_CONFORMANCE`, set by
+`deploy/compose.conformance.yaml` alone) is for the conformance suite: refused, before anything is
+written, unless the database served carries the made-up life's mark. It adds the fixture's two
+callers (outside callers, served by the connector listener while the mode is on), makes a ticket's
+card lapse after 30 s, says `conformance: true` in the connector's state, and serves the suite's
+controls on the container's own loopback (127.0.0.1:7415, a token made at each start, no port
+published): `python -m gateway conformance status | window-open | consent CODE allow|refuse | ticket
+ID send-once|not-this-time | caller ID on|off | switch on|off`, run by `docker compose exec`. They
+act on the fixture's callers and their cards alone; each use is logged (`tool: conformance`).
+
 ## Modules
 
 | Module | What it holds |
@@ -235,6 +247,7 @@ allows the sign-in, or reopens the connector; Not this time refuses it, or keeps
 | `stdio.py` | the local MCP entry (the MCP Python SDK, pinned below 2); its tools' words are `pda/tools.py`, shared with the connector |
 | `connector_api.py` | the connector listener (stage H, DR-43): the connector alone, with the shared secret |
 | `outside.py` | the kill switch, the spike close, the sign-out, the enrolment window and the consent cards (DR-42, DR-44) |
+| `conformance.py` | the conformance mode (stage H2, DR-46): the fixture's callers, the short lapse, the suite's controls |
 
 ## Tests
 

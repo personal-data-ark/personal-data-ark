@@ -44,7 +44,8 @@ after the connector is built), and this document will change with it.
   carries callers' live tokens and every answer in transit. "Holds no personal
   data" is true of it at rest only. If it is taken over, the attacker can act as
   the one caller the settings enrol for the connector (the gateway serves no other
-  through it), within that caller's contract and levels, read the answers in
+  through it; in the conformance mode, which serves the made-up life alone, also the
+  fixture's two callers: DR-46), within that caller's contract and levels, read the answers in
   transit, and raise consent cards inside a window the user opened; the attacker
   cannot raise a level, answer a card or reach the data store (T4).
 - **The local entry** (stdio MCP) is not a boundary of its own: it is a process the

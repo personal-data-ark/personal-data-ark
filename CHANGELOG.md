@@ -12,6 +12,17 @@ here names the contract version a code release implements.
 
 ### Added
 
+- The conformance suite (stage H2, DR-45 to DR-47): `python -m conformance --url ADDRESS --controls
+  COMMAND` checks a build's connector against every *outside* requirement of contract v0.1 from
+  outside, over MCP, on the fixture life (`conformance/fixture/life.json`), and reports each passed,
+  failed or not tested; it imports nothing of the implementation (a test checks). The demo's loader
+  reads the fixture (`--fixture`). The gateway's conformance mode (`--conformance`, the made-up life
+  alone: refused in own mode) adds the fixture's callers, a 30 s lapse and the suite's controls on
+  its own loopback (`python -m gateway conformance`, by `docker compose exec`), each use logged; the
+  connector's `--conformance-caller` adds the suite's clients, shut out while the mode is off;
+  `deploy/compose.conformance.yaml`; `python -m conformance.reference` runs it all against the
+  reference build in the tests' project.
+
 - The front door: README, the architecture picture, the threat model, the
   Personal Data Ark contract v0.1, the names file and its spec, the connector's
   design, a roadmap of the build stages (`docs/roadmap.md`), and a decision

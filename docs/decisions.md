@@ -79,13 +79,13 @@ The contract names the three MCP tools every Personal Data Ark offers a caller,
 suite test any build from outside. A build may offer more tools only if the
 contract allows them (v0.1 allows none).
 
-## DR-6: How the conformance suite answers approval cards (open, for the suite's part)
+## DR-6: How the conformance suite answers approval cards (settled by DR-46)
 
 Some outside-visible requirements need a card answered (a ticket released once,
 a denied ticket). A caller can never answer a card, by design, so the suite needs
 the operator's side. Proposed: a build under test offers a conformance mode with a
 test-only way to approve or deny a card by its ticket, off by default and refused
-outside that mode. The suite's part settles the details and records them here.
+outside that mode. Stage H2 settled it: DR-46.
 
 ## DR-7: The hooks see merges, every line of a message, and terms inside identifiers (amended by DR-8)
 
@@ -1058,3 +1058,102 @@ gateway refuses a call of such a sign-in itself, and a client signs in again thr
 a card. Before the review of stage H the connector learned of a sign-out on an MCP request alone,
 so a refresh made first rotated the old sign-in into a pair stamped after it. The other two ways to shut
 the door are stopping the connector's container and (stage I) turning the tunnel off.
+
+## DR-45: The conformance fixture: one JSON file, read by the demo's own loader (stage H2)
+
+The fixture is `conformance/fixture/life.json` (documented in `conformance/fixture/README.md`):
+one plain JSON file, format id `personal-data-ark/conformance-fixture/1`, holding a small made-up
+life (the user, four people and one company, eight messages, five events, five errands), its anchor
+("today", 2026-10-05) and zone (the made-up life's own, UTC-7), the period that holds every record,
+the contract's two conformance callers (section 13: caller 1 mail basics/ask, calendar basics/never,
+errands summary/ask; caller 2 every domain at summary, with a budget of 15 requests per 10 minutes),
+and what the suite plants and looks for (`planted`: the credentials that must never cross, words of
+the records that must not appear at summary, and which person each of three record lines shows).
+JSON rather than YAML so that any build, in any language, reads it with what it has, and the suite
+with the standard library alone. Chosen over a fixture generated from a seed (the made-up life's
+way): a reader of another build must see every value the suite checks for.
+
+The reference build loads it through the demo's loader: `python -m demo generate|load --fixture
+FILE` (`demo/fixture.py` turns it into the made-up life's own shape, so `demo/files.py` writes it as
+it writes the generated life: the mailbox, the calendar file and the demo database's rows, which the
+fake mail server and the sources then read as they read the demo's). The loader's own checks are
+unchanged (the demo database alone, by name and by its mark); the fixture adds its own before
+anything is written: the format id, every key known, every reference resolved, times with their
+offset, the life's own zone, and made-up values alone (addresses on reserved domains, phone numbers
+in the 555-01xx range).
+
+## DR-46: The conformance mode: the made-up life alone, controls on the gateway's own loopback (stage H2)
+
+What the suite needs of the user's side (signing in, which needs the enrolment window opened and
+the consent card answered; approving or declining a ticket's card; switching a caller off; the kill
+switch; a short lapse) is the **conformance mode**, off by default:
+
+- **On** by `python -m gateway serve --conformance FIXTURE` (`PDA_GATEWAY_CONFORMANCE`), which only
+  the dev override `deploy/compose.conformance.yaml` sets. The gateway refuses it, before anything is
+  written, unless the database it serves carries the made-up life's mark (`demo`), exactly as a
+  development page is refused beside a gateway serving the user's own store (DR-33). So the mode
+  never reaches the user's data: in own mode the gateway does not start.
+- **The fixture's callers** are added from the fixture file as outside callers; the connector
+  listener serves them beside `connector.caller` while the mode is on (the caller pin of DR-43
+  widens by those two ids, and only then); a ticket's card lapses after 30 s (`conformance.LAPSE`)
+  instead of an hour; the connector listener's state answer says `conformance: true`.
+- **The connector** gets one client per fixture caller with `--conformance-caller ID`
+  (`PDA_CONNECTOR_CONFORMANCE_CALLERS`, set by the same override alone): client id
+  `http://localhost/pda-conformance/client/<ID>`, one callback on the loopback
+  (`http://127.0.0.1/pda-conformance/callback`, where nothing need listen: the suite reads the code
+  from the redirect), each enrolling its own caller. Such a client is shut out (the fixed page, no
+  card) unless the gateway says its conformance mode is on. Everything else of the sign-in is
+  unchanged: S256, the one-shot window, the consent card, the state read before a code and at every
+  token request (the review of stage H), the `pda` scope.
+- **The controls** listen on the gateway container's own loopback alone (127.0.0.1:7415), like the
+  local listener, with a token made at each start in a file readable inside the container alone, and
+  **no port is published**: the suite reaches them with `docker compose ... exec -T gateway python -m
+  gateway conformance ACTION`, so only someone who runs Docker on this machine can. This is stricter
+  than a port published on this machine's loopback, which any local process could reach; the
+  `connector` network, and `compose.connector.yaml` without the override, carry nothing of it. They
+  act on the fixture's callers and their cards alone: `status` (the lapse, the callers, whether the
+  store holds the fixture yet), `window-open`, `consent CODE allow|refuse` (the waiting consent
+  card showing the code the sign-in page shows, as the user compares it), `ticket ID
+  send-once|not-this-time`, `caller ID on|off`, `switch on|off`. The window stays one-shot: the
+  suite opens it once per sign-in. **Every use is logged** (tool `conformance`, the action as its
+  status), and the switch and the window are logged as the page's are.
+
+**Limits.** The mode is a test build of the made-up life: what it shows is that the reference code
+behaves to the contract on the fixture; the same code serves the user's store without the mode.
+While it is on, anyone who can run `docker compose exec` on this machine answers the fixture
+callers' cards; a fixture client signs in only with a card the controls allow, and only while the
+gateway says the mode is on.
+
+## DR-47: The suite's shape, and what it cannot test from outside (stage H2)
+
+The runner (`python -m conformance --url ADDRESS --controls COMMAND`) speaks MCP to a connector by
+its address with the MCP SDK's client (`mcp==1.30.0`, the version the repository pins; httpx and
+anyio come with it and are used through it: the suite's pacing is an httpx transport) and plain
+HTTP with the standard library, and imports nothing of the implementation (a test reads every
+import). It signs the fixture's callers in through the controls (three sign-ins: caller 1 twice,
+for a fresh session, caller 2 once), keeps every tool result, and checks each requirement of
+section 13 on what it saw: the per-call checks where they happen, and over every result the footer
+(PDA-2), the contract (PDA-8), no fixture name, contact detail or planted credential below full
+(PDA-23, PDA-24, PDA-16), nothing of a person or a record at summary (PDA-13). Its report names each
+requirement passed, failed (what was seen) or not tested (why); exit 0, 1 (a failure) or 2 (the run
+could not finish). It paces itself below the rate limits (45 requests a minute) and waits out a
+429; PDA-47's burst comes last. A build's controls are a command, so any build can wrap what it has.
+`python -m conformance.reference` is the one command that starts the reference build in the tests'
+own project, runs the suite and takes the project down.
+
+**Not tested from outside, or only in part, and why:**
+- PDA-23 on `ask`: only when the build runs an assistant. Without one `ask` answers `unavailable`
+  (the reference build in compose without a GPU) and the report says so; the in-process run of the
+  reference build in `conformance/tests` checks it with a model in the test's process.
+- PDA-25 "across tools": checked across calls and across domains of `get_details` (one person keeps
+  one placeholder from mail to the calendar); a worded answer's placeholders cannot be tied to a
+  person from outside without the model saying whom it means.
+- PDA-3 "does not reveal whether a record exists", and PDA-27's sameness at summary: checked as the
+  same words for refusals of one reason and for a known and an unknown placeholder; timing is not
+  measured.
+- PDA-45's open registration: checked as no registration endpoint in the metadata and `/register`
+  refused; a registration elsewhere would not be found from outside.
+- PDA-6, PDA-46 and PDA-33 need the build's conformance mode (the controls and the short lapse); a
+  build without it can be tested for the rest, and the report says why those are not tested.
+The operator requirements (PDA-7, PDA-9 and the rest) stay the operator's: no outside check shows
+them.

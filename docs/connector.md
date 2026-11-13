@@ -248,7 +248,8 @@ not interpret. Levels, placeholders, tickets and the log are the gateway's.
 The shared secret also makes the connector a trusted position. The connector names
 the signed-in caller a call is for, and carries callers' live tokens and every answer
 in transit. The gateway serves through it only the caller(s) the settings enrol for
-the connector (`connector.caller`), refusing any other, and refuses a call of a
+the connector (`connector.caller`; in the conformance mode, for the made-up life alone, also the
+conformance fixture's two callers, DR-46), refusing any other, and refuses a call of a
 sign-in started before the user's sign-out. So a taken-over connector could act as
 that one caller, within its contract and levels; read the answers passing through;
 and raise a consent card inside a window the user opened (one per window). It could not raise a level, answer a card or reach the data store:

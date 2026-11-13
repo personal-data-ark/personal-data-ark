@@ -11,8 +11,9 @@ Only the connector may use it, and two things say so, both required on every req
    request without it is refused 401 `no-secret` and reaches nothing.
 
     GET   /v1/health                       {"ok": true}
-    POST  /v1/connector/state              {"on", "closed", "window", "signed_out_at"}: the switch,
-                                           a spike close, the enrolment window's seconds left
+    POST  /v1/connector/state              {"on", "closed", "window", "signed_out_at", "conformance"}:
+                                           the switch, a spike close, the enrolment window's seconds
+                                           left, whether the conformance mode is on (stage H2)
     POST  /v1/connector/consent            {"caller", "client", "redirect", "code"} -> {"card"} inside
                                            the window, for the connector's caller; the window's one
                                            card: raising it closes the window to any other sign-in;
@@ -133,7 +134,8 @@ class _Handler(page_api._Handler):
             with gateway.config.connect() as conn:
                 found = outside.state(conn)
             return self._reply(200, {"on": found["on"], "closed": found["closed"], "window": gateway.window.left(),
-                                     "signed_out_at": found["signed_out_at"]})
+                                     "signed_out_at": found["signed_out_at"],
+                                     "conformance": bool(getattr(gateway, "conformance", False))})
         if path == "/v1/connector/call":
             started = body.get("started")
             if (not isinstance(body.get("caller"), str) or not api.CALLER.match(body["caller"])

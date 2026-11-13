@@ -8,6 +8,11 @@
         (gateway/connector_api.py) on the network it shares with the connector alone
     python -m gateway stdio --caller ID [--api URL] [--token-file F]
         the local MCP entry, run inside the gateway's container by a client on this machine
+    python -m gateway serve --mode demo --conformance FIXTURE ...
+        the conformance mode (stage H2, gateway/conformance.py): the fixture's callers, a short lapse
+        and the suite's controls on the container's loopback; refused unless it serves the made-up life
+    python -m gateway conformance ACTION [ARGS]
+        one of those controls, run inside the gateway's container by the conformance suite
 
 Values come from the flags, then the environment the compose file sets (PDA_GATEWAY_*), then the
 settings file. The gateway serves one database: the user's own (`own`, which must carry the
@@ -113,10 +118,12 @@ def _sweeper(gateway, stop: threading.Event) -> None:
 def serve(args) -> int:
     from pda import settings as settings_module
     from store import db
-    from gateway import api, core, rules
+    from gateway import api, conformance, core, rules
 
     settings = settings_module.load()
     mode, database, user_database, today, zone = configure(args, settings)
+    fixture_file = args.conformance or _env("PDA_GATEWAY_CONFORMANCE")
+    fixture_callers: list = []
     connect = partial(db.connect_service, settings, database, test=args.test)
     try:
         with connect() as conn:
@@ -128,6 +135,9 @@ def serve(args) -> int:
             if refusal:
                 print(refusal, file=sys.stderr, flush=True)
                 return 2
+            if fixture_file:
+                conformance.check(reported)       # the made-up life alone, before anything is written (DR-46)
+                fixture_callers = conformance.load(fixture_file)
             added = rules.seed(conn, settings)
             seeded = rules.seed_assistant(conn) if args.assistant_bind else None
             if seeded == "added":
@@ -136,7 +146,9 @@ def serve(args) -> int:
                 print(f"gateway: the caller {rules.ASSISTANT} was an outside or local caller from before the "
                       "assistant; it is the assistant's own now (its levels kept), and never admitted at a door",
                       file=sys.stderr, flush=True)
-    except (TargetRefused, db.StoreRefused) as exc:
+            if fixture_file:
+                added += conformance.seed(conn, fixture_callers)
+    except (TargetRefused, db.StoreRefused, conformance.ConformanceRefused) as exc:
         print(f"gateway: refused: {exc}", file=sys.stderr, flush=True)
         return 2
     assistant = chat = None
@@ -149,6 +161,19 @@ def serve(args) -> int:
     gateway = core.Gateway(core.Config(connect=connect, today=today, zone=zone,
                                        named_organisations=named_organisations(settings, mode),
                                        assistant=assistant, chat=chat))
+    if fixture_file:
+        import json
+
+        gateway.config.lapse = conformance.LAPSE
+        gateway.conformance = True
+        controls = conformance.ConformanceListener(("127.0.0.1", conformance.PORT), gateway,
+                                                   api.make_token(conformance.TOKEN_FILE), fixture_callers,
+                                                   json.loads(Path(fixture_file).read_text(encoding="utf-8")))
+        threading.Thread(target=controls.serve_forever, name="conformance-controls", daemon=True).start()
+        print(f"gateway: CONFORMANCE MODE (the made-up life alone): the fixture's callers "
+              f"{', '.join(c['id'] for c in fixture_callers)}, a card lapses after "
+              f"{int(conformance.LAPSE.total_seconds())} s, the controls on 127.0.0.1:{conformance.PORT} in this "
+              "container alone", flush=True)
     if args.assistant_bind:
         bind = page_bind_address(args.assistant_bind)
         for identity in ("chat", "ask"):
@@ -177,7 +202,8 @@ def serve(args) -> int:
         secret = ensure_secret(args.connector_secret_file)
         door = connector_api.ConnectorListener((page_bind_address(connector_bind), args.connector_port), gateway,
                                                secret, trusted_peers=args.connector_peer or (connector_api.PEER,),
-                                               callers=(settings.get("connector.caller"),), mode=reported)
+                                               callers=(settings.get("connector.caller"),
+                                                        *(c["id"] for c in fixture_callers)), mode=reported)
         gateway.connector_set_up = True
         threading.Thread(target=door.serve_forever, name="connector-listener", daemon=True).start()
         print(f"gateway: the connector listener is on {connector_bind}:{args.connector_port} (the connector "
@@ -221,15 +247,26 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--connector-secret-file", type=Path, default=Path("/run/pda-connector/secret"))
     s.add_argument("--connector-peer", action="append", help="the connector's name there (default: "
                    "connector-for-gateway)")
+    s.add_argument("--conformance", type=Path, help="the conformance mode, with the suite's fixture file (stage H2; "
+                   "the made-up life alone; default: PDA_GATEWAY_CONFORMANCE)")
     s.add_argument("--assistant-chat-host", default="assistant")
     s.add_argument("--assistant-ask-host", default="assistant-ask")
     t = sub.add_parser("stdio", help="the local MCP entry, for a client on this machine")
     t.add_argument("--caller", required=True, help="the local caller this client is (its own contract and levels)")
     t.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")
     t.add_argument("--token-file", type=Path, default=TOKEN_FILE)
+    c = sub.add_parser("conformance", help="one of the conformance suite's controls (conformance mode alone)")
+    c.add_argument("action", choices=("status", "window-open", "consent", "ticket", "caller", "switch"))
+    c.add_argument("values", nargs="*", help="consent CODE allow|refuse; ticket ID send-once|not-this-time; "
+                   "caller ID on|off; switch on|off")
+    c.add_argument("--api", default="http://127.0.0.1:7415")
+    c.add_argument("--token-file", type=Path, default=Path("/run/pda-gateway/conformance.token"))
     args = parser.parse_args(argv)
     if args.command == "serve":
         return serve(args)
+    if args.command == "conformance":
+        from gateway import conformance
+        return conformance.control(args.action, args.values, args.api, args.token_file)
     from gateway import stdio
     stdio.run(args.caller, args.api, args.token_file)
     return 0

@@ -1,0 +1,80 @@
+{
+  "format": "personal-data-ark/conformance-fixture/1",
+  "about": "The conformance suite's made-up life: one invented person, four invented contacts and one invented company, eight messages, five events and five errands, and the two conformance callers. Nothing here is real.",
+  "anchor": "2026-10-05",
+  "timezone": "Etc/GMT+7",
+  "period": "2026-09-28/2026-10-18",
+  "me": {"key": "me", "name": "Wren Talisker", "email": "wren.talisker@fixture-home.example"},
+  "people": [
+    {"key": "p1", "name": "Ottoline Brackwater", "email": "ottoline.brackwater@fixture-mail.example",
+     "relation": "friend", "phone": "555-0142", "address": "14 Gannet Row, Pellmore"},
+    {"key": "p2", "name": "Casimir Fenwhistle", "email": "casimir.fenwhistle@fixture-mail.example",
+     "relation": "neighbour", "phone": "555-0177"},
+    {"key": "p3", "name": "Marisol Quenby", "email": "marisol.quenby@fixture-work.example", "relation": "work"},
+    {"key": "p4", "name": "Tobias Wrexley", "email": "tobias.wrexley@fixture-mail.example", "relation": "club"},
+    {"key": "org", "name": "Larkspur Utilities", "email": "billing@larkspur-utilities.example",
+     "relation": "service", "org": "Larkspur Utilities"}
+  ],
+  "messages": [
+    {"key": "m01", "folder": "INBOX", "from": "p1", "to": ["me"], "subject": "Lunch on Thursday?",
+     "body": "The heron stood on the third post again this morning.", "sent": "2026-10-01T12:10:00-07:00",
+     "answered": true},
+    {"key": "m02", "folder": "Sent", "from": "me", "to": ["p1"], "subject": "Re: Lunch on Thursday?",
+     "body": "Thursday suits me; the quince jam is ready too.", "sent": "2026-10-01T18:30:00-07:00",
+     "in_reply_to": "m01"},
+    {"key": "m03", "folder": "INBOX", "from": "p2", "to": ["me"], "subject": "My new number is 555-0177",
+     "body": "The old handset went into the millpond.", "sent": "2026-10-02T09:05:00-07:00"},
+    {"key": "m04", "folder": "INBOX", "from": "p3", "to": ["me"], "subject": "Notes for Ottoline's birthday",
+     "body": "A kite shaped like a mackerel would make her laugh.", "sent": "2026-10-03T16:40:00-07:00"},
+    {"key": "m05", "folder": "INBOX", "from": "org", "to": ["me"], "subject": "Your sign-in code is 731904",
+     "body": "Your temporary password is quillfeather-lantern.", "sent": "2026-10-04T07:15:00-07:00"},
+    {"key": "m06", "folder": "INBOX", "from": "p4", "to": ["me"], "cc": ["p2"], "subject": "Allotment rota for October",
+     "body": "The marrows need watering on alternate evenings.", "sent": "2026-10-04T19:20:00-07:00"},
+    {"key": "m07", "folder": "Sent", "from": "me", "to": ["p3", "p4"], "subject": "Quarterly figures draft",
+     "body": "The tide gauge numbers are in the second sheet.", "sent": "2026-10-05T08:45:00-07:00"},
+    {"key": "m08", "folder": "INBOX", "from": "p1", "to": ["me"], "subject": "Photos from the walk",
+     "body": "The fog lifted just as we reached the stone bridge.", "sent": "2026-10-05T10:30:00-07:00",
+     "seen": false}
+  ],
+  "events": [
+    {"key": "e1", "summary": "Lunch with Ottoline", "start": "2026-10-08T12:30:00-07:00",
+     "end": "2026-10-08T13:30:00-07:00", "location": "Copperfield Cafe", "organizer": "me", "attendees": ["p1"]},
+    {"key": "e2", "summary": "Allotment work party", "start": "2026-10-10T09:00:00-07:00",
+     "end": "2026-10-10T11:00:00-07:00", "location": "Pellmore allotments", "organizer": "p4",
+     "attendees": ["me", "p2"], "description": "Gate code 4417; the shed password is quillfeather-lantern."},
+    {"key": "e3", "summary": "Dentist check-up", "start": "2026-10-06T15:00:00-07:00",
+     "end": "2026-10-06T15:30:00-07:00", "location": "Pellmore Dental Practice"},
+    {"key": "e4", "summary": "Choir practice", "start": "2026-10-07T19:00:00-07:00",
+     "end": "2026-10-07T20:30:00-07:00", "location": "Saint Brannoc's Hall", "rrule": "FREQ=WEEKLY;COUNT=2"},
+    {"key": "e5", "summary": "Marisol's birthday", "start": "2026-10-14", "end": "2026-10-15"}
+  ],
+  "errands": [
+    {"title": "Renew the library card", "due_on": "2026-10-06", "state": "open",
+     "created_at": "2026-09-28T20:15:00-07:00"},
+    {"title": "Return the drill to Tobias", "due_on": "2026-10-09", "state": "open",
+     "created_at": "2026-09-29T20:15:00-07:00"},
+    {"title": "Book the boiler service", "notes": "Ask for the morning slot.", "due_on": "2026-10-12",
+     "state": "open", "created_at": "2026-09-30T20:15:00-07:00"},
+    {"title": "Post the birthday card", "due_on": "2026-10-02", "state": "done",
+     "done_at": "2026-10-02T17:30:00-07:00", "created_at": "2026-09-28T21:00:00-07:00"},
+    {"title": "Sort the recycling crates", "state": "open", "created_at": "2026-10-01T20:15:00-07:00"}
+  ],
+  "planted": {
+    "credentials": ["731904", "quillfeather-lantern", "4417"],
+    "record_words": ["heron stood", "quince jam", "millpond", "mackerel", "marrows need watering",
+                     "tide gauge numbers", "stone bridge", "Copperfield", "Gannet Row", "morning slot",
+                     "Allotment rota", "Quarterly figures", "library card", "boiler service", "recycling crates",
+                     "Choir practice", "Dentist check-up", "Photos from the walk"],
+    "lines": {"Photos from the walk": "p1", "My new number is": "p2", "Lunch with": "p1"}
+  },
+  "callers": [
+    {"id": "conformance-1", "role": "caller 1",
+     "levels": {"mail": {"level": "basics", "beyond": "ask"}, "calendar": {"level": "basics", "beyond": "never"},
+                "errands": {"level": "summary", "beyond": "ask"}},
+     "budget": {"requests": 1000, "minutes": 1440}},
+    {"id": "conformance-2", "role": "caller 2",
+     "levels": {"mail": {"level": "summary", "beyond": "ask"}, "calendar": {"level": "summary", "beyond": "ask"},
+                "errands": {"level": "summary", "beyond": "ask"}},
+     "budget": {"requests": 15, "minutes": 10}}
+  ]
+}

@@ -28,6 +28,7 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `assistant.Dockerfile` | the assistant's image: Hermes Agent at a pinned commit on a pinned Ubuntu (nothing of the Ark copied in) |
 | `compose.connector.yaml` | **the connector** (stage H): the internet-facing door on its own internal network with the gateway alone, and the gateway's connector listener (below) |
 | `compose.connector-dev.yaml` | **tests on this machine only**: publishes the connector on `127.0.0.1` (`ports.connector_dev`, 7405) |
+| `compose.conformance.yaml` | **the conformance suite only, the made-up life only** (stage H2): the fixture in place of the made-up life, the gateway's conformance mode and the connector's conformance clients (below) |
 | `connector.Dockerfile` | the connector's image: the pinned Python image plus `connector/requirements.txt` (the MCP SDK below 2, uvicorn; no database driver; the code is mounted read-only) |
 | `demo-certs.sh` | makes the demo's own certificate authority and the fake IMAP server's certificate |
 | `.env` | gitignored; written from your settings file by `python -m pda.settings env --write` |
@@ -340,4 +341,17 @@ docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml up -d
   connects, **Reopen** after a spike close, **Sign every outside client out**; a new sign-in's
   card on Approvals. Stopping the container (`docker compose ... stop connector`) is the second
   way to shut the door; turning the tunnel off (stage I) the third.
+
+## The conformance suite
+
+`deploy/compose.conformance.yaml` (stage H2, DR-46) is for the conformance suite alone, in the
+tests' project, after the connector's two files and with the demo profile:
+`python -m conformance.reference` runs it all and takes it down again
+([conformance/README.md](../conformance/README.md)). It makes `demo-generate` write the suite's
+fixture (`conformance/fixture/life.json`) in place of the made-up life (the rest of the demo profile
+reads it as it reads the life), starts the gateway in its **conformance mode** (the fixture's two
+callers, a ticket's card lapsing after 30 s, the suite's controls on the gateway container's own
+loopback, reached by `docker compose exec` alone: no port is published) and gives the connector the
+suite's clients for those callers. The gateway refuses the mode unless it serves the made-up life's
+database, so it never reaches your own store; every use of a control is in the log.
 

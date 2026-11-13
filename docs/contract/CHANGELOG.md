@@ -4,6 +4,12 @@ The contract is versioned apart from the code. A version changes when the meanin
 of a requirement changes; wording fixes that change no meaning are noted as such
 and keep the version. Requirement numbers are never reused.
 
+## 0.1, a wording note (stage H2, 2026-11-12)
+
+Section 13 now points to what a build must offer the conformance suite (its README) instead of
+saying the conformance mode's shape is to be settled; no requirement's meaning changes, and the
+version stays 0.1.
+
 ## 0.1 (draft, 2026-11-11)
 
 The first version. Requirements PDA-1 to PDA-58:

@@ -8,6 +8,9 @@
     python -m demo load [--test]
         generate, then load store_demo.sql into the settings' demo database through the dev
         override's port (deploy/compose.dev.yaml must be up); --test uses the tests' project's port
+    python -m demo generate|load --fixture conformance/fixture/life.json ...
+        the same, for the conformance suite's fixture instead of the generated life (demo/fixture.py,
+        DR-45): its own people, messages, events and errands, and its own anchor
 
 The SQL loads only into the demo database: it names the demo database and the user's own,
 which must differ, and it refuses any database that is not the demo's or that lacks the mark
@@ -34,11 +37,17 @@ def _settings():
 
 
 def generate(seed: int, anchor: dt.date, out: Path, account: str = "demo", database: str = "store_demo",
-             user_database: str = "store") -> dict:
+             user_database: str = "store", fixture: Path | None = None) -> dict:
     from demo import files, life
 
     files.check_databases(database, user_database)
-    rendered = files.render(life.make_life(seed, anchor, account), database, user_database)
+    if fixture is not None:
+        from demo import fixture as fixture_module
+
+        made = fixture_module.to_life(fixture_module.read(fixture), account)
+    else:
+        made = life.make_life(seed, anchor, account)
+    rendered = files.render(made, database, user_database)
     files.write(rendered, out)
     return rendered
 
@@ -64,12 +73,15 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--account")
         p.add_argument("--database", help="the demo database (load: only the settings' store.demo_database)")
         p.add_argument("--user-database", help="the user's own database, which the SQL refuses")
+        p.add_argument("--fixture", type=Path, help="the conformance suite's fixture file, instead of the generated "
+                       "life (its own anchor: --seed and --anchor are not used)")
     sub.choices["load"].add_argument("--test", action="store_true", help="the tests' project's port")
     args = parser.parse_args(argv)
 
     from demo import files
 
-    needed = (args.seed, args.anchor, args.out, args.account, args.database, args.user_database)
+    needed = (args.seed if args.fixture is None else 0, args.anchor if args.fixture is None else dt.date.min, args.out,
+              args.account, args.database, args.user_database)
     s = _settings() if args.command == "load" or None in needed else None
     if args.command == "load":
         demo_db, user_db = s.get("store.demo_database"), s.get("store.database")
@@ -88,18 +100,28 @@ def main(argv: list[str] | None = None) -> int:
         print(f"made-up life: refused: {exc}", file=sys.stderr)
         return 2
 
-    seed = args.seed if args.seed is not None else s.get("demo.seed")
-    anchor = args.anchor or s.get("demo.anchor")
+    seed = args.seed if args.seed is not None or args.fixture is not None else s.get("demo.seed")
+    anchor = args.anchor if args.anchor or args.fixture is not None else s.get("demo.anchor")
     out = args.out or s.path("demo_life")
     account = args.account or s.get("demo.account")
 
+    if args.fixture is not None:
+        from demo import fixture as fixture_module
+
+        try:
+            anchor = dt.date.fromisoformat(fixture_module.read(args.fixture)["anchor"])
+        except fixture_module.FixtureRefused as exc:
+            print(f"made-up life: refused: the fixture: {exc}", file=sys.stderr)
+            return 2
+        seed = 0
     try:
-        rendered = generate(seed, anchor, out, account, demo_db, user_db)
+        rendered = generate(seed, anchor, out, account, demo_db, user_db, fixture=args.fixture)
     except files.FolderRefused as exc:
         print(f"made-up life: refused: {exc}", file=sys.stderr)
         return 2
     manifest = rendered["manifest.json"].decode("ascii")
-    print(f"made-up life: seed {seed}, anchor {anchor.isoformat()}, written to {out}")
+    made_of = f"the fixture {args.fixture.name}" if args.fixture is not None else f"seed {seed}"
+    print(f"made-up life: {made_of}, anchor {anchor.isoformat()}, written to {out}")
     if args.command == "generate":
         import json
 

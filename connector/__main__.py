@@ -4,6 +4,7 @@
                               [--gateway http://gateway-for-connector:7414]
                               [--secret-file /run/pda-connector/secret] [--caller claude]
                               [--trusted-proxy <address or network>]...
+                              [--conformance-caller ID]...
 
 In compose (deploy/compose.connector.yaml) it runs in its own container, on the `connector`
 network (internal) with the gateway alone, as an unprivileged user with a read-only file system:
@@ -12,7 +13,10 @@ volume the two share. It needs no database credential and holds none. `--public-
 address callers reach it at (Part I's tunnel: https, the connector's own name); plain http is
 taken on 127.0.0.1 alone, for tests (the local override publishes there). `--trusted-proxy`
 (default: PDA_CONNECTOR_TRUSTED_PROXIES, comma-separated, from connector.trusted_proxies) names the
-proxies whose X-Forwarded-For the rate limits believe; none by default.
+proxies whose X-Forwarded-For the rate limits believe; none by default. `--conformance-caller` (default:
+PDA_CONNECTOR_CONFORMANCE_CALLERS, comma-separated; only deploy/compose.conformance.yaml sets it)
+adds the conformance suite's client for that fixture caller, served only while the gateway's
+conformance mode is on (stage H2, DR-46).
 """
 
 from __future__ import annotations
@@ -47,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--caller", default="claude", help="the caller a sign-in enrols (the settings' outside caller)")
     s.add_argument("--trusted-proxy", action="append", help="a proxy whose X-Forwarded-For is believed (default: "
                    "PDA_CONNECTOR_TRUSTED_PROXIES, comma-separated; none)")
+    s.add_argument("--conformance-caller", action="append", help="a conformance fixture caller whose client is added "
+                   "(default: PDA_CONNECTOR_CONFORMANCE_CALLERS, comma-separated; none)")
     args = parser.parse_args(argv)
     import os
 
@@ -62,12 +68,20 @@ def main(argv: list[str] | None = None) -> int:
 
     from connector.app import build_app
     from connector.link import GatewayLink
+    from connector.oauth import PROVIDERS, conformance_providers
     from connector.store import Store
+
+    fixture_callers = args.conformance_caller or [
+        x.strip() for x in os.environ.get("PDA_CONNECTOR_CONFORMANCE_CALLERS", "").split(",") if x.strip()]
 
     public = check_public(args.public_url)
     built = build_app(public, args.caller, GatewayLink(args.gateway, args.secret_file),
-                      Store(args.state_dir / "connector.sqlite"), trusted_proxies=trusted)
+                      Store(args.state_dir / "connector.sqlite"), trusted_proxies=trusted,
+                      providers=PROVIDERS + conformance_providers(fixture_callers))
     print(f"connector: serving {public} on {args.bind}:{args.port}, as {args.caller}", file=sys.stderr, flush=True)
+    if fixture_callers:
+        print(f"connector: the conformance suite's clients for {', '.join(fixture_callers)}, while the gateway's "
+              "conformance mode is on", file=sys.stderr, flush=True)
     # No access log (its lines carry query strings); no Server or Date header; headers capped at 16 KB.
     uvicorn.Server(uvicorn.Config(built.app, host=args.bind, port=args.port, access_log=False, server_header=False,
                                   date_header=False, log_level="warning", lifespan="on", timeout_keep_alive=15,

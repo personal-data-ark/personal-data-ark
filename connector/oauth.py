@@ -16,6 +16,12 @@ rules claude.ai keeps for a custom connector.
   sign-in, and the browser waits on a page showing the same code; once the user allows it on the
   page, the gateway's state is read again (the switch, the sign-out) and the browser goes on to the
   callback with a code; refused, with `access_denied`.
+- **The conformance mode** (stage H2, DR-46): `--conformance-caller ID` adds one client per fixture
+  caller to the list, its id `CONFORMANCE_CLIENT/<ID>` and its one callback on the loopback
+  (`CONFORMANCE_CALLBACK`, where nothing need listen: the suite reads the code from the redirect),
+  each enrolling its own caller. Such a client is shut out unless the gateway says its conformance
+  mode is on, which it refuses for anything but the made-up life; the gateway serves those callers
+  only then.
 - **Codes and tokens** are the store's (connector/store.py): hashed, short-lived, rotated; a code
   used twice ends the sign-in it was exchanged for, and so does a refresh token used twice.
 """
@@ -67,6 +73,8 @@ class Provider:
     name: str
     client_ids: tuple[str, ...]
     callbacks: tuple[str, ...]
+    caller: str | None = None        # the caller it enrols; None: the connector's own (connector.caller)
+    conformance: bool = False        # served only while the gateway's conformance mode is on
 
 
 # claude.ai's client id (the address of the client metadata document it signs in with) and its
@@ -76,6 +84,15 @@ CLAUDE_AI = Provider(
     client_ids=("https://claude.ai/oauth/mcp-oauth-client-metadata",),
     callbacks=("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"))
 PROVIDERS = (CLAUDE_AI,)
+
+# The conformance suite's clients (stage H2), one per fixture caller, only with --conformance-caller.
+CONFORMANCE_CLIENT = "http://localhost/pda-conformance/client"
+CONFORMANCE_CALLBACK = "http://127.0.0.1/pda-conformance/callback"
+
+
+def conformance_providers(callers) -> tuple[Provider, ...]:
+    return tuple(Provider(name=f"the conformance suite ({c})", client_ids=(f"{CONFORMANCE_CLIENT}/{c}",),
+                          callbacks=(CONFORMANCE_CALLBACK,), caller=c, conformance=True) for c in callers)
 
 
 def same_url(a: str, b: str) -> bool:
@@ -102,6 +119,7 @@ class Pending:
     card: str
     code: str
     expires: float
+    caller: str
 
 
 @dataclass
@@ -156,6 +174,11 @@ class ConnectorProvider:
             return shut
         if not state.get("on") or state.get("closed"):
             return shut
+        found = self.provider_of(client.client_id)
+        caller = (found.caller if found else None) or self.caller
+        if found is not None and found.conformance and not state.get("conformance"):
+            self._note("sign-in", "not-conformance")
+            return shut                                                  # the conformance mode is off
         if not state.get("window"):
             self._note("sign-in", "window-shut")
             note_refusal(WINDOW_REFUSAL)
@@ -163,14 +186,14 @@ class ConnectorProvider:
         self._purge()
         code = short_code()
         try:
-            card = await self.link.consent(self.caller, client.client_id, str(params.redirect_uri), code)
+            card = await self.link.consent(caller, client.client_id, str(params.redirect_uri), code)
         except LinkError as exc:
             if exc.why == "window-shut":   # another sign-in took this window's one card first
                 self._note("sign-in", "window-shut")
                 note_refusal(WINDOW_REFUSAL)
             return shut
         req = secrets.token_urlsafe(24)
-        self.pending[req] = Pending(client, params, card, code, self.clock() + WAIT_S)
+        self.pending[req] = Pending(client, params, card, code, self.clock() + WAIT_S, caller)
         return f"{self.public}/authorize/wait?{urlencode({'req': req})}"
 
     async def consent_answer(self, req: str) -> tuple[str, object]:
@@ -195,8 +218,8 @@ class ConnectorProvider:
                 self._note("sign-in", "shut")
                 return "shut", None
             code = secrets.token_urlsafe(32)
-            self.store.enrol(found.client.client_id, self.caller)
-            self.store.put_code(code, client_id=found.client.client_id, caller=self.caller,
+            self.store.enrol(found.client.client_id, found.caller)
+            self.store.put_code(code, client_id=found.client.client_id, caller=found.caller,
                                 scopes=found.params.scopes or [], challenge=found.params.code_challenge,
                                 redirect_uri=str(found.params.redirect_uri),
                                 explicit=found.params.redirect_uri_provided_explicitly)

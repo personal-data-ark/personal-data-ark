@@ -1,0 +1,40 @@
+# FOR TESTS ON THIS MACHINE ONLY: the conformance mode (stage H2, DR-46), for the conformance suite.
+# After compose.yaml, compose.connector.yaml and compose.connector-dev.yaml, with the demo profile,
+# on the tests' own project:
+#
+#   docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml \
+#     -f deploy/compose.connector-dev.yaml -f deploy/compose.conformance.yaml --profile demo up -d --build --wait
+#
+# then the suite (conformance/README.md):
+#
+#   python -m conformance --url http://127.0.0.1:7405 --controls "docker compose -p pda-test -f ... exec -T gateway python -m gateway conformance"
+#
+#   demo-generate  writes the suite's fixture (conformance/fixture/life.json) instead of the generated
+#                  life, by the same loader (demo/fixture.py), into the same volume; the demo's load,
+#                  fake mail server and sources then read it as they read the made-up life
+#   gateway        the conformance mode: the fixture's two callers, a card lapses after 30 s, and the
+#                  suite's controls on the container's own loopback (127.0.0.1:7415, no port
+#                  published: reached by `docker compose exec` alone). It refuses to start in this
+#                  mode unless it serves the made-up life's database (--mode demo, the demo's mark)
+#   connector      the conformance suite's clients for those callers (a loopback callback), served
+#                  only while the gateway's conformance mode is on
+#
+# Never with your own data: the gateway refuses it, and nothing here reaches your store.
+
+services:
+  demo-generate:
+    command: ["python", "-m", "demo", "generate", "--out", "/life", "--fixture", "/conformance/life.json",
+              "--account", "${PDA_DEMO_ACCOUNT:-demo}", "--database", "${PDA_DEMO_DATABASE:-store_demo}",
+              "--user-database", "${PDA_STORE_DATABASE:-store}"]
+    volumes:
+      - ../conformance/fixture:/conformance:ro
+
+  gateway:
+    environment:
+      PDA_GATEWAY_CONFORMANCE: /conformance/life.json
+    volumes:
+      - ../conformance/fixture:/conformance:ro
+
+  connector:
+    environment:
+      PDA_CONNECTOR_CONFORMANCE_CALLERS: conformance-1,conformance-2
