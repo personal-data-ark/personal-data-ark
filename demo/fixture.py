@@ -7,8 +7,10 @@ the sources then read as they read the demo's (stage C).
     python -m demo load --fixture conformance/fixture/life.json [--test]
 
 The file is checked before anything is written: its format id, every key known, every reference
-resolved, times with their offset, the life's own zone, and made-up values alone (addresses on
-reserved domains, phone numbers in the fictional 555-01xx range). The database checks are the
+resolved, times with their offset, the life's own zone, every field's type, length and line (an
+optional field as strictly as a required one; a repeat rule to a strict RFC 5545 pattern), and
+made-up values alone (addresses on reserved domains, phone numbers in the fictional 555-01xx range,
+a street address in the made-up life's short shape: a house number below 100, a street, a town). The database checks are the
 loader's own and unchanged: the rows load into the settings' demo database alone, which must carry
 the demo's mark. Standard library only, like the generator.
 """
@@ -29,6 +31,12 @@ RESERVED = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.(example|test|invalid)$|^[a
 PHONE = re.compile(r"^555-01\d\d$")
 CALLER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 KEY = re.compile(r"^[a-z0-9_-]{1,24}$")
+# The made-up life's address shape ("14 Gannet Row, Pellmore"): no postcode, region or country, a
+# house number below 100. The check cannot know a place is invented; the README asks for that.
+ADDRESS = re.compile(r"^[1-9][0-9]? [A-Z][A-Za-z' -]{1,38}, [A-Z][A-Za-z' -]{1,28}$")
+_DAY = r"(?:MO|TU|WE|TH|FR|SA|SU)"
+_PART = rf"(?:COUNT=[1-9][0-9]{{0,2}}|INTERVAL=[1-9][0-9]?|BYDAY={_DAY}(?:,{_DAY}){{0,6}}|UNTIL=[0-9]{{8}}(?:T[0-9]{{6}}Z)?)"
+RRULE = re.compile(rf"^FREQ=(?:DAILY|WEEKLY|MONTHLY|YEARLY)(?:;{_PART}){{0,4}}$")
 
 TOP = {"format", "about", "anchor", "timezone", "period", "me", "people", "messages", "events", "errands",
        "planted", "callers"}
@@ -59,6 +67,26 @@ def _text(value, where: str, most: int = 300) -> str:
     return value
 
 
+def _maybe(item: dict, key: str, where: str, most: int = 300) -> str | None:
+    """An optional field: absent or null, else one line of text like a required one."""
+    value = item.get(key)
+    return None if value is None else _text(value, f"{where}.{key}", most)
+
+
+def _flag(item: dict, key: str, where: str, default: bool) -> bool:
+    value = item.get(key, default)
+    if not isinstance(value, bool):
+        raise FixtureRefused(f"{where}.{key}: true or false")
+    return value
+
+
+def _keys_list(item: dict, key: str, where: str, required: bool = False) -> list:
+    value = item[key] if required else item.get(key, [])
+    if not isinstance(value, list) or len(value) > 20 or not all(isinstance(k, str) for k in value):
+        raise FixtureRefused(f"{where}.{key}: a list of person keys")
+    return value
+
+
 def _when(value, where: str) -> dt.datetime:
     try:
         found = dt.datetime.fromisoformat(value)
@@ -82,11 +110,15 @@ def _person(item, where: str, relation: str | None = None) -> Person:
         raise FixtureRefused(f"{where}: a key is short, lower case, letters, digits, _ and -")
     if not isinstance(item["email"], str) or not RESERVED.match(item["email"]):
         raise FixtureRefused(f"{where}: an address must be on a reserved domain (.example, .test, .invalid)")
-    if item.get("phone") is not None and not PHONE.match(str(item["phone"])):
+    if item.get("phone") is not None and not (isinstance(item["phone"], str) and PHONE.match(item["phone"])):
         raise FixtureRefused(f"{where}: a phone number must be in the fictional 555-0100 to 555-0199 range")
-    return Person(item["key"], _text(item["name"], where, 80), item["email"], relation or item.get("relation", "friend"),
-                  item.get("org"), item.get("phone"),
-                  _text(item["address"], where, 120) if item.get("address") is not None else None)
+    address = _maybe(item, "address", where, 120)
+    if address is not None and not ADDRESS.match(address):
+        raise FixtureRefused(f"{where}.address: the made-up life's shape alone (\"14 Gannet Row, Pellmore\": a house "
+                             "number below 100, a street, a town; no postcode, region or country)")
+    return Person(item["key"], _text(item["name"], where, 80), item["email"],
+                  relation or _maybe(item, "relation", where, 40) or "friend", _maybe(item, "org", where, 80),
+                  item.get("phone"), address)
 
 
 def callers(data: dict) -> list[dict]:
@@ -151,18 +183,21 @@ def to_life(data: dict, account: str = "demo") -> Life:
     for n, item in enumerate(data["messages"], start=1):
         where = f"messages[{n - 1}]"
         item = _keys(item, MESSAGE, where)
-        if item["folder"] not in ("INBOX", "Sent") or item["key"] in ids or not KEY.match(str(item["key"])):
+        if (not isinstance(item["key"], str) or item["folder"] not in ("INBOX", "Sent") or item["key"] in ids
+                or not KEY.match(item["key"])):
             raise FixtureRefused(f"{where}: a folder (INBOX or Sent) and a key of its own")
-        parent = ids.get(item["in_reply_to"]) if item.get("in_reply_to") else None
-        if item.get("in_reply_to") and parent is None:
+        reply_to = _maybe(item, "in_reply_to", where, 24)
+        parent = ids.get(reply_to) if reply_to else None
+        if reply_to and parent is None:
             raise FixtureRefused(f"{where}: in_reply_to names no earlier message")
-        m = Message(n, item["folder"], who(item["from"], where), [who(k, where) for k in item["to"]],
-                    [who(k, where) for k in item.get("cc", [])], _text(item["subject"], where),
+        m = Message(n, item["folder"], who(item["from"], where),
+                    [who(k, where) for k in _keys_list(item, "to", where, required=True)],
+                    [who(k, where) for k in _keys_list(item, "cc", where)], _text(item["subject"], where),
                     _text(item["body"], where, 2000), _when(item["sent"], where),
                     f"<{item['key']}@conformance-fixture.example>",
                     parent.message_id if parent else None,
                     [*parent.references, parent.message_id] if parent else [],
-                    bool(item.get("seen", True)), bool(item.get("answered", False)))
+                    _flag(item, "seen", where, True), _flag(item, "answered", where, False))
         ids[item["key"]] = m
         messages.append(m)
 
@@ -170,15 +205,22 @@ def to_life(data: dict, account: str = "demo") -> Life:
     for i, item in enumerate(data["events"]):
         where = f"events[{i}]"
         item = _keys(item, EVENT, where)
+        if not isinstance(item["key"], str) or not KEY.match(item["key"]):
+            raise FixtureRefused(f"{where}: a key is short, lower case, letters, digits, _ and -")
+        rrule = item.get("rrule")
+        if rrule is not None and not (isinstance(rrule, str) and RRULE.match(rrule)):
+            raise FixtureRefused(f"{where}.rrule: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with COUNT, INTERVAL, BYDAY or "
+                                 "UNTIL parts alone")
+        organizer = _maybe(item, "organizer", where, 24)
         timed = "T" in str(item["start"])
         start, end = ((_when(item["start"], where), _when(item["end"], where)) if timed
                       else (_day(item["start"], where), _day(item["end"], where)))
         if end <= start:
             raise FixtureRefused(f"{where}: an event ends after it starts")
         events.append(Event(f"{item['key']}@conformance-fixture.example", _text(item["summary"], where), start, end,
-                            item.get("location"), item.get("description"),
-                            who(item["organizer"], where) if item.get("organizer") else None,
-                            [who(k, where) for k in item.get("attendees", [])], item.get("rrule")))
+                            _maybe(item, "location", where, 120), _maybe(item, "description", where, 1000),
+                            who(organizer, where) if organizer else None,
+                            [who(k, where) for k in _keys_list(item, "attendees", where)], rrule))
 
     errands: list[Errand] = []
     for i, item in enumerate(data["errands"]):
@@ -186,7 +228,7 @@ def to_life(data: dict, account: str = "demo") -> Life:
         item = _keys(item, ERRAND, where)
         if item["state"] not in ("open", "done", "dropped") or (item["state"] == "done") != bool(item.get("done_at")):
             raise FixtureRefused(f"{where}: a state (open, done, dropped), and done_at for a done one alone")
-        errands.append(Errand(_text(item["title"], where), item.get("notes"),
+        errands.append(Errand(_text(item["title"], where), _maybe(item, "notes", where, 500),
                               _day(item["due_on"], where) if item.get("due_on") else None, item["state"],
                               _when(item["done_at"], where) if item.get("done_at") else None,
                               _when(item["created_at"], where)))

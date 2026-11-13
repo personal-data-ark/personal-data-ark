@@ -55,9 +55,9 @@ class GatewayLink:
     async def state(self) -> dict:
         return await self._post("/v1/connector/state", {})
 
-    async def consent(self, caller: str, client: str, redirect: str, code: str) -> str:
+    async def consent(self, caller: str, client: str, redirect: str, code: str, pairing: str) -> str:
         found = await self._post("/v1/connector/consent", {"caller": caller, "client": client, "redirect": redirect,
-                                                           "code": code})
+                                                           "code": code, "pairing": pairing})
         if not isinstance(found.get("card"), str):
             raise LinkError("no-card")
         return found["card"]

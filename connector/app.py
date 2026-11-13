@@ -6,6 +6,9 @@ the sign-in's own two pages, behind the guard. See connector/README.md and docs/
     /.well-known/oauth-authorization-server      RFC 8414: no registration endpoint, S256 alone,
                                                  client ID metadata documents, public clients
     /authorize                                   the SDK's handler, over connector/oauth.py
+    /authorize/pair                              the form asking for the window's pairing code (DR-42),
+                                                 which posts the request back to /authorize with it (the
+                                                 code is read from a posted form alone, never a query)
     /authorize/wait, /authorize/shut             the page that waits on the consent card; the fixed page
                                                  (one page and one status, whatever kept the door shut)
     /token                                       the SDK's handler (form-encoded), codes and refresh tokens,
@@ -47,7 +50,7 @@ from starlette.routing import Route
 
 from connector import guard
 from connector.link import LinkError
-from connector.oauth import PROVIDERS, REQUEST_NOTE, SCOPES, ConnectorProvider, same_url
+from connector.oauth import PAIRING_MAX, PROVIDERS, REQUEST_FIELDS, REQUEST_NOTE, SCOPES, ConnectorProvider, same_url
 from connector.store import Store
 from pda import tools
 
@@ -60,6 +63,12 @@ SHUT = {
              "connect again."),
     "gone": ("This sign-in has ended", "It was not allowed in time, or it was answered already. Connect again."),
 }
+PAIRING = ("<h1>Enter the pairing code</h1><p>The owner of this connector sees a pairing code on their own "
+           "page while sign-ins are open. Type it here to ask for their approval.</p>{again}"
+           "<form method=post action=/authorize>{fields}<p><input name=pairing inputmode=numeric "
+           "autocomplete=off maxlength={most} required autofocus aria-label='Pairing code'> "
+           "<button>Ask for approval</button></p></form>")
+AGAIN = "<p><strong>That code did not match.</strong> Check it on the owner's page and try again.</p>"
 WAITING = ("<h1>Waiting for approval</h1><p>The owner of this connector approves this sign-in on their own "
            "page. The approval card there shows this code:</p><p class=code>{code}</p><p>This page goes on by "
            "itself once it is approved.</p>")
@@ -151,12 +160,25 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         # reads the grant its `grant_type` names, and that field alone.
         if guard.shut(await guard.read_state(link, store)):
             return guard.closed_answer("/token")
-        return await token_handler.handle(request)
+        # The PKCE verifier, for the provider to tell a used code's own client replaying it (its
+        # sign-in ends) from a leaked code alone (nothing ends).
+        verifier = form.get("code_verifier")
+        mark = REQUEST_NOTE.set({"verifier": verifier if isinstance(verifier, str) and len(verifier) <= 128 else None})
+        try:
+            return await token_handler.handle(request)
+        finally:
+            REQUEST_NOTE.reset(mark)
 
     authorization_handler = AuthorizationHandler(provider)
 
     async def authorize(request: Request) -> Response:
-        note: dict = {}
+        # The request's own fields (a GET's query, or the pairing form's post), for the provider to
+        # send back to the form, and the pairing code from the posted form alone: a code in a GET's
+        # query is not read (it would sit in the browser's history, a proxy's log or a referrer).
+        posted = request.method == "POST"
+        given = await request.form() if posted else request.query_params
+        note: dict = {"pairing": given.get("pairing") if posted else None,
+                      "fields": {k: str(given[k])[:2000] for k in REQUEST_FIELDS if given.get(k) is not None}}
         mark = REQUEST_NOTE.set(note)
         try:
             response = await authorization_handler.handle(request)
@@ -181,6 +203,15 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         return HTMLResponse(page(title, f"<h1>{html.escape(title)}</h1><p>{html.escape(words)}</p>"), 400,
                             headers={"Cache-Control": "no-store"})
 
+    async def pair(request: Request) -> Response:
+        query = request.query_params
+        fields = "".join(f"<input type=hidden name={html.escape(k)} value=\"{html.escape(str(query[k])[:2000])}\">"
+                         for k in REQUEST_FIELDS if query.get(k) is not None)
+        body = PAIRING.format(again=AGAIN if query.get("again") else "", fields=fields, most=PAIRING_MAX)
+        return HTMLResponse(page("Enter the pairing code", body),
+                            headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
+                                     "Referrer-Policy": "no-referrer"})
+
     def shut_page(kind: str) -> Response:
         title, words = SHUT[kind]
         return HTMLResponse(page(title, f"<h1>{html.escape(title)}</h1><p>{html.escape(words)}</p>"), 403,
@@ -196,6 +227,7 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         Route("/.well-known/oauth-protected-resource", protected_resource, methods=["GET"]),
         Route("/.well-known/oauth-authorization-server", authorization_server, methods=["GET"]),
         Route("/authorize", endpoint=authorize, methods=["GET", "POST"]),
+        Route("/authorize/pair", pair, methods=["GET"]),
         Route("/authorize/wait", wait, methods=["GET"]),
         Route("/authorize/shut", shut, methods=["GET"]),
         Route("/token", token, methods=["POST"]),

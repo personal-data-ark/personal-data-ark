@@ -197,7 +197,7 @@ connector over, or break out of its container.
 - **Nothing stored inside, but a trusted position**: the connector stores no
   personal data and holds no database credential, and reaches only the gateway's
   internal port, which refuses any call without the connector's shared secret
-  (PDA-48). But it is not a caller with no token. It holds that secret, it names
+  (PDA-48; the leak scan, below). But it is not a caller with no token. It holds that secret, it names
   the signed-in caller each call is for, and live tokens and every answer pass
   through it. The gateway serves through it only the caller(s) the settings enrol
   for the connector (`connector.caller`), refusing any other
@@ -218,6 +218,29 @@ connector over, or break out of its container.
   guessing) loud; and a VM, below, is the stronger home for it.
 - **TLS ends inside the Funnel sidecar** on the user's machine; Tailscale's relays
   carry encrypted traffic and read nothing.
+- **As built (stage I, DR-48, DR-49).** The sidecar (`deploy/compose.funnel.yaml`) runs
+  in userspace networking with every capability dropped, a read-only root and capped
+  memory and CPU, on the `connector` network at a fixed address and on a way out of its
+  own, publishing no port; its serve configuration proxies its 443 to the connector
+  alone. The connector believes `X-Forwarded-For` from that address alone (Funnel sets it
+  to the caller's own address, so each caller has its own rate limit and spike share) and
+  refuses to serve an https address with no trusted proxy. The enrolment window is bound
+  to the user: a sign-in raises a card only with the pairing code the user's page shows
+  while the window is open, so someone polling `/authorize` with claude.ai's public client
+  id cannot take the window's one card (a wrong code raises nothing and counts toward the
+  spike close; the window takes five wrong codes in all, from anyone, then closes, and the
+  user's page says why). The code is read from the sign-in form's post alone, never a
+  query. A refresh token used twice ends its sign-in whoever sends it and however soon
+  (stage I's review dropped a five-second grace a racing thief could use). A used code replayed alone (from browser
+  history or a referrer) no longer ends the live sign-in; with its client and PKCE
+  verifier it does. **Left over:** the sidecar is Tailscale's software, root inside its
+  own container, with a route to the internet; a flaw in it reaches the connector's
+  network (the connector and the gateway's connector port, behind the shared secret)
+  and the internet, not the store, the page or the assistant, nor (its tag given no
+  access in the tailnet's policy) any device of the user's tailnet. The pairing code is
+  eight digits: five guesses per opening of the window, a chance of 1 in 20 million. A
+  poller still learns when the window is open, and can spend the five wrong codes to close
+  it: a nuisance the page reports, not a way in (DR-42).
 - **As built (stage H, DR-40 to DR-44).** The clients that may sign in are a fixed
   list written into the connector (claude.ai's client metadata document's address and
   its callbacks): nothing is fetched at sign-in, and there is no registration at all, so
@@ -258,7 +281,21 @@ is built (stage I of the [roadmap](roadmap.md)): not root, a read-only file syst
 every capability dropped, no new privileges, the default seccomp profile, no Docker
 socket, memory and CPU capped. That is not a hypervisor. (As built in stage H,
 `deploy/compose.connector.yaml`: uid 10001, a read-only root, every capability
-dropped, no new privileges, 256 MB, one CPU, 128 processes; stage I adds the sidecar.)
+dropped, no new privileges, 256 MB, one CPU, 128 processes; stage I adds the sidecar
+and **the leak scan**, `python -m deploy.leakscan`: from inside the connector's own
+container it tries every other container of the project by each address and name, the
+containers on Docker's default bridge, this machine (Docker's names for it, its
+addresses, the Ark's ports), the internet by address and by name, and DNS beyond
+Docker's, each a TCP connection opened and closed with a timeout, and passes only when
+the gateway's connector port is all that answers; with Funnel up the sidecar's address
+is named as expected, and a CONNECT or SOCKS greeting through anything it answers on
+must not open a way out. A reset counts as reached (but on the gateway's and the
+sidecar's own addresses), an internet name resolving fails it, and an attempt that could
+not be made keeps it from passing. Its first run with the connector network's own
+gateway address among the targets found this machine's kernel answering there (a reset
+on every port), so the `connector` network now carries no address of this machine
+(DR-49). A test runs it against the tests' project; the user runs it again at go-live
+with Funnel up, P4.)
 
 A **virtual machine** for the connector is the stronger option: a separate kernel,
 and a host-enforced wall on its network adapter. It costs a VM build and its upkeep,
@@ -296,7 +333,16 @@ port, and its local listener bound to its own loopback with a token made at each
 and readable inside the container alone, so no other container can reach it (a test
 checks from inside that it reaches neither the internet nor the machine). The exceptions are named, each on a second network, and each to be
 checked by name in CI once CI exists (stage L of the [roadmap](roadmap.md)): (1)
-the Funnel sidecar beside the connector; (2) the page's sidecar (`tailscale
+the Funnel sidecar beside the connector: the `connector-sidecar` service of the opt-in
+override `deploy/compose.funnel.yaml` (stage I), on the internal `connector` network at a
+fixed address and one ordinary network (`connector-egress`), publishing no port, which a
+test keeps to that one service and off every other network (the connector stays on
+`connector` alone, and the leak scan checks from inside it); on the tailnet, the sidecar's
+tag is given access to nothing (no rule in the tailnet's policy has it, `*` or
+`autogroup:tagged` as a source, with a policy test saying so: deploy/README.md, "Going
+live", step 1), so it only receives connections, through Funnel, and a flaw in it reaches
+no device of the user's tailnet; its address on `connector` is outside the range Docker
+hands out there, so no other container can take it (stage I's review); (2) the page's sidecar (`tailscale
 serve`, tailnet only): the `page-sidecar` service of the opt-in override
 `deploy/compose.page-tailnet.yaml`, on the internal `page` network and one ordinary network
 (`page-egress`), publishing no port, which a test keeps to that one service (the page's
@@ -501,7 +547,7 @@ where.
 | P1 | Nothing personal and no secret is in the repository, in any commit | the pre-commit, pre-merge-commit and commit-msg hooks (gitleaks, the privacy check) and review of every change, today; the same checks in CI once it exists (stage L of the [roadmap](roadmap.md)); [CONTRIBUTING.md](../CONTRIBUTING.md), with the check's known limits |
 | P2 | An outside AI never receives a person's name, contact detail or a message's text unless the domain's level for that caller allows it or the user approves a card | contract §5 Levels (PDA-12 to PDA-18), §7 Placeholders (PDA-23 to PDA-28, PDA-57, PDA-58); threats T1, T2, T3 |
 | P3 | A detail beyond the rules is released only after the user approves its card, and only once | contract §8 Tickets (PDA-29 to PDA-36), §9 Approval cards (PDA-37 to PDA-39); threat T1 |
-| P4 | The connector stores no personal data (answers pass through it in transit only) and can reach nothing but the gateway's one internal port | contract §11 (PDA-48); threats T4 (what a taken-over connector could still do) and T6 |
+| P4 | The connector stores no personal data (answers pass through it in transit only) and can reach nothing but the gateway's one internal port | contract §11 (PDA-48); threats T4 (what a taken-over connector could still do) and T6; the leak scan from inside its container (`python -m deploy.leakscan`, stage I), run by a test against the tests' project and by the user at go-live with Funnel up |
 | P5 | The connector serves only signed-in, known callers; anything else is refused; the kill switch closes it entirely | contract §4 (PDA-5, PDA-6), §11 (PDA-44 to PDA-47, PDA-49, PDA-50, PDA-55, PDA-56); threat T4 |
 | P6 | Errands are kept only on the user's machine and cross to an outside AI only as the domain's level allows (summary by default) | contract §4 (PDA-11: summary by default), §5 (PDA-12 to PDA-16: `errands` held to its level like every domain); architecture: errands are a local source in the data store, which reaches nothing |
 | P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5 |
@@ -513,7 +559,8 @@ where.
 
 - The independent security review of the connector and the gateway against this
   document, before the repository turns public.
-- A leak scan from inside the connector's container showing only the gateway's port
-  reachable, run at go-live.
+- The leak scan from inside the connector's container showing only the gateway's port
+  reachable, run by the user at go-live with the Funnel sidecar up (built in stage I and
+  passing on the tests' project without Funnel; deploy/README.md, "Going live").
 - Known bypasses, once found, are published in the test suite as expected failures
   with their reason, not hidden.

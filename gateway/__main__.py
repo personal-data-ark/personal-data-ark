@@ -74,6 +74,29 @@ def page_bind_address(name: str) -> str:
     return page_api.bind_address(name)
 
 
+# A container left on a network compose has since made again is attached to nothing there, and its
+# own name on that network does not resolve. This happens to the connector network when its settings
+# change under a running install: adding deploy/compose.funnel.yaml (a fixed subnet) to a stage-H
+# install, or stage I's own change to it (no address of this machine on it), without taking it down.
+CONNECTOR_NETWORK_GONE = (
+    "gateway: its address on the connector network ({name}) does not resolve: the gateway is not on that network. "
+    "If the connector network's settings have just changed (an update of the Ark, or deploy/compose.funnel.yaml "
+    "added to an install that ran without it), compose made the network again and left this container off it: "
+    "take the project down once (`docker compose ... down`, which keeps every volume) and start it again with "
+    "the same files (deploy/README.md, \"Going live\").")
+
+
+def connector_bind_address(name: str) -> str:
+    """The gateway's own address on the connector network, by its alias there; a clear stop when the
+    alias does not resolve (CONNECTOR_NETWORK_GONE)."""
+    import socket
+
+    try:
+        return page_bind_address(name)
+    except socket.gaierror:
+        raise SystemExit(CONNECTOR_NETWORK_GONE.format(name=name)) from None
+
+
 def _env(name: str) -> str | None:
     value = os.environ.get(name)
     return value if value not in (None, "") else None
@@ -147,7 +170,8 @@ def serve(args) -> int:
                       "assistant; it is the assistant's own now (its levels kept), and never admitted at a door",
                       file=sys.stderr, flush=True)
             if fixture_file:
-                added += conformance.seed(conn, fixture_callers)
+                reserved = {*settings.get("callers"), settings.get("connector.caller"), rules.ASSISTANT}
+                added += conformance.seed(conn, fixture_callers, reserved=reserved)
     except (TargetRefused, db.StoreRefused, conformance.ConformanceRefused) as exc:
         print(f"gateway: refused: {exc}", file=sys.stderr, flush=True)
         return 2
@@ -200,7 +224,7 @@ def serve(args) -> int:
 
         # The connector's one internal port (DR-43): its network alone, its peer alone, the secret.
         secret = ensure_secret(args.connector_secret_file)
-        door = connector_api.ConnectorListener((page_bind_address(connector_bind), args.connector_port), gateway,
+        door = connector_api.ConnectorListener((connector_bind_address(connector_bind), args.connector_port), gateway,
                                                secret, trusted_peers=args.connector_peer or (connector_api.PEER,),
                                                callers=(settings.get("connector.caller"),
                                                         *(c["id"] for c in fixture_callers)), mode=reported)

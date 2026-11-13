@@ -132,7 +132,8 @@ def test_compose_defaults_are_the_example_settings():
     text = "".join((DEPLOY / name).read_text(encoding="utf-8")
                    for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml",
                                 "compose.page-dev.yaml", "compose.page-tailnet.yaml", "compose.push.yaml",
-                                "compose.assistant.yaml", "compose.connector.yaml", "compose.connector-dev.yaml"))
+                                "compose.assistant.yaml", "compose.connector.yaml", "compose.connector-dev.yaml",
+                                "compose.funnel.yaml"))
     defaults: dict[str, set[str]] = {}
     for var, value in re.findall(r"\$\{(PDA_[A-Z_]+):-([^}]*)\}", text):
         defaults.setdefault(var, set()).add(value)

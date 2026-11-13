@@ -3,11 +3,14 @@ SQLite file on the connector's own volume. Codes and tokens are kept by their SH
 in clear (PDA-49). Nothing of the user's data and no database credential is here (PDA-48).
 
 - A **code** is good for CODE_S seconds and once; a used code coming back ends the sign-in it was
-  exchanged for (RFC 6749 section 4.1.2).
+  exchanged for (RFC 6749 section 4.1.2), but only when it comes with that sign-in's own client and
+  PKCE verifier: a leaked used code alone (browser history, a referrer) ends nothing.
 - An **access token** lives ACCESS_S seconds; a **refresh token** REFRESH_S, and is good once: using
   it issues a new pair in the same family (rotation), and a used one coming back ends the whole
-  family (a stolen refresh token used twice ends the sign-in for both; so does losing a race of two
-  uses at once).
+  family (a stolen refresh token used twice ends the sign-in for both), whoever sends it and however
+  soon: there is no grace for a duplicate. claude.ai is a public client whose client id is public,
+  so "the same client, seconds later" cannot tell a client's own retry from a thief's race, and a
+  grace would keep alive the pair a thief who refreshed first was given (DR-40).
 - A family (one sign-in) keeps the time it **started** (its code's issue) through every rotation.
   Every token of a sign-in started before the user's "sign every outside client out" is refused
   (`signed_out`), and so is a code issued before it and every token of a family that was revoked.
@@ -16,6 +19,7 @@ in clear (PDA-49). Nothing of the user's data and no database credential is here
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import secrets
@@ -71,6 +75,11 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def pkce_challenge(verifier: str) -> str:
+    """S256: the challenge a verifier answers (RFC 7636)."""
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii", "replace")).digest()).decode().rstrip("=")
+
+
 class Store:
     def __init__(self, path: Path, clock=time.time):
         self.path, self.clock = Path(path), clock
@@ -79,7 +88,7 @@ class Store:
         with self._lock, self._con() as con:
             con.executescript(SCHEMA)
             # A store from before the review of stage H: the columns added since.
-            for table, column in (("codes", "family text"), ("tokens", "started real")):
+            for table, column in (("codes", "family text"), ("tokens", "started real"), ("tokens", "used_at real")):
                 have = {row[1] for row in con.execute(f"pragma table_info({table})")}
                 if column.split()[0] not in have:
                     con.execute(f"alter table {table} add column {column}")
@@ -135,14 +144,18 @@ class Store:
             finally:
                 con.close()
 
-    def code_reused(self, code: str) -> bool:
-        """A used code came back: the sign-in it was exchanged for ends (RFC 6749 section 4.1.2).
-        True when it was one this store had issued and used."""
-        rows = self._run("select family from codes where hash = ? and used = 1", (digest(code),))
+    def code_reused(self, code: str, client_id: str | None = None, verifier: str | None = None) -> bool:
+        """A used code came back. With the client it was issued to and the PKCE verifier of its
+        challenge, the sign-in it was exchanged for ends (RFC 6749 section 4.1.2): it is that sign-in's
+        own client replaying it, or someone holding all three. Without them (a leaked code alone),
+        nothing ends. True when it was one this store had issued and used."""
+        rows = self._run("select family, client_id, challenge from codes where hash = ? and used = 1", (digest(code),))
         if not rows:
             return False
-        if rows[0][0]:
-            self.revoke(family=rows[0][0])
+        family, issued_to, challenge = rows[0]
+        if family and client_id == issued_to and verifier and secrets.compare_digest(pkce_challenge(verifier),
+                                                                                       challenge):
+            self.revoke(family=family)
         return True
 
     # -- tokens ------------------------------------------------------------------------------------
@@ -167,7 +180,7 @@ class Store:
         return access, refresh, family
 
     def _row(self, raw: str, kind: str):
-        rows = self._run("select client_id, caller, family, scopes, made, expires, used, revoked, started "
+        rows = self._run("select client_id, caller, family, scopes, made, expires, used, revoked, started, used_at "
                          "from tokens where hash = ? and kind = ?", (digest(raw), kind))
         return rows[0] if rows else None
 
@@ -183,7 +196,7 @@ class Store:
         row = self._row(raw, kind)
         if row is None:
             return None
-        client_id, caller, family, scopes, made, expires, used, revoked, started = row
+        client_id, caller, family, scopes, made, expires, used, revoked, started, _ = row
         started = made if started is None else min(started, made)
         if revoked or expires <= self.clock() or started <= self.signed_out() or (kind == "refresh" and used):
             return None
@@ -196,26 +209,31 @@ class Store:
             return None
         return "live" if self.token(raw, kind) else "ended"
 
-    def use_refresh(self, raw: str) -> bool:
-        """Spends a live refresh token; a used one coming back revokes its whole family, and so does
-        the loser of two uses at once (it is a reuse too)."""
+    def use_refresh(self, raw: str, client_id: str | None = None) -> bool:
+        """Spends a live refresh token; a used one coming back revokes its whole family (the pair its
+        first use issued with it), and so does the loser of two uses at once (it is a reuse too),
+        whatever client id it comes with. `client_id` is kept for the callers' sake: it proves
+        nothing, a public client's id being public."""
         row = self._row(raw, "refresh")
         if row is None:
             return False
-        family, used = row[2], row[6]
-        if used:
-            self.revoke(family=family)
+        if row[6]:
+            self._reused(raw)
             return False
         with self._lock:
             con = self._con()
             try:
-                won = con.execute("update tokens set used = 1 where hash = ? and kind = 'refresh' and used = 0",
-                                  (digest(raw),)).rowcount == 1
+                won = con.execute("update tokens set used = 1, used_at = ? where hash = ? and kind = 'refresh' "
+                                  "and used = 0", (self.clock(), digest(raw))).rowcount == 1
             finally:
                 con.close()
         if not won:
-            self.revoke(family=family)
+            self._reused(raw)
         return won
+
+    def _reused(self, raw: str) -> None:
+        row = self._row(raw, "refresh")
+        self.revoke(family=row[2])
 
     def revoke(self, *, family: str | None = None, every: bool = False) -> None:
         if every:

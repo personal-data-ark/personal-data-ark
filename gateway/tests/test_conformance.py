@@ -80,7 +80,8 @@ def test_the_controls_act_on_the_fixtures_callers_alone_and_each_use_is_logged(g
     assert act(controls, "ticket", {"ticket": theirs, "answer": "send-once"})[0] == 404
     ours = details(gateway, "conformance-1", domain="mail", level="full").fields["ticket"]
     assert act(controls, "ticket", {"ticket": ours, "answer": "send-once"})[1]["state"] == "approved"
-    assert act(controls, "window-open")[0] == 200 and gateway.window.left() > 0
+    status, opened = act(controls, "window-open")
+    assert status == 200 and gateway.window.left() > 0 and opened["pairing"] == gateway.window.pairing()
     assert act(controls, "switch", {"on": False})[0] == 200
     assert details(gateway, "conformance-1", domain="mail").fields["status"] == "ok"   # not through the connector
     act(controls, "switch", {"on": True})
@@ -95,3 +96,47 @@ def test_the_controls_take_on_or_off_alone(tmp_path, capsys):
     for action, args in (("switch", ["onn"]), ("switch", ["yes"]), ("caller", ["conformance-1", "yes"])):
         assert conformance.control(action, args, "http://127.0.0.1:9", token) == 2
         assert '"bad-request"' in capsys.readouterr().out
+
+
+def test_a_fixture_caller_that_is_a_caller_of_the_settings_or_the_connectors_own_is_refused(connect, caller):
+    """Stage I's step 0 (h): the controls would answer that caller's cards and switch it."""
+    callers = conformance.load(FIXTURE)
+    with connect() as conn:
+        for reserved in ({"conformance-1"}, {"conformance-2", "claude"}):
+            with pytest.raises(conformance.ConformanceRefused):
+                conformance.seed(conn, callers, reserved=reserved)
+    other = caller(mail=("full", "never"))                      # an outside caller of someone else's
+    renamed = [dict(callers[0], id=other)]
+    with connect() as conn, pytest.raises(conformance.ConformanceRefused):
+        conformance.seed(conn, renamed)
+
+
+def test_the_status_control_is_logged_and_a_negative_length_is_refused(controls, connect):
+    """Stage I's step 0 (j)."""
+    assert act(controls, "status")[0] == 200
+    assert logged(connect, 1) == ["status"]
+    conn = http.client.HTTPConnection("127.0.0.1", controls.server_address[1], timeout=10)
+    conn.putrequest("POST", "/v1/conformance/status")
+    conn.putheader("Authorization", f"Bearer {TOKEN}")
+    conn.putheader("Content-Length", "-5")
+    conn.endheaders()
+    assert conn.getresponse().status == 400
+
+
+def test_the_control_command_takes_a_ticket_after_two_dashes(tmp_path, capsys):
+    """A build-supplied ticket that starts with `-` is a value, never an option (`--` before it)."""
+    token = tmp_path / "token"
+    token.write_text("t", encoding="ascii")
+    seen = {}
+
+    def fake(action, values, api_url, token_file):
+        seen.update(action=action, values=values)
+        return 0
+
+    import gateway.conformance as mod
+    real, mod.control = mod.control, fake
+    try:
+        assert gateway_main(["conformance", "ticket", "--token-file", str(token), "--", "-t-x", "send-once"]) == 0
+    finally:
+        mod.control = real
+    assert seen == {"action": "ticket", "values": ["-t-x", "send-once"]}

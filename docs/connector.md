@@ -44,14 +44,21 @@ reads; the listener serves callers of kind `local` alone. One entry process is o
 
 - **Its own container**, on an internal network shared only with the Funnel sidecar
   and, through one port, the gateway. No route to the data store, the rest of your
-  machine or the internet. To be hardened when the container is built (stage I):
-  not root, a read-only file system, every capability dropped, no new privileges,
-  memory and CPU capped. A VM is the stronger option (see the threat model, T4).
+  machine or the internet. Hardened (stage H, `deploy/compose.connector.yaml`): not
+  root, a read-only file system, every capability dropped, no new privileges, memory
+  and CPU capped. A VM is the stronger option (see the threat model, T4). The leak
+  scan (`python -m deploy.leakscan`, stage I) checks from inside it that the gateway's
+  connector port is all it reaches.
 - **The Funnel sidecar** (`tailscale/tailscale`) carries the public address
   (`https://<machine>.<tailnet>.ts.net`, port 443). It signs in with a **tagged
   auth key** you make in Tailscale's admin console (the tag allowed to use Funnel
   by your tailnet's policy), because the interactive login in a container gives up
-  after a minute. Its machine name differs from the connector's.
+  after a minute. Its machine name differs from the connector's. As built (stage I,
+  `deploy/compose.funnel.yaml`, DR-48): userspace networking, every capability
+  dropped, a read-only root, capped; a fixed address on the `connector` network,
+  which is the connector's one trusted proxy; the key read from a gitignored file at
+  start; a checked-in serve configuration proxying its 443 to the connector alone,
+  Funnel on for that one address.
 - **What it keeps**: registered clients and hashed tokens, in a small SQLite file on
   its own volume. Nothing else.
 - **The MCP Python SDK, below version 2** (`mcp<2`): 2.x renamed the server class and
@@ -169,15 +176,20 @@ expects of a custom connector:
 
 As built (stage H, DR-40, DR-42; [connector/README.md](../connector/README.md)): there is no
 registration of any kind, and **every** sign-in, a listed client's included, needs the window: the
-user taps **Open sign-ins** on the Domains page (five minutes), then **Allow** on the consent card,
-whose code matches the browser's waiting page. Outside the window `/authorize` shows a fixed page
+user taps **Open sign-ins** on the Domains page (five minutes) and types the **pairing code** the
+page then shows into the connector's sign-in form (stage I's step 0: no card is raised without it,
+so someone polling the sign-in cannot take the user's window; the form posts it, and a code in a
+query is not read; five wrong codes, from anyone, close the window and the page says why), then
+**Allow** on the consent card, which shows that pairing code and a code matching the browser's
+waiting page. Outside the window `/authorize` shows a fixed page
 and raises no card; the page and its status are the same whether the window is shut, the switch
 off or the gateway unreachable, and a try outside the window is logged and counts toward the spike
 close. A window holds **one** consent card: the first sign-in in it closes it, and answering the
 card closes it too, so an attacker racing the user's own sign-in raises one card at most, which the
 card tells the user to compare by its code and refuse. Tokens: an access token an hour, a refresh
-token thirty days and once, a code five minutes and once (a code or a refresh token used twice ends
-its sign-in). Revocation is **Sign every outside client out** on the Domains page: the connector
+token thirty days and once, a code five minutes and once (a refresh token used twice ends its
+sign-in, whoever sends it and however soon; a code used twice ends it when it comes back with its
+client and PKCE verifier). Revocation is **Sign every outside client out** on the Domains page: the connector
 reads it at every `/token` request, before each signed-in MCP request and before an allowed card's
 code, and refuses every token of a sign-in started before it; the gateway refuses a call of such a
 sign-in too. Turning a caller off (PDA-6) refuses it at the gateway at once, whatever its tokens.
@@ -204,8 +216,9 @@ connector cannot tell them apart. They share one contract and one budget.
   address and overall (429), and the number of calls into the gateway at once, on
   top of each caller's budget (PDA-47, PDA-10).
 - **The caller's address**, as the tunnel passes it on (an `X-Forwarded-For` is
-  believed only from a proxy in `connector.trusted_proxies`, the tunnel's sidecar;
-  otherwise the connection's own address counts), is logged; where a provider
+  believed only from a proxy in `connector.trusted_proxies`, the tunnel's sidecar,
+  whose Funnel sets it to the caller's own address; otherwise the connection's own
+  address counts; an https address with no trusted proxy is refused at start), is logged; where a provider
   publishes its address range, it may be checked on the token and tool paths as an
   extra (never on `/authorize`, which the user's own browser opens), never as the
   lock.

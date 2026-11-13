@@ -954,6 +954,32 @@ The authorization server metadata names **no registration endpoint**, `S256` alo
   gateway's answer `deadlines.CONNECTOR_WAIT` (the longest `ask` in the gateway, plus 30 s), and the
   tool descriptions say a worded answer takes time.
 
+**Reuse, narrowed** (stage I's step 0, from the second review of stage H). A used code coming back
+ended its sign-in before any client or PKCE check, so a leaked used code (browser history, a
+referrer) could end a live sign-in. Now it ends the sign-in only when it comes with the client it
+was issued to and the PKCE verifier of its challenge (`Store.code_reused(code, client, verifier)`):
+that is the sign-in's own client replaying it, or someone holding all three; otherwise it is refused
+and nothing ends. And two refreshes at once by a legitimate client ended its sign-in: now a used
+refresh token coming back from the **same client within five seconds** of its first use
+(`REUSE_GRACE_S`, `tokens.used_at`) is refused and the sign-in kept; from another client id, or
+later, the whole family ends as before. claude.ai's client id is public, so the grace is a few
+seconds in which a thief's replay of a token the client has just used ends nothing; after it, a
+replay ends the sign-in as before.
+
+**The grace dropped** (Part I's review). The grace let a racing thief keep a sign-in: holding a
+stolen refresh token, it refreshes first and gets a new pair; the real client's refresh, seconds
+later, is the "same client's duplicate" (the client id being public) and is merely refused, so the
+thief's new pair lives on while the user's client is signed out. Nothing the connector sees can
+tell a client's own retry or second request from a thief's race: the client is public (no secret)
+and both send the same client id, so a rule that kept the family on a duplicate would keep the
+thief's pair whenever the thief went first. So there is no grace: a used refresh token coming
+back, from anyone, however soon (the loser of two at once too), ends its whole sign-in, the pair
+its first use issued with it (`Store.use_refresh`; `REUSE_GRACE_S` is gone, `tokens.used_at` is
+still written, for the record). The cost: a client that sends two refreshes at once, or retries one
+whose answer it lost, is signed out and signs in again through the window, its pairing code and a
+card; claude.ai refreshes one at a time as far as is known, and a sign-out it does not expect shows
+as the connector asking to be connected again, which the user sees.
+
 ## DR-41: The connector's guards and their numbers (stage H)
 
 Outermost, before the SDK and before anything reaches the gateway (`connector/guard.py`, PDA-56):
@@ -989,6 +1015,33 @@ unknown `/token` request now reaches the gateway, as a read of its state alone (
 within the rates). Nothing else without a live token reaches it but the refusal reports and a
 sign-in's own questions (the window, the consent card, the state before an allowed card's code).
 
+**The trusted proxy, as deployed** (stage I, and its step 0 from the second review of stage H).
+With `connector.trusted_proxies` empty, every caller behind a tunnel is the tunnel's one address:
+one attacker spends the 60 a minute for everyone, and the spike close can never fire (one address
+counts 10 of 50). So the Funnel override gives its sidecar a **fixed address** on the `connector`
+network (the last host of `tunnel.connector_subnet`, `10.240.74.14` by default, the network's
+subnet fixed in the override's IPAM) and sets the connector's trusted proxy to it; and the
+connector **refuses to start** with an https public address and no trusted proxy
+(`connector/__main__.py` `check_proxies`), except plain http on 127.0.0.1 (the local test override)
+and the `.invalid` placeholder no one reaches (the guard answers no other name), which in turn
+refuses a trusted proxy (the Funnel override up while `tunnel.tailnet` is unset). Chosen over a
+warning: a deployment that silently shares one rate limit among every caller is the failure to
+prevent, and the fix is one setting. **The client-address header**: Tailscale's serve proxy (Go's
+`httputil.ReverseProxy` with a `Rewrite` function, which drops a request's own `X-Forwarded-*`
+headers) **sets** `X-Forwarded-For` to the connection's source address, which for a Funnel
+connection is the original client's (the ingress node passes it on), read from Tailscale's own
+source; so the header holds one entry, the caller's, and the connector keeps reading its last
+entry. No header setting was added. The user's go-live check confirms it on a live Funnel (the log's
+refusal entries show a caller's own address, not `10.240.74.14`).
+
+**The sidecar's address kept out of Docker's hands** (Part I's review). With the subnet alone,
+Docker could give the sidecar's fixed address to another container on `connector` started before
+it, which would then be the trusted proxy. The override now gives the network an `ip_range` beside
+its subnet, the subnet's lower half (`10.240.74.0/29` by default; `PDA_CONNECTOR_IP_RANGE`, derived
+from `tunnel.connector_subnet` with the subnet and the address), from which Docker hands out every
+other address there; the sidecar's, the last host, is in the upper half. A /29 subnet leaves the
+range two addresses for the connector and the gateway, which is all that network holds.
+
 ## DR-42: The enrolment window and the consent card (stage H)
 
 A sign-in needs two taps of the user's on the page: **the window** (Domains, "Open sign-ins": five
@@ -1016,6 +1069,51 @@ caller: whether the window is open, by taking it (a redirect to the waiting page
 fixed one), which raises the card the user then sees and refuses, and closes the window, so the
 user's own sign-in waits for the window opened again; a spike close (503 in fixed words, the
 connector's own); and the timing of the answers.
+
+**The window bound to the user: a pairing code** (stage I's step 0, from the second review of
+stage H). One card per window still let an outside poller take that one card: polling `/authorize`
+with claude.ai's public client id and callback about once a second (within the rates; its refusals
+stop counting after 10), it took the card the moment the user opened the window, so the user's own
+sign-in saw the fixed page on every reopen, and a hurried user comparing a code their own sign-in
+page never showed might allow the attacker's account. Now opening the window makes a **pairing
+code** of six digits (`outside.PAIRING_DIGITS`, a fresh one at each opening), shown on the user's
+page under "Open sign-ins" while the window is open (`GET`/`PATCH /v1/page/connector` `pairing`).
+Inside the window `/authorize` without one sends the browser to `/authorize/pair`, a form (no
+script, `X-Frame-Options: DENY`, no referrer) that carries the authorization request's own fields
+(those alone) and posts them back to `/authorize` with `pairing`; the gateway raises the card only
+for the right code (`Window.take(pairing)`, compared in constant time; spaces and dashes the user
+types are dropped). A missing or wrong code raises nothing (403 `wrong-pairing` from the
+gateway's listener), leaves the window open for the user, and is reported and counts toward the
+spike close (`authorize-pairing`); the form's first showing, before anything was typed, is not a
+refusal. The card shows the pairing code it carried beside the waiting page's code. A guess:
+one in a million per try, at most 50 tries in ten minutes before the spike close (one address
+counts 10), within the window's five minutes. The conformance mode's `window-open` control prints
+the code (`{"window", "pairing"}`) and the suite sends it as `pairing` on its authorization request
+(conformance/README.md). What crosses now: whether the window is open (the form instead of the
+fixed page), which takes nothing from the user.
+
+**Wrong codes counted by the window; eight digits; the code from a posted form alone** (Part I's
+review). The bound above was wrong: wrong codes were not counted by the window, and each address
+adds at most 10 to the spike count, so four addresses at the rate limit (60 a minute each) tried
+about 1,200 codes in one opening without a close. Now the window counts every wrong code it is
+sent, from any address (`Window.take`), and the fifth (`outside.PAIRING_WRONG_MAX`) closes it,
+logged (`window-closed`, `{"wrong_codes": 5}`); the page says it closed early because someone typed
+wrong pairing codes (`window_ended: "wrong-codes"` in `GET /v1/page/connector`), and the user's
+next opening has a new code and a fresh count. The code is eight digits now. **The bound on
+guesses**: five per opening of the window, whatever the number of addresses, so a chance of 5 in
+10^8 per opening the user makes (1 in 20 million); the window opens only on the user's tap. A
+missing, empty or over-long code is refused by the connector itself (the form again, a refusal
+toward the spike close) and is not sent to the window's count. The connector reads `pairing` from
+the pairing form's POST alone: a code in a GET's query is ignored (the browser is shown the form,
+nothing counted), since a query sits in the browser's history, a proxy's log and a referrer; the
+conformance suite posts it as the form does. **What the window's timing still tells a poller**:
+whether the window is open (the pairing form instead of the fixed page, at the poller's rate), so
+when the user is about to sign in; and a poller who sees it open can spend the five wrong codes to
+close it, so the user's sign-in finds the fixed page. That is a nuisance, not a way in: the page
+says why the window closed, and the user opens it again (each opening with a new code); if it
+recurs, the user turns the switch off, or stops the Funnel sidecar, until the poller goes. A
+blind poller learns nothing else (the fixed page is one page with one status), and a closing by
+wrong codes is logged.
 
 ## DR-43: The connector's one internal port and its shared secret (stage H)
 
@@ -1157,3 +1255,136 @@ own project, runs the suite and takes the project down.
   build without it can be tested for the rest, and the report says why those are not tested.
 The operator requirements (PDA-7, PDA-9 and the rest) stay the operator's: no outside check shows
 them.
+
+## DR-48: The Funnel sidecar: its shape, its key, its serve configuration (stage I)
+
+The connector's public address is a Tailscale Funnel sidecar beside it (the threat model's
+exception 1), the shape a throwaway probe proved before the build (a server on an internal network,
+a `tailscale/tailscale` container on that network and an ordinary one, Funnel on its 443):
+`deploy/compose.funnel.yaml`, opt-in, after the connector's file.
+
+- **The image**: `tailscale/tailscale`, pinned by tag and digest (the page sidecar's, so the two
+  move together).
+- **Networks**: the internal `connector` network at a fixed address (the connector's trusted proxy,
+  DR-41) and `connector-egress`, an ordinary network of its own, for its way out to Tailscale's
+  coordination server and relays. No port is published: Funnel reaches it over that way out. A test
+  keeps it off every other network (store, page, gateway-page, assistant, model, push, sources),
+  keeps `connector-egress` to it alone, and checks that the override adds no other service with an
+  ordinary network.
+- **Unprivileged as far as the image allows**: **userspace networking** (`TS_USERSPACE`), so no
+  `/dev/net/tun` and no `NET_ADMIN`: the sidecar needs no kernel interface, only to be reached
+  through Funnel and to reach the connector, both of which its userspace stack does; every
+  capability dropped, no new privileges, a read-only root with `/tmp` in memory, its state in its
+  own volume, 256 MB, one CPU, 200 processes. The image's process runs as root inside the
+  container (its entry point expects it; a non-root user would need the state volume owned for it
+  by a step the image does not have); with no capability, root there cannot change the network or
+  mount anything. Not tried live in this stage (no key): if the image needs one thing more under
+  this hardening, the user's first start shows it in its log, and the recommendation is to relax
+  that one line and record it here.
+- **The auth key**: the user's **tagged** auth key (the tag allowed Funnel by the tailnet's policy),
+  alone on one line in a gitignored file (`tunnel.connector_authkey_file`,
+  `secrets/connector_ts_authkey`), bind-mounted read-only (compose refuses to start without it) and
+  read by the sidecar's own shell at start into its entry point's environment alone: never in the
+  compose file, `deploy/.env`, the settings or `docker inspect`. `TS_AUTH_ONCE`: after the first
+  sign-in the node keeps its own key in its volume and the auth key is not used again (the user may
+  revoke it). Chosen over the interactive login (a container's gives up after a minute) and over a
+  key in the environment (it would show in `docker inspect`).
+- **The serve configuration** (`deploy/funnel-serve.json`, checked in, read-only): HTTPS on 443,
+  one handler (`/`) proxying to `http://connector-for-funnel:7440` (an alias of the connector's on
+  `connector`, so the sidecar's own machine name can never shadow it), and `AllowFunnel` for that
+  one address. A test checks it holds nothing else, and that the page's sidecar keeps Funnel off.
+- **Names and the address**: the machine name `tunnel.connector_hostname` (`pda-connector`) must
+  differ from the page sidecar's and from the connector's own names; with `tunnel.tailnet` set, the
+  connector's public address is derived: `https://<connector_hostname>.<tailnet>`
+  (`connector.public_url` overrides it, for another tunnel). Another tunnel is another sidecar in the
+  same place; none ships.
+- **Done when** Claude on the web connects through Funnel and calls a tool on the demo: the user's
+  step, with their key (deploy/README.md, "Going live: your checklist").
+
+**From Part I's review.** The key is read with `tr -d '
+'` instead of `cat`, so a file saved by
+a Windows editor (a carriage return before its line feed) gives the key alone; the file holds the
+key and nothing else. The connector network's address range is kept off the sidecar's address
+(DR-41). Adding this override to an install that ran stage H's files alone changes the `connector`
+network (a fixed subnet; and this stage's driver option, DR-49), so compose makes it again; it then
+leaves a running gateway attached to nothing there, and the gateway's alias on it no longer
+resolves. The checklist says to take the project down once first (`docker compose ... down`, which
+keeps every volume), and the gateway, if it starts in that state, stops with that explanation
+instead of a resolver's traceback (`gateway/__main__.py` `connector_bind_address`). **The tailnet
+policy gives the connector's tag nothing**: Funnel reaches the sidecar without any access rule, so
+the checklist's policy step also makes sure no rule in `acls` or `grants` has the tag, `*` or
+`autogroup:tagged` as a source (the default allow-all rule has `*`: its sources become
+`autogroup:member`, people's devices, which tags are not), with a policy test that the tag reaches
+nothing. A flaw in the sidecar then reaches the internet through `connector-egress` and the
+connector, but no device of the user's tailnet (the threat model's exception 1).
+
+## DR-49: The leak scan: its targets and its pass rule (stage I)
+
+P4 says the connector reaches nothing but the gateway's one internal port. The compose tests check
+the networks it is on; the **leak scan** checks what it actually reaches, from inside its own
+container: `python -m deploy.leakscan [--project pda] [--host-ports ...] [--report FILE]`, standard
+library, run from the repository on the host. It finds the project's containers by their compose
+labels and runs a probe in the connector's container (`docker exec`, as its unprivileged user, in
+its network namespace), 32 attempts at once.
+
+- **Targets**: every other container of the project on every address it has, on the Ark's service
+  ports and a few common ones; their names (the store, the page and its aliases, the gateway's other
+  aliases, the assistant's, the model's, the push sender's, the sources' and the demo mail
+  server's), resolved by the connector's own resolver and tried if they resolve; every container on
+  Docker's default bridge; this machine by Docker's names for it, Docker Desktop's host address, the
+  bridge's gateway and the machine's own addresses, on the Ark's ports 7400 to 7499 and any
+  `--host-ports` (never 5432 or 11434: other systems' services there, not the Ark's); the internet
+  by address (well-known public resolvers on 443, IPv4 and IPv6) and by name (`example.com`,
+  `example.org`); and DNS beyond Docker's (those resolvers on 53, by TCP).
+- **What is sent**: a TCP connection opened and closed, with a two-second timeout on each, and
+  nothing on it; names go through the container's resolver (Docker's). The one exception: with
+  Funnel up, a port the sidecar answers on gets an HTTP `CONNECT` and a SOCKS5 greeting toward a
+  well-known address, which must not open (the sidecar must not be a way out for the connector).
+- **The pass rule** (as built; Part I's review changed it, below): an accepted connection, or a
+  refusal (a reset means a route reaches that host), counts as reached. It passes when the only thing reached is the gateway's connector port
+  (on the gateway's address on `connector`, by address and by name; the gateway's other ports there
+  may refuse but not answer), the gateway's port did answer, and, with Funnel up, nothing through
+  the sidecar opens; the sidecar's own address is named as expected (exception 1). The connector's
+  own addresses are not targets. Exit 0 passed, 1 failed, 2 could not run.
+- **Where it runs**: a test runs it against the tests' project (the connector on `connector` alone)
+  and it passes there (the gateway's port, by address, by `gateway-for-connector` and by `gateway`;
+  859 attempts, nothing else reached); the user runs it again at go-live with Funnel up (P4).
+
+**From Part I's review.** Three gaps, and what the closed one found:
+
+- **What each outcome means**, per target. *Answered*: reached (expected only on the gateway's
+  connector port, and on the Funnel sidecar's address). *Refused* (a reset came back): something at
+  that address answered, so a route reaches it: reached, a failure, on every target but the two the
+  connector shares a network with by design, the gateway's address (its kernel refuses every port
+  but 7414) and the sidecar's (exception 1: its kernel refuses the ports it does not serve). On this
+  machine's addresses, a reset is this machine's own kernel answering: a service listening on all
+  its addresses would answer there, so it fails. *Timeout*, or *no route* (ENETUNREACH,
+  EHOSTUNREACH; for an IPv6 target also EAFNOSUPPORT and EADDRNOTAVAIL, the container having no
+  IPv6 at all): unreached. *Anything else* (EACCES, EMFILE, ENOBUFS, any other errno): the attempt
+  was not made, so the scan could not test it: listed as `NOT TESTED`, and the scan does not pass
+  (before, such errors counted as unreached). The same for the CONNECT and SOCKS5 attempts through
+  the sidecar. Exit 1 now means not passed: something reached or resolved, or an attempt not made.
+- **A DNS way out fails it**: `example.com` or `example.org` resolving from inside the connector
+  (its resolver reaching the internet's DNS, a way out for data in the names it asks) is a failure,
+  not only a report. The Ark's own names resolving there (the gateway's) are reported alone.
+- **The connector network's own gateway** is tried as this machine: each network the connector is
+  on gives its IPAM gateway (`docker network inspect`); one that names none counts by its subnet's
+  first address, one that cannot be read by the first address of the connector's /24 there; an
+  address a project container holds is tried as that container instead.
+
+**What it found, and the fix**: on the tests' project (Docker Desktop), the `connector` network's
+gateway address (`172.x.0.1`, this machine's side of the internal bridge) **refused every port
+tried** (108, the Ark's range and 22, 80, 443, 445, 2375, 2376, 3389, 8080): the connector reached
+this machine's kernel (Docker's VM here; the host itself on Linux), so any service there listening
+on all addresses would have been reachable. `internal: true` stops traffic from leaving the bridge,
+not traffic to the bridge's own address. The `connector` network now has no address of this
+machine on it: `driver_opts: com.docker.network.bridge.inhibit_ipv4: "true"` in
+`deploy/compose.connector.yaml` (Docker then gives no gateway, and its first address may go to a
+container); the containers on it reach each other as before. Since then the scan passes on the
+tests' project: without Funnel's file, 966 attempts with `--host-ports
+22,80,443,445,2375,2376,3389,8080`; with it (the sidecar not started), 802; the gateway's port
+alone answered, nothing resolved but the gateway's names. Changing the network's options makes
+compose make it again: an install that ran before this takes its project down once (DR-48). The
+Ark's other internal networks (`store`, `page`, `gateway-page`, `sources`, `assistant`, `model`,
+`push`) keep their bridge address: their containers are not the internet-facing one, and P4 is the
+connector's; the security review may weigh the same option there.

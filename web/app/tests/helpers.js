@@ -55,6 +55,8 @@ export function fakeServer({ names = testNames(), today = '2026-10-05', errands 
       if ('on' in body) server.connector.switch = body.on;
       if (body.reopen) Object.assign(server.connector, { closed: false, refused: 0 });
       if (body.window) server.connector.window = body.window === 'open' ? server.connector.window_seconds : 0;
+      if (body.window) server.connector.pairing = body.window === 'open' ? '48291375' : null;
+      if (body.window) server.connector.window_ended = null;
       if (body.sign_out) server.connector.signed_out_at = 1;
       return reply(200, { ...server.connector });
     }

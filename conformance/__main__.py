@@ -32,21 +32,23 @@ FIXTURE = Path(__file__).resolve().parent / "fixture" / "life.json"
 
 async def run_all(run: Run) -> None:
     r, fx = run.report, run.fx
-    run.ready()
-    run.http()
+    await anyio.to_thread.run_sync(run.ready)
+    await anyio.to_thread.run_sync(run.http)
     one = ("PDA-1", "PDA-3", "PDA-4", "PDA-6", "PDA-12", "PDA-14", "PDA-15", "PDA-16", "PDA-17", "PDA-18", "PDA-20",
            "PDA-21", "PDA-23", "PDA-24", "PDA-25", "PDA-26", "PDA-27", "PDA-29", "PDA-30", "PDA-31", "PDA-32",
            "PDA-33", "PDA-34", "PDA-35", "PDA-46", "PDA-47", "PDA-2", "PDA-8", "PDA-10", "PDA-13")
     token = None
     if r.want(*one):
-        token = wire.sign_in(run.base, run.raw, run.controls, fx.caller(1))
+        token = await anyio.to_thread.run_sync(wire.sign_in, run.base, run.raw, run.controls, fx.caller(1))
         await run.caller_one(token)
     if r.want("PDA-26", "PDA-27", "PDA-33"):
-        await run.caller_one_again(wire.sign_in(run.base, run.raw, run.controls, fx.caller(1)))
+        await run.caller_one_again(await anyio.to_thread.run_sync(wire.sign_in, run.base, run.raw, run.controls,
+                                                                  fx.caller(1)))
     if r.want("PDA-10", "PDA-13", "PDA-27", "PDA-34"):
-        await run.caller_two(wire.sign_in(run.base, run.raw, run.controls, fx.caller(2)))
+        await run.caller_two(await anyio.to_thread.run_sync(wire.sign_in, run.base, run.raw, run.controls,
+                                                            fx.caller(2)))
     run.every_result()
-    run.limits(token)
+    await anyio.to_thread.run_sync(run.limits, token)
 
 
 def report_lines(run: Run, error: str | None) -> tuple[list[str], dict]:

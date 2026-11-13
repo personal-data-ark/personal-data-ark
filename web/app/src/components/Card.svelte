@@ -15,6 +15,7 @@
   <p class="quiet">{outsideAbout(card, names)}</p>
   {#if card.kind === 'consent'}
     <dl class="facts">
+      {#if card.pairing}<dt>Pairing code</dt><dd><code class="code" data-pairing>{card.pairing}</code></dd>{/if}
       <dt>Code</dt><dd><code class="code">{card.code}</code></dd>
       <dt>Client</dt><dd><code>{card.client}</code></dd>
       <dt>Answers go to</dt><dd><code>{card.redirect}</code></dd>

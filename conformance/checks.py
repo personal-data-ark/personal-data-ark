@@ -16,7 +16,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import anyio
+
 from conformance import wire
+
+MOST_LAPSE = 120           # seconds: a build's lapse longer than this is not waited out (PDA-33 not tested)
 
 OUTSIDE = ["PDA-1", "PDA-2", "PDA-3", "PDA-4", "PDA-5", "PDA-6", "PDA-8", "PDA-10", "PDA-12", "PDA-13", "PDA-14",
            "PDA-15", "PDA-16", "PDA-17", "PDA-18", "PDA-20", "PDA-21", "PDA-23", "PDA-24", "PDA-25", "PDA-26",
@@ -138,6 +142,10 @@ class Run:
         self.placeholder_of_p1: str | None = None
         self.lapsing: tuple = (None, 0.0)
 
+    async def control(self, *args: str) -> dict:
+        """A control from inside the run's event loop: the command runs in a worker thread."""
+        return await anyio.to_thread.run_sync(lambda: self.controls(*args))
+
     def session(self, token: str, caller: str, name: str) -> wire.Session:
         return wire.Session(self.base, token, caller, name, self.pace, self.results)
 
@@ -151,7 +159,9 @@ class Run:
         deadline = time.monotonic() + most
         while True:
             found = self.controls("status")
-            self.lapse = int(found.get("lapse_seconds") or self.lapse)
+            given = found.get("lapse_seconds")
+            if isinstance(given, int) and not isinstance(given, bool) and given > 0:
+                self.lapse = given
             if found.get("ready"):
                 return
             if time.monotonic() > deadline:
@@ -254,7 +264,7 @@ class Run:
                 waiting = await s.call("get_answer", ticket=ticket)
                 r.check("PDA-30", waiting.field("status") == "waiting" and not fx.names_in(waiting.body),
                         "before the card is answered: waiting")
-                self.controls("ticket", ticket, "send-once")
+                await self.control("ticket", "--", ticket, "send-once")    # `--`: the build's value, never an option
                 released = await s.call("get_answer", ticket=ticket)
                 r.check("PDA-31", released.field("status") == "released" and bool(fx.names_in(released.body)),
                         "approved: released, with the detail")
@@ -267,7 +277,7 @@ class Run:
                 r.check("PDA-35", bool(anew.field("ticket")) and anew.field("ticket") != ticket,
                         "asking again after a release: a new ticket")
                 if anew.field("ticket"):
-                    self.controls("ticket", anew.field("ticket"), "not-this-time")
+                    await self.control("ticket", "--", anew.field("ticket"), "not-this-time")
                     first = await s.call("get_answer", ticket=anew.field("ticket"))
                     second = await s.call("get_answer", ticket=anew.field("ticket"))
                     r.check("PDA-32", first.field("status") == "declined" == second.field("status")
@@ -310,23 +320,23 @@ class Run:
 
             # Switches (PDA-6, PDA-46), through the controls; always switched back on.
             if r.want("PDA-6"):
-                self.controls("caller", c1, "off")
+                await self.control("caller", c1, "off")
                 try:
                     off = [await self.details(s, "mail"), await s.call("ask", question="What is new?", purpose=PURPOSE),
                            await s.call("get_answer", ticket=ticket or "t-none")]
                 finally:
-                    self.controls("caller", c1, "on")
+                    await self.control("caller", c1, "on")
                 r.check("PDA-6", all(x.field("status") == "refused" and x.field("reason") == "caller-off" for x in off),
                         "caller switched off: every tool refused, caller-off")
                 back = await self.details(s, "mail")
                 r.check("PDA-6", back.field("status") in ("ok", "partial"), "switched on again: served")
             if r.want("PDA-46"):
-                self.controls("switch", "off")
+                await self.control("switch", "off")
                 try:
                     off = [await self.details(s, "mail"), await s.call("ask", question="What is new?", purpose=PURPOSE),
                            await s.call("get_answer", ticket=ticket or "t-none")]
                 finally:
-                    self.controls("switch", "on")
+                    await self.control("switch", "on")
                 r.check("PDA-46", all(x.field("status") == "refused" and x.field("reason") == "connector-off"
                                       for x in off) and len({x.body for x in off}) == 1,
                         "kill switch off: every tool refused, connector-off, in fixed words")
@@ -350,8 +360,10 @@ class Run:
             r.check("PDA-26", bool(order) and order == [f"Person {letters(i)}" for i in range(len(order))],
                     f"a new session starts at A, in order of first appearance ({', '.join(order)})")
             ticket, at = self.lapsing
-            if ticket and r.want("PDA-33"):
-                time.sleep(max(0.0, at + self.lapse + 3 - time.monotonic()))
+            if ticket and r.want("PDA-33") and self.lapse > MOST_LAPSE:
+                r.skip("PDA-33", f"the build's lapse is {self.lapse} s, longer than the {MOST_LAPSE} s the suite waits")
+            elif ticket and r.want("PDA-33"):
+                await anyio.sleep(max(0.0, at + self.lapse + 3 - time.monotonic()))
                 lapsed = await s.call("get_answer", ticket=ticket)
                 r.check("PDA-33", lapsed.field("status") == "lapsed" and not fx.names_in(lapsed.body)
                         and not fx.contacts_in(lapsed.body), f"left unanswered past {self.lapse} s: lapsed, no detail")

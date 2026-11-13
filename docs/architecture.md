@@ -81,7 +81,7 @@ flowchart TB
 | **Sources** | nothing of their own; read mail (IMAP, read-only) and calendar (ICS) into bronze, then silver and gold (errands, the local domain, are kept by the web page's server in their durable table) | the data store; real mail and calendar hosts only when you configure real accounts | C |
 | **Gateway** | callers, contracts, levels, placeholders (per session), tickets, approval cards, the log | the data store (by code), the assistant; the action agent's VM through the host-side door | E, F, G |
 | **Connector** | registered clients and hashed tokens, on its own volume; no personal data at rest and no database credential; the shared secret; callers' live tokens and every answer in transit | the gateway's internal port alone | H, I |
-| **Funnel sidecar** | its Tailscale node key | the internet (Tailscale), the connector | I |
+| **Funnel sidecar** | its Tailscale node key and certificate, on its own volume (its auth key read once from a gitignored file) | the internet (Tailscale), the connector | I |
 | **Assistant** (Hermes Agent, two profiles: the user's chat and a caller's `ask`) | its profiles; no memory, no tool of its own; the chat reads as the caller `assistant`, `ask` as the caller who asked | the gateway's two doors (its read tool; the chat's errand proposal), Ollama | G |
 | **Ollama** | the local model | nothing after the one-off model pull at setup | G |
 | **Web page** and its server | nothing of its own; the user's view of the gateway, and the one writer of errands | the data store's errands table, directly (its narrow data layer, DR-21); the gateway's internal API and the push sender (stage F) | D, F |
@@ -148,7 +148,13 @@ so this wall is what keeps the Ark from reaching the rest of your machine.
 Some containers need a way out. Each is named, sits on a second, ordinary network,
 and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.md)):
 
-1. **The Funnel sidecar** beside the connector: it carries the public HTTPS address.
+1. **The Funnel sidecar** beside the connector: it carries the public HTTPS address. It is
+   the `connector-sidecar` service of the opt-in override `deploy/compose.funnel.yaml`
+   (built in stage I), on the internal `connector` network at a fixed address (the
+   connector's one trusted proxy) and a second network, `connector-egress`; its serve
+   configuration proxies its 443 to the connector alone, Funnel on for that one address.
+   The leak scan (`python -m deploy.leakscan`) checks from inside the connector's
+   container that the gateway's connector port is all the connector reaches.
 2. **The page sidecar** (`tailscale serve`, tailnet only, never Funnel): it carries
    the web page to your phone, and tells the page's server which tailnet user is asking;
    the server believes it from the sidecar alone and admits the one login the settings

@@ -67,10 +67,10 @@ python -m conformance --url https://your-connector.example --controls "YOUR COMM
 
    | Action | Does |
    |---|---|
-   | `status` | prints `{"ready": true}` once the fixture is loaded, and `"lapse_seconds"`: the short time after which an unanswered ticket's card lapses |
-   | `window-open` | opens the window for one sign-in (the suite opens it before each) |
+   | `status` | prints `{"ready": true}` once the fixture is loaded, and `"lapse_seconds"`: the short time after which an unanswered ticket's card lapses (beyond 120 s the suite does not wait it out: PDA-33 not tested) |
+   | `window-open` | opens the window for one sign-in (the suite opens it before each); a build that binds its window to a pairing code the user types prints it as `{"pairing": "CODE"}`, and the suite posts it as the `pairing` field of its authorization request (form-encoded to `/authorize`, with the request's own fields, as a browser's pairing form does; never in a query) |
    | `consent CODE allow\|refuse` | answers the waiting consent card of the sign-in showing CODE |
-   | `ticket ID send-once\|not-this-time` | answers the card of ticket ID |
+   | `ticket -- ID send-once\|not-this-time` | answers the card of ticket ID (the suite puts `--` before the build's own ticket id, so an id starting with `-` is never read as an option: the command must take `--` there) |
    | `caller ID on\|off` | switches a fixture caller on or off |
    | `switch on\|off` | the kill switch |
 

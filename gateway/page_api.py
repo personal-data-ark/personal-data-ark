@@ -25,6 +25,8 @@ Only the page's server may use it, and two things say so, both required on every
                                                        (ask.converse): {"text", "proposals", "reads"}
     GET   /v1/page/connector                           the connector (stage H): set up, its switch, a
                                                        spike close, the enrolment window's seconds left
+                                                       and its pairing code (stage I's step 0), why
+                                                       the last window closed early (`window_ended`)
     PATCH /v1/page/connector {"on"?: bool, "window"?: "open" | "close", "reopen"?: true,
                               "sign_out"?: true}       the kill switch, the window, a reopen after a
                                                        spike, every outside sign-in ended; logged
@@ -359,11 +361,15 @@ def _entry(now, caller, contract, tool, status, rule, crossed) -> dict:
 
 def connector(conn, gateway) -> dict:
     """The connector as the page shows it: whether this gateway serves it (`set_up`), the switch,
-    a spike close, the enrolment window's seconds left, and when every sign-in was last ended."""
+    a spike close, the enrolment window's seconds left and its pairing code (shown to the user, who
+    types it on the sign-in page), why the last window closed before its time (`window_ended`:
+    "wrong-codes" when wrong pairing codes closed it, else null), and when every sign-in was last ended."""
     found = outside.state(conn)
     return {"set_up": bool(getattr(gateway, "connector_set_up", False)), "switch": found["on"],
             "closed": found["closed"], "refused": found["refused"],
             "window": gateway.window.left() if hasattr(gateway, "window") else 0,
+            "pairing": gateway.window.pairing() if hasattr(gateway, "window") else None,
+            "window_ended": gateway.window.ended() if hasattr(gateway, "window") else None,
             "window_seconds": outside.WINDOW_S, "signed_out_at": found["signed_out_at"]}
 
 

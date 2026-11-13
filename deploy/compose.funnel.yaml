@@ -1,0 +1,97 @@
+# The connector on the internet (stage I): the Funnel sidecar, opt-in, after compose.yaml and
+# compose.connector.yaml (and compose.assistant.yaml, for worded answers):
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml up -d
+#
+# The threat model's exception 1 (DR-48): the one container beside the connector with a way out, to
+# Tailscale's coordination server and relays. It sits on the internal `connector` network at a fixed
+# address (the last of tunnel.connector_subnet, 10.240.74.14 by default; Docker hands out only the
+# subnet's lower half, 10.240.74.0/29, to the other containers there) and on one ordinary network
+# of its own, `connector-egress`, publishing no port. Its serve configuration (funnel-serve.json,
+# checked in) proxies https://<its name on your tailnet> on 443 to the connector alone
+# (connector-for-funnel:7440), with Funnel on for that one address and nothing else. TLS ends in this
+# container; Tailscale's relays carry encrypted traffic.
+#
+# Before the first start (deploy/README.md, "The connector on the internet"): tunnel.tailnet in
+# settings.yaml, then `python -m pda.settings env --write` (writes deploy/.env, which gives the
+# connector its public address https://<tunnel.connector_hostname>.<tunnel.tailnet>); a tagged
+# Tailscale auth key, with Funnel allowed for that tag by your tailnet's policy, alone on one line in
+# secrets/connector_ts_authkey (tunnel.connector_authkey_file; gitignored; the key alone: a carriage
+# return or line feed is dropped). The key is read from that file at the sidecar's start, so it is
+# never in the compose file, in deploy/.env, in the settings or in `docker inspect`; after the first
+# sign-in the node keeps its own key in its volume (TS_AUTH_ONCE), and you may revoke the auth key in
+# the admin console.
+#
+#   connector          believes X-Forwarded-For from the sidecar's address alone (connector.trusted_proxies,
+#                      DR-41): Funnel sets it to the caller's own address, so the rate limits and the
+#                      spike shares count each caller, not the sidecar
+#   connector-sidecar  tailscaled in userspace networking (no /dev/net/tun, no NET_ADMIN: it needs no
+#                      kernel interface, only to reach the connector and to be reached through
+#                      Funnel), every capability dropped, no new privileges, a read-only root, its
+#                      state in its own volume, memory and CPU capped. The image runs as root inside the
+#                      container (DR-48)
+
+services:
+  connector:
+    environment:
+      # The sidecar's fixed address alone: its X-Forwarded-For is believed, no other's.
+      PDA_CONNECTOR_TRUSTED_PROXIES: "${PDA_FUNNEL_ADDRESS:-10.240.74.14}"
+    networks:
+      connector:
+        aliases: [connector-for-gateway, connector-for-funnel]
+
+  connector-sidecar:
+    image: tailscale/tailscale:v1.104.4@sha256:ed6480b33c6eb67c9cbd203ed42b9fb57e361986725b6856def71b7a3d9e276c
+    hostname: ${PDA_CONNECTOR_HOSTNAME:-pda-connector}
+    # The auth key is read from the secret file at start (it reaches containerboot's own process
+    # alone), so it is never in the environment of the compose file, in .env or in `docker inspect`;
+    # `tr` drops a carriage return and line feeds (a file saved on Windows), which `cat` would keep.
+    entrypoint: ["/bin/sh", "-c", "TS_AUTHKEY=\"$$(tr -d '\\r\\n' < /run/secrets/connector_ts_authkey)\" exec /usr/local/bin/containerboot"]
+    environment:
+      TS_HOSTNAME: ${PDA_CONNECTOR_HOSTNAME:-pda-connector}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_AUTH_ONCE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - connector-tailscale:/var/lib/tailscale
+      - ./funnel-serve.json:/config/serve.json:ro
+      - type: bind
+        source: ${PDA_CONNECTOR_AUTHKEY_FILE:-../secrets/connector_ts_authkey}
+        target: /run/secrets/connector_ts_authkey
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 200
+    depends_on:
+      connector: {condition: service_healthy}
+    networks:
+      connector:
+        ipv4_address: ${PDA_FUNNEL_ADDRESS:-10.240.74.14}
+      connector-egress: {}
+    restart: unless-stopped
+
+networks:
+  # A fixed subnet, so the sidecar's address (the connector's trusted proxy) is known in advance,
+  # and a range for every other container there (the subnet's lower half), so Docker never gives
+  # the sidecar's address to another container. A stage-H install made this network with no fixed
+  # subnet: take the project down once before the first start with this file (deploy/README.md).
+  connector:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PDA_CONNECTOR_SUBNET:-10.240.74.0/28}
+          ip_range: ${PDA_CONNECTOR_IP_RANGE:-10.240.74.0/29}
+  # The sidecar's own way out (to Tailscale), shared with nothing else.
+  connector-egress: {}
+
+volumes:
+  # The sidecar's node state (its own key after the first sign-in, its certificate).
+  connector-tailscale:

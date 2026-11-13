@@ -14,10 +14,15 @@ Only the connector may use it, and two things say so, both required on every req
     POST  /v1/connector/state              {"on", "closed", "window", "signed_out_at", "conformance"}:
                                            the switch, a spike close, the enrolment window's seconds
                                            left, whether the conformance mode is on (stage H2)
-    POST  /v1/connector/consent            {"caller", "client", "redirect", "code"} -> {"card"} inside
-                                           the window, for the connector's caller; the window's one
-                                           card: raising it closes the window to any other sign-in;
-                                           else 409 `window-shut` or `closed`, 403 `not-outside` or
+    POST  /v1/connector/consent            {"caller", "client", "redirect", "code", "pairing"} ->
+                                           {"card"} inside the window, for the connector's caller,
+                                           with the window's pairing code (the user's page shows it);
+                                           the window's one card: raising it closes the window to any
+                                           other sign-in; a missing or wrong pairing code raises
+                                           nothing and leaves the window open: 403 `wrong-pairing`
+                                           (the window's PAIRING_WRONG_MAXth wrong code, from anyone,
+                                           closes it, logged, and the page says why); else 409
+                                           `window-shut` or `closed`, 403 `not-outside` or
                                            `not-the-connectors-caller`
     POST  /v1/connector/consent-state      {"card"} -> {"state": waiting | approved | declined | lapsed}
     POST  /v1/connector/call               {"caller", "session", "tool", "arguments", "started"} ->
@@ -29,8 +34,10 @@ Only the connector may use it, and two things say so, both required on every req
     POST  /v1/connector/spike              {"refused"} -> {"card" | null}: closed until the user reopens
     POST  /v1/connector/refused            {"why", "address"} -> {}: a refused sign-in or token, logged:
                                            REFUSED_PER_MINUTE entries a minute at most, the rest
-                                           counted into one entry for that minute; the address kept
-                                           only when it is an IP address ("?" otherwise)
+                                           counted into one entry for that minute (written once the
+                                           minute is over: by the next report, the next state poll or
+                                           a timer every FLUSH_S seconds); the address kept only when
+                                           it is an IP address ("?" otherwise)
 
 The connector names the caller a call is for, and the gateway serves only the caller(s) the
 settings enrol for the connector (`connector.caller`): a connector taken over can act as that one
@@ -59,6 +66,7 @@ _CARD = re.compile(r"^c-[A-Za-z0-9_-]{16,40}$")
 _CODE = re.compile(r"^[A-Z0-9]{4,12}$")
 _WHY = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 REFUSED_PER_MINUTE = 20     # refusal entries the log takes a minute; the rest are counted into one
+FLUSH_S = 20                # a finished minute's count is written at the latest this long after it
 
 
 def address_shown(address) -> str:
@@ -81,6 +89,39 @@ class ConnectorListener(page_api.PageListener):
         self._refused_lock = threading.Lock()
         self._refused_minute: tuple = (None, 0, 0)    # (the minute, entries written, more counted)
         super().__init__(address, gateway, secret, trusted_peers=trusted_peers, **kwargs)
+        self._stop = threading.Event()
+        threading.Thread(target=self._flusher, name="refused-flush", daemon=True).start()
+
+    def _flusher(self) -> None:
+        while not self._stop.wait(FLUSH_S):
+            try:
+                self.flush_refused(self.gateway.config.clock())
+            except Exception as exc:  # noqa: BLE001 - the kind alone; tried again at the next tick
+                sys.stderr.write(f"gateway: connector refusal count not written ({type(exc).__name__})\n")
+
+    def server_close(self) -> None:
+        self._stop.set()
+        super().server_close()
+
+    def finished_minute(self, now) -> tuple | None:
+        """A finished minute's count of refusals that got no entry of their own (its minute and how
+        many), taken (so it is written once), or None."""
+        minute = now.replace(second=0, microsecond=0)
+        with self._refused_lock:
+            at, written, more = self._refused_minute
+            if at is None or at == minute or not more:
+                return None
+            self._refused_minute = (at, written, 0)
+            return at, more
+
+    def flush_refused(self, now) -> None:
+        """Writes a finished minute's count, if any: from the state poll and the timer, so it does not
+        wait for the next refusal report."""
+        done = self.finished_minute(now)
+        if done:
+            with self.gateway.config.connect() as conn:
+                outside.refused_more(conn, minute=done[0], count=done[1], now=now, log=self.gateway.config.log)
+                conn.commit()
 
     def refused_slot(self, now) -> tuple[bool, tuple | None]:
         """Whether this refusal gets its own entry, and a finished minute's count of the ones that
@@ -131,6 +172,7 @@ class _Handler(page_api._Handler):
             raise page_api._Refused(404, "not-found")
         body = self._body(MAX_BODY)
         if path == "/v1/connector/state":
+            self.server.flush_refused(now)
             with gateway.config.connect() as conn:
                 found = outside.state(conn)
             return self._reply(200, {"on": found["on"], "closed": found["closed"], "window": gateway.window.left(),
@@ -157,9 +199,11 @@ class _Handler(page_api._Handler):
             return self._reply(200, {"text": result.text, "fields": result.fields})
         if path == "/v1/connector/consent":
             caller, client, redirect, code = (body.get(k) for k in ("caller", "client", "redirect", "code"))
+            pairing = body.get("pairing")
             if not (isinstance(caller, str) and api.CALLER.match(caller) and isinstance(client, str)
                     and 0 < len(client) <= 200 and isinstance(redirect, str) and 0 < len(redirect) <= 300
-                    and isinstance(code, str) and _CODE.match(code)):
+                    and isinstance(code, str) and _CODE.match(code)
+                    and (pairing is None or (isinstance(pairing, str) and len(pairing) <= 32))):
                 raise page_api._Refused(400, "bad-request")
             if caller not in self.server.callers:
                 raise page_api._Refused(403, "not-the-connectors-caller")
@@ -169,12 +213,20 @@ class _Handler(page_api._Handler):
                 kind = conn.execute("select kind from gateway.callers where caller_id = %s", (caller,)).fetchone()
                 if kind is None or kind[0] != "outside":
                     raise page_api._Refused(403, "not-outside")
-                # The window's one card (DR-42): taking it closes the window, so a second sign-in in
-                # it (an attacker's racing the user's own, or a flood of cards) raises nothing.
-                if not gateway.window.take():
+                # The window's one card (DR-42), for a sign-in carrying the pairing code the user's
+                # page shows: taking it closes the window, so a second sign-in in it raises nothing;
+                # without the code (an outside poller's), nothing is raised and the window stays open,
+                # until its PAIRING_WRONG_MAXth wrong code (from any address) closes it.
+                taken = gateway.window.take(pairing)
+                if taken == "shut":
                     raise page_api._Refused(409, "window-shut")       # no card outside the window
+                if taken == "closed":
+                    log(conn, outside.entry(now, "window-closed", {"wrong_codes": outside.PAIRING_WRONG_MAX}))
+                    conn.commit()
+                if taken in ("wrong", "closed"):
+                    raise page_api._Refused(403, "wrong-pairing")
                 card = outside.raise_consent(conn, caller=caller, client=client, redirect=redirect, code=code,
-                                             now=now, log=log)
+                                             now=now, log=log, pairing=outside.pairing_as_typed(pairing))
                 conn.commit()
             return self._reply(200, {"card": card})
         if path == "/v1/connector/consent-state":

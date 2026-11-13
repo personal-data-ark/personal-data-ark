@@ -19,7 +19,9 @@ mode gives those to a test run on this machine, and nothing more:
   runs Docker on this machine can. They act on the fixture's callers and their cards alone:
 
     POST /v1/conformance/status                    {"conformance", "lapse_seconds", "callers", "ready"}
-    POST /v1/conformance/window-open               the enrolment window, as the page's "Open sign-ins"
+    POST /v1/conformance/window-open               the enrolment window, as the page's "Open sign-ins":
+                                                   {"window", "pairing"}: the pairing code the sign-in
+                                                   carries (the suite sends it as `pairing`)
     POST /v1/conformance/consent {"code", "answer": "allow" | "refuse"}
                                                    the waiting consent card showing that code
     POST /v1/conformance/ticket {"ticket", "answer": "send-once" | "not-this-time"}
@@ -72,17 +74,34 @@ def load(path: Path) -> list[dict]:
         raise ConformanceRefused(f"gateway: the conformance fixture: {exc}") from None
 
 
-def seed(conn, callers: list[dict]) -> list[str]:
-    """Add each fixture caller (an outside caller) with its starting contract, if it is not there."""
+def seed(conn, callers: list[dict], reserved=()) -> list[str]:
+    """Add each fixture caller (an outside caller) with its starting contract, if it is not there.
+    Refused (before anything is written) for a fixture caller that is one of `reserved` (the settings'
+    callers, `connector.caller`, the assistant's: the controls would then answer that caller's cards
+    and switch it), or that is there already as another caller (another kind, or a first contract
+    that is not the fixture's own)."""
     added = []
+    for c in callers:
+        if c["id"] in set(reserved):
+            raise ConformanceRefused(f"gateway: the fixture's caller {c['id']} is a caller of the settings or the "
+                                     "connector's own; the conformance mode takes callers of the fixture alone")
     with conn.transaction():
         for c in callers:
             row = conn.execute("select kind from gateway.callers where caller_id = %s", (c["id"],)).fetchone()
             if row is not None and row[0] != "outside":
                 raise ConformanceRefused(f"gateway: {c['id']} is a {row[0]} caller, not the fixture's outside caller")
+            if row is not None and _first_levels(conn, c["id"]) != c["levels"]:
+                raise ConformanceRefused(f"gateway: {c['id']} is there already with a first contract that is not "
+                                         "the fixture's; the conformance mode takes callers of the fixture alone")
             if rules.add_caller(conn, c["id"], kind="outside", levels=c["levels"], budget=c["budget"]):
                 added.append(c["id"])
     return added
+
+
+def _first_levels(conn, caller: str) -> dict:
+    rows = conn.execute("select domain, level, beyond from gateway.levels where caller_id = %s and version = 1",
+                        (caller,)).fetchall()
+    return {d: {"level": lv, "beyond": bd} for d, lv, bd in rows}
 
 
 def ready(conn, data: dict) -> bool:
@@ -119,6 +138,8 @@ class ConformanceListener(ThreadingHTTPServer):
         log = gateway.config.log
         with gateway.config.connect() as conn:
             if action == "status":
+                log(conn, _entry(now, action, {}))
+                conn.commit()
                 return {"conformance": True, "lapse_seconds": int(gateway.config.lapse.total_seconds()),
                         "callers": sorted(self.callers), "ready": ready(conn, self.fixture)}
             if action == "window-open":
@@ -129,8 +150,8 @@ class ConformanceListener(ThreadingHTTPServer):
                 log(conn, _entry(now, action, {}))
                 log(conn, outside.entry(now, "window-open", {"by": TOOL}))
                 conn.commit()
-                gateway.window.open()
-                return {"window": gateway.window.left()}
+                pairing = gateway.window.open()
+                return {"window": gateway.window.left(), "pairing": pairing}
             if action in ("consent", "ticket"):
                 key = "code" if action == "consent" else "ticket"
                 if set(body) != {key, "answer"} or not isinstance(body[key], str) or body["answer"] not in (
@@ -197,6 +218,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reply(404, {"error": "not-found"})
         try:
             length = int(self.headers.get("Content-Length") or "0")
+            if length < 0:
+                raise ValueError("a negative length")
             if length > MAX_BODY:
                 return self._reply(413, {"error": "too-large"})
             body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}

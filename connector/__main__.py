@@ -13,7 +13,11 @@ volume the two share. It needs no database credential and holds none. `--public-
 address callers reach it at (Part I's tunnel: https, the connector's own name); plain http is
 taken on 127.0.0.1 alone, for tests (the local override publishes there). `--trusted-proxy`
 (default: PDA_CONNECTOR_TRUSTED_PROXIES, comma-separated, from connector.trusted_proxies) names the
-proxies whose X-Forwarded-For the rate limits believe; none by default. `--conformance-caller` (default:
+proxies whose X-Forwarded-For the rate limits believe; none by default. An https public address
+needs one (DR-41): behind a tunnel every caller would otherwise be the tunnel's one address, sharing
+one rate limit, and the spike close could never fire. The exceptions: plain http on 127.0.0.1 (the
+local test override) and the placeholder under `.invalid` (no one reaches it; the guard answers no
+other name), which in turn takes no trusted proxy (a tunnel without its public address set). `--conformance-caller` (default:
 PDA_CONNECTOR_CONFORMANCE_CALLERS, comma-separated; only deploy/compose.conformance.yaml sets it)
 adds the conformance suite's client for that fixture caller, served only while the gateway's
 conformance mode is on (stage H2, DR-46).
@@ -36,6 +40,20 @@ def check_public(url: str) -> str:
     if p.scheme != "https" and not (p.scheme == "http" and p.hostname == "127.0.0.1"):
         raise SystemExit("connector: --public-url must be https (plain http on 127.0.0.1 alone, for tests)")
     return url.rstrip("/")
+
+
+def check_proxies(public: str, trusted: tuple) -> None:
+    """An https public address needs a trusted proxy (the tunnel's sidecar); the placeholder takes none."""
+    host = (urlparse(public).hostname or "").lower()
+    placeholder = host == "invalid" or host.endswith(".invalid")
+    if urlparse(public).scheme == "https" and not placeholder and not trusted:
+        raise SystemExit("connector: an https public address needs connector.trusted_proxies (the tunnel's "
+                         "sidecar, set by deploy/compose.funnel.yaml): without it every caller counts as the "
+                         "tunnel's one address (DR-41)")
+    if placeholder and trusted:
+        raise SystemExit("connector: a tunnel's proxy is trusted but the public address is the placeholder: set "
+                         "tunnel.tailnet in settings.yaml and write deploy/.env (deploy/README.md, \"The connector "
+                         "on the internet\")")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -75,6 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         x.strip() for x in os.environ.get("PDA_CONNECTOR_CONFORMANCE_CALLERS", "").split(",") if x.strip()]
 
     public = check_public(args.public_url)
+    check_proxies(public, trusted)
     built = build_app(public, args.caller, GatewayLink(args.gateway, args.secret_file),
                       Store(args.state_dir / "connector.sqlite"), trusted_proxies=trusted,
                       providers=PROVIDERS + conformance_providers(fixture_callers))

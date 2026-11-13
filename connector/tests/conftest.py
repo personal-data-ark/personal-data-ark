@@ -27,10 +27,13 @@ CALLBACK = CLAUDE_AI.callbacks[0]
 
 class FakeLink:
     """The gateway's connector listener as the connector sees it: one consent card per window (the
-    card closes it), and a call of a sign-in begun before the sign-out refused `signed-out`."""
+    card closes it), raised only for the window's pairing code, and a call of a sign-in begun
+    before the sign-out refused `signed-out`."""
 
     def __init__(self):
         self.on, self.closed, self.window, self.signed_out_at = True, False, 300, None
+        self.pairing = "24681357"
+        self.wrong = 0
         self.cards: dict[str, str] = {}
         self.consents: list[dict] = []
         self.calls: list[tuple] = []
@@ -48,14 +51,20 @@ class FakeLink:
         self.states += 1
         return {"on": self.on, "closed": self.closed, "window": self.window, "signed_out_at": self.signed_out_at}
 
-    async def consent(self, caller, client, redirect, code):
+    async def consent(self, caller, client, redirect, code, pairing):
         self._up()
         if self.window <= 0:
             raise LinkError("window-shut", 409)
+        if "".join(str(pairing).split()) != self.pairing:
+            self.wrong += 1
+            if self.wrong >= 5:                   # the gateway's PAIRING_WRONG_MAX: the window closes
+                self.window = 0
+            raise LinkError("wrong-pairing", 403)      # nothing raised; the window stays open till then
         card = f"c-{secrets.token_urlsafe(16)}"
         self.window = 0                       # the window's one card: closed to any other sign-in
         self.cards[card] = "waiting"
-        self.consents.append({"caller": caller, "client": client, "redirect": redirect, "code": code, "card": card})
+        self.consents.append({"caller": caller, "client": client, "redirect": redirect, "code": code, "card": card,
+                              "pairing": pairing})
         return card
 
     async def consent_state(self, card):
@@ -138,13 +147,23 @@ def pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def authorize(r: Running, *, client=CLIENT, callback=CALLBACK, challenge=None, method="S256", **extra):
+MINE = object()
+
+
+def authorize(r: Running, *, client=CLIENT, callback=CALLBACK, challenge=None, method="S256", pairing=MINE, **extra):
+    """/authorize as a browser: with a pairing code (the window's by default), the pairing form's post
+    of the request and the code the user typed; `pairing=None` a GET with none, as claude.ai's first
+    request is."""
     params = {"response_type": "code", "client_id": client, "redirect_uri": callback, "state": "st-1",
               "resource": r.public + "/mcp", **extra}
+    if pairing is MINE:
+        pairing = getattr(r.link, "pairing", None)
     if challenge is not None:
         params["code_challenge"] = challenge
     if method is not None:
         params["code_challenge_method"] = method
+    if pairing is not None:
+        return r.http.post("/authorize", data={**params, "pairing": pairing})
     return r.http.get("/authorize?" + urlencode(params))
 
 

@@ -89,7 +89,7 @@ def _view(row) -> dict:
             "domain": shown.get("domain"), "given": shown.get("given"), "asked": shown.get("asked"),
             "held": shown.get("held"), "purpose": purpose, "ticket": ticket, "ticket_state": ticket_state,
             "client": shown.get("client"), "redirect": shown.get("redirect"), "code": shown.get("code"),
-            "refused": shown.get("refused"),
+            "pairing": shown.get("pairing"), "refused": shown.get("refused"),
             "value": value(detail), "wiped": detail is None, "created_at": stamp(created),
             "lapses_at": stamp(lapses), "answered_at": stamp(answered)}
 

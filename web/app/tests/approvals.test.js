@@ -158,15 +158,30 @@ describe('domains (S2)', () => {
     await settle();
     expect(server.requests.at(-1).body).toEqual({ window: 'open' });
     expect(section.querySelector('[data-window]').textContent).toContain('5:00');
+    expect(section.querySelector('[data-pairing]').textContent).toBe('4829 1375');
+  });
+
+  test('a window closed by wrong pairing codes says so until the user opens it again', async () => {
+    const connector = { set_up: true, switch: true, closed: false, refused: 0, window: 0, window_seconds: 300,
+      window_ended: 'wrong-codes', signed_out_at: null };
+    await open('#/domains', { callers: [CALLER], connector });
+    const section = target.querySelector('.connector');
+    expect(section.querySelector('[data-window-ended="wrong-codes"]').textContent).toContain('wrong pairing');
+    const button = [...section.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Open sign-ins'));
+    button.click();
+    await settle();
+    expect(section.querySelector('[data-window-ended]')).toBeNull();
+    expect(section.querySelector('[data-pairing]').textContent).toBe('4829 1375');
   });
 
   test('a consent card shows its code, client and callback, and Allow answers it', async () => {
-    const consent = { card: CARD, kind: 'consent', state: 'waiting', caller: 'claude', code: 'K7Q2MX',
+    const consent = { card: CARD, kind: 'consent', state: 'waiting', caller: 'claude', code: 'K7Q2MX', pairing: '48291375',
       client: 'https://claude.ai/oauth/mcp-oauth-client-metadata', redirect: 'https://claude.ai/api/mcp/auth_callback',
       created_at: '2026-10-05T09:00:00+00:00', lapses_at: '2026-10-05T09:10:00+00:00', value: [], purpose: null };
     const server = await open('#/approvals', { cards: [consent] });
     const shown = target.querySelector('[data-kind="consent"]');
     expect(shown.textContent).toContain('K7Q2MX');
+    expect(shown.querySelector('[data-pairing]').textContent).toBe('48291375');
     expect(shown.textContent).toContain('auth_callback');
     expect(shown.textContent).toContain('Compare the code below with the one on the sign-in page');
     expect(shown.textContent).toContain('If you did not start this sign-in, refuse it');

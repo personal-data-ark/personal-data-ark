@@ -132,8 +132,24 @@ def test_refresh_tokens_rotate_and_a_used_one_ends_the_sign_in(running):
     form = {"grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": tokens["refresh_token"]}
     first = running.http.post("/token", data=form)
     assert first.status_code == 200 and first.json()["refresh_token"] != tokens["refresh_token"]
+    later = time.time() + 30
+    running.store.clock = lambda: later
     assert running.http.post("/token", data=form).json()["error"] == "invalid_grant"
     assert mcp_post(running, first.json()["access_token"]).status_code == 401, "the whole sign-in ended"
+
+
+def test_a_duplicate_refresh_within_seconds_ends_the_sign_in_whoever_went_first(running):
+    """Part I's review: stage I's step 0 (c) kept a sign-in when a used refresh token came back from
+    the same client id within five seconds. claude.ai's client id is public, so a thief who refreshed
+    first kept the pair it was given while the real client's refresh was merely refused. No grace
+    now: the duplicate, a second later, ends the whole sign-in, the first use's new pair with it."""
+    tokens = sign_in(running)
+    form = {"grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": tokens["refresh_token"]}
+    first = running.http.post("/token", data=form)                    # the thief, first
+    again = running.http.post("/token", data=form)                    # the real client, a second later
+    assert first.status_code == 200 and again.json()["error"] == "invalid_grant"
+    assert mcp_post(running, first.json()["access_token"]).status_code == 401, "the thief's access ended"
+    assert _refresh(running, first.json()["refresh_token"]).status_code == 400, "and its refresh"
 
 
 def test_a_code_is_good_once(running):
@@ -266,6 +282,17 @@ def test_an_allowed_card_issues_no_code_while_the_door_is_shut(running, ending):
     assert running.http.get(wait).status_code == 400, "the sign-in has ended"
 
 
+def test_a_leaked_used_code_without_its_verifier_ends_nothing(running):
+    """Stage I's step 0 (c): a used code from browser history or a referrer, replayed without the
+    sign-in's PKCE verifier (or by another client), is refused and the live sign-in goes on."""
+    code, verifier = _approved_code(running)
+    first = _exchange(running, code, verifier)
+    assert first.status_code == 200
+    for replay in (_exchange(running, code, "y" * 60), _exchange(running, code, verifier, client_id="https://x.example/c")):
+        assert replay.status_code in (400, 401)
+    assert mcp_post(running, first.json()["access_token"]).status_code == 200, "the sign-in goes on"
+
+
 def test_a_reused_code_ends_the_sign_in_it_was_exchanged_for(running):
     code, verifier = _approved_code(running)
     first = _exchange(running, code, verifier)
@@ -291,7 +318,8 @@ def test_the_loser_of_two_refreshes_at_once_ends_the_chain(running):
         return won
 
     won = asyncio.run(race())
-    assert mcp_post(running, won.access_token).status_code == 401, "the winner's pair ended too"
+    assert mcp_post(running, won.access_token).status_code == 401, "the race's loser is a reuse: all ended"
+    assert running.store.token(won.refresh_token, "refresh") is None
 
 
 def test_a_token_without_the_pda_scope_is_refused(running):

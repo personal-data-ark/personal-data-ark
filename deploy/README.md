@@ -28,6 +28,9 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `assistant.Dockerfile` | the assistant's image: Hermes Agent at a pinned commit on a pinned Ubuntu (nothing of the Ark copied in) |
 | `compose.connector.yaml` | **the connector** (stage H): the internet-facing door on its own internal network with the gateway alone, and the gateway's connector listener (below) |
 | `compose.connector-dev.yaml` | **tests on this machine only**: publishes the connector on `127.0.0.1` (`ports.connector_dev`, 7405) |
+| `compose.funnel.yaml` | **the connector on the internet** (stage I): the Funnel sidecar on `connector` at a fixed address and a way out of its own, the connector's trusted proxy ([below](#the-connector-on-the-internet)) |
+| `funnel-serve.json` | the Funnel sidecar's serve configuration: HTTPS on 443 to the connector alone, Funnel on for that one address |
+| `leakscan.py` | the leak scan, `python -m deploy.leakscan`: from inside the connector's container, what it can reach (P4) |
 | `compose.conformance.yaml` | **the conformance suite only, the made-up life only** (stage H2): the fixture in place of the made-up life, the gateway's conformance mode and the connector's conformance clients (below) |
 | `connector.Dockerfile` | the connector's image: the pinned Python image plus `connector/requirements.txt` (the MCP SDK below 2, uvicorn; no database driver; the code is mounted read-only) |
 | `demo-certs.sh` | makes the demo's own certificate authority and the fake IMAP server's certificate |
@@ -123,7 +126,9 @@ the internet nor this machine), and so is the page's server (tested the same way
 exceptions of the [architecture](../docs/architecture.md#the-networks) arrive with the stages
 that need them: stage C brought the fourth (your own sources), stage D the second (the page's
 sidecar, below), stage F the third (the push sender, below), stage G the fifth (the model pull,
-[below](#the-assistant)).
+[below](#the-assistant)), stage I the first (the Funnel sidecar beside the connector,
+[below](#the-connector-on-the-internet)). The leak scan (`python -m deploy.leakscan`) checks the
+connector's side from inside its container.
 
 **Your own mail and calendars** (the threat model's exception 4) are read by the
 `sources-real` service of an opt-in override, the only way a source gets a route out:
@@ -323,24 +328,162 @@ docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml up -d
   capabilities, no new privileges, 256 MB and one CPU; its own state (enrolled clients, hashed
   tokens, a spike close) is in the `connector-state` volume. It holds no database credential and
   publishes no port. It is never on `store`, `page`, `gateway-page`, `assistant` or `model`
-  (`connector/tests/test_compose_connector.py` checks it with every override added).
+  (`connector/tests/test_compose_connector.py` checks it with every override added). The
+  `connector` network carries no address of this machine (`inhibit_ipv4`, DR-49), so the connector
+  cannot reach this machine's own services through that network's gateway. **Upgrading an install
+  that ran the connector before stage I's review**: that option changes the network, so take the
+  project down once (`docker compose -f ... down`, which keeps every volume) and start it again;
+  otherwise compose makes the network again but leaves the running gateway off it, and the gateway
+  stops saying so.
 - **The gateway** joins `connector` (alias `gateway-for-connector`) and serves its connector
   listener on 7414 to the connector's address alone, with the secret it makes once in the
   `connector-secret` volume (the connector mounts it read-only).
 - **Settings**: `connector.caller` (the outside caller a sign-in enrols, `claude` by default; the
   gateway's connector listener serves this caller alone), `connector.public_url` (the address
-  callers reach it at, from stage I's tunnel; until then `https://pda-connector.invalid`, reachable
-  from nowhere) and `connector.trusted_proxies` (the proxies whose `X-Forwarded-For` the rate
-  limits believe: stage I's sidecar; empty by default, so the connection's own address counts).
+  callers reach it at: by default derived from the Funnel sidecar's name and `tunnel.tailnet`; until
+  that is set `https://pda-connector.invalid`, reachable from nowhere) and `connector.trusted_proxies`
+  (the proxies whose `X-Forwarded-For` the rate limits believe; the Funnel override sets its own
+  sidecar's address; empty by default, so the connection's own address counts).
   Run `python -m pda.settings env --write` after a change.
-- **Its public address is stage I's**: a Funnel sidecar beside it, on `connector` and a way out of
-  its own (the threat model's exception 1). Until then, for tests on this machine alone, add
-  `-f deploy/compose.connector-dev.yaml`: it serves the connector as `http://127.0.0.1:7405`
+- **Its public address** is the Funnel sidecar's ([below](#the-connector-on-the-internet)). For
+  tests on this machine alone, add `-f deploy/compose.connector-dev.yaml`: it serves the connector as `http://127.0.0.1:7405`
   (and gives it an ordinary network for that published port; never with your own data).
 - **On your page**: Domains, **Outside access**: the kill switch, **Open sign-ins** before a client
   connects, **Reopen** after a spike close, **Sign every outside client out**; a new sign-in's
   card on Approvals. Stopping the container (`docker compose ... stop connector`) is the second
-  way to shut the door; turning the tunnel off (stage I) the third.
+  way to shut the door; turning the tunnel off (stopping `connector-sidecar`, or Funnel off in the
+  admin console) the third.
+
+## The connector on the internet
+
+Stage I (DR-48, DR-49) gives the connector its public HTTPS address: the **Funnel sidecar**, an
+opt-in override after the connector's file:
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml up -d
+# with worded answers too: add -f deploy/compose.assistant.yaml before the connector's file
+```
+
+- **The sidecar** (`connector-sidecar`, `tailscale/tailscale` pinned by digest) is the threat model's
+  exception 1: on the internal `connector` network at a fixed address (the last of
+  `tunnel.connector_subnet`, `10.240.74.14` by default, outside the lower half Docker hands out to
+  the other containers there, `10.240.74.0/29`) and on one ordinary network of its own
+  (`connector-egress`, to Tailscale), publishing no port. It runs in userspace networking (no
+  `/dev/net/tun`, no `NET_ADMIN`), with every capability dropped, no new privileges, a read-only
+  root, 256 MB and one CPU; its node state is in the `connector-tailscale` volume. It is never on
+  `store`, `page`, `gateway-page`, `assistant`, `model`, `push` or `sources`
+  (`connector/tests/test_funnel.py` checks it with every override added).
+- **Its serve configuration** (`deploy/funnel-serve.json`, checked in) proxies
+  `https://<tunnel.connector_hostname>.<your tailnet>` on 443 to the connector alone
+  (`connector-for-funnel:7440`), with Funnel on for that one address and nothing else. TLS ends in
+  the sidecar, on this machine. The page's sidecar keeps Funnel off.
+- **The trusted proxy**: the override sets the connector's `connector.trusted_proxies` to the
+  sidecar's address, so its `X-Forwarded-For` (which Funnel sets to the caller's own address) is
+  believed from it alone and each caller has its own rate limit and spike share. The connector
+  refuses to start with an https address and no trusted proxy (the local test override's
+  `http://127.0.0.1` and the `.invalid` placeholder excepted), and with a trusted proxy but the
+  placeholder address (Funnel up, `tunnel.tailnet` unset).
+- **Settings**: `tunnel.connector_hostname` (the sidecar's machine name, `pda-connector`; it must
+  differ from the page sidecar's and from the connector's own names), `tunnel.tailnet` (your
+  tailnet's DNS name; the connector's public address is derived from the two),
+  `tunnel.connector_authkey_file` (`secrets/connector_ts_authkey`) and `tunnel.connector_subnet`.
+  The auth key file holds the key alone (a carriage return or line feed after it, as a Windows
+  editor saves it, is dropped; nothing else may be in it). The auth key is read from its file by
+  the sidecar at its start alone: never in the environment,
+  in `deploy/.env`, in the settings or in `docker inspect`. After the first sign-in the node keeps
+  its own key in its volume (`TS_AUTH_ONCE`); keep the file in place (compose refuses to start the
+  sidecar without it), even once you have revoked the key in the admin console.
+
+### Going live: your checklist
+
+Nothing here was tried before you do it: it needs your tailnet and a key. Use a demo deployment
+for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
+
+1. **The tag and Funnel in your tailnet's policy.** In the admin console
+   (login.tailscale.com/admin), Access controls: add a tag for the sidecar and allow Funnel for it,
+   for instance `"tagOwners": {"tag:pda-connector": ["autogroup:admin"]}` and
+   `"nodeAttrs": [{"target": ["tag:pda-connector"], "attr": ["funnel"]}]`. **Give the tag no
+   access to anything on your tailnet**: Funnel reaches the sidecar without any access rule, so the
+   sidecar only ever receives connections, and a flaw in it reaches none of your devices. No rule
+   in `acls` or `grants` may have the tag, `*` or `autogroup:tagged` as a source; the default policy's
+   allow-all rule has `*`, so give it `autogroup:member` instead (your people's own devices; a
+   tagged machine is not a member), and add a policy test that the tag reaches nothing, for
+   instance (with the names of your own devices and ports):
+
+   ```json
+   "grants": [
+     {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]}
+   ],
+   "tests": [
+     {"src": "tag:pda-connector", "deny": ["<one of your devices>:22", "<one of your devices>:443"]}
+   ]
+   ```
+
+   The admin console refuses to save a policy whose tests fail. DNS: MagicDNS and HTTPS
+   certificates on (Part D's step 1 did this for the page). Note the **tailnet DNS name** shown
+   there (`<something>.ts.net`).
+2. **The auth key.** Settings, Keys, "Generate auth key": reusable off, ephemeral off,
+   **tagged** with that tag. Save it alone on one line in `secrets/connector_ts_authkey` (the folder
+   is gitignored; nothing but the key in the file). Never paste it anywhere else.
+3. **The settings.** In `settings.yaml`: `tunnel:` / `  tailnet: <your tailnet DNS name>` (and
+   `tunnel.connector_hostname` if `pda-connector` is taken on your tailnet). Then
+   `python -m pda.settings check` and `python -m pda.settings env --write`; `deploy/.env` now gives
+   the connector `https://pda-connector.<your tailnet>`.
+4. **Start the override** (the command above, with `--profile demo` for the made-up life). If the
+   project already runs with the connector (stage H's files, without this one), **take it down
+   first** (`docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml ... down`, which
+   keeps every volume): this file gives the `connector` network a fixed subnet, so compose makes it
+   again, and a running gateway would be left off it (it stops, saying so). Then
+   `docker compose ... logs connector-sidecar`: the sidecar signs in, gets its certificate (a few
+   seconds) and serves. In the admin console the machine `pda-connector` appears with its tag; if
+   Tailscale named it `pda-connector-1` (the name was taken), set `tunnel.connector_hostname` to a
+   free name and start again. If the sidecar stops with a permission error under its hardening, note
+   the line and see the recommendation in the notes of this stage. Check from any browser:
+   `https://pda-connector.<your tailnet>/.well-known/oauth-authorization-server` answers JSON, and
+   any other path answers a bare 404.
+5. **The leak scan, with Funnel up** (P4): from the repository's root,
+   `python -m deploy.leakscan` (add `--project` if yours is not `pda`, and `--host-ports
+   22,80,443,445,2375,3389` to try more of this machine's ports). It must end with
+   `passed: only the gateway's connector port is reachable from the connector`, naming the Funnel
+   sidecar's address as expected if it answers on anything. A line `NOT OK` is something reached
+   (a reset counts: something answered at that address) or an internet name the connector
+   resolved; a line `NOT TESTED` is an attempt the scan could not make (run it again; if it stays,
+   the scan has not passed).
+6. **Add the connector in claude.ai**: Settings, Connectors, "Add custom connector", the address
+   `https://pda-connector.<your tailnet>/mcp`. It follows your account into every Claude client.
+7. **Open the window and pair.** On your page, Domains, Outside access, **Open sign-ins**: the page
+   shows an eight-digit **pairing code**. In claude.ai press Connect; the sign-in page asks for the
+   pairing code: type it. The page then waits, showing a short code. (Five wrong codes, from
+   anyone, close the window; your page says so. Open it again for a new code.)
+8. **Approve the card.** On Approvals (or from the notification), the consent card shows the pairing
+   code you typed and the short code: if both match and the client is claude.ai, **Allow**. The
+   sign-in page goes back to claude.ai, connected.
+9. **Ask a question on the demo**: in a new chat, ask Claude to use the connector, for instance
+   "what errands do I have this week, for planning my weekend" (a purpose). It calls `get_details`;
+   the answer is at your levels for the caller `claude`, and the Log page shows the call (door
+   `connector`). That is stage I's "Done when". Then try the kill switch on the page: the next call
+   is refused.
+10. **Afterwards**: to take it off the internet, `docker compose ... stop connector-sidecar` (or turn
+    Funnel off for the machine in the admin console, from your phone too); remove the connector in
+    claude.ai when you are done with the demo.
+
+**The conformance suite by the public address** (optional, a demo deployment only, never your own
+data): start the tests' project with the conformance mode and Funnel,
+
+```sh
+docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml \
+  -f deploy/compose.conformance.yaml --profile demo up -d --build --wait gateway connector connector-sidecar sources
+python -m conformance --url https://pda-connector.<your tailnet> \
+  --controls "docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml -f deploy/compose.conformance.yaml exec -T gateway python -m gateway conformance"
+docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml \
+  -f deploy/compose.conformance.yaml --profile demo down -v
+```
+
+It signs in with the window's pairing code from the `window-open` control and reads each code from
+the redirect (nothing must reach this machine). The tests' project and your own cannot both run the
+Funnel sidecar under one machine name: stop yours first, or give the tests' sidecar another
+`PDA_CONNECTOR_HOSTNAME` and `PDA_CONNECTOR_PUBLIC_URL` in its environment, and a fresh auth key
+(its volume is the tests' own).
 
 ## The conformance suite
 

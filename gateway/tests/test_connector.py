@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import http.client
 import json
+import re
 import threading
 from urllib.parse import parse_qs, urlparse
 
@@ -97,7 +98,7 @@ def test_a_consent_card_is_raised_inside_the_window_alone(gateway, door, caller,
     ask = {"caller": name, "client": "https://claude.ai/oauth/mcp-oauth-client-metadata",
            "redirect": "https://claude.ai/api/mcp/auth_callback", "code": "K7Q2MX"}
     assert send(door, "POST", "/v1/connector/consent", ask) == (409, {"error": "window-shut"})
-    gateway.window.open()
+    ask["pairing"] = gateway.window.open()
     assert send(door, "POST", "/v1/connector/consent", dict(ask, caller=local)) == (403, {"error": "not-outside"})
     status, found = send(door, "POST", "/v1/connector/consent", ask)
     assert status == 200
@@ -105,6 +106,64 @@ def test_a_consent_card_is_raised_inside_the_window_alone(gateway, door, caller,
     with connect() as conn:
         card = page_api.cards.view(conn, found["card"])
     assert (card["kind"], card["caller"], card["code"], card["client"]) == ("consent", name, "K7Q2MX", ask["client"])
+    assert card["pairing"] == ask["pairing"]
+
+
+def test_the_window_raises_a_card_only_for_its_pairing_code(gateway, door, page, caller):
+    """Stage I's step 0 (DR-42): an outside poller without the code the user's page shows raises
+    nothing, and the window stays open for the user's own sign-in."""
+    name = caller()
+    door.callers.add(name)
+    ask = {"caller": name, "client": "https://claude.ai/oauth/mcp-oauth-client-metadata",
+           "redirect": "https://claude.ai/api/mcp/auth_callback", "code": "K7Q2MX"}
+    opened = send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)[1]
+    pairing = opened["pairing"]
+    assert re.fullmatch(r"[0-9]{8}", pairing) and send(page, "GET", "/v1/page/connector",
+                                                       token=PAGE_TOKEN)[1]["pairing"] == pairing
+    wrong = str((int(pairing) + 1) % 100_000_000).zfill(8)
+    for given in ({}, {"pairing": ""}, {"pairing": wrong}, {"pairing": "12345a"}):
+        assert send(door, "POST", "/v1/connector/consent", {**ask, **given}) == (403, {"error": "wrong-pairing"})
+    assert send(door, "POST", "/v1/connector/consent", dict(ask, pairing=["x"]))[0] == 400
+    assert gateway.window.left() > 0 and gateway.window.pairing() == pairing
+    spaced = f"{pairing[:4]} {pairing[4:]}"
+    assert send(door, "POST", "/v1/connector/consent", dict(ask, pairing=spaced))[0] == 200
+    assert gateway.window.left() == 0 and gateway.window.pairing() is None
+    assert send(page, "GET", "/v1/page/connector", token=PAGE_TOKEN)[1]["pairing"] is None
+    # Reopened: a fresh code, and the earlier one no longer counts.
+    again = send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)[1]["pairing"]
+    if again != pairing:
+        assert send(door, "POST", "/v1/connector/consent", dict(ask, pairing=pairing)) == (403, {"error": "wrong-pairing"})
+    gateway.window.close()
+
+
+def test_wrong_pairing_codes_from_anyone_close_the_window_and_the_page_says_why(gateway, door, page, caller,
+                                                                               connect):
+    """Part I's review: wrong codes were not counted by the window, so a few addresses could try
+    about 1,200 codes in one opening. Now the window takes PAIRING_WRONG_MAX wrong codes in all,
+    then closes (logged); the page says why, and the user's next opening has a new code."""
+    name = caller()
+    door.callers.add(name)
+    ask = {"caller": name, "client": "https://claude.ai/oauth/mcp-oauth-client-metadata",
+           "redirect": "https://claude.ai/api/mcp/auth_callback", "code": "K7Q2MX"}
+    pairing = send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)[1]["pairing"]
+    assert send(page, "GET", "/v1/page/connector", token=PAGE_TOKEN)[1]["window_ended"] is None
+    wrong = [str((int(pairing) + k) % 100_000_000).zfill(8) for k in range(1, outside.PAIRING_WRONG_MAX + 1)]
+    for given in wrong:
+        refused = send(door, "POST", "/v1/connector/consent", dict(ask, pairing=given))
+        assert refused == (403, {"error": "wrong-pairing"})
+    # Closed: the right code no longer raises anything, and the page says it closed on wrong codes.
+    assert send(door, "POST", "/v1/connector/consent", dict(ask, pairing=pairing)) == (409, {"error": "window-shut"})
+    shown = send(page, "GET", "/v1/page/connector", token=PAGE_TOKEN)[1]
+    assert (shown["window"], shown["pairing"], shown["window_ended"]) == (0, None, "wrong-codes")
+    with connect() as conn:
+        closed = conn.execute("select crossed from gateway.log where tool = 'connector' and status = 'window-closed' "
+                              "order by log_id desc limit 1").fetchone()
+    assert closed is not None and closed[0] == {"wrong_codes": outside.PAIRING_WRONG_MAX}
+    # The user opens it again: a new code, a fresh count, the note gone.
+    again = send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)[1]
+    assert again["window_ended"] is None and again["pairing"]
+    assert send(door, "POST", "/v1/connector/consent", dict(ask, pairing=again["pairing"]))[0] == 200
+    gateway.window.close()
 
 
 def test_a_call_through_the_connector_is_the_named_outside_callers_and_the_switch_refuses_it(
@@ -197,6 +256,28 @@ def test_refusal_reports_are_bounded_in_the_log(gateway, door, connect):
         gateway.config.clock = real
 
 
+def test_a_finished_minutes_refusal_count_is_written_without_another_report(gateway, door, connect):
+    """Stage I's step 0 (d): the count is written by the next state poll (or the timer), not only
+    when a later refusal arrives; and once."""
+    minute = dt.datetime(2026, 10, 5, 11, 0, 5, tzinfo=dt.timezone.utc)
+    clock = {"now": minute}
+    real = gateway.config.clock
+    gateway.config.clock = lambda: clock["now"]
+    try:
+        for _ in range(connector_api.REFUSED_PER_MINUTE + 7):
+            send(door, "POST", "/v1/connector/refused", {"why": "token-401", "address": "198.51.100.8"})
+        assert send(door, "POST", "/v1/connector/state", {})[0] == 200
+        assert last_entries(connect, 1)[0][3].get("sign_in") != "more", "the minute is not over yet"
+        clock["now"] = minute + dt.timedelta(minutes=1)
+        assert send(door, "POST", "/v1/connector/state", {})[0] == 200
+        assert last_entries(connect, 1)[0][3] == {"sign_in": "more", "count": 7, "minute": "2026-10-05T11:00:00+00:00"}
+        door.flush_refused(clock["now"])            # the timer's tick: nothing more to write
+        send(door, "POST", "/v1/connector/refused", {"why": "token-401", "address": "198.51.100.8"})
+        assert last_entries(connect, 2)[1][3]["count"] == 7 and last_entries(connect, 1)[0][3]["sign_in"] == "token-401"
+    finally:
+        gateway.config.clock = real
+
+
 def test_the_listener_serves_the_connectors_own_caller_alone(gateway, door, caller):
     """A connector taken over cannot act as another outside caller: the listener serves the
     caller(s) the settings enrol for the connector, and refuses any other, for calls and cards."""
@@ -219,7 +300,7 @@ def test_the_window_holds_one_consent_card_and_answering_it_closes_the_window(ga
     door.callers.add(name)
     consent = {"caller": name, "client": "https://claude.ai/oauth/mcp-oauth-client-metadata",
                "redirect": "https://claude.ai/api/mcp/auth_callback", "code": "K7Q2MX"}
-    send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)
+    consent["pairing"] = send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)[1]["pairing"]
     status, first = send(door, "POST", "/v1/connector/consent", consent)
     assert status == 200 and send(door, "POST", "/v1/connector/state", {})[1]["window"] == 0
     assert send(door, "POST", "/v1/connector/consent", dict(consent, code="ZZZZ99")) == (409, {"error": "window-shut"})
@@ -261,13 +342,13 @@ def test_s5_the_kill_switch_through_the_connector(gateway, door, page, caller, c
     link = GatewayLink(f"http://127.0.0.1:{door.server_address[1]}", secret_file)
     with Running(tmp_path, link=link, caller=name) as r:
         # The user opens the window on the page, the sign-in raises its card, the user allows it.
-        send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)
+        pairing = send(page, "PATCH", "/v1/page/connector", {"window": "open"}, token=PAGE_TOKEN)[1]["pairing"]
         verifier, challenge = pkce()
-        wait = authorize(r, challenge=challenge).headers["location"]
+        wait = authorize(r, challenge=challenge, pairing=pairing).headers["location"]
         shown = r.http.get(wait).text
         cards = send(page, "GET", "/v1/page/cards?state=waiting", token=PAGE_TOKEN)[1]["cards"]
         card = next(c for c in cards if c["kind"] == "consent" and c["code"] in shown)
-        assert card["caller"] == name and card["redirect"] == CALLBACK
+        assert card["caller"] == name and card["redirect"] == CALLBACK and card["pairing"] == pairing
         send(page, "POST", f"/v1/page/cards/{card['card']}/answer", {"answer": "send-once"}, token=PAGE_TOKEN)
         code = parse_qs(urlparse(r.http.get(wait).headers["location"]).query)["code"][0]
         token = r.http.post("/token", data={"grant_type": "authorization_code", "code": code, "redirect_uri": CALLBACK,

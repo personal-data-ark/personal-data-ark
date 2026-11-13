@@ -142,10 +142,17 @@
           <button onclick={() => outside({ reopen: true }, 'Reopened.')}>Reopen</button>
         {/if}
         {#if connector.window > 0}
-          <p data-window>New sign-ins are open for {left(connector.window)}. Connect from the caller now, then
-            allow its card on the Approvals page.</p>
+          <p data-window>New sign-ins are open for {left(connector.window)}. Connect from the caller now; its
+            sign-in page asks for this pairing code, then allow its card on the Approvals page.</p>
+          {#if connector.pairing}
+            <p>Pairing code: <code class="code" data-pairing>{connector.pairing.slice(0, 4)} {connector.pairing.slice(4)}</code></p>
+          {/if}
           <button onclick={() => outside({ window: 'close' }, 'New sign-ins are closed.')}>Close now</button>
         {:else}
+          {#if connector.window_ended === 'wrong-codes'}
+            <p class="problem" data-window-ended="wrong-codes">Sign-ins closed early: someone typed wrong pairing
+              codes. Open sign-ins again for a new code when you are ready to connect.</p>
+          {/if}
           <p class="quiet">A new sign-in needs a window you open here, for {Math.round(connector.window_seconds / 60)} minutes.</p>
           <button disabled={!connector.switch || connector.closed}
                   onclick={() => outside({ window: 'open' }, 'New sign-ins are open.')}>Open sign-ins</button>

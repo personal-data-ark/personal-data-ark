@@ -65,8 +65,14 @@ services:
 
 networks:
   # The connector and the gateway alone (DR-43). Stage I adds the Funnel sidecar here.
+  # No address of this machine on it (DR-49): an internal network's bridge otherwise holds its
+  # gateway address, where this machine's own kernel answers the connector (a reset on every port,
+  # and any service of this machine listening on all its addresses); the containers on it reach
+  # each other all the same.
   connector:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
 
 volumes:
   # The secret the gateway makes once for its connector listener; the connector reads it.

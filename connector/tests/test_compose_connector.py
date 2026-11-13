@@ -156,3 +156,18 @@ def test_the_conformance_mode_is_the_overrides_alone_and_publishes_no_control():
     assert tested["connector"]["environment"]["PDA_CONNECTOR_CONFORMANCE_CALLERS"] == "conformance-1,conformance-2"
     assert "--fixture" in tested["demo-generate"]["command"]
     assert not tested["gateway"].get("ports") and set(tested["gateway"]["networks"]) == set(plain["gateway"]["networks"])
+
+
+def test_the_leak_scan_finds_only_the_gateways_port_from_inside_the_connector(connector_up, tmp_path):
+    """Stage I (DR-49): `python -m deploy.leakscan` against the tests' project, the connector on
+    `connector` alone (no dev override, no Funnel): passes, and names the gateway's port alone."""
+    import sys
+
+    report = tmp_path / "scan.json"
+    done = subprocess.run([sys.executable, "-m", "deploy.leakscan", "--project", connector_up.project,
+                           "--report", str(report)], cwd=testing.REPO, capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-500:]
+    verdict = json.loads(report.read_text(encoding="utf-8"))
+    assert verdict["passed"] and not verdict["unexpected"]
+    assert {e["what"] for e in verdict["expected"]} == {"the gateway's connector port"}
+    assert "store" not in verdict["resolved"] and "example.com" not in verdict["resolved"]

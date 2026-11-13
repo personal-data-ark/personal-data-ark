@@ -41,7 +41,8 @@ export function outsideAbout(card, names) {
     return `${card.refused} sign-ins or tokens were refused in a short time, so ${names['pages.connector']} `
       + 'closed. Reopen it once you are sure no one is trying to get in.';
   }
-  return `Compare the code below with the one on the sign-in page you opened. Allow it only if they match `
+  return `This sign-in carried the pairing code your page showed when you opened sign-ins. Compare the code `
+    + `below with the one on the sign-in page you opened. Allow it only if they match `
     + `and you are connecting ${callerName(names, card.caller)} yourself just now; it may then ask under its `
     + 'contract and levels. If you did not start this sign-in, refuse it (Not this time): someone else may be '
     + 'trying to get in. The window takes this one card; answering it closes the window.';

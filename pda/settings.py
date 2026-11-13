@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import ipaddress
 import os
 import re
 import subprocess
@@ -61,9 +62,27 @@ _DOMAIN = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-
 _PAGE_HOST = re.compile(r"^(?:(?:[a-z0-9][a-z0-9-]{0,62}|\*)\.)*[a-z0-9][a-z0-9-]{0,62}(?::[0-9]{1,5})?$")
 PAGE_MODES = ("own", "demo")
 PAGE_SERVICES = ("page",)  # the page server's compose service name, which its sidecar's must differ from
+# The connector's own names on its networks, which the Funnel sidecar's machine name must differ from
+# (in a container named like its proxy target, the target's name would point at the sidecar itself).
+CONNECTOR_SERVICES = ("connector", "connector-for-gateway", "connector-for-funnel", "gateway", "gateway-for-connector")
+_TAILNET = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$")
 MAIL_KEYS = ("account", "host", "port", "username", "password_secret", "folders", "sent_folders",
              "addresses", "ca_file")
 CALENDAR_KEYS = ("calendar", "url_secret", "file")
+
+
+def _funnel_subnet(text: str):
+    """The connector network's subnet when the Funnel sidecar is up, the sidecar's address in it (its
+    last host) and the range Docker hands out to the other containers there (the subnet's lower half,
+    so the sidecar's fixed address is never given to another container): (network, address, range),
+    or None when it is not a private IPv4 /24 to /29."""
+    try:
+        net = ipaddress.ip_network(text, strict=True)
+    except (TypeError, ValueError):
+        return None
+    if net.version != 4 or not net.is_private or not 24 <= net.prefixlen <= 29:
+        return None
+    return str(net), str(net.broadcast_address - 1), str(next(net.subnets(prefixlen_diff=1)))
 
 
 def _network(text: str) -> bool:
@@ -238,6 +257,16 @@ def _validate(s: dict) -> None:
     # ... and the page's sidecar named like the page's server would reach itself, not the server.
     _need(t["page_hostname"] not in PAGE_SERVICES, "tunnel.page_hostname",
           f"must differ from the page server's own name ({', '.join(PAGE_SERVICES)})")
+    _need(t["connector_hostname"] not in CONNECTOR_SERVICES, "tunnel.connector_hostname",
+          f"must differ from the connector's own names ({', '.join(CONNECTOR_SERVICES)})")
+    _need(t["tailnet"] is None or (isinstance(t["tailnet"], str) and bool(_TAILNET.match(t["tailnet"]))),
+          "tunnel.tailnet", "must be null or your tailnet's DNS name (example-tailnet.ts.net)")
+    key_file = t["connector_authkey_file"]
+    _need(isinstance(key_file, str) and bool(re.match(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$", key_file))
+          and ".." not in key_file.split("/"), "tunnel.connector_authkey_file",
+          "must be a path inside the repository (letters, digits, _ . / -)")
+    _need(isinstance(t["connector_subnet"], str) and _funnel_subnet(t["connector_subnet"]) is not None,
+          "tunnel.connector_subnet", "must be a private IPv4 network of /24 to /29 (10.240.74.0/28)")
 
     cn = s["connector"]
     url = cn["public_url"]
@@ -465,6 +494,14 @@ class Settings:
         rule = self.data["callers"].get(caller, {}).get("budget", {})
         return {"requests": rule.get("requests", BUDGET["requests"]), "minutes": rule.get("minutes", BUDGET["minutes"])}
 
+    def connector_public_url(self) -> str | None:
+        """The connector's public address: connector.public_url, else the Funnel sidecar's,
+        https://<tunnel.connector_hostname>.<tunnel.tailnet>, else None (not reachable from outside)."""
+        given, t = self.data["connector"]["public_url"], self.data["tunnel"]
+        if given:
+            return given.rstrip("/")
+        return f"https://{t['connector_hostname']}.{t['tailnet']}" if t["tailnet"] else None
+
     def compose_env(self, test: bool = False) -> dict[str, str]:
         """The variables deploy/compose.yaml reads; `test` gives the tests' port."""
         st, d, pg = self.data["store"], self.data["demo"], self.data["page"]
@@ -493,8 +530,13 @@ class Settings:
             "PDA_SOURCES_INTERVAL": str(self.data["sources"]["interval_minutes"]),
             "PDA_SETTINGS_FILE": self.file_for_compose(),
             "PDA_ASSISTANT_MODEL": self.data["assistant"]["model"],
-            # null: an address no one reaches (stage I gives it a public one)
-            "PDA_CONNECTOR_PUBLIC_URL": (self.data["connector"]["public_url"] or NO_PUBLIC_URL).rstrip("/"),
+            # null: the Funnel sidecar's address once the tailnet is set (stage I), else one no one reaches
+            "PDA_CONNECTOR_PUBLIC_URL": self.connector_public_url() or NO_PUBLIC_URL,
+            "PDA_CONNECTOR_HOSTNAME": self.data["tunnel"]["connector_hostname"],
+            "PDA_CONNECTOR_AUTHKEY_FILE": "../" + self.data["tunnel"]["connector_authkey_file"].removeprefix("./"),
+            "PDA_CONNECTOR_SUBNET": _funnel_subnet(self.data["tunnel"]["connector_subnet"])[0],
+            "PDA_FUNNEL_ADDRESS": _funnel_subnet(self.data["tunnel"]["connector_subnet"])[1],
+            "PDA_CONNECTOR_IP_RANGE": _funnel_subnet(self.data["tunnel"]["connector_subnet"])[2],
             "PDA_CONNECTOR_CALLER": self.data["connector"]["caller"],
             "PDA_CONNECTOR_TRUSTED_PROXIES": ",".join(self.data["connector"]["trusted_proxies"]),
             "PDA_CONNECTOR_DEV_PORT": str(self.data["ports"]["connector_dev"]),

@@ -11,12 +11,19 @@ close the door even if the connector itself were taken over (PDA-55).
 - **Signing every outside client out** (`signed_out_at`): the connector refuses every token
   issued before it, from the next request on; a client signs in again through the window and a card.
 - **The enrolment window**: open for WINDOW_S seconds from the user's tap on the page, in this
-  process's memory alone (a restart closes it). Outside it `/authorize` raises no card. It holds
-  one consent card: the first sign-in in it takes the window (closed to any other), and answering
-  that card closes it too.
+  process's memory alone (a restart closes it). Outside it `/authorize` raises no card. Opening it
+  makes a **pairing code** (PAIRING_DIGITS digits) that the user's page shows and the sign-in page
+  asks for: only a sign-in carrying it raises a card, so an outside poller cannot take the window
+  (a wrong or missing code raises nothing; the connector counts it toward the spike close). The
+  window counts the wrong codes it is sent, from any address: the PAIRING_WRONG_MAXth closes it,
+  and the page says it closed on wrong codes (the user opens it again, with a new code). So one
+  opening of the window takes PAIRING_WRONG_MAX guesses at most, of 10**PAIRING_DIGITS codes. It
+  holds one consent card: the first sign-in with the right code takes the window (closed to any
+  other), and answering that card closes it too.
 - **A consent card** (kind `consent`): raised for a sign-in inside the window, showing the client,
-  its callback and a short code the sign-in page shows too; the user allows it (Send once) or not.
-  It lapses after CONSENT_S seconds. The connector issues a code only once it is allowed.
+  its callback, the pairing code it carried and a short code the sign-in page shows too; the user
+  allows it (Send once) or not. It lapses after CONSENT_S seconds. The connector issues a code only
+  once it is allowed.
 
 Nothing here reads the store's domain tables or answers a caller.
 """
@@ -24,7 +31,10 @@ Nothing here reads the store's domain tables or answers a caller.
 from __future__ import annotations
 
 import datetime as dt
+import hmac
 import json
+import re
+import secrets
 import threading
 import time
 
@@ -33,33 +43,71 @@ from gateway import cards
 WINDOW_S = 300            # the enrolment window: five minutes from the user's tap
 CONSENT_S = 600           # a consent card waits this long, then lapses
 TOOL = "connector"        # the log's tool name for the connector's own events
+PAIRING_DIGITS = 8        # the window's pairing code: the sign-in page asks for it before any card
+PAIRING_WRONG_MAX = 5     # wrong codes (from anyone) that close the window: guesses per opening, at most
+WRONG_CODES = "wrong-codes"   # why a window closed before its time: the page says so
+_SPACING = re.compile(r"[\s\-.]")
+
+
+def pairing_as_typed(text) -> str | None:
+    """A pairing code as the user may type it ("1234 5678", "1234-5678"): its digits, else None."""
+    if not isinstance(text, str) or len(text) > 32:
+        return None
+    found = _SPACING.sub("", text)
+    return found if len(found) == PAIRING_DIGITS and found.isascii() and found.isdigit() else None
 
 
 class Window:
-    """The enrolment window, in memory: a restart of the gateway closes it."""
+    """The enrolment window and its pairing code, in memory: a restart of the gateway closes it."""
 
     def __init__(self, clock=time.monotonic):
-        self.clock, self._until, self._lock = clock, 0.0, threading.Lock()
+        self.clock, self._until, self._pairing, self._lock = clock, 0.0, None, threading.Lock()
+        self._wrong, self._ended = 0, None
 
     def left(self) -> int:
         with self._lock:
             return max(0, int(round(self._until - self.clock())))
 
-    def open(self, seconds: int = WINDOW_S) -> None:
+    def pairing(self) -> str | None:
+        """The pairing code while the window is open (the user's page shows it), else None."""
+        with self._lock:
+            return self._pairing if self._until - self.clock() >= 0.5 else None
+
+    def ended(self) -> str | None:
+        """Why the last window closed before its time, for the page: WRONG_CODES, else None."""
+        with self._lock:
+            return self._ended
+
+    def open(self, seconds: int = WINDOW_S) -> str:
+        """Opens the window with a fresh pairing code, which it returns (an earlier one no longer
+        counts), and a fresh count of wrong codes."""
         with self._lock:
             self._until = self.clock() + seconds
+            self._pairing = "".join(secrets.choice("0123456789") for _ in range(PAIRING_DIGITS))
+            self._wrong, self._ended = 0, None
+            return self._pairing
 
     def close(self) -> None:
         with self._lock:
-            self._until = 0.0
+            self._until, self._pairing, self._ended = 0.0, None, None
 
-    def take(self) -> bool:
-        """The window's one consent card: True (and the window closed) when it was open."""
+    def take(self, pairing) -> str:
+        """The window's one consent card, for a sign-in carrying the pairing code: "taken" (and the
+        window closed), "wrong" (a missing or wrong code: nothing raised; the window stays open for
+        the user until PAIRING_WRONG_MAX of them), "closed" (this wrong code was the last one the
+        window takes: it is closed now, and the page says why) or "shut" (not open)."""
+        typed = pairing_as_typed(pairing)
         with self._lock:
-            if self._until - self.clock() < 0.5:
-                return False
-            self._until = 0.0
-            return True
+            if self._until - self.clock() < 0.5 or self._pairing is None:
+                return "shut"
+            if typed is None or not hmac.compare_digest(typed.encode(), self._pairing.encode()):
+                self._wrong += 1
+                if self._wrong >= PAIRING_WRONG_MAX:
+                    self._until, self._pairing, self._ended = 0.0, None, WRONG_CODES
+                    return "closed"
+                return "wrong"
+            self._until, self._pairing = 0.0, None
+            return "taken"
 
 
 def entry(now, status: str, crossed: dict, caller: str | None = None, reason: str | None = None) -> dict:
@@ -128,11 +176,14 @@ def sign_out(conn, now, log) -> None:
     log(conn, entry(now, "signed-out", {}))
 
 
-def raise_consent(conn, *, caller: str, client: str, redirect: str, code: str, now, log) -> str:
-    """A consent card for a sign-in inside the window (DR-42): the client, its callback and the
-    short code its sign-in page shows. Logged."""
+def raise_consent(conn, *, caller: str, client: str, redirect: str, code: str, now, log,
+                  pairing: str | None = None) -> str:
+    """A consent card for a sign-in inside the window (DR-42): the client, its callback, the pairing
+    code it carried and the short code its sign-in page shows. Logged."""
     card = cards.new_id()
     shown = {"client": client[:200], "redirect": redirect[:300], "code": code[:12]}
+    if pairing:
+        shown["pairing"] = pairing[:PAIRING_DIGITS]
     conn.execute("insert into gateway.cards (card_id, kind, caller_id, shown, created_at, lapses_at) "
                  "values (%s, 'consent', %s, %s, %s, %s)",
                  (card, caller, json.dumps(shown), now, now + dt.timedelta(seconds=CONSENT_S)))

@@ -39,6 +39,19 @@ def test_the_fixture_is_made_up_and_complete(fixture_data):
     lambda d: d["events"][0].update(colour="red"),
     lambda d: d.update(timezone="UTC"),
     lambda d: d["callers"][0]["levels"]["mail"].update(level="everything"),
+    # Stage I's step 0 (f): every optional field as strictly as a required one.
+    lambda d: d["events"][3].update(rrule="FREQ=WEEKLY;COUNT=2\r\nX-INJECT:1"),
+    lambda d: d["events"][3].update(rrule="FREQ=WEEKLY;X-NAME=1"),
+    lambda d: d["events"][0].update(location="Cafe\nX-INJECT:1"),
+    lambda d: d["events"][0].update(location={"a": 1}),
+    lambda d: d["events"][0].update(description="x" * 5000),
+    lambda d: d["events"][0].update(attendees="p1"),
+    lambda d: d["errands"][2].update(notes=12345),
+    lambda d: d["people"][0].update(address="1600 Pennsylvania Ave NW, Washington DC"),
+    lambda d: d["people"][0].update(org=["x"]),
+    lambda d: d["people"][1].update(phone=5550177),
+    lambda d: d["messages"][0].update(seen="yes"),
+    lambda d: d["messages"][0].update(cc="p2"),
 ])
 def test_a_file_that_is_not_a_fixture_is_refused(fixture_data, tmp_path, change):
     broken = copy.deepcopy(fixture_data)

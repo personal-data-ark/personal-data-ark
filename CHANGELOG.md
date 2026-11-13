@@ -12,6 +12,25 @@ here names the contract version a code release implements.
 
 ### Added
 
+- The connector's deployment (stage I, DR-48, DR-49): `deploy/compose.funnel.yaml` adds the Funnel
+  sidecar (`tailscale/tailscale` pinned by digest, userspace networking, every capability dropped,
+  a read-only root, capped) on the internal `connector` network at a fixed address and on a way out
+  of its own, publishing no port; its serve configuration (`deploy/funnel-serve.json`) proxies
+  `https://<its name on your tailnet>` on 443 to the connector alone, with Funnel on that one
+  address; its tagged auth key is read at start from `secrets/connector_ts_authkey` (gitignored).
+  Settings `tunnel.tailnet` (the connector's public address is derived from the sidecar's name),
+  `tunnel.connector_authkey_file`, `tunnel.connector_subnet`. The connector believes the sidecar's
+  `X-Forwarded-For` alone and refuses to serve an https address without a trusted proxy.
+  `python -m deploy.leakscan`: from inside the connector's container, tries everything that must be
+  unreachable (the other containers, the default bridge, this machine, the internet, DNS) and passes
+  when only the gateway's connector port answers. deploy/README.md has the go-live checklist.
+- The enrolment window is bound to the user (stage I's step 0, DR-42): opening it shows an
+  eight-digit pairing code on the page, which the connector's sign-in page asks for (by a posted
+  form; a code in a query is not read) before any consent card is raised; a missing or wrong code
+  raises nothing and counts toward the spike close, and the window's fifth wrong code, from anyone,
+  closes it (the page says why; logged). The card shows the code. The conformance mode's
+  `window-open` control prints it and the suite posts it.
+
 - The conformance suite (stage H2, DR-45 to DR-47): `python -m conformance --url ADDRESS --controls
   COMMAND` checks a build's connector against every *outside* requirement of contract v0.1 from
   outside, over MCP, on the fixture life (`conformance/fixture/life.json`), and reports each passed,
@@ -251,3 +270,24 @@ here names the contract version a code release implements.
 
 Implements contract: v0.1 (`ask`, `get_details`, tickets, cards, `get_answer`, the log and the
 connector; its public address is stage I's).
+
+### Changed
+
+- A used authorization code coming back ends its sign-in only with that sign-in's client and PKCE
+  verifier (a leaked code alone ends nothing) (DR-40). A refresh token used twice ends its sign-in
+  whoever sends it and however soon: no grace (stage I's review; claude.ai's client id is public).
+  The leak scan fails on a reset from anything but the gateway's or the sidecar's own address, on
+  an internet name the connector resolves and on an attempt it could not make, and tries the
+  connector network's own gateway address; that found this machine's kernel answering there, so
+  the `connector` network now has no address of this machine (`inhibit_ipv4`, DR-49): **take an
+  install with the connector down once** (`docker compose ... down`) before starting it with this
+  version; the gateway stops with that advice if it was left off the network. The Funnel override
+  keeps Docker's range off the sidecar's address (`ip_range`), and its key file loses a carriage
+  return. The refusal log's count for a busy minute
+  is written by the next state poll or a timer. The conformance fixture's optional fields are
+  checked as strictly as the required ones (a repeat rule to a strict pattern, a street address in
+  the made-up shape); the suite's independence test covers every way round an import and checks a
+  fresh interpreter; a fixture caller may not be a caller of the settings or the connector's own;
+  the suite's waits and controls run off its event loop, a build's lapse beyond 120 s is not waited
+  out, and `--` goes before a build's ticket id; the controls' `status` is logged and a negative
+  Content-Length refused.

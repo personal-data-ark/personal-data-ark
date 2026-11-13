@@ -11,11 +11,17 @@ rules claude.ai keeps for a custom connector.
 - **The enrolment window and the consent card**: `/authorize` asks the gateway whether the user
   opened the window on the page. Outside it (or while the switch is off, or the gateway cannot be
   asked), the same fixed page with the same status, and no card; a try outside the window is
-  reported to the gateway's log and counts toward the spike close. Inside it, the gateway raises
-  one consent card (the client, its callback, a short code) and closes the window to any other
-  sign-in, and the browser waits on a page showing the same code; once the user allows it on the
-  page, the gateway's state is read again (the switch, the sign-out) and the browser goes on to the
-  callback with a code; refused, with `access_denied`.
+  reported to the gateway's log and counts toward the spike close. Inside it, the sign-in page asks
+  for the **pairing code** the user's page shows while the window is open (`/authorize/pair`, a form
+  that posts the request back to `/authorize` with `pairing`; a code in a GET's query is not read);
+  a missing code shows that form and raises nothing; a wrong one raises nothing either, is reported
+  and counts toward the spike close, and the window stays open for the user until the gateway has
+  counted five (PAIRING_WRONG_MAX) wrong codes in it, from anyone (it closes then, and the user's
+  page says why: DR-42). With the right code, the gateway raises one consent card (the client, its
+  callback, the pairing code, a short code) and closes the window to any other sign-in, and the
+  browser waits on a page showing the same short code; once the user allows it on the page, the
+  gateway's state is read again (the switch, the sign-out) and the browser goes on to the callback
+  with a code; refused, with `access_denied`.
 - **The conformance mode** (stage H2, DR-46): `--conformance-caller ID` adds one client per fixture
   caller to the list, its id `CONFORMANCE_CLIENT/<ID>` and its one callback on the loopback
   (`CONFORMANCE_CALLBACK`, where nothing need listen: the suite reads the code from the redirect),
@@ -23,7 +29,8 @@ rules claude.ai keeps for a custom connector.
   mode is on, which it refuses for anything but the made-up life; the gateway serves those callers
   only then.
 - **Codes and tokens** are the store's (connector/store.py): hashed, short-lived, rotated; a code
-  used twice ends the sign-in it was exchanged for, and so does a refresh token used twice.
+  used twice with its client and PKCE verifier ends the sign-in it was exchanged for, and so does a
+  refresh token used twice, by anyone, at any time (no grace: claude.ai's client id is public).
 """
 
 from __future__ import annotations
@@ -54,6 +61,11 @@ SCOPES = ["pda", "offline_access"]
 WAIT_S = 600                 # a sign-in page waits this long on its consent card (the card lapses then too)
 SHORT = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 WINDOW_REFUSAL = "authorize-window"   # a sign-in tried outside the enrolment window: reported, counted
+PAIRING_REFUSAL = "authorize-pairing" # a sign-in with a missing or wrong pairing code: reported, counted
+PAIRING_MAX = 32                      # characters of a typed pairing code ("123 456")
+# The authorization request's own fields, carried through the pairing form (nothing else is).
+REQUEST_FIELDS = ("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method",
+                  "scope", "resource")
 
 # The request being answered, for what the guard reports after it (a sign-in outside the window):
 # the route puts a fresh dict here, the provider writes into it (connector/app.py).
@@ -64,6 +76,11 @@ def note_refusal(why: str) -> None:
     found = REQUEST_NOTE.get()
     if isinstance(found, dict):
         found["refused"] = why
+
+
+def noted(key: str):
+    found = REQUEST_NOTE.get()
+    return found.get(key) if isinstance(found, dict) else None
 
 
 @dataclass(frozen=True)
@@ -183,11 +200,21 @@ class ConnectorProvider:
             self._note("sign-in", "window-shut")
             note_refusal(WINDOW_REFUSAL)
             return shut                                                  # a fixed page, and no card
+        # The pairing code the user's page shows (DR-42): asked for before any card is raised, so an
+        # outside poller cannot take the window's one card. None: not asked yet (the form, nothing
+        # counted); anything else is checked by the gateway, which holds the code.
+        pairing = noted("pairing")
+        if pairing is None:
+            return self.pair_page(again=False)
+        if not isinstance(pairing, str) or not pairing.strip() or len(pairing) > PAIRING_MAX:
+            return self._wrong_pairing()
         self._purge()
         code = short_code()
         try:
-            card = await self.link.consent(caller, client.client_id, str(params.redirect_uri), code)
+            card = await self.link.consent(caller, client.client_id, str(params.redirect_uri), code, pairing)
         except LinkError as exc:
+            if exc.why == "wrong-pairing":   # nothing raised; the window stays open for the user
+                return self._wrong_pairing()
             if exc.why == "window-shut":   # another sign-in took this window's one card first
                 self._note("sign-in", "window-shut")
                 note_refusal(WINDOW_REFUSAL)
@@ -195,6 +222,18 @@ class ConnectorProvider:
         req = secrets.token_urlsafe(24)
         self.pending[req] = Pending(client, params, card, code, self.clock() + WAIT_S, caller)
         return f"{self.public}/authorize/wait?{urlencode({'req': req})}"
+
+    def pair_page(self, again: bool) -> str:
+        """The form asking for the pairing code, carrying the authorization request's own fields."""
+        fields = {k: v for k, v in (noted("fields") or {}).items() if k in REQUEST_FIELDS}
+        if again:
+            fields["again"] = "1"
+        return f"{self.public}/authorize/pair?{urlencode(fields)}"
+
+    def _wrong_pairing(self) -> str:
+        self._note("sign-in", "wrong-pairing")
+        note_refusal(PAIRING_REFUSAL)
+        return self.pair_page(again=True)
 
     async def consent_answer(self, req: str) -> tuple[str, object]:
         """("waiting", code), ("allow", the callback with a code), ("refuse", the callback with
@@ -242,7 +281,7 @@ class ConnectorProvider:
     async def load_authorization_code(self, client: OAuthClientInformationFull, authorization_code: str):
         found = self.store.code(authorization_code)
         if found is None or found["client_id"] != client.client_id:
-            if found is None and self.store.code_reused(authorization_code):
+            if found is None and self.store.code_reused(authorization_code, client.client_id, noted("verifier")):
                 self._note("token", "code-reused")       # the sign-in it was exchanged for has ended
             else:
                 self._note("token", "bad-code")
@@ -257,7 +296,7 @@ class ConnectorProvider:
         family = secrets.token_urlsafe(18)
         if found is None or not self.store.take_code(authorization_code.code, family):
             if found is None:
-                self.store.code_reused(authorization_code.code)
+                self.store.code_reused(authorization_code.code, client.client_id, noted("verifier"))
             raise TokenError("invalid_grant", "authorization code does not exist")
         # The sign-in started when its code was issued (the user's approval): a sign-out after it
         # and before this exchange still ends it.
@@ -270,7 +309,8 @@ class ConnectorProvider:
         found = self.store.token(refresh_token, "refresh")
         if found is None or found["client_id"] != client.client_id:
             if self.store.known(refresh_token, "refresh") == "ended":
-                self.store.use_refresh(refresh_token)        # a used one back: its family ends
+                # A used one back: its whole family ends (the thief's new pair with it).
+                self.store.use_refresh(refresh_token, client.client_id)
             self._note("token", "bad-refresh")
             return None
         return RefreshToken(token=refresh_token, client_id=found["client_id"], scopes=found["scopes"],
@@ -280,7 +320,7 @@ class ConnectorProvider:
         found = self.store.token(refresh_token.token, "refresh")
         # Spent first, whatever else: a refresh token already used (or used by a request racing this
         # one) ends its whole sign-in.
-        if not self.store.use_refresh(refresh_token.token) or found is None:
+        if not self.store.use_refresh(refresh_token.token, client.client_id) or found is None:
             raise TokenError("invalid_grant", "refresh token does not exist")
         kept = [s for s in (scopes or found["scopes"]) if s in found["scopes"]]
         access, refresh, _ = self.store.issue(client.client_id, found["caller"], kept, family=found["family"],

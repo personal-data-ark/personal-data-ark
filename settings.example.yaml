@@ -47,9 +47,22 @@ paths:
   demo_life: demo/life          # where `python -m demo generate` writes the made-up life on this machine
 
 tunnel:
-  connector_hostname: pda-connector   # the Funnel sidecar's machine name on your tailnet (stage I)
+  connector_hostname: pda-connector   # the Funnel sidecar's machine name on your tailnet (stage I); it
+                                      # must differ from the page sidecar's and from the connector's own
+                                      # names (connector, connector-for-gateway, connector-for-funnel)
   page_hostname: pda-page             # the page sidecar's (stage D); it must differ from the connector's
                                       # and from the page server's own name (page)
+  # Your tailnet's DNS name, as the admin console's DNS page shows it (example-tailnet.ts.net).
+  # With it, the connector's public address is https://<connector_hostname>.<tailnet> (stage I's
+  # Funnel sidecar, deploy/compose.funnel.yaml). null: the connector has no public address.
+  tailnet: null
+  # The file holding the Funnel sidecar's Tailscale auth key, one line, relative to the repository
+  # (secrets/ is gitignored). Read by the sidecar at its start alone: never in the environment, in
+  # deploy/.env or in these settings.
+  connector_authkey_file: secrets/connector_ts_authkey
+  # The connector network's addresses when the Funnel sidecar is up: the sidecar takes the last one
+  # of this /28 (the connector's trusted proxy). Change it only if it collides with a network of yours.
+  connector_subnet: 10.240.74.0/28
 
 # The web page (stage D): your to-do list on your phone, served to your tailnet alone by the
 # page's sidecar (deploy/compose.page-tailnet.yaml), which tells the page's server who is asking.
@@ -80,15 +93,17 @@ push:
 # outside AI such as Claude, signed in by OAuth with your approval on the page. It reaches the
 # gateway alone; the tunnel that gives it a public address is stage I's.
 connector:
-  # The address callers reach it at: https://<tunnel.connector_hostname>.<your tailnet>.ts.net once
-  # the tunnel is set up (stage I). null: not reachable from outside yet.
+  # The address callers reach it at. null (the default): https://<tunnel.connector_hostname>.<tunnel.tailnet>
+  # once tunnel.tailnet is set (stage I), else none. Set it only for another tunnel of your own.
   public_url: null
   # The caller a sign-in through it enrols (an outside caller under callers below): its contract,
   # levels and budget apply to every call through the connector.
   caller: claude
   # The proxies whose X-Forwarded-For the connector believes (addresses or networks, such as
-  # 172.30.0.5 or 172.30.0.0/28): stage I's tunnel sidecar. Empty: the connection's own address
-  # counts for the rate limits, whatever a request says it came from.
+  # 172.30.0.5 or 172.30.0.0/28). Empty: the connection's own address counts for the rate limits,
+  # whatever a request says it came from. The Funnel override (deploy/compose.funnel.yaml) sets its
+  # own sidecar's fixed address itself; list another tunnel's proxy here. The connector refuses
+  # to start with an https public address and no trusted proxy (DR-41).
   trusted_proxies: []
 
 # The gateway (stage E): the one part that answers callers, under their contracts and levels.

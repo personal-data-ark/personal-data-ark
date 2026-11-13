@@ -7,7 +7,11 @@ addresses are on reserved `.example` domains, phone numbers are in the fictional
 ## The format
 
 One JSON object, UTF-8. Every key below is required unless marked optional; any other key is
-refused by the reference loader.
+refused by the reference loader, and an optional field is checked as strictly as a required one
+(one line of text of a bounded length, a list of person keys, true or false). A street address
+takes the made-up life's short shape alone (`14 Gannet Row, Pellmore`: a house number below 100, a
+street, a town; no postcode, region or country), with invented names; a repeat rule is
+`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `COUNT`, `INTERVAL`, `BYDAY` or `UNTIL` parts alone.
 
 | Key | What |
 |---|---|

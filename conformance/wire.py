@@ -126,24 +126,39 @@ def pkce() -> tuple[str, str]:
     return verifier, base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
 
 
-def authorize_url(base: str, caller: str, *, challenge: str | None, method: str | None = "S256",
-                  callback: str = CALLBACK) -> str:
+def authorize_query(base: str, caller: str, *, challenge: str | None, method: str | None = "S256",
+                    callback: str = CALLBACK) -> dict:
+    """The authorization request's own fields."""
     query = {"response_type": "code", "client_id": f"{CLIENT}/{caller}", "redirect_uri": callback,
              "state": secrets.token_urlsafe(8), "resource": base + "/mcp", "scope": "pda offline_access"}
     if challenge is not None:
         query["code_challenge"] = challenge
     if method is not None:
         query["code_challenge_method"] = method
-    return base + "/authorize?" + urllib.parse.urlencode(query)
+    return query
+
+
+def authorize_url(base: str, caller: str, *, challenge: str | None, method: str | None = "S256",
+                  callback: str = CALLBACK) -> str:
+    return base + "/authorize?" + urllib.parse.urlencode(
+        authorize_query(base, caller, challenge=challenge, method=method, callback=callback))
 
 
 def sign_in(base: str, raw: Raw, controls: Controls, caller: str) -> str:
-    """The OAuth sign-in of one conformance caller, the user's side by the controls: the window opened,
-    /authorize, the code the waiting page shows, the consent card allowed, the code from the redirect,
-    the token. Returns the access token."""
-    controls("window-open")
+    """The OAuth sign-in of one conformance caller, the user's side by the controls: the window opened
+    (with the pairing code it prints, if the build binds its window to one: then the request's fields
+    and `pairing` are posted to /authorize as its pairing form does, never put in a query; else
+    /authorize by GET), the code the waiting page shows, the consent card allowed, the code from the
+    redirect, the token. Returns the access token."""
+    opened = controls("window-open")
+    pairing = opened.get("pairing") if isinstance(opened.get("pairing"), str) else None
     verifier, challenge = pkce()
-    first = raw.send("GET", authorize_url(base, caller, challenge=challenge))
+    if pairing is None:
+        first = raw.send("GET", authorize_url(base, caller, challenge=challenge))
+    else:
+        form = urllib.parse.urlencode({**authorize_query(base, caller, challenge=challenge), "pairing": pairing})
+        first = raw.send("POST", base + "/authorize", body=form.encode(),
+                         headers={"Content-Type": "application/x-www-form-urlencoded"})
     wait = first.headers.get("location", "")
     if first.status not in (302, 303) or not wait or wait.startswith(CALLBACK):
         raise Trouble(f"the sign-in of {caller} did not reach its consent step (HTTP {first.status})")

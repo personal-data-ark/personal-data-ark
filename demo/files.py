@@ -118,6 +118,8 @@ def event_lines(e: Event, stamp: str) -> list[str]:
     for a in e.attendees:
         lines.append(f"ATTENDEE;CN={a.name}:mailto:{a.email}")
     if e.rrule:
+        if any(c in e.rrule for c in "\r\n:") or not e.rrule.isascii():
+            raise ValueError("a repeat rule is one line of RFC 5545 parts")     # never a line of its own
         lines.append(f"RRULE:{e.rrule}")
     lines += [f"STATUS:{e.status}", f"SEQUENCE:{e.sequence}", "END:VEVENT"]
     return lines
