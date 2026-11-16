@@ -256,7 +256,8 @@ def test_the_page_sidecar_is_tailnet_only_and_the_one_service_with_a_way_out():
     assert settings.load(settings.EXAMPLE_FILE).get("tunnel.page_hostname") not in settings.PAGE_SERVICES
     env = side["environment"]
     assert env["TS_USERSPACE"] == "true" and "TS_AUTHKEY" not in env and "TS_AUTH_KEY" not in env
-    assert "cat /run/secrets/page_ts_authkey" in side["entrypoint"][-1]
+    # Read without a line ending: a key file saved on Windows ends in CR LF.
+    assert "tr -d '\\r\\n' < /run/secrets/page_ts_authkey" in side["entrypoint"][-1]
     binds = {v["target"]: v for v in side["volumes"] if isinstance(v, dict)}
     key = binds["/run/secrets/page_ts_authkey"]
     assert key["read_only"] and key["bind"]["create_host_path"] is False and key["source"].startswith("../secrets/")

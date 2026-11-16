@@ -22,7 +22,7 @@ services:
     hostname: ${PDA_PAGE_HOSTNAME:-pda-page}
     # The auth key is read from the secret file at start, so it is never in the environment of
     # the compose file, in .env or in `docker inspect`.
-    entrypoint: ["/bin/sh", "-c", "TS_AUTHKEY=\"$$(cat /run/secrets/page_ts_authkey)\" exec /usr/local/bin/containerboot"]
+    entrypoint: ["/bin/sh", "-c", "TS_AUTHKEY=\"$$(tr -d '\\r\\n' < /run/secrets/page_ts_authkey)\" exec /usr/local/bin/containerboot"]
     environment:
       TS_HOSTNAME: ${PDA_PAGE_HOSTNAME:-pda-page}
       TS_STATE_DIR: /var/lib/tailscale
