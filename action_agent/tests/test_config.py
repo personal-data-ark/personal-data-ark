@@ -171,3 +171,15 @@ def test_the_address_check_refuses_what_windows_refuses():
         assert not firewall_address_ok(bad), bad
     for good in ("Any", "10.240.76.2/32", "1.0.0.0-10.240.76.1", "10.240.76.3-223.255.255.255", "2000::/3", "fe80::/10"):  # privacy-check: allow (an address-space boundary, no one's address)
         assert firewall_address_ok(good), good
+
+
+def test_no_two_port_acls_share_a_direction_and_a_weight():
+    """Hyper-V refuses a second extended port ACL of the same direction and weight (0x800700B7 on the
+    first real build); the allows outweigh every deny."""
+    rules = config.port_acls(config.load(settings.load()))
+    keys = [(r["direction"], r["weight"]) for r in rules]
+    assert len(keys) == len(set(keys)), keys
+    for direction in ("Outbound", "Inbound"):
+        allows = [r["weight"] for r in rules if r["direction"] == direction and r["action"] == "Allow"]
+        denies = [r["weight"] for r in rules if r["direction"] == direction and r["action"] == "Deny"]
+        assert allows and denies and min(allows) > max(denies)

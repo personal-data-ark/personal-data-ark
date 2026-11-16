@@ -103,9 +103,12 @@ def port_acls(c: VmConfig) -> list[dict]:
         {"direction": "Inbound", "action": "Allow", "weight": ACL_ALLOW_WEIGHT, "protocol": "TCP",
          "remote": host, "local_port": c.agent_port, "stateful": True, "why": "the host-side door to the agent"},
     ]
-    for remote in ("0.0.0.0/0", "::/0"):
+    # Hyper-V takes one rule per direction and weight ("Cannot create a file when that file already
+    # exists", 0x800700B7, on the first real build): each catch-all has a weight of its own, below the
+    # allows'.
+    for weight, remote in ((ACL_DENY_WEIGHT, "0.0.0.0/0"), (ACL_DENY_WEIGHT - 1, "::/0")):
         for direction in ("Outbound", "Inbound"):
-            rules.append({"direction": direction, "action": "Deny", "weight": ACL_DENY_WEIGHT, "remote": remote,
+            rules.append({"direction": direction, "action": "Deny", "weight": weight, "remote": remote,
                           "why": "anything else"})
     return rules
 
