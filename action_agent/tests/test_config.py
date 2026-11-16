@@ -90,9 +90,9 @@ def test_the_firewall_lets_the_vm_reach_the_proxys_port_alone(made_up):
     # Every TCP port but the proxy's is blocked, from anyone; anything at all from anyone but the VM.
     assert blocks["tcp blocked"]["local_port"] == "1-7480,7482-65535" and blocks["tcp blocked"]["remote"] == "Any"
     others = blocks["anything from others blocked"]
-    assert others["protocol"] == "Any" and others["remote"] == "0.0.0.0-10.231.9.9,10.231.9.11-255.255.255.255"
+    assert others["protocol"] == "Any" and others["remote"] == "1.0.0.0-10.231.9.9,10.231.9.11-223.255.255.255"  # privacy-check: allow (an address-space boundary, no one's address)
     assert blocks["udp blocked"]["local_port"] == blocks["icmp blocked"]["local_port"] == "Any"
-    assert blocks["ipv6 blocked"]["protocol"] == "Any" and blocks["ipv6 blocked"]["remote"] == "::/0"
+    assert blocks["ipv6 blocked"]["protocol"] == "Any" and blocks["ipv6 blocked"]["remote"] == "2000::/3,fc00::/7,fe80::/10,ff00::/8"  # privacy-check: allow (an address-space boundary, no one's address)
     # Every other IPv4 protocol, by number (GRE, ESP, IPv6-in-IPv4 among them): nothing but TCP gets through.
     numbers = blocks["protocol blocked"]["protocols"]
     assert set(numbers) | {1, 6, 17} == set(range(1, 256)) and not {1, 6, 17} & set(numbers)
@@ -147,3 +147,27 @@ def yaml_list(text: str) -> list:
     import yaml
 
     return yaml.safe_load(text)
+
+
+def test_every_firewall_address_is_of_a_form_windows_takes():
+    """The first real build stopped at New-NetFirewallRule: "one or more of the address prefixes is
+    invalid" (a range from 0.0.0.0). Every RemoteAddress and LocalAddress entry of every rule, for the
+    default settings and for VM addresses at the edges of the unicast space, must be of a form it takes."""
+    import dataclasses
+
+    base = config.load(settings.load())
+    for vm in (base.vm_address, "1.0.0.0", "223.255.255.255", "192.0.2.10"):  # privacy-check: allow (an address-space boundary, no one's address)
+        c = dataclasses.replace(base, vm_address=vm)
+        for rule in config.firewall_rules(c):
+            for field in ("remote", "local"):
+                for entry in rule[field].split(","):
+                    assert config.firewall_address_ok(entry), (vm, rule["name"], field, entry)
+
+
+def test_the_address_check_refuses_what_windows_refuses():
+    firewall_address_ok = config.firewall_address_ok
+    for bad in ("0.0.0.0-10.0.0.1", "10.0.0.3-255.255.255.255", "0.0.0.0/0", "::/0", "::-ffff::1", "10.0.0.5-10.0.0.1",
+                "10.0.0.1-fe80::1", "10.0.0.0/33", "not an address", "10.0.0.1/24"):
+        assert not firewall_address_ok(bad), bad
+    for good in ("Any", "10.240.76.2/32", "1.0.0.0-10.240.76.1", "10.240.76.3-223.255.255.255", "2000::/3", "fe80::/10"):  # privacy-check: allow (an address-space boundary, no one's address)
+        assert firewall_address_ok(good), good

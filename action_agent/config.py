@@ -137,7 +137,7 @@ def firewall_rules(c: VmConfig) -> list[dict]:
         {"name": f"{name} protocol blocked", "action": "Block", "protocol": "Numbers", "local_port": "Any",
          "remote": "Any", "local": "Any", "protocols": list(OTHER_PROTOCOLS)},
         {"name": f"{name} ipv6 blocked", "action": "Block", "protocol": "Any", "local_port": "Any",
-         "remote": "::/0", "local": "Any"},
+         "remote": ",".join(IPV6_SOURCES), "local": "Any"},
     ]
 
 
@@ -153,17 +153,49 @@ def agent_key_file(c: VmConfig) -> str:
     return os.path.join(c.vm_dir, "agent.key")
 
 
+# Every address a packet can come from, as New-NetFirewallRule takes them. Windows refuses a range or
+# subnet that starts at 0.0.0.0 ("one or more of the address prefixes is invalid", seen on the first
+# real build) and is unsure ground with ::/0, so the IPv4 sources are the unicast space (1.0.0.0 to  # privacy-check: allow (an address-space boundary, no one's address)
+# 223.255.255.255: 0/8 is "this network", 224/3 multicast and reserved, never a source) and the IPv6  # privacy-check: allow (an address-space boundary, no one's address)
+# sources the four real blocks (global, unique local, link local, multicast).
+UNICAST4 = ("1.0.0.0", "223.255.255.255")  # privacy-check: allow (an address-space boundary, no one's address)
+IPV6_SOURCES = ("2000::/3", "fc00::/7", "fe80::/10", "ff00::/8")  # privacy-check: allow (an address-space boundary, no one's address)
+
+
 def _others(c: VmConfig) -> str:
-    """Every IPv4 address but the VM's, as ranges Windows Firewall takes."""
+    """Every IPv4 source address but the VM's, as ranges Windows Firewall takes."""
     import ipaddress
 
+    first, last = (int(ipaddress.IPv4Address(a)) for a in UNICAST4)
     vm = int(ipaddress.IPv4Address(c.vm_address))
     parts = []
-    if vm > 0:
-        parts.append(f"0.0.0.0-{ipaddress.IPv4Address(vm - 1)}")
-    if vm < 2**32 - 1:
-        parts.append(f"{ipaddress.IPv4Address(vm + 1)}-255.255.255.255")
+    if vm > first:
+        parts.append(f"{UNICAST4[0]}-{ipaddress.IPv4Address(vm - 1)}")
+    if vm < last:
+        parts.append(f"{ipaddress.IPv4Address(vm + 1)}-{UNICAST4[1]}")
     return ",".join(parts)
+
+
+def firewall_address_ok(entry: str) -> bool:
+    """Whether one RemoteAddress/LocalAddress entry is of a form New-NetFirewallRule takes: `Any`, an
+    address, a subnet with a prefix above 0, or a range low-high of one family, low below high; never
+    the unspecified address (0.0.0.0, ::) or the all-ones broadcast at either end."""
+    import ipaddress
+
+    entry = entry.strip()
+    if entry == "Any":
+        return True
+    bad = {ipaddress.ip_address("0.0.0.0"), ipaddress.ip_address("255.255.255.255"), ipaddress.ip_address("::")}
+    try:
+        if "-" in entry:
+            low, high = (ipaddress.ip_address(p.strip()) for p in entry.split("-", 1))
+            return low.version == high.version and low < high and low not in bad and high not in bad
+        if "/" in entry:
+            net = ipaddress.ip_network(entry, strict=True)
+            return net.prefixlen > 0 and net.network_address not in bad
+        return ipaddress.ip_address(entry) not in bad
+    except ValueError:
+        return False
 
 
 def as_json(c: VmConfig) -> str:
