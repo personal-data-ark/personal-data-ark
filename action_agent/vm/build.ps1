@@ -14,9 +14,9 @@ Every name, address, port, size and folder is a setting (settings.yaml, action_a
 the repository's Python (.venv). It changes, in this order, only what the settings name:
 
   1. a folder for the VM (action_agent.vm_dir; by default <ProgramData>\pda-action-agent\<vm_name>),
-     for SYSTEM, the Administrators and you (the user who runs this) alone, inheriting nothing, so
-     no other user can change what is in it and the page's controller can rebuild the VM later
-     without an administrator;
+     inheriting nothing: SYSTEM and the Administrators may change it, you (the user who runs this)
+     may only read it (the host side reads the door-to-agent key there), so no other account and no
+     ordinary process of yours can change what is in it; a rebuild therefore runs elevated (vm.ps1);
   2. the Ubuntu Server ISO: Ubuntu's SHA256SUMS for the release is fetched, the ISO it lists is
      downloaded into that folder if missing (about 3 GB) and always checked against it; then a copy
      that installs unattended (python -m action_agent boot-iso), whose SHA-256 is kept beside it and
@@ -27,7 +27,9 @@ the repository's Python (.venv). It changes, in this order, only what the settin
      "pda-action-agent <vm_name>"): TCP from the VM's address to this machine's address at the
      proxy's port allowed (that port and those addresses, no program named), everything else blocked
      (every other TCP port, UDP, ICMP, every other IPv4 protocol by number, anything from another
-     address, IPv6); then this machine's address on the switch (the first of the subnet);
+     address, IPv6), the block rules made before the allow rule and the group's earlier rules taken
+     away only once the new ones read back; then this machine's address on the switch (the first of
+     the subnet);
   5. it waits for the proxy (python -m action_agent host, started by you in another window), since
      the installer reaches the web only through it;
   6. the VM, with its seed (and a new door-to-agent key), its Notes marked as this setup's, Hyper-V's
@@ -67,21 +69,28 @@ Say "the VM $($C.vm_name), its switch $($C.switch_name), $($C.subnet) (this mach
 # --- take it away ---------------------------------------------------------------------------------
 if ($Remove) {
     # Only what carries this setup's marker (L5): a VM or a switch of the same name made otherwise stays.
-    Invoke-Change "turn the VM $($C.vm_name) off and remove it, with its disk, seed and key, if it is this setup's" {
-        $vm = Get-VM -Name $C.vm_name -ErrorAction SilentlyContinue
+    Invoke-Change "turn the VM $($C.vm_name) off and remove it, with its disk, seed (and its stage), key and VM folder, if it is this setup's" {
+        $vm = Get-ArkVm $C
         if ($vm -and -not (Test-ArkOwned $vm $C)) {
             Say "the VM $($C.vm_name) is not marked as this setup's: left as it is"
         } else {
+            # Every delete through Remove-ArkPath: inside a vm_dir that passes the folder's checks,
+            # following no link; the VM's own folder where Hyper-V said it was, or else only the files
+            # Hyper-V makes (Part J2's review, 1).
+            $where = ''
             if ($vm) {
+                $where = "$($vm.ConfigurationLocation)"
                 Stop-VM -Name $C.vm_name -TurnOff -Force -ErrorAction SilentlyContinue
                 Remove-VM -Name $C.vm_name -Force
             }
-            foreach ($f in @($C.disk, $C.seed_iso, $C.agent_key)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+            foreach ($f in @($C.disk, $C.seed_iso, $C.agent_key)) { Remove-ArkPath $C $f -File }
+            Remove-ArkPath $C $C.stage -Only $script:SeedFiles
+            Remove-ArkVmFiles $C $where
         }
     }
     Invoke-Change "remove the firewall rules of the group $($C.firewall_group), and this machine's address on the switch and the switch $($C.switch_name) if it is this setup's" {
         Remove-NetFirewallRule -Group $C.firewall_group -ErrorAction SilentlyContinue
-        $sw = Get-VMSwitch -Name $C.switch_name -ErrorAction SilentlyContinue
+        $sw = Get-ArkSwitch $C
         if ($sw -and -not (Test-ArkOwned $sw $C)) {
             Say "the switch $($C.switch_name) is not marked as this setup's: left as it is"
         } elseif ($sw) {
@@ -94,12 +103,12 @@ if ($Remove) {
 }
 
 # --- checks: nothing changes before they pass ---------------------------------------------------------
-$switch = Read-State { Get-VMSwitch -Name $C.switch_name -ErrorAction Stop }
+$switch = Get-ArkSwitch $C
 if ($switch -and ("$($switch.SwitchType)" -ne 'Internal' -or -not (Test-ArkOwned $switch $C))) {
     Stop-Here ("a switch named $($C.switch_name) is there and was not made by this build for these settings (not internal, " +
                "or its Notes lack the marker): give action_agent.switch_name another name in settings.yaml")
 }
-$vm = Read-State { Get-VM -Name $C.vm_name -ErrorAction Stop }
+$vm = Get-ArkVm $C
 if ($vm -and -not (Test-ArkOwned $vm $C)) {
     Stop-Here "a VM named $($C.vm_name) is there and was not made by this build (its Notes lack the marker): give action_agent.vm_name another name in settings.yaml"
 }
@@ -116,15 +125,25 @@ if ($nat) { Stop-Here "a NAT ($(@($nat)[0].Name)) covers $($C.subnet): the VM wo
 Set-ArkFolder $C
 
 # --- 2. the ISO, checked, and its unattended copy ------------------------------------------------------------
-Invoke-Change "fetch $($C.release)/SHA256SUMS, download the ISO ending $($C.match) into $($C.vm_dir) if missing, check it, and make its unattended copy (its SHA-256 kept)" {
-    $sums = (Invoke-WebRequest -UseBasicParsing -Uri "$($C.release)/SHA256SUMS").Content
-    if ($sums -is [byte[]]) { $sums = [Text.Encoding]::ASCII.GetString($sums) }
-    $line = @($sums -split "`n" | Where-Object { $_ -match ('^([0-9a-f]{64}) \*?(\S+' + [regex]::Escape($C.match) + ')\s*$') }) | Select-Object -Last 1
-    if (-not $line -or $line -notmatch ('^([0-9a-f]{64}) \*?(\S+' + [regex]::Escape($C.match) + ')')) {
-        throw "SHA256SUMS lists no ISO ending $($C.match)"
+Invoke-Change "fetch $($C.release)/SHA256SUMS with its signature and Ubuntu's signing key (pinned $($C.signer_fingerprint)), check the signature, download the ISO ending $($C.match) into $($C.vm_dir) if missing, check it, and make its unattended copy (its SHA-256 kept)" {
+    # The list is trusted only once its signature checks against the pinned key (DR-56).
+    $sumsFile = Join-Path $C.vm_dir 'SHA256SUMS'
+    $keyFile = Join-Path $C.vm_dir 'ubuntu-signing-key.asc'
+    Invoke-WebRequest -UseBasicParsing -Uri "$($C.release)/SHA256SUMS" -OutFile $sumsFile
+    Invoke-WebRequest -UseBasicParsing -Uri "$($C.release)/SHA256SUMS.gpg" -OutFile "$sumsFile.gpg"
+    Invoke-WebRequest -UseBasicParsing -Uri $C.signer_key_url -OutFile $keyFile
+    # check-sums reads the list once, checks its signature and prints the one ISO line of the settings'
+    # release from those same bytes (its name carries the release's version, $($C.release_version)):
+    # that line alone is used, never the file again (Part J2's review, 4 and 5).
+    Push-Location $script:Repo
+    try { $said = @(& $Python -m action_agent check-sums $sumsFile "$sumsFile.gpg" $keyFile); $code = $LASTEXITCODE } finally { Pop-Location }
+    $said | Where-Object { $_ -notmatch '^ISO ' } | ForEach-Object { Say $_ }
+    if ($code -ne 0) { throw "SHA256SUMS is not shown to be signed by Ubuntu's CD image key ($($C.signer_fingerprint)) with one ISO of release $($C.release_version): nothing downloaded" }
+    $line = "$(@($said)[-1])"
+    if ($line -notmatch ('^ISO ([0-9a-f]{64}) (ubuntu-' + [regex]::Escape($C.release_version) + '[.-][A-Za-z0-9._-]*' + [regex]::Escape($C.match) + ')$')) {
+        throw "check-sums named no ISO of release $($C.release_version) ending $($C.match)"
     }
     $want, $name = $Matches[1], $Matches[2]
-    if ($name -notmatch '^[A-Za-z0-9._-]+$') { throw 'SHA256SUMS names an ISO this script will not write' }
     $iso = Join-Path $C.vm_dir $name
     if (-not (Test-Path -LiteralPath $iso) -or (Get-FileHash -LiteralPath $iso -Algorithm SHA256).Hash.ToLower() -ne $want) {
         Say "downloading $name (about 3 GB)"
@@ -159,19 +178,62 @@ if ($script:Plan) {
         Write-Host ("    rule: {0} {1} local port {2} from {3} to {4} ({5})" -f $r.action, $proto, $r.local_port, $r.remote, $r.local, $r.name)
     }
 }
-Invoke-Change "put the $(@($C.firewall).Count) inbound firewall rules of the group $($C.firewall_group) on $($C.adapter) (the proxy's port from the VM alone, no program named; the rest blocked)" {
-    Remove-NetFirewallRule -Group $C.firewall_group -ErrorAction SilentlyContinue
-    foreach ($r in $C.firewall) {
-        $a = @{ DisplayName = $r.name; Group = $C.firewall_group; Direction = 'Inbound'; Action = $r.action
-                InterfaceAlias = $C.adapter; Protocol = $r.protocol; RemoteAddress = ($r.remote -split ','); Profile = 'Any' }
-        if ($r.local_port -ne 'Any') { $a.LocalPort = ($r.local_port -split ',') }
-        if ($r.local -ne 'Any') { $a.LocalAddress = $r.local }
-        if ($r.protocols) {
-            # One rule takes one protocol: one block rule for each number.
-            foreach ($n in $r.protocols) { $a.Protocol = [string]$n; $a.DisplayName = "$($r.name) $n"; New-NetFirewallRule @a | Out-Null }
-        } else {
-            New-NetFirewallRule @a | Out-Null
+Invoke-Change "put the $(@($C.firewall).Count) inbound firewall rules of the group $($C.firewall_group) on $($C.adapter) (the proxy's port from the VM alone, no program named; the rest blocked), the block rules first, then take away the group's earlier rules" {
+    # Never a moment with fewer rules (Part J2's second review, C): the rules already in the group stay
+    # while the new ones are made, the block rules before the allow rule; the earlier ones go only
+    # once the new ones read back as made. Any error in between, or a read-back that differs, takes
+    # away the allow rules (and any rule read back wider than the Ark's adapter) alone, keeps every
+    # block rule (taking them away would leave the adapter more open than before), turns the marked
+    # VM off, and stops the build (Part J's second review, d; Part J2's review, 2).
+    # The group's rules now (none is "not found"; any other error stops here, before any change).
+    $earlier = @()
+    try { $earlier = @(Get-NetFirewallRule -Group $C.firewall_group -ErrorAction Stop | ForEach-Object { $_.Name }) }
+    catch { if (-not (Test-NotFound $_)) { throw } }
+    $ordered = @(@($C.firewall | Where-Object { $_.action -ne 'Allow' }) + @($C.firewall | Where-Object { $_.action -eq 'Allow' }))
+    $new = New-Object Collections.ArrayList
+    try {
+        foreach ($r in $ordered) {
+            $a = @{ DisplayName = $r.name; Group = $C.firewall_group; Direction = 'Inbound'; Action = $r.action
+                    InterfaceAlias = $C.adapter; Protocol = $r.protocol; RemoteAddress = ($r.remote -split ','); Profile = 'Any' }
+            if ($r.local_port -ne 'Any') { $a.LocalPort = ($r.local_port -split ',') }
+            if ($r.local -ne 'Any') { $a.LocalAddress = $r.local }
+            if ($r.protocols) {
+                # One rule takes one protocol: one block rule for each number.
+                foreach ($n in $r.protocols) {
+                    $a.Protocol = [string]$n; $a.DisplayName = "$($r.name) $n"
+                    [void]$new.Add((New-NetFirewallRule @a -ErrorAction Stop).Name)
+                }
+            } else {
+                [void]$new.Add((New-NetFirewallRule @a -ErrorAction Stop).Name)
+            }
         }
+        # Read back: every new rule there, each on the Ark's adapter alone (an alias Windows did not
+        # match must never widen to every interface).
+        $want = 0
+        foreach ($r in $C.firewall) { if ($r.protocols) { $want += @($r.protocols).Count } else { $want += 1 } }
+        $made = @(Get-NetFirewallRule -Group $C.firewall_group -ErrorAction Stop | Where-Object { $new -contains $_.Name })
+        $wide = @(Get-NetFirewallRule -Group $C.firewall_group -ErrorAction Stop | Where-Object {
+            $on = @(($_ | Get-NetFirewallInterfaceFilter -ErrorAction Stop).InterfaceAlias)
+            $on.Count -ne 1 -or "$($on[0])" -ne $C.adapter })
+        if ($made.Count -ne $want -or $new.Count -ne $want -or $wide.Count) {
+            throw "they did not read back as made ($($made.Count) of $want, $($wide.Count) not on $($C.adapter) alone)"
+        }
+        # The new rules are in: the earlier ones go (by name, so none of the new ones).
+        foreach ($name in $earlier) { if ($new -notcontains $name) { Remove-NetFirewallRule -Name $name -ErrorAction Stop } }
+    } catch {
+        $failed = $_.Exception.Message
+        $wideNames = @()
+        foreach ($rule in @(Get-NetFirewallRule -Group $C.firewall_group -ErrorAction SilentlyContinue)) {
+            $on = @(($rule | Get-NetFirewallInterfaceFilter -ErrorAction SilentlyContinue).InterfaceAlias)
+            if ("$($rule.Action)" -eq 'Allow' -or $on.Count -ne 1 -or "$($on[0])" -ne $C.adapter) {
+                Remove-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue
+                $wideNames += $rule.Name
+            }
+        }
+        $there = Get-ArkVm $C
+        if ($there -and (Test-ArkOwned $there $C)) { Stop-VM -VM $there -TurnOff -Force -ErrorAction SilentlyContinue }
+        throw ("the firewall rules could not all be made and read back ($failed): the allow rule and any rule wider than " +
+               "$($C.adapter) were removed ($($wideNames.Count)), the block rules kept, the VM (if any) turned off")
     }
 }
 $have = Read-State { Get-NetIPAddress -InterfaceAlias $C.adapter -IPAddress $C.host_address -ErrorAction Stop }

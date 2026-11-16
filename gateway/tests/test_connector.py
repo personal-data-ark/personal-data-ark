@@ -134,6 +134,23 @@ def test_a_consent_card_is_raised_inside_the_window_alone(gateway, door, caller,
     assert card["pairing"] == ask["pairing"]
 
 
+def test_the_page_reads_the_connectors_public_address_or_none(gateway, page):
+    """Part J2 (DR-57): the page's guide shows the connector's public address from the settings, as
+    the gateway holds it; none while the connector is not on the internet. Read only."""
+    before = gateway.connector_public_url
+    try:
+        gateway.connector_public_url = None
+        assert send(page, "GET", "/v1/page/connector", token=PAGE_TOKEN)[1]["public_url"] is None
+        gateway.connector_public_url = "https://pda-connector.example.ts.net"
+        shown = send(page, "GET", "/v1/page/connector", token=PAGE_TOKEN)[1]
+        assert shown["public_url"] == "https://pda-connector.example.ts.net"
+        assert send(page, "GET", "/v1/page/domains", token=PAGE_TOKEN)[1]["connector"]["public_url"] == shown["public_url"]
+        assert send(page, "PATCH", "/v1/page/connector", {"public_url": "https://elsewhere.example"},
+                    token=PAGE_TOKEN)[0] == 400, "nothing on the page sets it"
+    finally:
+        gateway.connector_public_url = before
+
+
 def test_the_window_raises_a_card_only_for_its_pairing_code(gateway, door, page, caller):
     """Stage I's step 0 (DR-42): an outside poller without the code the user's page shows raises
     nothing, and the window stays open for the user's own sign-in."""

@@ -3,12 +3,14 @@
      caller's next call. A caller can be switched off here. The connector (stage H): its kill switch,
      the enrolment window a new sign-in needs, a reopen after a spike close, and signing every
      outside client out; each change is logged by the gateway. The action agent's VM (stage J): its
-     state, start, stop and rebuild. -->
+     state, start, stop and rebuild. "Connect an AI" (Part J2): a guide around the connector's own
+     controls, step by step; the plain controls stay for a user who prefers them. -->
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { changeCaller, changeConnector, loadDomains } from '../lib/api.js';
   import { BEYOND, callerName, DOMAINS, LEVELS } from '../lib/cards.js';
   import AgentVm from '../components/AgentVm.svelte';
+  import ConnectAi from '../components/ConnectAi.svelte';
 
   let { names } = $props();
 
@@ -18,6 +20,7 @@
   let loading = $state(true);
   let problem = $state('');
   let saved = $state('');
+  let guide = $state(false);
 
   async function load() {
     try {
@@ -139,6 +142,12 @@
             {connector.switch ? 'On' : 'Off'}
           </button>
         </div>
+        {#if guide}
+          <ConnectAi {names} {connector} onconnector={(state) => (connector = state)}
+                     onclose={async () => { guide = false; await load(); }} />
+        {:else}
+        <p><button class="primary" type="button" data-connect-ai onclick={() => (guide = true)}>Connect an AI</button>
+          <span class="quiet small">a guide, step by step; or use the controls below as they are.</span></p>
         {#if connector.closed}
           <p class="problem" data-closed>Closed to new sign-ins by itself after {connector.refused} refused sign-ins in a short time (a client already signed in is still served).</p>
           <button onclick={() => outside({ reopen: true }, 'Reopened.')}>Reopen</button>
@@ -158,6 +167,7 @@
           <p class="quiet">A new sign-in needs a window you open here, for {Math.round(connector.window_seconds / 60)} minutes.</p>
           <button disabled={!connector.switch || connector.closed}
                   onclick={() => outside({ window: 'open' }, 'New sign-ins are open.')}>Open sign-ins</button>
+        {/if}
         {/if}
         <p><button onclick={() => outside({ sign_out: true }, 'Every outside sign-in has ended.')}>Sign every outside
           client out</button></p>

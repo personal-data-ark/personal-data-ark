@@ -18,8 +18,8 @@ The part that acts in the world (fills a form, books a slot), in its own virtual
 
 | File | What it is |
 |---|---|
-| `vm/build.ps1` | builds the VM, once, as administrator (DR-50): folder (its own ACL), ISO (checked; the unattended copy's SHA-256 kept), switch (marked as this setup's), firewall, this machine's address on the switch, the VM with its seed, its marker, two integration services off and its port ACLs; `-DryRun` prints every change and makes none; `-Remove` takes away what carries this setup's marker |
-| `vm/vm.ps1` | `-Action State\|Start\|Stop\|Rebuild` for the settings' VM alone, and only while it carries this setup's marker, as a member of "Hyper-V Administrators" (no admin prompt); the controller runs it |
+| `vm/build.ps1` | builds the VM, once, as administrator (DR-50): folder (its own ACL: SYSTEM and the Administrators change it, you only read it, DR-51), ISO (checked; the unattended copy's SHA-256 kept), switch (marked as this setup's), firewall, this machine's address on the switch, the VM with its seed, its marker, two integration services off and its port ACLs; `-DryRun` prints every change and makes none; `-Remove` takes away what carries this setup's marker |
+| `vm/vm.ps1` | `-Action State\|Start\|Stop\|Rebuild` for the settings' VM alone, and only while it carries this setup's marker, as a member of "Hyper-V Administrators" (no admin prompt for state, start and stop; a rebuild writes into the VM's folder, which you may only read, so it runs elevated); the controller runs it |
 | `vm/common.ps1` | what both share: every change through `Invoke-Change`, every read through `Read-State` (a dry run runs and reads nothing) |
 | `vm/user-data.tmpl` | the unattended install: a static address, no gateway, no DNS, the proxy for the installer and apt, one locked system account, no SSH server |
 | `vm/netcheck.py` | the network check, inside the VM (DR-54): passes when only the proxy answers |
@@ -83,24 +83,43 @@ its firewall rules, folder and marker follow `vm_name`.
 
 **Before step 2's check** (start, stop and rebuild from the page):
 
-8. **One elevated command** adds you to the "Hyper-V Administrators" group, so the page's controller
-   manages the Ark's VM without an admin prompt: in Windows PowerShell as administrator,
+8. **Letting the page's controller manage the VM.** A later part (J3) replaces this step with one
+   elevated `register.ps1`: narrow scheduled tasks, one per action, running an administrator-only copy
+   of the VM script as SYSTEM with fixed arguments, which you may run but not change. Until then, the
+   **fallback**: one elevated command adds you to the "Hyper-V Administrators" group, so the
+   controller manages the Ark's VM without an admin prompt: in Windows PowerShell as administrator,
    `Add-LocalGroupMember -SID S-1-5-32-578 -Member $env:USERNAME` (the group's fixed SID, whatever the
    language), then **sign out and in**. **The trade-off**: membership of that group is effectively
    administrator on this machine (a member controls every VM and can attach any disk to one), and
-   every program you run gains it, not the controller alone (T5, P7). Without it the page's Start,
-   Shut down and Rebuild do not work; `vm.ps1` then runs only in an elevated window.
-9. With the Ark up (`docker compose ... up -d`, the page on your phone or on 127.0.0.1) and the host
-   side running, open **Domains**: the action agent's section shows the VM's state. **Run the rebuild
-   from the page** (Rebuild..., Rebuild now): after 15 to 30 minutes it says "Rebuilt: a clean VM, and
-   only its proxy answers it" (the new VM answered the door and its network check passed).
+   every program you run gains it, not the controller alone (T5, P7). Without it (or J3's tasks) the
+   page's Start, Shut down and Rebuild do not work; `vm.ps1` then runs only in an elevated window.
+   **Rebuild needs an elevated window even in the fallback**: the VM's folder is locked so that only
+   SYSTEM and the Administrators may change it and you may only read it (no program of yours can
+   swap a folder in it for a link while an elevated delete runs, DR-51), and a rebuild writes the
+   seed, the key and the disk there. So the page's Rebuild reports a failure until J3's SYSTEM task
+   runs it; rebuild by hand in Windows PowerShell opened as administrator (step 9's command).
+9. **Run the rebuild from the page.** This needs the page through its **tailnet sidecar** (the
+   compose file `deploy/compose.page-tailnet.yaml` and your Tailscale auth key: deploy/README.md): the
+   development override on 127.0.0.1 refuses the VM link (the controller will not link to a page
+   started in development mode, DR-55), so the action agent's section stays "not linked" there. With
+   the Ark up through the sidecar, the host side running and J3's SYSTEM task registered, open
+   **Domains** on your phone: the action agent's section shows the VM's state. Rebuild..., Rebuild
+   now: after 15 to 30 minutes it says "Rebuilt: a clean VM, and only its proxy answers it" (the new
+   VM answered the door and its network check passed). **Until then** (no sidecar, or the
+   "Hyper-V Administrators" fallback, where the page's rebuild cannot write the VM's folder), the
+   same proof by hand: in an elevated
+   window, `powershell.exe -ExecutionPolicy Bypass -File action_agent\vm\vm.ps1 -Action Rebuild`, wait
+   for the install, then `.venv\Scripts\python -m action_agent netcheck` in the ordinary window (it
+   must end `passed: only the proxy answered`).
 
 **Before step 3**: your choice of where the stranger's build runs on a clean setup (a Windows
 evaluation VM with nested virtualisation, or a clean Windows account on this machine); step 3 is
 parked until then.
 
 To take it all away: `build.ps1 -Remove` as administrator (keeps the ISO; it removes only a VM and a
-switch carrying this setup's marker), and remove yourself from "Hyper-V Administrators" if you like:
+switch carrying this setup's marker, and deletes files only inside the VM's folder, following no
+link, and of the VM's own folder only what Hyper-V made: anything else there stops it, saying
+what, DR-51), and remove yourself from "Hyper-V Administrators" if you like:
 `Remove-LocalGroupMember -SID S-1-5-32-578 -Member $env:USERNAME`, as administrator.
 
 ## Tests

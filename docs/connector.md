@@ -202,6 +202,21 @@ registered after the last sign-out, so a taken-over connector can make no sign-i
 carry one past a sign-out. Turning a caller off (PDA-6) refuses it at the gateway at once, whatever
 its tokens.
 
+**How a user connects an AI now** (Part J2, DR-57): on the Domains page, Outside access, **Connect
+an AI** walks through those same doors in five steps, each headed by a picture of the AI's port
+docking with the Ark's: (1) choose the AI (Claude goes on; ChatGPT and other clients that sign in
+with OAuth are shown but refused while the fixed list above holds Claude's client alone); (2) line
+up: copy the connector's public address (`<public address>/mcp`, from the settings; "not on the
+internet yet" while there is none) and add it in the AI's connector settings (for Claude: Settings,
+Connectors, Add custom connector), without pressing Connect yet; (3) match the spin: Open sign-ins,
+then press Connect in the AI and type the pairing code the guide shows on the sign-in tab, while it
+counts down the window's real time; (4) lock: the consent card itself, compared and allowed (or
+refused) there; (5) docked once the gateway has registered the sign-in: the three tools, a question
+to try, and Sign every outside client out. The guide opens no door of its own: it calls the page's
+existing API and reads the real state, and a failed sign-in (a wrong code, five of them, the
+window's time, a refused or lapsed card) takes it back to step 3 with the reason. The plain
+controls stay beside it.
+
 One caller id covers every surface of one AI account (Claude on the web, the phone,
 and the desktop and coding clients a connector follows into): they share one
 callback, and what a client says about itself is not authenticated, so the

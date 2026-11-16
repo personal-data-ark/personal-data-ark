@@ -1,7 +1,10 @@
 """The page's controller for the action agent's VM: start, stop and rebuild (stage J, DR-55).
 
 It runs on this machine, in the host process (`python -m action_agent host`), as the user, who is
-in the "Hyper-V Administrators" group (an administrator's one-off step), so no admin prompt is needed.
+in the "Hyper-V Administrators" group (an administrator's one-off step), so no admin prompt is needed
+for state, start and stop. A rebuild writes into the VM's folder, which only SYSTEM and the
+Administrators may change, so vm.ps1 refuses it unless elevated: from here it fails (script-failed)
+until stage J3 runs it as a SYSTEM task.
 It acts on the VM the settings name alone, and only by running the Ark's own script
 (action_agent/vm/vm.ps1) with one of four fixed argument lists: nothing of a request ever reaches a
 command line.

@@ -5,6 +5,7 @@ machine, private, shared and local networks, other ports, and anyone but the VM 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 
 import pytest
 
@@ -154,3 +155,43 @@ def test_this_homes_public_address_from_the_settings_is_refused():
         with pytest.raises(addresses.NotPublic, match="this home's own public address"):
             p.vet(host, 443)
     assert p.vet("site.example", 443) == PUBLIC
+
+
+def test_a_v4_mapped_answer_of_this_homes_address_is_refused_too():
+    """(Part J's second review, e) A name answering ::ffff:a.b.c.d for the home's address is refused
+    like a.b.c.d."""
+    net = f"{81}.{2}.{69}"
+    names = {**NAMES, "mapped.example": [f"::ffff:{net}.7"], "mixed.example": [PUBLIC, f"::ffff:{net}.9"]}
+    p = proxy.Proxy(peers=frozenset(), resolver=lambda h, port: names[h] if h in names else [h], own=frozenset,
+                    refuse=(f"{net}.0/24",))
+    for host in ("mapped.example", "mixed.example"):
+        with pytest.raises(addresses.NotPublic):
+            p.vet(host, 443)
+    assert p.vet("site.example", 443) == PUBLIC
+
+
+def _forms(v4: str) -> dict[str, str]:
+    """An IPv4 address as each IPv6 form that carries it."""
+    n = int(ipaddress.IPv4Address(v4))
+    server = int(ipaddress.IPv4Address(PUBLIC))
+    return {"mapped": f"::ffff:{v4}", "nat64": str(ipaddress.IPv6Address(int(ipaddress.IPv6Address("64:ff9b::")) | n)),
+            "6to4": str(ipaddress.IPv6Address((0x2002 << 112) | (n << 80) | 1)),
+            "teredo": str(ipaddress.IPv6Address((0x20010000 << 96) | (server << 64) | (0xFFFF << 32) | (n ^ 0xFFFFFFFF)))}
+
+
+@pytest.mark.parametrize("form", ["mapped", "nat64", "6to4", "teredo"])
+def test_this_homes_address_is_refused_in_every_form_that_carries_it(form):
+    """(Part J2's review, 3) Each IPv6 form carrying the home's address is the home's address; the
+    same form carrying another public address is not. A name answering the NAT64 form is refused by
+    vet (6to4 and Teredo answers are refused before, as not public)."""
+    net = f"{81}.{2}.{69}"
+    p = proxy.Proxy(peers=frozenset(), resolver=lambda h, port: [h], own=frozenset, refuse=(f"{net}.0/24",))
+    assert p.is_home(_forms(f"{net}.7")[form]) and not p.is_home(_forms(PUBLIC)[form])
+    answer = _forms(f"{net}.7")[form]
+    named = proxy.Proxy(peers=frozenset(), resolver=lambda h, port: [answer] if h == "home.example" else [h], own=frozenset,
+                        refuse=(f"{net}.0/24",))
+    with pytest.raises(addresses.NotPublic):
+        named.vet("home.example", 443)
+    if form == "nat64":
+        with pytest.raises(addresses.NotPublic, match="this home's own public address"):
+            named.vet("home.example", 443)

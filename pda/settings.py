@@ -448,17 +448,39 @@ def _validate_action_agent(a: dict, s: dict) -> None:
     for key, low, high in (("memory_gb", 2, 64), ("cpus", 1, 16), ("disk_gb", 20, 512)):
         _need(_whole(a[key], low, high), f"action_agent.{key}", f"must be a whole number from {low} to {high}")
     vm_dir = a["vm_dir"]
-    _need(vm_dir is None or (isinstance(vm_dir, str) and bool(re.match(r"^[A-Za-z]:\\[^\"'<>|?*\r\n]{1,200}$", vm_dir))),
-          "action_agent.vm_dir", "must be null or an absolute Windows folder (D:\\vms\\pda-action-agent)")
+    _need(vm_dir is None or _plain_windows_folder(vm_dir), "action_agent.vm_dir",
+          "must be null or an absolute Windows folder at least two folders deep, written as its own full path "
+          "(D:\\vms\\pda-action-agent: no . or .. parts, no part ending in a dot or a space, no / or doubled \\)")
     refuse = a["refuse_addresses"]
     _need(isinstance(refuse, list) and len(refuse) <= 16 and all(_public_network(x) for x in refuse),
           "action_agent.refuse_addresses", "must be a list of at most 16 public IP addresses or networks (203.0.113.7)")
     img = a["image"]
     _need(isinstance(img, dict) and set(img) == {"release", "match"}, "action_agent.image", "must hold release and match")
-    _need(isinstance(img["release"], str) and bool(re.match(r"^https://[a-z0-9.-]+(/[A-Za-z0-9._~/-]*)?$", img["release"])),
-          "action_agent.image.release", "must be an https address of a folder holding SHA256SUMS")
+    _need(isinstance(img["release"], str)
+          and bool(re.match(r"^https://[a-z0-9.-]+(/[A-Za-z0-9._~-]+)*/\d{2}\.\d{2}(\.\d{1,2})?/?$", img["release"])),
+          "action_agent.image.release",
+          "must be an https address of the release's folder holding SHA256SUMS, ending in its version (.../26.04)")
     _need(isinstance(img["match"], str) and bool(re.match(r"^[A-Za-z0-9._-]{4,80}\.iso$", img["match"])),
           "action_agent.image.match", "must be the end of the ISO's file name (live-server-amd64.iso)")
+
+
+# One part of a Windows path: no character Windows refuses or reads as a separator, a drive or a
+# wildcard; not ending in a dot or a space (Windows drops those, so the path would name another folder
+# than it reads; this also refuses . and ..).
+_FOLDER_PART = re.compile(r'[^\\/:*?"<>|\x00-\x1f]*[^\\/:*?"<>|\x00-\x1f. ]')
+
+
+def _plain_windows_folder(value) -> bool:
+    """Whether `value` is an absolute Windows folder that equals its own full path (Part J2's second
+    review, E): a drive letter, then at least two folders (never a drive root or a folder right under
+    it), each a plain name; so the delete helper's "strictly inside vm_dir" compares like with like."""
+    if not isinstance(value, str) or len(value) > 200 or not re.match(r"^[A-Za-z]:\\", value):
+        return False
+    parts = value[3:].split("\\")
+    import ntpath
+
+    return (len(parts) >= 2 and all(_FOLDER_PART.fullmatch(p) for p in parts)
+            and ntpath.normpath(value) == value)
 
 
 def _validate_sources(src: dict) -> None:

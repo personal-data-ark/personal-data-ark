@@ -22,7 +22,11 @@
   PRE_LIMIT_READS such reads at once from everyone and PRE_LIMIT_PER_ADDRESS from one address: 429
   past that; an address past its look-up allowance never takes one of the PRE_LIMIT_READS places,
   only one read at a time of its own, from PAST_ALLOWANCE_READS shared by all such addresses, so
-  one address cannot hold the places the user's refresh needs: the review), is looked up LOOKUP_PER_ADDRESS
+  one address cannot hold the places the user's refresh needs: the review; one network, an IPv4 /24
+  or an IPv6 /48, holds PRE_LIMIT_PER_SHARE at most, and PRE_LIMIT_KEPT places are kept for networks
+  this process has seen carrying a live token, so many addresses of one allocation cannot hold
+  them all either: Part J's second review; such a network holds PRE_LIMIT_PER_LIVE_SHARE at once:
+  Part J2's review), is looked up LOOKUP_PER_ADDRESS
   times a rolling minute from one address at most, and refused 429 past that before the store is
   read (twice what the live limit lets one address make). A token this process issued and has not
   found ended since (`Store.remembered`, memory only) skips that allowance, so others sharing the
@@ -77,6 +81,10 @@ BODY_READ_S = 10.0
 PRE_LIMIT_READ_S = 2.0         # a /token form read before any rate limit must arrive within this
 PRE_LIMIT_READS = 32           # and at most this many such reads at once, from everyone
 PRE_LIMIT_PER_ADDRESS = 2      # and this many at once from one address (a rate key)
+PRE_LIMIT_PER_SHARE = 4        # and this many at once from one network (a share key: an IPv4 /24, an IPv6 /48)
+PRE_LIMIT_KEPT = 8             # of the PRE_LIMIT_READS, this many kept for networks seen with a live token
+PRE_LIMIT_PER_LIVE_SHARE = 8   # and a network seen with a live token holds this many at once (not PRE_LIMIT_PER_SHARE)
+LIVE_SHARES_MAX = 256          # networks remembered as seen with a live token (memory only), oldest dropped
 PAST_ALLOWANCE_READS = 8       # reads of addresses past their look-up allowance: one each, this many in all
 RATE_PER_ADDRESS = (60, 60)    # requests in a rolling minute from one address
 RATE_OVERALL = (600, 60)       # and from everyone
@@ -408,6 +416,26 @@ class Guard:
         self.reading = 0           # /token form reads before any rate limit, in flight now (within allowance)
         self.reading_past = 0      # those of addresses past their look-up allowance
         self.reading_from: dict[str, int] = {}   # in flight now, by rate key
+        self.reading_share: dict[str, int] = {}  # in flight now (within allowance), by share key
+        self.live_shares: OrderedDict = OrderedDict()   # share keys seen carrying a live token
+
+    def seen_live(self, share: str) -> None:
+        self.live_shares[share] = True
+        self.live_shares.move_to_end(share)
+        while len(self.live_shares) > LIVE_SHARES_MAX:
+            self.live_shares.popitem(last=False)
+
+    def _place_free(self, share: str) -> bool:
+        """Whether a read within its allowance from this network may take one of the
+        PRE_LIMIT_READS places: PRE_LIMIT_PER_SHARE per network, and the last PRE_LIMIT_KEPT for a
+        network seen carrying a live token, which holds PRE_LIMIT_PER_LIVE_SHARE at once (so the
+        user's own network, busy with several clients, can still reach the kept places: Part J2's
+        review, 6)."""
+        live = share in self.live_shares
+        if self.reading_share.get(share, 0) >= (PRE_LIMIT_PER_LIVE_SHARE if live else PRE_LIMIT_PER_SHARE):
+            return False
+        room = PRE_LIMIT_READS if live else PRE_LIMIT_READS - PRE_LIMIT_KEPT
+        return self.reading < room
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -457,10 +485,12 @@ class Guard:
                 # one, and never one of the PRE_LIMIT_READS places others' refreshes need.
                 allowed = self.door.limits.look(key)
                 mine = self.reading_from.get(key, 0)
+                share = share_key(address)
                 if allowed:
-                    if mine >= PRE_LIMIT_PER_ADDRESS or self.reading >= PRE_LIMIT_READS:
+                    if mine >= PRE_LIMIT_PER_ADDRESS or not self._place_free(share):
                         return await Response(status_code=429)(scope, receive, sent)
                     self.reading += 1
+                    self.reading_share[share] = self.reading_share.get(share, 0) + 1
                 elif mine or self.reading_past >= PAST_ALLOWANCE_READS:
                     return await Response(status_code=429)(scope, receive, sent)
                 else:
@@ -471,6 +501,11 @@ class Guard:
                 finally:
                     if allowed:
                         self.reading -= 1
+                        others = self.reading_share.get(share, 1) - 1
+                        if others > 0:
+                            self.reading_share[share] = others
+                        else:
+                            self.reading_share.pop(share, None)
                     else:
                         self.reading_past -= 1
                     left = self.reading_from.get(key, 1) - 1
@@ -484,6 +519,8 @@ class Guard:
                 if not allowed and not store.remembered(self._refresh_token(body)):
                     return await Response(status_code=429)(scope, receive, sent)
                 refresh = self._live_refresh(body)
+            if live or renewing or refresh:
+                self.seen_live(share_key(address))
             if not self.door.limits.allow(key, live or renewing or refresh):
                 return await Response(status_code=429)(scope, receive, sent)
             if path in GATED and path != "/token" and not (live or renewing) and await self.door.is_closed():

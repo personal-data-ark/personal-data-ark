@@ -51,13 +51,34 @@ def test_the_settings_apply(made_up):
     ("action_agent:\n  vm_name: Bad Name\n", "action_agent.vm_name"),
     ("action_agent:\n  memory_gb: 1\n", "action_agent.memory_gb"),
     ("action_agent:\n  vm_dir: relative\\\\folder\n", "action_agent.vm_dir"),
+    # (Part J2's second review, E) vm_dir must be its own full path, two folders deep at least.
+    ("action_agent:\n  vm_dir: 'D:\\'\n", "action_agent.vm_dir"),                         # a drive root
+    ("action_agent:\n  vm_dir: 'D:\\vms'\n", "action_agent.vm_dir"),                      # one folder deep
+    ("action_agent:\n  vm_dir: 'D:\\vms\\..\\other'\n", "action_agent.vm_dir"),
+    ("action_agent:\n  vm_dir: 'D:\\vms\\.\\agent'\n", "action_agent.vm_dir"),
+    ("action_agent:\n  vm_dir: 'D:\\vms.\\agent'\n", "action_agent.vm_dir"),              # a trailing dot
+    ("action_agent:\n  vm_dir: 'D:\\vms\\agent '\n", "action_agent.vm_dir"),              # a trailing space
+    ("action_agent:\n  vm_dir: 'D:\\vms\\\\agent'\n", "action_agent.vm_dir"),             # a doubled separator
+    ("action_agent:\n  vm_dir: 'D:\\vms\\agent\\'\n", "action_agent.vm_dir"),             # a trailing separator
+    ("action_agent:\n  vm_dir: 'D:\\vms/../other'\n", "action_agent.vm_dir"),
+    ("action_agent:\n  vm_dir: 'D:\\vms\\a:b'\n", "action_agent.vm_dir"),                 # a stream
+    ("action_agent:\n  vm_dir: '\\\\server\\share\\vms'\n", "action_agent.vm_dir"),
+    ("action_agent:\n  vm_dir: 'D:vms\\agent'\n", "action_agent.vm_dir"),                 # relative to D:'s folder
     ("action_agent:\n  image: {release: 'http://releases.example/26.04', match: x.iso}\n", "action_agent.image.release"),
+    ("action_agent:\n  image: {release: 'https://releases.example/noble', match: x.iso}\n", "action_agent.image.release"),
 ])
 def test_a_bad_value_is_refused_naming_the_key(tmp_path, text, key):
     path = tmp_path / "settings.yaml"
     path.write_text(text, encoding="utf-8")
     with pytest.raises(settings.SettingsError, match=key.replace(".", r"\.")):
         settings.load(path)
+
+
+@pytest.mark.parametrize("folder", ["D:\\vms\\agent", "E:\\Hyper-V\\pda agent\\one", "C:\\ProgramData\\pda-action-agent\\x"])
+def test_a_plain_vm_dir_is_taken(tmp_path, folder):
+    path = tmp_path / "settings.yaml"
+    path.write_text(f"action_agent:\n  vm_dir: '{folder}'\n", encoding="utf-8")
+    assert settings.load(path).get("action_agent")["vm_dir"] == folder
 
 
 def test_the_port_acls_allow_the_proxys_port_alone(made_up):

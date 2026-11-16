@@ -1196,6 +1196,17 @@ live sign-in is counted with the user's client (they hold the user's token: the 
   from `PAST_ALLOWANCE_READS` (8) of their own, shared by every address past its allowance. A refresh
   from an address that shares the user's (an AI service's egress) still skips a spent allowance; many
   addresses each within their allowance can still hold the 32 for 2 s at a time.
+- **Nor can one network** (Part J's second review, a). Sixteen IPv6 /64s of one /48 (or sixteen
+  IPv4 addresses of one /24), each within its allowance, held all 32 places. Now one network (the
+  spike's share key: an IPv4 /24, an IPv6 /48) holds `PRE_LIMIT_PER_SHARE` (4) at once at most, and
+  the last `PRE_LIMIT_KEPT` (8) of the 32 places are kept for networks this process has seen carrying
+  a live token (an MCP request with a live or renewing token, a live refresh; at most
+  `LIVE_SHARES_MAX`, 256, in memory, the oldest dropped). Filling the 24 open places now needs six
+  networks; the kept 8 serve the user's client's network whatever the others hold. A network seen
+  live holds `PRE_LIMIT_PER_LIVE_SHARE` (8) at once rather than 4 (Part J2's review, 6), so the
+  user's own network, busy with a few clients, can reach the kept places too. Left: a sign-in's first
+  refresh from a network never seen live meets the open 24 alone (its client retries); a stranger
+  sharing a network seen live shares its higher cap.
 - **The user's own tokens skip the look-up allowance** (`Store.remembered`). The allowance is per
   address, and the user's client may share its address with strangers (an AI service's egress), who
   could spend it with guesses. The store now remembers, in memory, the hashes of the tokens this
@@ -1664,7 +1675,7 @@ Hyper-V setup on the same machine keeps its own and nothing is bound to one mach
 | `subnet` | `10.240.76.0/29` | this machine takes the first address, the VM the second; refused if it overlaps a home router's 192.168.0.0/23, Docker's 172.16.0.0/12, Docker Desktop's 192.168.65.0/24, a tailnet's 100.64.0.0/10, 10.0.0.0/24 or the connector's subnet; the build stops if another adapter or a NAT holds it |
 | `proxy_port`, `agent_port`, `door_port` | 7460, 7461, 7462 | in the Ark's range, apart from every `ports.*` value; never 5432 or 11434 |
 | `memory_gb`, `cpus`, `disk_gb` | 6 (fixed, not dynamic), 4, 64 (grows as used) | enough for a browser at work; dynamic memory starves an install |
-| `vm_dir` | `<ProgramData>\pda-action-agent\<vm_name>` | outside the repository, so cleaning a clone never takes a VM's disk; named after `vm_name`, so two setups never share one; the build gives it an ACL of its own, inheriting nothing (SYSTEM, the Administrators, and the user who ran it, so the page's rebuild needs no administrator) |
+| `vm_dir` | `<ProgramData>\pda-action-agent\<vm_name>` | outside the repository, so cleaning a clone never takes a VM's disk; named after `vm_name`, so two setups never share one; the build gives it an ACL of its own, inheriting nothing: SYSTEM and the Administrators change it, the user who ran it only reads it (the host side reads `agent.key`), so a rebuild runs elevated (DR-51, DR-55); the setting must be its own full path, at least two folders deep (no `.` or `..` parts, no part ending in a dot or a space) |
 | `refuse_addresses` | `[]` | this home's public (WAN) addresses or networks, which the proxy refuses (DR-52) |
 | `image` | Ubuntu Server 26.04, `live-server-amd64.iso` | checked against the release's `SHA256SUMS` before use |
 
@@ -1754,6 +1765,57 @@ The VM opens nothing towards this machine but the proxy; this machine opens the 
 into the VM (PDA-53). Tests read the rules as data: the ACLs allow the proxy's port alone out and the
 agent's port alone in; the firewall the VM's address to the proxy's port alone.
 
+**Read back** (Part J's second review, d): once made, the firewall group is read back: every rule's
+interface filter must be the Ark's adapter alone and their number the list's, or the build stops (a
+rule by interface alias must never widen to every interface). On that failure (Part J2's review, 2)
+only the allow rule goes, with any rule whose interface filter read back wider; the block rules
+stay (taking them away would leave the adapter more open than a failed build found it), a VM of
+this setup already there is turned off, and then the build stops. **No gap** (Part J2's second
+review, C): the build no longer empties the group before making it again. It reads the group's
+rules, makes the new block rules first and the allow rule last, reads them back, and only then takes
+away the earlier rules by name; all of that sits in one try whose catch, on any error, takes away
+the allow rules and any rule read back wider than the adapter, keeps every block rule, turns the
+marked VM off and stops.
+
+**Deletes** (Part J2's review, 1). The VM's folder was the running user's to write, so a same-user
+program could put a junction in it, and a recursive delete by the elevated build (or a rebuild, or
+`-Remove`) would empty the junction's target as administrator. Every delete the scripts make goes
+through one helper, `Remove-ArkPath` in `common.ps1`, and no script calls `Remove-Item` at all: the
+path must lie strictly inside a `vm_dir` that passes the folder's own checks (`Assert-ArkFolder`, the
+same Set-ArkFolder asks; the default layout's parent too); a junction or symbolic link at the path,
+on the way down to it or anywhere inside it stops the delete before anything goes; then each file and
+folder goes on its own, deepest first, a folder only once empty (never a recursive delete). The VM's own folder
+goes whole only where Hyper-V said the VM kept its files (its `ConfigurationLocation`, read before
+`Remove-VM` from a VM there and marked as this setup's) and only inside `vm_dir`; with no such VM
+(an orphan of a failed attempt, or `-Remove` after the VM went), only the files Hyper-V makes for a
+VM go (named by the VM's id, in its Virtual Machines and Snapshots folders), and anything else there
+stops it. The seed's stage may hold `user-data` and `meta-data` alone. Tests read the scripts' syntax
+tree (no `Remove-Item`, every helper call inside Invoke-Change or a dry-run guard) and run the helper
+on made-up folders with junctions in the test's own temporary folder.
+
+**The user cannot write the folder** (Part J2's second review, A). A link check alone left a race:
+while the user could write inside `vm_dir`, an ordinary process of the user's could swap a folder
+for a junction between the helper's walk and its delete (the review's probe deleted a file outside
+`vm_dir` that way). Now `Set-ArkFolder` gives `vm_dir` (and the default layout's parent) a new ACL,
+inheriting nothing and passed on to everything inside: SYSTEM and the Administrators FullControl,
+the building user read and execute alone (enough for the host side to read `agent.key`), owned by
+the Administrators. `Assert-ArkFolder` refuses a folder that any account but SYSTEM and the
+Administrators owns or may change (write or append, delete or delete inside, change attributes,
+permissions or owner; generic write or all as raw entries; an allow counts whatever denies it;
+Hyper-V's per-VM accounts, `S-1-5-83-...`, are not users and pass), and the helper asks it of
+`vm_dir`, the default parent, every folder on the way down and every folder inside, before anything
+goes. The user counts as another account to an elevated run (the build, a rebuild) or to SYSTEM;
+only a run that is not elevated trusts the user, since it holds no right the user lacks. So nothing
+of the user's may write in `vm_dir`: the host side reads `agent.key` there and writes its own files
+elsewhere (`secrets/door.token`); a rebuild, which writes the seed, the key and the disk, runs
+elevated (DR-55). A read-only file is deleted by clearing that attribute alone, and only when it has
+one name: a read-only hard link is refused, since Windows keeps one set of attributes for all of a
+file's names (B). Tests: the rule on ACLs made in memory; the helper on folders with real ACLs (a
+folder that Everyone may change, inside or as `vm_dir`, refused before anything goes); the review's
+swap tried by an ordinary process against a folder under the build's ACL (it cannot rename, link or
+make a file there; the file outside stays); a read-only hard link refused, its other name's
+attributes unchanged.
+
 ## DR-52: The proxy: the VM's one way out, to the public web (stage J)
 
 `action_agent/proxy.py`, in the host process (`python -m action_agent host`), listening on this
@@ -1772,7 +1834,10 @@ address, and with hairpin NAT a connection from inside to that address reaches t
 public, so the vetting above lets it through, and this machine cannot learn it without asking a
 service on the internet (it does not). So the setting `action_agent.refuse_addresses` lists this
 home's public addresses or the provider's network they come from (at most 16, each checked to be an
-internet address); the proxy refuses any name that gives one, as "this home's own public address".
+internet address); the proxy refuses any name that gives one, as "this home's own public address",
+in any form that carries it: the address itself and every IPv4 address inside an IPv6 one
+(v4-mapped, NAT64, 6to4, Teredo: `pda.addresses.embedded`; Part J's second review, e, and Part J2's
+review, 3).
 **What still crosses**: a public address the setting does not list (none, by default, or after the
 provider changes it), and anything a router or a home machine exposes on another public address of
 the home's.
@@ -1850,7 +1915,11 @@ four actions alone (`state`, `start`, `stop`, `rebuild`; anything else `not-an-a
 (`busy`), and only by running `action_agent/vm/vm.ps1` with one of four fixed argument lists
 (`-Action State|Start|Stop|Rebuild`): nothing of a request reaches a command line. It runs as the
 user, who is in the "Hyper-V Administrators" group (one elevated command, once), so no admin prompt
-appears; the switch, its address and the firewall stay build.ps1's. **A rebuild is done** when the
+appears for state, start and stop; the switch, its address and the firewall stay build.ps1's. **A
+rebuild needs an administrator** (Part J2's second review, A): it writes the seed, the key and the
+disk into `vm_dir`, which only SYSTEM and the Administrators may change (DR-51), so `vm.ps1 -Action
+Rebuild` stops unless elevated; from the page it fails (`script-failed`) until stage J3 runs it as a
+SYSTEM task, and by hand it is run in a window opened as administrator. **A rebuild is done** when the
 new VM's agent answers the door and its network check passes (DR-54): a clean VM, walled; else it is
 `agent-silent` or `wall-failed`. The page's API: `GET /api/vm`, `POST /api/vm {action}` (202; 400 for
 anything but the three words; 409 `busy`; 503 `no-controller` while no controller has asked within a
@@ -1871,3 +1940,89 @@ a request no controller took within a minute is dropped (an action among them fa
 action the page fails after two hours takes its request with it: nothing the page reported failed is
 ever handed out later. *The state asked again*: a state asked and not answered within 35 s is asked
 again while the page looks.
+
+## DR-56: Ubuntu's SHA256SUMS checked against its signature, in plain Python (Part J2, step 0)
+
+The build trusted the ISO's hash from SHA256SUMS fetched over HTTPS alone (Part J's second review,
+g). Now it also fetches `SHA256SUMS.gpg` and Ubuntu's CD image signing key, and asks `python -m
+action_agent check-sums` (`action_agent/pgp.py`) before it reads a single hash: the key is taken only
+when its version-4 fingerprint equals the one pinned in `action_agent/config.py`
+(`UBUNTU_SIGNER_FINGERPRINT`, Ubuntu's 2012 CD image key, `8439 38DF 228D 22F7 B374 2BC0 D94A A3F0 EFE2
+1092`), so the key may come from anywhere (it is fetched from `keyserver.ubuntu.com` by that
+fingerprint); at least one signature in the file must be that key's own valid signature of the
+list. Otherwise the build stops before downloading anything.
+
+**Plain Python, no new package.** No OpenPGP library is among the Ark's packages, and `gpg` is not on
+a typical Windows machine. The check needs a small part of RFC 4880: armour, packet headers (old and
+new), a version-4 RSA public key and its fingerprint, version-4 signatures of a binary or text
+document with SHA-256/384/512, and RSASSA-PKCS1-v1_5 (`pow` and a byte comparison), about 200
+lines with no third-party code. It refuses rather than guesses: a signature by a subkey, SHA-1 or
+another hash, another algorithm, a partial-length or cut-short packet. It reads neither expiry nor
+revocation: the pin is the trust, and changing it is a reviewed edit (if Ubuntu moves to another
+key, the build stops with the fingerprint it found, and the pin is changed after checking Ubuntu's
+own announcement). Tests make up an RSA key (with `cryptography`, already present through the
+connector's packages, and skipped where it is not) and put the packets together by hand.
+
+**Tied to the release, read once** (Part J2's review, 4, 5, 7). A validly signed list of an older
+release would pass the signature check, so `check-sums` also requires the ISO it names to carry the
+settings' release version (the last part of `action_agent.image.release`, which the settings now
+require to end in one, `.../26.04`): a name `ubuntu-26.04-...` or a point release of it
+(`ubuntu-26.04.1-...`), ending in `image.match`; of those, only the highest point release the list
+names (Part J2's second review, D: an older point release listed beside it is never taken), and
+exactly one line of it. It reads SHA256SUMS once, and
+prints that line (`ISO <sha256> <name>`) from the bytes it verified; the build uses that output
+alone and never reads the file again (it sat in a folder the user could write; since the second review the user cannot, DR-51). The parser also
+refuses an issuer that is not a whole key id (16 hex characters) or v4 fingerprint (40: an empty one
+would end every fingerprint), a critical subpacket other than the creation time and the issuer
+ones, and a key packet too large for its fingerprint's two-byte length, each as a SignatureError
+(a fuzz of 20,000 mutated signatures and keys raises nothing else).
+
+## DR-57: "Connect an AI": a guide around the existing doors, adding none (Part J2)
+
+Connecting an AI took the go-live checklist's steps in order on two screens: add the address in
+the AI, Open sign-ins, type the pairing code, find the card, Allow. Domains now offers **Connect an
+AI**, a five-step guide in place of the bare Open sign-ins button (the plain controls stay, and come
+back when the guide is left): choose the AI, line up, match the spin, lock, docked.
+
+**It wraps the doors and adds none.** The guide calls only what the page already called:
+`GET /api/domains` (the connector's state), `PATCH /api/connector` (`{window: open|close}`,
+`{sign_out: true}`), `GET /api/cards`, `GET /api/cards/<card>`, `POST /api/cards/<card>/answer`
+and `GET /api/log`; a page test lists every call it makes. The one change outside the page is a
+read: the gateway's view of the connector (`GET /v1/page/connector`, and `/v1/page/domains`'s
+`connector`) carries `public_url`, the connector's address from the settings
+(`Settings.connector_public_url()`, the same the gateway already pins the connector's own header
+to; null while there is none). Nothing on the page can set it.
+
+**What it shows.** The address to add (`<public_url>/mcp`, with Copy) or, with none, "not on the
+internet yet" and where to fix it; where to add it in the chosen AI (Claude's menu path as the
+go-live checklist has it; generic words for ChatGPT and other clients, whose menus cannot be checked
+here); the real window's pairing code and its real time left (counted down on the page, set again
+from each reading); the real consent card itself (the card component Approvals uses, with its
+words about comparing the code and allowing only a sign-in started moments ago in one's own AI);
+and "docked" only once the gateway's log holds its `signed-in` entry for that card. **What it never
+shows**: a made-up code or a time of its own; a step as done before the real state says so; a way
+to sign in a client the connector does not list. The connector's client list is fixed in its code
+(DR-40) and holds Claude's alone, so ChatGPT and other OAuth clients are named in step 1 but stopped
+there with that reason; the page's list (`lib/connect.js` `SIGNS_IN`) is checked against the
+connector's by a test.
+
+**How it follows a sign-in.** Every three seconds while one is under way: the connector's state,
+the cards and the log. The sign-in's card is the consent card carrying the window's pairing code.
+A failed sign-in takes the guide back to step 3's start and says why, from the real state: a wrong
+code (a `refused` entry of a wrong pairing code after the window opened; the window stays open),
+five wrong codes (`window_ended: wrong-codes`), the window's time (it shut with no card as the
+page's count reached its end), closed otherwise, the card refused or lapsed, or an allowed card
+whose sign-in did not register within ten minutes. While the tab is hidden (Page Visibility) it
+reads nothing, and reads once at once when the tab is shown again (Part J2's review, 8). Leaving
+the guide while sign-ins are open says they stay open, for how long, and offers to close them
+(Close sign-ins and leave, Leave them open, Stay in the guide).
+
+**The picture.** Each step's header is an end-on docking picture, the Ark's own (plain SVG drawn
+by `components/Dock.svelte` from `lib/dock.js`'s pure functions; no library, no font, no style
+attribute, so the page's Content-Security-Policy is unchanged): the Ark's port in the page's accent,
+the AI's in a second colour, the locks in a third. Each step has a start and a held moment
+(positions, the locks, whether the spins are matched); the picture plays to the moment the real
+state reached and holds it, while both ports keep turning, out of step until step 3's window opens
+and together after. With `prefers-reduced-motion` the held frame is shown still. Its animation loop stops while the
+tab is hidden and when the guide closes. The picture's
+`aria-label` says the same in words. Its states are tested as plain functions without a browser.

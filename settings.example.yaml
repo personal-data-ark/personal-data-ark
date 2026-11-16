@@ -153,14 +153,15 @@ action_agent:
   cpus: 4
   disk_gb: 64                   # grows as used, up to this
   # Where the VM's disk, the ISO and its seed live. null: <ProgramData>\pda-action-agent. Outside the
-  # repository, so that cleaning a clone never takes a VM's disk.
+  # repository, so that cleaning a clone never takes a VM's disk. Otherwise its own full path, at least
+  # two folders deep (D:\vms\pda-action-agent). The build locks it: you may only read it.
   vm_dir: null
   # This home's own public (WAN) address(es), or the network your provider gives them from: the proxy
   # refuses them as it refuses private ones, so the VM cannot reach your router (or a port it forwards
   # to a machine of yours) by the public address it answers on (hairpin NAT). [] when unknown.
   refuse_addresses: []
   image:                       # Ubuntu Server, checked against the release's SHA256SUMS before use
-    release: https://releases.ubuntu.com/26.04
+    release: https://releases.ubuntu.com/26.04    # the release's folder, ending in its version (the ISO's name must carry it)
     match: live-server-amd64.iso
 
 callers:

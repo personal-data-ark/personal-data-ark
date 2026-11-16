@@ -92,3 +92,18 @@ def test_the_pages_own_tests_pass_unchanged_under_each_theme(theme, tmp_path):
     result = run_page_tests(names_json)
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
     assert "failed" not in result.stdout.lower().replace("0 failed", "")
+
+
+def test_the_guides_list_of_ais_that_sign_in_is_the_connectors():
+    """Part J2 (DR-57): "Connect an AI" lets an AI go on only when the connector's fixed list of
+    clients (connector/oauth.py PROVIDERS) takes it; the page's list must say the same."""
+    import re
+
+    from connector import oauth
+
+    text = (APP / "src" / "lib" / "connect.js").read_text(encoding="utf-8")
+    found = re.search(r"export const SIGNS_IN = \[([^\]]*)\];", text)
+    assert found, "connect.js names the AIs that sign in"
+    page = [x.strip().strip("'\"") for x in found.group(1).split(",") if x.strip()]
+    connector = ["claude" if p is oauth.CLAUDE_AI else p.name for p in oauth.PROVIDERS]
+    assert page == connector == ["claude"]

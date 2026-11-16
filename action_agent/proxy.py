@@ -72,11 +72,17 @@ class Proxy:
         address = addresses.public_address(host, port, resolver)
         if address in self.own():
             raise addresses.NotPublic("this machine")
-        for text in seen:
-            ip = addresses.parse(text)
-            if ip is not None and any(ip.version == net.version and ip in net for net in self._refuse):
-                raise addresses.NotPublic("this home's own public address")
+        if any(self.is_home(text) for text in [address, *seen]):
+            raise addresses.NotPublic("this home's own public address")
         return address
+
+    def is_home(self, text: str) -> bool:
+        """Whether an address is, or carries, one the settings refuse: the address itself and each
+        IPv4 address inside it (v4-mapped, NAT64, 6to4, Teredo), so this home's address is refused in
+        any spelling (Part J's second review, e; Part J2's review, 3)."""
+        ip = addresses.parse(text)
+        return ip is not None and any(each.version == net.version and each in net
+                                      for each in addresses.embedded(ip) for net in self._refuse)
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = (writer.get_extra_info("peername") or ("",))[0]

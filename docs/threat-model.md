@@ -258,6 +258,11 @@ connector over, or break out of its container.
   eight digits: five guesses per opening of the window, a chance of 1 in 20 million. A
   poller still learns when the window is open, and can spend the five wrong codes to close
   it: a nuisance the page reports, not a way in (DR-42).
+- **Part J2 (DR-57).** "Connect an AI" on the page guides the same sign-in step by step and
+  adds no door: it calls the page's existing API alone, shows the real pairing code, window
+  and consent card (with the card's own warning to allow only a sign-in started moments ago
+  in one's own AI), and says "docked" only on the gateway's own record of the sign-in. The
+  page's view of the connector gained its public address, read only, from the settings.
 - **As built (stage H, DR-40 to DR-44).** The clients that may sign in are a fixed
   list written into the connector (claude.ai's client metadata document's address and
   its callbacks): nothing is fetched at sign-in, and there is no registration at all, so

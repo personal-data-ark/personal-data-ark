@@ -9,6 +9,9 @@
   --accent: #1d5c63;
   --accent-ink: #ffffff;
   --late: #a3412a;
+  --visitor: #3a66b8;        /* the AI's port in the docking picture (Part J2) */
+  --visitor-soft: #dde6f6;
+  --lock: #b5761a;           /* its locks */
   --radius: 10px;
   --nav-height: 58px;
   color-scheme: light dark;
@@ -24,6 +27,9 @@
     --accent: #5fb3ad;
     --accent-ink: #0d1516;
     --late: #f08a6c;
+    --visitor: #7ea6ec;
+    --visitor-soft: #1c2a40;
+    --lock: #e2a84c;
   }
 }
 

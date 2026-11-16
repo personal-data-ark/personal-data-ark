@@ -231,6 +231,7 @@ def serve(args) -> int:
                                                public_url=settings.connector_public_url()
                                                or settings_module.NO_PUBLIC_URL)
         gateway.connector_set_up = True
+        gateway.connector_public_url = settings.connector_public_url()
         threading.Thread(target=door.serve_forever, name="connector-listener", daemon=True).start()
         print(f"gateway: the connector listener is on {connector_bind}:{args.connector_port} (the connector "
               "alone, with its secret)", flush=True)

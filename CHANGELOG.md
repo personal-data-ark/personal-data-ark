@@ -10,6 +10,78 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Added (Part J2: Connect an AI)
+
+- **Connect an AI** on Domains (DR-57): a five-step guide around the connector's existing doors, in
+  place of the bare Open sign-ins button (the plain controls stay): choose the AI (Claude; ChatGPT
+  and other OAuth clients named but stopped, as the connector lists Claude alone), line up (the
+  connector's public address to copy, or "not on the internet yet"; where to add it), match the spin
+  (the real window, its pairing code and time left), lock (the real consent card), docked (once the
+  gateway registers the sign-in: the three tools, a question to try, Sign every outside client out).
+  A failed sign-in takes it back to step 3 and says why. It calls only the page's existing API.
+- **The docking picture** at each step's head: plain SVG drawn from pure functions
+  (`web/app/src/lib/dock.js`), the ports always turning, still under reduced motion, with a text
+  equivalent.
+- The gateway's page view of the connector carries its public address from the settings
+  (`public_url`, read only).
+
+### Security (Part J2's review)
+
+- **Every delete in the VM scripts goes through one guarded helper** (`Remove-ArkPath`, DR-51): only
+  strictly inside a `vm_dir` that passes the folder's ownership and no-link checks, refusing a
+  junction or symbolic link at the path or anywhere inside it before anything goes, one item at a
+  time (never a recursive delete); the VM's own folder whole only where Hyper-V said it was, else
+  only the files Hyper-V makes. No script calls `Remove-Item`.
+- **A failed firewall read-back keeps the block rules**: only the allow rule and any rule read back
+  too wide go; a VM already there is turned off; then the build stops.
+- **The proxy refuses this home's address in every IPv6 form carrying it** (NAT64, 6to4, Teredo,
+  v4-mapped).
+- **The signed list is tied to the release and read once**: the ISO's name must carry the settings'
+  release version (`image.release` must now end in it), and `check-sums` prints the one verified ISO
+  line, which the build uses alone. The OpenPGP parser refuses a short or empty issuer and an unknown
+  critical subpacket, and reports an oversized key packet as a SignatureError.
+- **A network seen with a live token holds 8 pre-limit `/token` reads** at once, not 4 (DR-41).
+- **Connect an AI** reads nothing while the tab is hidden, its picture stops when hidden or closed,
+  and leaving it with sign-ins open says so and offers to close them (DR-57).
+
+### Security (Part J2's second review)
+
+- **The user cannot write the VM's folder** (DR-51): the build locks `vm_dir` (and the default
+  layout's parent) for SYSTEM and the Administrators, the user reading only, so no ordinary process
+  of the user's can swap a folder for a junction while an elevated delete runs. The delete helper
+  refuses `vm_dir`, or any folder on the way or inside it, that another account owns or may change;
+  an elevated run counts the user as another account. `vm.ps1 -Action Rebuild` therefore runs
+  elevated (in the "Hyper-V Administrators" fallback too; stage J3 will run it as a SYSTEM task).
+- **A read-only hard link is never touched**: a read-only file is deleted by clearing that attribute
+  alone, and only when it has one name.
+- **The firewall is never emptied while it is rebuilt**: the block rules are made before the allow
+  rule and the earlier rules go only once the new ones read back; any error takes away the allow
+  rules and any rule too wide, keeps the blocks, turns the VM off and stops.
+- **Only the newest point release** the signed list names for the release is taken (DR-56).
+- **`action_agent.vm_dir` must be its own full path**, absolute, at least two folders deep, with no
+  `.` or `..` parts and no part ending in a dot or a space.
+
+### Security (Part J's second review, fixed in Part J2's step 0)
+
+- **SHA256SUMS's signature is checked** before the build trusts a hash in it (DR-56): against
+  Ubuntu's CD image key, pinned by its fingerprint, in plain Python (`python -m action_agent
+  check-sums`); no new package.
+- **One network cannot hold every pre-limit `/token` read** (DR-41): one IPv4 /24 or IPv6 /48 holds
+  4 of the 32 places at most, and the last 8 are kept for networks seen carrying a live token.
+- **The VM scripts read only "not found" as missing**: any other error reading Hyper-V or the network
+  stops them (a VM or switch is found by listing and matching its name; two of one name stop the
+  script); `-Remove` and a rebuild clear the seed's stage (it held the agent key) and the VM's own
+  folder, the stage goes as soon as the seed disc is made, and a failed attempt at making the VM
+  removes what it made, so it never blocks the next run.
+- **The firewall rules are read back**: each must sit on the Ark's adapter alone, and their number
+  must be the rule list's; otherwise the whole group is removed and the build stops.
+- **The proxy refuses a v4-mapped answer** (`::ffff:a.b.c.d`) of an address in
+  `action_agent.refuse_addresses`.
+- action_agent/README.md: the rebuild from the page needs the page's tailnet sidecar (the
+  development override refuses the VM link), with `vm.ps1 -Action Rebuild` and `netcheck` as the proof
+  until then; a later part (J3) replaces the "Hyper-V Administrators" step with narrow scheduled
+  tasks, the group kept as a fallback with its trade-off.
+
 ### Added (stage J: the action agent's VM)
 
 - **The VM, built from a script a stranger runs** (`action_agent/vm/build.ps1`, once, as

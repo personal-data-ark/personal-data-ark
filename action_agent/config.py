@@ -35,6 +35,10 @@ from pda import settings as settings_module
 ACL_ALLOW_WEIGHT = 200          # Hyper-V: the higher weight wins
 ACL_DENY_WEIGHT = 10
 PREFIX = "pda-action-agent"     # the firewall group, the marker and the default folder start with this
+# Ubuntu's CD image signing key (2012), which signs the releases' SHA256SUMS: pinned by its fingerprint
+# (DR-56); the build fetches the key itself from Ubuntu's keyserver and takes it only if it matches.
+UBUNTU_SIGNER_FINGERPRINT = "843938DF228D22F7B3742BC0D94AA3F0EFE21092"
+UBUNTU_KEY_URL = f"https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x{UBUNTU_SIGNER_FINGERPRINT}"
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,12 @@ class VmConfig:
     project: str                # the compose project the page's server runs in (the controller's link)
 
     refuse: tuple[str, ...] = ()  # public addresses or networks the proxy refuses too (this home's own: L3)
+
+    @property
+    def release_version(self) -> str:
+        """The release's version, the last part of its address (26.04): the ISO's name must carry it, so
+        an older release's validly signed list is never taken for this one (the settings check the form)."""
+        return self.release.rstrip("/").rsplit("/", 1)[-1]
 
     @property
     def adapter(self) -> str:
@@ -204,9 +214,10 @@ def firewall_address_ok(entry: str) -> bool:
 def as_json(c: VmConfig) -> str:
     """What the PowerShell scripts read: the settings, the derived names and both rule lists."""
     data = asdict(c)
-    data.update(adapter=c.adapter, port_acls=port_acls(c), firewall=firewall_rules(c), firewall_group=c.firewall_group,
+    data.update(adapter=c.adapter, release_version=c.release_version, port_acls=port_acls(c), firewall=firewall_rules(c), firewall_group=c.firewall_group,
                 marker=c.marker, disk=os.path.join(c.vm_dir, "disk.vhdx"), seed_iso=os.path.join(c.vm_dir, "seed.iso"),
-                stage=os.path.join(c.vm_dir, "seed"), boot_iso=os.path.join(c.vm_dir, "ubuntu-autoinstall.iso"),
+                stage=os.path.join(c.vm_dir, "seed"), vm_files=os.path.join(c.vm_dir, c.vm_name), boot_iso=os.path.join(c.vm_dir, "ubuntu-autoinstall.iso"),
                 boot_iso_hash=os.path.join(c.vm_dir, "ubuntu-autoinstall.iso.sha256"),
-                agent_key=agent_key_file(c), integration_off=list(INTEGRATION_OFF))
+                agent_key=agent_key_file(c), integration_off=list(INTEGRATION_OFF), signer_fingerprint=UBUNTU_SIGNER_FINGERPRINT,
+                signer_key_url=UBUNTU_KEY_URL)
     return json.dumps(data, indent=2)

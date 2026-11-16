@@ -1,10 +1,13 @@
 <#
 .SYNOPSIS
-The action agent's VM: its state, start, stop, rebuild (stage J, DR-55). No administrator needed.
+The action agent's VM: its state, start, stop, rebuild (stage J, DR-55). A rebuild needs an administrator.
 
 .DESCRIPTION
 Run by the page's controller (python -m action_agent host), with one of four fixed argument lists,
-as the user, who is in the "Hyper-V Administrators" group; or by hand:
+as the user, who is in the "Hyper-V Administrators" group; or by hand. State, start and stop need no
+administrator. A rebuild writes into the VM's folder (the seed, the key, the disk), which only SYSTEM
+and the Administrators may change (Part J2's second review, A): it stops unless run elevated (in
+Windows PowerShell opened as administrator; a SYSTEM task, stage J3, will run it for the page):
 
     powershell.exe -ExecutionPolicy Bypass -File action_agent\vm\vm.ps1 -Action State
     powershell.exe -ExecutionPolicy Bypass -File action_agent\vm\vm.ps1 -Action Start
@@ -34,12 +37,12 @@ if (-not $Python) { $Python = Join-Path $script:Repo '.venv\Scripts\python.exe' 
 $C = Get-ArkConfig $Python
 
 function Write-State {
-    $vm = Read-State { Get-VM -Name $C.vm_name -ErrorAction Stop }
+    $vm = Get-ArkVm $C
     $state = if (-not $vm) { 'Missing' } elseif (Test-ArkOwned $vm $C) { "$($vm.State)" } else { 'NotOurs' }
     Write-Output (@{ state = $state } | ConvertTo-Json -Compress)
 }
 
-$found = Read-State { Get-VM -Name $C.vm_name -ErrorAction Stop }
+$found = Get-ArkVm $C
 if ($Action -ne 'State' -and $found -and -not (Test-ArkOwned $found $C)) {
     Write-State
     Stop-Here "the VM $($C.vm_name) was not made by build.ps1 for these settings (its Notes lack the marker): nothing done"
@@ -58,7 +61,12 @@ switch ($Action) {
         }
     }
     'Rebuild' {
-        $switch = Read-State { Get-VMSwitch -Name $C.switch_name -ErrorAction Stop }
+        if (-not $script:Plan -and -not (Test-Elevated)) {
+            Write-State
+            Stop-Here ("a rebuild writes into $($C.vm_dir), which only SYSTEM and the Administrators may change: run it in " +
+                       "Windows PowerShell opened as administrator (powershell.exe -ExecutionPolicy Bypass -File action_agent\vm\vm.ps1 -Action Rebuild)")
+        }
+        $switch = Get-ArkSwitch $C
         if (-not $script:Plan -and -not $switch) { Write-State; Stop-Here "no switch $($C.switch_name): run build.ps1 first (as administrator)" }
         if (-not $script:Plan -and -not (Test-ArkOwned $switch $C)) {
             Write-State; Stop-Here "the switch $($C.switch_name) was not made by build.ps1 for these settings: nothing done"
@@ -70,13 +78,17 @@ switch ($Action) {
             Write-State; Stop-Here "the unattended ISO in $($C.vm_dir) is not the one build.ps1 made (its SHA-256 differs): run build.ps1 again"
         }
         Invoke-Change "turn $($C.vm_name) off and remove it, with its disk and its seed" {
-            $vm = Get-VM -Name $C.vm_name -ErrorAction SilentlyContinue
+            $vm = Get-ArkVm $C
             if ($vm -and -not (Test-ArkOwned $vm $C)) { throw "the VM $($C.vm_name) is not this setup's" }
+            $where = ''
             if ($vm) {
+                $where = "$($vm.ConfigurationLocation)"      # where Hyper-V keeps its files, read before it goes
                 Stop-VM -Name $C.vm_name -TurnOff -Force -ErrorAction SilentlyContinue
                 Remove-VM -Name $C.vm_name -Force
             }
-            foreach ($f in @($C.disk, $C.seed_iso)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+            foreach ($f in @($C.disk, $C.seed_iso)) { Remove-ArkPath $C $f -File }
+            Remove-ArkPath $C $C.stage -Only $script:SeedFiles
+            Remove-ArkVmFiles $C $where
         }
         New-SeedIso $C $Python
         New-ArkVm $C $C.boot_iso

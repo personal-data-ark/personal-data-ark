@@ -476,20 +476,26 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    (a reset counts: something answered at that address) or an internet name the connector
    resolved; a line `NOT TESTED` is an attempt the scan could not make (run it again; if it stays,
    the scan has not passed).
-6. **Add the connector in claude.ai**: Settings, Connectors, "Add custom connector", the address
-   `https://pda-connector.<your tailnet>/mcp`. It follows your account into every Claude client.
-7. **Open the window and pair.** On your page, Domains, Outside access, **Open sign-ins**: the page
-   shows an eight-digit **pairing code**. In claude.ai, in your own Settings, Connectors, press
-   Connect yourself; the sign-in page opens in that browser tab and asks for the pairing code: type
-   it there. The page then waits, showing a short code. (Five wrong codes, from anyone, close the
-   window; your page says so. Open it again for a new code.) Never type the code into a sign-in page
-   you reached from a link someone sent you, or one you did not open moments ago from your own
-   Claude settings: the card cannot tell your claude.ai account from someone else's, and that link
-   would connect their account to your Ark (DR-42).
-8. **Approve the card.** On Approvals (or from the notification), the consent card shows the pairing
-   code you typed and the short code: if both match, the client is claude.ai, and the sign-in is the
-   one you started moments ago in that tab, **Allow**. The sign-in page goes back to claude.ai,
-   connected. Anything else, **Not this time**.
+6. **Connect Claude with the guide** (Part J2, DR-57): on your page, Domains, Outside access,
+   **Connect an AI**, and follow its five steps. It shows the connector's public address
+   (`https://pda-connector.<your tailnet>/mcp`; if it says "not on the internet yet", step 3 of this
+   checklist was missed) with a Copy button: in claude.ai, Settings, Connectors, "Add custom
+   connector", paste it and save it (it follows your account into every Claude client), and do not
+   press Connect yet.
+7. **Open the window and pair**, in the guide's step 3: **Open sign-ins** shows an eight-digit
+   **pairing code** and the window's time left. In claude.ai, in your own Settings, Connectors,
+   press Connect yourself; the sign-in page opens in that browser tab and asks for the pairing code:
+   type it there. The page then waits, showing a short code. (Five wrong codes, from anyone, close
+   the window; the guide says so and takes you back to step 3. Open it again for a new code.) Never
+   type the code into a sign-in page you reached from a link someone sent you, or one you did not
+   open moments ago from your own Claude settings: the card cannot tell your claude.ai account from
+   someone else's, and that link would connect their account to your Ark (DR-42).
+8. **Approve the card**, in the guide's step 4 (it shows the consent card itself; Approvals and the
+   notification show the same card): it carries the pairing code you typed and the short code. If
+   both match, the client is claude.ai, and the sign-in is the one you started moments ago in that
+   tab, **Allow**. The sign-in page goes back to claude.ai, connected, and the guide says "docked"
+   once the gateway has registered it. Anything else, **Not this time**. (The plain controls,
+   Open sign-ins and Approvals, do the same without the guide.)
 9. **Ask a question on the demo**: in a new chat, ask Claude to use the connector, for instance
    "what errands do I have this week, for planning my weekend" (a purpose). It calls `get_details`;
    the answer is at your levels for the caller `claude`, and the Log page shows the call (door

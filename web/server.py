@@ -34,7 +34,8 @@ API:
     POST  /api/cards/<card>/answer  {answer: send-once | not-this-time}: the owner's one answer
     GET   /api/domains              each caller's levels per domain; the connector's switch
     PATCH /api/callers/<id>         {levels?: {domain: {level?, beyond?}}, on?}: a level change, a switch
-    GET   /api/connector            the connector (stage H): its switch, a spike close, the enrolment window
+    GET   /api/connector            the connector (stage H): its switch, a spike close, the enrolment window,
+                                    its public address (Part J2's guide shows it)
     PATCH /api/connector            {on?, window?: open | close, reopen?, sign_out?}: the owner's controls
     GET   /api/log[?before=N]       the log, newest first
     POST  /api/chat                 {messages: [{role, text}]}: one turn of the chat with the assistant,

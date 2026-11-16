@@ -56,7 +56,7 @@ the method, the path and the refusal's kind, never a login, a header or a body.
 | `GET /api/cards[?state=waiting\|answered\|all]` | approval cards, newest first, each read from its ticket's stored detail (the gateway's) |
 | `GET /api/cards/<card>` | one card (the page opens at it from a notification) |
 | `POST /api/cards/<card>/answer` | `{answer: send-once \| not-this-time}`: the owner's one answer; 409 `answered` or `lapsed` after that |
-| `GET /api/domains` | each caller: kind, on or off, the contract in force, and per domain its level and what happens beyond it; the connector (stage H): `set_up`, its switch, a spike close, the window's seconds left; the assistant's profile for outside questions (`ask`) |
+| `GET /api/domains` | each caller: kind, on or off, the contract in force, and per domain its level and what happens beyond it; the connector (stage H): `set_up`, its switch, a spike close, the window's seconds left, its pairing code, its public address (`public_url`, null while it has none; Part J2); the assistant's profile for outside questions (`ask`) |
 | `GET /api/connector` | the connector alone, as above |
 | `PATCH /api/connector` | `{on?, window?: "open" \| "close", reopen?: true, sign_out?: true}`: the owner's controls, passed to the gateway (409 `closed`: no window while it is off or closed) |
 | `PATCH /api/callers/<id>` | `{levels?: {domain: {level?, beyond?}}, on?}`: a level change (a new contract version, in force from the caller's next call) or a switch; logged |
@@ -131,7 +131,16 @@ Approvals at one card, marked.
   the connector): its kill switch (Off refuses every call through it, in fixed words; On serves
   again; both logged), **Open sign-ins** (the enrolment window, five minutes, which a new sign-in
   needs; it takes one sign-in's card, and answering that card closes it), **Reopen** after it closed itself on a burst of refused sign-ins, and **Sign every
-  outside client out**. Without the connector it says so. Below the callers, when the assistant's
+  outside client out**. **Connect an AI** (Part J2, DR-57) opens a five-step guide in their place
+  (the plain controls come back when you leave it): choose your AI; line up (the connector's public
+  address to copy, or "not on the internet yet", and where to add it); match the spin (Open
+  sign-ins, its pairing code and the window's real time left); lock (the real consent card, Allow or
+  Not this time); docked (the three tools, a question to try, Sign every outside client out). Each
+  step's header is the docking picture (`components/Dock.svelte`, drawn from `lib/dock.js`). The
+  guide makes the page's existing calls alone (`/api/domains`, `/api/connector`, `/api/cards`,
+  `/api/log`) and follows the real state: the sign-in's card (by its pairing code), a wrong code
+  in the log, the window's end and why, the gateway's `signed-in` entry; a failed sign-in takes it
+  back to step 3 with the reason. Without the connector it says so. Below the callers, when the assistant's
   profile for outside questions is not free: answering, paused after a question that was given up
   on, or stuck past its longest run (restart the assistant).
 - **Chat** (stage G): you talk with the assistant (its name and greeting from the names file); each
@@ -246,7 +255,12 @@ subscription kept on the push services alone; a new card reaching a fake push se
 words and its id (VAPID signature and encryption checked). The page's own
 `app/tests/approvals.test.js`: the cards, Send once and Not this time, a notification's address
 opening the page at its card, the Domains page's change, the connector's switch shown read-only,
-the log, and the service worker's push and tap. `app/tests/chat.test.js`: a chat turn sent with the
+the log, and the service worker's push and tap. `app/tests/connect.test.js` (Part J2): the guide's
+steps, the calls it makes and no other, the countdown from the real window, the card answered,
+docked only on the gateway's entry, each failure backing off with its reason, reduced motion;
+`app/tests/dock.test.js`: the picture's moments, play, spins, numbers and words as plain functions.
+`test_page.py` also checks the guide's list of AIs that sign in against the connector's.
+`app/tests/chat.test.js`: a chat turn sent with the
 page's header, the assistant's words and a proposal's title as text, S3 by chat (the proposal
 added only by the user's Add, or not), the assistant missing. `test_approvals_api.py` also runs
 S3's chat path through the server and an in-process gateway with a scripted chat profile. Each

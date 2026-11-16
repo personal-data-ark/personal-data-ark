@@ -183,6 +183,7 @@ class Gateway:
         # listener (gateway/connector_api.py). Its switch is in the store (gateway/outside.py).
         self.window = outside.Window()
         self.connector_set_up = False
+        self.connector_public_url = None   # its https address from the settings, or None (not on the internet)
         self.folds = Folds()
 
     def log_quiet(self, conn, entry: dict, now) -> None:

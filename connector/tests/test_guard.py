@@ -478,6 +478,53 @@ def test_one_address_holds_a_few_pre_limit_reads_at_most_and_the_users_refresh_g
                 conn.close()
 
 
+def test_many_addresses_of_one_network_hold_a_few_pre_limit_places_at_most(tmp_path):
+    """(Part J's second review, a) Sixteen IPv6 /64s of one /48, each within its own look-up
+    allowance, open slow /token posts: the network holds PRE_LIMIT_PER_SHARE places at most, so the
+    user's refresh from elsewhere is served."""
+    assert guard.PRE_LIMIT_PER_SHARE * 4 <= guard.PRE_LIMIT_READS
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        tokens = sign_in(r)
+        held = []
+        try:
+            for n in range(guard.PRE_LIMIT_READS // guard.PRE_LIMIT_PER_ADDRESS):
+                held += _held_token_reads(r.port, f"2001:db8:77:{n:x}::1", guard.PRE_LIMIT_PER_ADDRESS)
+            user = r.http.post("/token", headers={"X-Forwarded-For": "198.51.100.9"}, data={
+                "grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": tokens["refresh_token"]})
+            assert user.status_code == 200, user.text
+        finally:
+            for conn in held:
+                conn.close()
+
+
+def test_the_last_pre_limit_places_are_kept_for_networks_seen_with_a_live_token(monkeypatch):
+    """Networks never seen with a live token stop PRE_LIMIT_KEPT short of PRE_LIMIT_READS; one
+    network holds PRE_LIMIT_PER_SHARE at most; the remembered networks are capped."""
+    g = guard.Guard.__new__(guard.Guard)
+    g.reading, g.reading_share, g.live_shares = 0, {}, guard.OrderedDict()
+    g.reading = guard.PRE_LIMIT_READS - guard.PRE_LIMIT_KEPT
+    assert not g._place_free("203.0.113.0/24")
+    g.seen_live("198.51.100.0/24")
+    assert g._place_free("198.51.100.0/24")
+    g.reading = guard.PRE_LIMIT_READS
+    assert not g._place_free("198.51.100.0/24")
+    g.reading = 0
+    g.reading_share["203.0.113.0/24"] = guard.PRE_LIMIT_PER_SHARE
+    assert not g._place_free("203.0.113.0/24") and g._place_free("192.0.2.0/24")
+    # (Part J2's review, 6) A network seen with a live token holds more at once than one never seen.
+    assert guard.PRE_LIMIT_PER_SHARE < guard.PRE_LIMIT_PER_LIVE_SHARE <= guard.PRE_LIMIT_KEPT
+    g.reading_share["198.51.100.0/24"] = guard.PRE_LIMIT_PER_SHARE
+    g.reading = guard.PRE_LIMIT_READS - 1
+    assert g._place_free("198.51.100.0/24")                     # past the plain cap, within the kept places
+    g.reading_share["198.51.100.0/24"] = guard.PRE_LIMIT_PER_LIVE_SHARE
+    assert not g._place_free("198.51.100.0/24")
+    g.reading = 0
+    monkeypatch.setattr(guard, "LIVE_SHARES_MAX", 2)
+    for n in range(3):
+        g.seen_live(f"192.0.{n}.0/24")
+    assert "198.51.100.0/24" not in g.live_shares and len(g.live_shares) == 2
+
+
 def test_the_users_own_tokens_skip_a_spent_lookup_allowance(tmp_path):
     """(c) Others sharing the user's client's address (an AI service's egress) spend its look-up
     allowance with guesses; the tokens this process issued are recognised in memory first, so the

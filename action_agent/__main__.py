@@ -4,6 +4,12 @@
     python -m action_agent seed FOLDER [--key F]  write the seed's user-data and meta-data into FOLDER, with a
                                                 new door-to-agent key (also written to F, never printed)
     python -m action_agent boot-iso SRC DST     a copy of the Ubuntu Server ISO that installs unattended
+    python -m action_agent check-sums SUMS SIG KEY
+        whether SHA256SUMS (SUMS) carries a valid signature (SIG, SHA256SUMS.gpg) by Ubuntu's CD image
+        key (KEY, a key file whose fingerprint must be the pinned one; DR-56), and lists one ISO of the
+        settings' release's newest point release it names (its name carries the release's version and
+        ends with image.match): exit 0
+        and a last line "ISO <sha256> <name>" from the verified bytes (the build uses that line alone), 1 not
     python -m action_agent host [--no-controller]
         the host side, kept running while the VM runs: the proxy (the VM's one way out), the
         host-side door (127.0.0.1 alone, a token made at each start in secrets/door.token) and the
@@ -121,6 +127,10 @@ def main(argv: list[str] | None = None) -> int:
     iso_p = sub.add_parser("boot-iso")
     iso_p.add_argument("source")
     iso_p.add_argument("target")
+    sums_p = sub.add_parser("check-sums")
+    sums_p.add_argument("sums")
+    sums_p.add_argument("signature")
+    sums_p.add_argument("key")
     host_p = sub.add_parser("host")
     host_p.add_argument("--no-controller", action="store_true")
     sub.add_parser("netcheck")
@@ -147,6 +157,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"boot-iso: {exc}; nothing written")
             return 1
         print(f"boot-iso: autoinstall added to the boot menu (md5 {old} -> {new}); md5sum.txt updated")
+        return 0
+    if args.command == "check-sums":
+        from action_agent import config, pgp
+
+        c = config.load()
+        try:
+            sums = Path(args.sums).read_bytes()             # read once: the line printed is from these bytes
+            by = pgp.verify(sums, Path(args.signature).read_bytes(), Path(args.key).read_bytes(),
+                            config.UBUNTU_SIGNER_FINGERPRINT)
+        except (OSError, pgp.SignatureError) as exc:
+            print(f"check-sums: NOT signed by Ubuntu's CD image key: {exc}")
+            return 1
+        try:
+            digest, name = pgp.release_iso(sums, c.match, c.release_version)
+        except pgp.SignatureError as exc:
+            print(f"check-sums: signed by {by}, but {exc}")
+            return 1
+        print(f"check-sums: signed by {by}")
+        print(f"ISO {digest} {name}")
         return 0
     if args.command == "host":
         return _host(args)
