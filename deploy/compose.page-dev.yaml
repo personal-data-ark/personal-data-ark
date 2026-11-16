@@ -29,6 +29,7 @@ services:
       PDA_PAGE_DEV: "1"
       PDA_PAGE_PORT: ${PDA_PAGE_PORT:-7403}
       PDA_PAGE_GATEWAY: ""
+      PDA_PAGE_VM_LINK: ""      # never the VM's link: this page trusts any local peer (the server refuses both)
     command: ["python", "-m", "web", "serve", "--mode", "demo", "--listen", "0.0.0.0",
               "--port", "8080", "--names", "/src/names.yaml",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",

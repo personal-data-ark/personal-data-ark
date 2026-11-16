@@ -62,6 +62,8 @@ the method, the path and the refusal's kind, never a login, a header or a body.
 | `PATCH /api/callers/<id>` | `{levels?: {domain: {level?, beyond?}}, on?}`: a level change (a new contract version, in force from the caller's next call) or a switch; logged |
 | `GET /api/log[?before=N]` | the log, newest first, 50 at a time: who, contract, tool, domain, purpose, status, the rule and the level given, the ticket, what crossed |
 | `POST /api/chat` | `{messages: [{role: user \| assistant, text}]}` (20 at most, 2,000 characters each, the last the user's): one turn of the chat, through the gateway, which holds the assistant (stage G): `{text, proposals: [{title, due}], reads}`; 503 `no-assistant` or `assistant-unavailable`, 409 `busy` |
+| `GET /api/vm` | the action agent's VM (stage J): `set_up` (its controller asked within a minute), its name, its state (`running`, `off`, `starting`, `stopping`, `saved`, `paused`, `missing`, `other`), an action under way (`busy`), the last outcome (`{action, outcome, why?}`) |
+| `POST /api/vm` | `{action: start \| stop \| rebuild}`: passed to the VM's controller on this machine (202); 400 for anything else, 409 `busy`, 503 `no-controller` (DR-55) |
 | `GET /api/push` | whether notifications are set up here, and the push key (VAPID public key) to subscribe with |
 | `POST /api/push/subscribe`, `/api/push/unsubscribe` | `{endpoint, keys: {p256dh, auth}}` or `{endpoint}`: this device's subscription, kept only when the endpoint is on a push service over HTTPS |
 | `GET /manifest.webmanifest` | the installable page's manifest, named from the names file |
@@ -139,6 +141,14 @@ Approvals at one card, marked.
   proposes one: the page shows its title and day with **Add to Errands** and **Not now**, and only
   your Add posts it to `/api/errands`, through the errands' own rules (DR-37). It cannot add,
   change or send anything itself.
+- **Domains, the action agent's VM** (stage J, `components/AgentVm.svelte`): under the callers, the
+  VM's state in fixed words, **Start** (when off) or **Shut down** (when running), and **Rebuild...**,
+  which asks again before it sends (a fresh install, 15 to 30 minutes); while an action runs, it says
+  so and offers nothing; then the outcome ("Rebuilt: a clean VM, and only its proxy answers it", or why
+  not, in fixed words). The server passes the action to the controller on this machine through its
+  link (`web/vm.py`: the controller runs `python -m web vm-link` in the page's container; a listener on
+  the container's loopback with a token made at each start, DR-55). Never in development mode: the
+  server refuses `--dev` (or `PDA_PAGE_DEV`) with the VM link, and the dev override turns the link off.
 - **Log**: every crossing, newest first: who, under which contract, the tool and domain, the
   purpose (quoted), the status, the rule and the level it was given by, any ticket, and what
   crossed (as text); card answers, level changes and switches too; a read the assistant made for
@@ -224,7 +234,11 @@ writer. `test_page.py`: the built page with the names in it, the manifest, nothi
 `web/app`, unless `PDA_SKIP_NODE_TESTS=1` says to skip them knowingly). `test_compose_page.py`: the server in
 its container in the tests' project, with a stand-in sidecar on the `page` network: the owner
 admitted, others refused, the owner's login refused from the store's network, errands in the
-store, no port and no way out. `test_approvals_api.py`: a card raised by a ticket listed with
+store, no port and no way out. `test_vm_api.py` (stage J, no store needed): the VM's API and its
+refusals (no controller, an action not in the list or of another shape, not the owner, no write
+header, one action at a time), the link listener's (no token, a wrong token, another peer, a message
+of unknown shape), and the whole chain, page to link to controller, with a made-up script runner.
+`test_approvals_api.py`: a card raised by a ticket listed with
 its value, caller, purpose and ticket; only the owner answers it, from the page, once; approving
 releases the detail once and declining never; [S2](../docs/scenarios.md) (Email from basics to summary through the API,
 the next `get_details` at summary, the log showing both answers with their rules); a device's

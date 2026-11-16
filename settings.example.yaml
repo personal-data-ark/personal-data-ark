@@ -135,6 +135,34 @@ assistant:
   # GPU memory at its 64K window (a 10-12 GB GPU is the floor; deploy/README.md, "The assistant").
   model: qwen3.5:9b
 
+# The action agent's VM (stage J, DR-50 to DR-54): a Hyper-V VM on Windows 11 Pro, built once by
+# action_agent/vm/build.ps1 (as administrator), on an internal switch of its own with no NAT, its
+# network walled to its proxy on this machine. Every name, address, port and size is here, so a
+# second Hyper-V setup on the same machine keeps its own; change one before the build, not after.
+action_agent:
+  vm_name: pda-action-agent     # the VM's name in Hyper-V; the page's controller acts on this one alone
+  switch_name: pda-action-agent # its internal switch (no NAT: no route out of its own)
+  hostname: pda-agent           # the VM's own machine name
+  # The switch's network: this machine takes the first address, the VM the second, nothing else.
+  # It must collide with no network of yours (a home router's 192.168.0.x/1.x, Docker's 172.16-31.x).
+  subnet: 10.240.76.0/29
+  proxy_port: 7460              # the proxy, on this machine's address on the switch: the VM's one way out (to the web)
+  agent_port: 7461              # inside the VM: where the host-side door hands it work (this machine to the VM only)
+  door_port: 7462               # the host-side door, on this machine's 127.0.0.1 alone
+  memory_gb: 6                  # fixed, not dynamic: free this much before the build and each start
+  cpus: 4
+  disk_gb: 64                   # grows as used, up to this
+  # Where the VM's disk, the ISO and its seed live. null: <ProgramData>\pda-action-agent. Outside the
+  # repository, so that cleaning a clone never takes a VM's disk.
+  vm_dir: null
+  # This home's own public (WAN) address(es), or the network your provider gives them from: the proxy
+  # refuses them as it refuses private ones, so the VM cannot reach your router (or a port it forwards
+  # to a machine of yours) by the public address it answers on (hairpin NAT). [] when unknown.
+  refuse_addresses: []
+  image:                       # Ubuntu Server, checked against the release's SHA256SUMS before use
+    release: https://releases.ubuntu.com/26.04
+    match: live-server-amd64.iso
+
 callers:
   claude:
     mail: {level: summary, beyond: ask}

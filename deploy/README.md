@@ -517,6 +517,26 @@ Funnel sidecar under one machine name: stop yours first, or give the tests' side
 `PDA_CONNECTOR_HOSTNAME` and `PDA_CONNECTOR_PUBLIC_URL` in its environment, and a fresh auth key
 (its volume is the tests' own).
 
+## The action agent's VM
+
+Stage J (DR-50 to DR-55). The action agent's VM is not part of compose: it is a Hyper-V VM on
+Windows 11 Pro that you build once, as administrator, with `action_agent/vm/build.ps1`, and a host
+process you keep running beside it, `python -m action_agent host` (the VM's proxy, the host-side door
+on 127.0.0.1, and the page's controller). Every name, address, port and size is `action_agent:` in
+the settings. Your steps, in order, are in [action_agent/README.md](../action_agent/README.md#your-checklist):
+free memory and disk, this home's public address, Hyper-V on, the host side, the build as
+administrator, the network check, a look at Hyper-V sockets, then the "Hyper-V Administrators" group
+for the page's controls (effectively administrator on this machine: the README says the trade-off).
+
+The page's service carries `PDA_PAGE_VM_LINK=1`: its server listens for the controller on its own
+loopback (127.0.0.1:7416 inside the container), with a token it writes at each start to a folder only
+its user reads. The controller reaches it by `docker exec -i <the page's container> python -m web
+vm-link` (the container found by its compose labels in `compose.project`), so the page gains no
+network route. Without the host side running, the Domains page says the VM's controls are not set up.
+The development override (`compose.page-dev.yaml`) sets `PDA_PAGE_VM_LINK` to `""`: a page that trusts
+any peer on this machine never has the VM's link (the server refuses both together, and the
+controller refuses a page container in development mode: DR-55).
+
 ## The conformance suite
 
 `deploy/compose.conformance.yaml` (stage H2, DR-46) is for the conformance suite alone, in the

@@ -360,8 +360,67 @@ for one task. Anything with an outside effect (submit, pay, send, book, delete)
 stops for a card that shows exactly what will be done and where. What it reports comes back as fields that code
 words (PDA-54); it never speaks to the user in its own words.
 
+As built (stage J, DR-50 to DR-55): the VM is on an internal Hyper-V switch with **no NAT**, so it has
+no route out of its own; **Hyper-V's port ACLs** on its switch port, which root in the VM cannot
+change, let it send to one place, the proxy's port on this machine's address on the switch, and let
+this machine alone reach the agent's listener in it (the host-side door's way in); every other IPv4
+and IPv6 packet is dropped, either way (the rules compared one by one at each start and build, the VM
+turned off before they change); **this machine's firewall** on its adapter for the switch allows the
+VM's address to this machine's address at the proxy's port (no program named) and blocks everything
+else there: every other TCP port, UDP, ICMP, every other IPv4 protocol by number, anything from
+another address, IPv6. The VM has no DNS: the **proxy** looks names up on this machine and connects
+only to public addresses on 80 and 443, never this machine, a private, shared or local network (so
+not the user's LAN, the tailnet, Docker's networks or the Ark's ports), nor this home's public
+addresses the settings list (`action_agent.refuse_addresses`: the router with hairpin NAT). The
+**host-side door** listens on 127.0.0.1 alone, with a token made at each start, and treats every
+reply from the VM as hostile data (its shape checked; the network check's outcomes matched to
+targets this machine computes). The **agent answers the door's key alone**: a secret made with each
+seed, kept in the VM (the agent's user alone reads it) and in the VM's folder on this machine, sent
+with every request and compared in constant time, so no other program or user of this machine, and
+no other traffic leaving from this machine's address on the switch (a container tool's or WSL's),
+can talk to the agent past the door (DR-53). That key is the seed's one secret; the VM's one account
+has no password, no sudo and no login, and no SSH server is installed. Hyper-V's **Guest Service
+Interface and Key-Value Pair Exchange** are off on the VM. The VM's folder inherits nothing (SYSTEM,
+the Administrators, the user who built it), and the unattended ISO is checked against the SHA-256
+the build kept before every rebuild. The VM and its switch carry the setup's marker in their Notes;
+the scripts adopt, change or remove nothing without it, and two setups on one machine (different
+`vm_name`) share no rule, folder or marker. The **network check**
+(DR-54) tries, from inside the VM, everything that must be unreachable and passes only when the proxy
+alone answers; a rebuild from the page is done only when it passes. Start, stop and rebuild come from
+the page through a controller on this machine that runs the Ark's own script with fixed arguments,
+for the settings' VM alone (DR-55); the controller reaches the page's container by `docker exec`, so
+the page gains no route out (T6). The page's development mode, which trusts any peer on this
+machine, never has the VM's link: the override turns it off, the server refuses both together, and
+the controller refuses a page container in development mode (DR-55).
+
 **Left over:** within one approved task, a compromised action agent can misuse what
-that card released, at the site the card names. The card is the limit.
+that card released, at the site the card names. The card is the limit. Until stage K, the proxy goes
+to any public web address: limiting a task to the hosts its card names is stage K's, at the proxy
+(DR-52). A VM taken over could report a clean network check while lying: the check verifies the wall,
+it is not the wall (the port ACLs and the firewall are, outside the VM). A flaw in the proxy or the door
+(on this machine, in the user's account) is a flaw on this machine; both are small, standard library
+and tested in process. The ISO is checked against Ubuntu's published checksums over HTTPS, not its
+signature (DR-50). While the host side is down, another program of this machine, as its user, could
+listen on the proxy's address and port and the VM would reach it (the firewall is bound to the port
+and the addresses, not to a program, DR-51). A public address of this home's that the setting does
+not list is reachable like any other (DR-52). The door's key is readable by programs running as the
+user who built the VM, as the door's token is.
+
+**Hyper-V sockets (hvsock), accepted.** A program in the VM can open a Hyper-V socket to the host, but
+reaches only a service a host program listens on, by its GUID, for this VM or for every VM, and that
+an administrator registered under the host's `GuestCommunicationServices` registry key. The Ark
+registers and listens on none. What else is registered there is the machine's (some container and
+WSL tools register services, usually bound to their own utility VM); closing hvsock for every VM is a
+change to the machine outside the build's reach, so it is accepted, and the user's checklist has a
+read-only look at that key (action_agent/README.md, DR-51).
+
+**"Hyper-V Administrators" is effectively administrator.** The user's one elevated step puts their
+account in that group, so the page's controller can start, stop and rebuild the VM without a prompt.
+A member of that group controls every VM on the machine and can attach any disk or file a VM can
+read, which in practice reaches what an administrator reaches. So every program running as the user
+gains that power, not the controller alone: the trade-off the README's step names. It is the user's
+choice; leaving the group out keeps the page's controls from working (start, stop and rebuild then
+need an elevated window).
 
 ### T6. The networks around the containers
 
@@ -452,6 +511,9 @@ the page's server and the sources still reach this machine's kernel through it (
 machine listening on all its addresses would answer them): every service refuses a network's
 first address as the store's (a defence against a store address pointing at this machine), and
 without the bridge's address Docker may give that address to the store itself (DR-49).
+The action agent's VM is not a container and adds no exception here: its wall is T5's (DR-51), its
+proxy is on this machine, and the page's start, stop and rebuild reach this machine by the controller
+running `docker exec` into the page's container, which gives the page no route out (DR-55).
 
 ### T6b. The sources' credentials and the mail they read
 
@@ -615,7 +677,7 @@ where.
 | P4 | The connector stores no personal data (answers pass through it in transit only) and can reach nothing but the gateway's one internal port | contract §11 (PDA-48); threats T4 (what a taken-over connector could still do) and T6; the leak scan from inside its container (`python -m deploy.leakscan`, stage I), run by a test against the tests' project and by the user at go-live with Funnel up |
 | P5 | The connector serves only signed-in, known callers; anything else is refused; the kill switch closes it entirely | contract §4 (PDA-5, PDA-6), §11 (PDA-44 to PDA-47, PDA-49, PDA-50, PDA-55, PDA-56); threat T4 |
 | P6 | Errands are kept only on the user's machine and cross to an outside AI only as the domain's level allows (summary by default) | contract §4 (PDA-11: summary by default), §5 (PDA-12 to PDA-16: `errands` held to its level like every domain); architecture: errands are a local source in the data store, which reaches nothing |
-| P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5 |
+| P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5; the VM's wall (stage J: no NAT, Hyper-V's port ACLs, the firewall, DR-51) and its network check from inside (`python -m action_agent netcheck`, DR-54), run by the user after the build and by every rebuild from the page; the agent answers the door's key alone (DR-53); the gate's approval cards (stage K). The user's account in "Hyper-V Administrators" (for the page's controls) is effectively an administrator's: every program of theirs can control the VM (T5) |
 | P8 | Every crossing is logged before the answer leaves | contract §10 The log (PDA-40 to PDA-43); the gateway commits the log entry (and any ticket) before it returns an answer, and a test makes the write fail and sees nothing go out |
 | P9 | Display names come from one file; code never depends on them | [names.md](names.md) |
 | P10 | A stranger can bring the demo up from the README alone | the [demo](../demo/README.md) and its walk-through, to be checked on a clean Windows setup before launch and in CI on Linux (both planned, stage L of the [roadmap](roadmap.md)) |
@@ -628,5 +690,8 @@ where.
 - The leak scan from inside the connector's container showing only the gateway's port
   reachable, run by the user at go-live with the Funnel sidecar up (built in stage I and
   passing on the tests' project without Funnel; deploy/README.md, "Going live").
+- The action agent's VM: its network check from inside passing on a real build (built in stage J;
+  the build and the check need the user's administrator step: action_agent/README.md, "Your
+  checklist"), and the same build by a stranger on a clean setup.
 - Known bypasses, once found, are published in the test suite as expected failures
   with their reason, not hidden.

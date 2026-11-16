@@ -10,6 +10,59 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Added (stage J: the action agent's VM)
+
+- **The VM, built from a script a stranger runs** (`action_agent/vm/build.ps1`, once, as
+  administrator; DR-50): a Hyper-V VM (Gen 2, Secure Boot, 6 GB fixed, 4 vCPU, a 64 GB disk) on an
+  internal switch of its own, installed unattended from Ubuntu Server's ISO, checked against the
+  release's SHA256SUMS, with a seed whose one secret is the door-to-agent key. Every name, address, port, size and folder
+  is a setting (`action_agent:`), with defaults that collide with no usual network or Hyper-V setup.
+  `-DryRun` prints every change and makes none; `-Remove` takes it away.
+- **The wall** (DR-51): no NAT (no route out), Hyper-V's port ACLs on the VM's switch port (out: the
+  proxy's port on this machine alone; in: the agent's port from this machine alone; everything else
+  dropped), and the firewall on this machine's adapter for the switch; the rules are data
+  (`python -m action_agent vm-config`) and tested as such.
+- **The proxy** (DR-52): the VM's one way out, to public addresses on 80 and 443, names looked up on
+  this machine, every address vetted, no log of hosts. **The host-side door** (DR-53): on 127.0.0.1
+  alone, with a token made at each start, into the agent's listener in the VM; whatever the VM sends
+  back is checked for its shape.
+- **The network check** (DR-54): from inside the VM, everything that must be unreachable is tried;
+  it passes when only the proxy answers (`python -m action_agent netcheck`).
+- **Start, stop and rebuild from the page** (DR-55): the Domains page shows the VM's state and offers
+  Start, Shut down and Rebuild; `/api/vm`; a controller on this machine (`python -m action_agent
+  host`) reaches the page's container by `docker exec` (no network route), runs only the Ark's own
+  script with fixed arguments, for the settings' VM alone; a rebuild is done when the new VM answers
+  and its network check passes. The page's service gets `PDA_PAGE_VM_LINK=1`.
+- Your steps (memory, this home's public address, Hyper-V, the build as administrator, the network
+  check, a look at Hyper-V sockets, the "Hyper-V Administrators" group and its trade-off):
+  [action_agent/README.md](action_agent/README.md#your-checklist).
+
+### Security (stage J's review)
+
+- **No VM link in development mode** (DR-55, M1): the dev override sets `PDA_PAGE_VM_LINK: ""`, the
+  page's server refuses development mode with the VM link, and the controller refuses a page
+  container in development mode; before, anyone on the machine could drive the VM with no sign-in.
+- **The agent answers the door's key alone** (DR-53, M5): a key made with each seed, on the VM's
+  seed disc and in the VM's folder, on every request, compared in constant time.
+- **Nothing stale handed out** (DR-55, M3): the controller's hello carries its process id; requests
+  no controller took within a minute are dropped; a failed action takes its request with it. The
+  VM's state is asked again when a request was lost (L9).
+- **Two setups kept apart, and the Ark's own objects marked** (DR-50, M4, L5): the firewall group,
+  rule names and default folder follow `vm_name`; the VM and switch carry a marker in their Notes,
+  and nothing without it is adopted, changed or removed.
+- **The wall tightened** (DR-51, L1, L6, L7): the firewall allow names no program, every other IPv4
+  protocol is blocked by number, anything from another address is blocked; the port ACLs are
+  compared rule by rule and never changed on a running VM; the Guest Service Interface and
+  Key-Value Pair Exchange are off; Hyper-V sockets are named and accepted (T5).
+- **The VM's folder and ISO** (DR-50, L4): the folder inherits nothing (SYSTEM, the Administrators,
+  the builder); the unattended ISO's SHA-256 is kept and checked before every rebuild.
+- **This home's public address** (DR-52, L3): `action_agent.refuse_addresses`, refused by the proxy.
+- **The connector's pre-limit reads per address** (DR-41, M2): one address holds two at most, and
+  past its look-up allowance one, from a pool of its own, so it cannot block the user's refresh.
+- **Name runs across hyphens and apostrophes** (DR-39, L8): "Ann-Smith" reads as one name of no one.
+- The threat model says plainly that "Hyper-V Administrators" is effectively administrator (T5, P7,
+  L2).
+
 ### Security
 
 The independent security review's findings, fixed (three reviewers in turn, the connector and the
@@ -64,6 +117,13 @@ them, so each is refused once and signs in again (open the window, pair, allow t
 
 ### Fixed
 
+- The security review's fourth reader's lows (stage J, step 0): only the newest access token of a
+  sign-in (or one ended within an hour) counts as the user's client renewing, so an old token of a
+  live sign-in cannot fill the client's own limits (DR-41); a `/token` form read before any limit
+  must arrive within 2 s, and at most 32 such reads run at once (DR-41); the tokens the connector
+  issued since it started skip the per-address look-up allowance, so strangers sharing the client's
+  address cannot spend it (DR-41); a guessed full name made of two shown people's name parts reads
+  `[a name]`, not two people, and a name before punctuation is taken out whole (DR-39).
 - `ask` with every domain at full and no read came back garbled ("yes, my mail is fine today"):
   `ask.place` overwrote the question's kept words with a line of the answer.
 

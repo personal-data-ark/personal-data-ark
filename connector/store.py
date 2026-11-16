@@ -15,6 +15,10 @@ in clear (PDA-49). Nothing of the user's data and no database credential is here
   Every token of a sign-in started before the user's "sign every outside client out" is refused
   (`signed_out`), and so is a code issued before it and every token of a family that was revoked.
 - The spike close is kept here too, so a restart keeps the connector closed (PDA-50).
+- The hashes of the tokens issued since this process started are also **remembered** in memory (at
+  most REMEMBERED_MAX, oldest dropped; a hash found no longer live is forgotten), so the guard can
+  tell the user's own client before spending a look-up of the address's allowance on it (stage J,
+  step 0): remembering proves nothing, the store is still read for liveness.
 """
 
 from __future__ import annotations
@@ -26,11 +30,13 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 ACCESS_S = 3600              # an hour
 REFRESH_S = 30 * 86400       # thirty days, rotated at each use
 CODE_S = 300                 # five minutes, once
+REMEMBERED_MAX = 1000        # token hashes issued since start, kept in memory for the guard
 
 SCHEMA = """
 create table if not exists clients (
@@ -85,6 +91,7 @@ class Store:
         self.path, self.clock = Path(path), clock
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._remembered: OrderedDict[str, None] = OrderedDict()
         with self._lock, self._con() as con:
             con.executescript(SCHEMA)
             # A store from before the review of stage H: the columns added since.
@@ -178,9 +185,21 @@ class Store:
                                 "started) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                 (digest(raw), kind, client_id, caller, family, json.dumps(scopes), now, now + life,
                                  started))
+                    self._remembered[digest(raw)] = None
+                while len(self._remembered) > REMEMBERED_MAX:
+                    self._remembered.popitem(last=False)
             finally:
                 con.close()
         return access, refresh, family
+
+    def remembered(self, raw: str) -> bool:
+        """Whether `raw` is a token this process issued and has not found ended since (memory only,
+        no store read): the guard checks it before the look-up allowance."""
+        return bool(raw) and digest(raw) in self._remembered
+
+    def forget(self, raw: str) -> None:
+        with self._lock:
+            self._remembered.pop(digest(raw), None)
 
     def _row(self, raw: str, kind: str):
         rows = self._run("select client_id, caller, family, scopes, made, expires, used, revoked, started, used_at "
@@ -215,13 +234,21 @@ class Store:
     def renewable(self, raw: str) -> bool:
         """An access token this connector issued that has ended while its sign-in still holds a live
         refresh token (unused, unexpired, not revoked, begun after the last sign-out): the user's own
-        client, whose next step is the refresh (connector/guard.py counts it apart)."""
+        client, whose next step is the refresh (connector/guard.py counts it apart). Only the family's
+        newest access token counts, or one that ended within one access lifetime (stage J, step 0):
+        an older one of a live sign-in is no longer the client's, whoever holds it."""
         row = self._row(raw, "access") if raw else None
         if row is None or self.token(raw, "access"):
             return False
+        family, made, expires = row[2], row[4], row[5]
+        if expires <= self.clock() - ACCESS_S:
+            newer = self._run("select 1 from tokens where family = ? and kind = 'access' and made > ? limit 1",
+                              (family, made))
+            if newer:
+                return False
         rows = self._run("select 1 from tokens where family = ? and kind = 'refresh' and used = 0 and revoked = 0 "
                          "and expires > ? and min(coalesce(started, made), made) > ? limit 1",
-                         (row[2], self.clock(), self.signed_out()))
+                         (family, self.clock(), self.signed_out()))
         return bool(rows)
 
     def use_refresh(self, raw: str, client_id: str | None = None) -> bool:

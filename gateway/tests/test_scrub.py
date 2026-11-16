@@ -65,11 +65,11 @@ def _seen(text: str) -> str:
     ("CorisandeWrexham", "Person A"),
     ("corisande.wrexham", "Person A"),
     ("the Wrexhams", "the Person A"),
-    ("Tobiah-Corisande", "Person B-Person A"),
+    ("Tobiah-Corisande", "[a name]"),                      # two people joined: one name of no one
     ("Ysolde's turn", "the user's turn"),
 ])
 def test_a_known_name_in_any_case_join_or_spelling_is_its_placeholder(scrub, text, expected):
-    if expected.startswith("Person B"):
+    if text == "Tobiah-Corisande":
         scrub.session.placeholder("person", "corisande.wrexham@example.org")   # A taken first
     assert scrub.text(text) == expected
 
@@ -89,7 +89,8 @@ def test_names_the_data_writes_in_lower_case_with_apostrophes_or_accents_are_fou
 def test_a_role_address_display_name_counts_as_a_name(scrub):
     assert scrub.who("hello@odalysbrannock.example", "Odalys Brannock") == "Organisation A"
     assert scrub.text("Odalys's invoice, from Odalys Brannock") == "[a name]'s invoice, from [a name]"
-    assert scrub.text("Ask Marla Quint at the desk") == "Ask [a name] [a name] at the desk"
+    # one name written in two parts reads as one (stage J, step 0)
+    assert scrub.text("Ask Marla Quint at the desk") == "Ask [a name] at the desk"
 
 
 def test_words_that_merely_hold_a_name_stay(scrub):

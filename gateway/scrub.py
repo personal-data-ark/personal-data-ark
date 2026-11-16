@@ -401,6 +401,9 @@ TIME = re.compile(r"(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])")
 # Digit groups with any separators between them (the number rule counts their digits).
 DIGIT_GROUPS = re.compile(r"(?:\+|\((?=\d))?\d+\)?(?:[ \t .\-‐‑‒–—―/()]{1,3}\d+\)?)*")
 DIGIT_RUN = re.compile(r"\d{4,}")
+# What may stand between two parts of one written name: spaces, a hyphen or an apostrophe
+# ("Ann-Smith"), or a particle of one or two letters before an apostrophe ("Ann O'Smith").
+_RUN_JOIN = re.compile(r"[ \t]{1,3}|[ \t]?[-‐‑'’][ \t]?|[ \t]{1,3}[^\W\d_]{1,2}['’]")
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 _STREET_LONG = (r"street|road|lane|way|avenue|row|close|court|drive|place|crescent|terrace|boulevard|square|hill|"
@@ -892,11 +895,45 @@ class Scrubber:
                 last = end
         for begin, end, shown in reversed(spans):
             text = text[:begin] + shown + text[end:]
-        return _sub(self.directory.pattern, text, self._name)
+        return self._runs(text)
 
-    def _name(self, m: _Found, text: str) -> str:
-        key = fold_key(m.folded("name"))
-        return self._name_for(key) or SHARED_NAME
+    def _runs(self, text: str) -> str:
+        """Each name or name part the directory knows, as its placeholder; parts written next to
+        each other (spaces, a hyphen or an apostrophe between, or a particle of one or two letters
+        before an apostrophe as in "O'": nothing else, so a comma or a full stop parts them) are
+        one name: one person's parts read as that
+        person once, parts of different people (a guessed "Ann Smith" from two shown people's first
+        and last names) as `[a name]`, never as two people (stage J, step 0)."""
+        folded, starts, ends = _folded(text)
+        found = []
+        for m in self.directory.pattern.finditer(folded):
+            if m.end() == m.start():
+                continue
+            hit = _Found(m, text, starts, ends)
+            if found and hit.start() < found[-1][1]:
+                continue
+            key = fold_key(hit.folded("name"))
+            found.append((hit.start(), hit.end(), key, self.directory.who_is(key)))
+        runs: list[list] = []
+        for each in found:
+            if runs and _RUN_JOIN.fullmatch(text[runs[-1][-1][1]:each[0]]):
+                runs[-1].append(each)
+            else:
+                runs.append([each])
+        out, last = [], 0
+        for run in runs:
+            begin, end = run[0][0], run[-1][1]
+            out.append(text[last:begin])
+            people = {person for *_, person in run}
+            if len(run) == 1:
+                out.append(self._name_for(run[0][2]) or SHARED_NAME)
+            elif len(people) == 1 and None not in people:
+                out.append(self._name_for(run[0][2]) or SHARED_NAME)
+            else:
+                out.append(SHARED_NAME)
+            last = end
+        out.append(text[last:])
+        return "".join(out)
 
 
 def full_text(value: str | None) -> tuple[str, int]:

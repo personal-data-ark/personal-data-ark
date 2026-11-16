@@ -2,11 +2,13 @@
      it (ask: a card for you; never). A change makes a new contract version, in force from the
      caller's next call. A caller can be switched off here. The connector (stage H): its kill switch,
      the enrolment window a new sign-in needs, a reopen after a spike close, and signing every
-     outside client out; each change is logged by the gateway. -->
+     outside client out; each change is logged by the gateway. The action agent's VM (stage J): its
+     state, start, stop and rebuild. -->
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { changeCaller, changeConnector, loadDomains } from '../lib/api.js';
   import { BEYOND, callerName, DOMAINS, LEVELS } from '../lib/cards.js';
+  import AgentVm from '../components/AgentVm.svelte';
 
   let { names } = $props();
 
@@ -164,5 +166,7 @@
           "The connector").</p>
       {/if}
     </div>
+
+    <AgentVm {names} />
   {/if}
 </section>

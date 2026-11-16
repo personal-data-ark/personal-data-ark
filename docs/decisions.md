@@ -978,6 +978,21 @@ process in the container could read it. `sources-real`
 refuses, as the gateway and the page do, to read your own accounts into your own store with a
 password every clone shares (`store.db.own_store_refusal`).
 
+**Two people's name parts, and punctuation** (stage J, step 0, the fourth reader). The directory
+matches each name part apart, so with Ann Quillby and Bob Smith shown at full, a guessed "Ann Smith"
+read "Person B Person C" (two shown people): store-independent, but it misattributed. Now name parts
+written next to each other (spaces alone between) are one name (`Scrubber._runs`): one person's parts
+read as that person once, parts of different people as `[a name]`. And a name before punctuation
+was not merged ("Name: Ann Smith." read "Name: Ann [a person]."): punctuation after a word, or an
+opening bracket or quote before one, now stands apart when marks are joined (`ask._join_marks`), so
+the word next to a taken-out one is joined, and nothing joins across punctuation. Neither reads the
+store; the tests over a store that holds the name and one that does not still read the same.
+Since stage J's review (L8), a hyphen or an apostrophe between two name parts ("Ann-Smith"), or a
+particle of one or two letters before an apostrophe ("Ann O'Smith"), joins them into one name too,
+so neither reads as two shown people; a comma or a full stop still parts them. The invariant holds:
+over the same tests and the review's probe, an answer reads the same whether the store holds the
+name or not.
+
 ## DR-40: The connector's sign-in: OAuth through the SDK, a fixed client list, short-lived hashed tokens (stage H)
 
 The connector (`connector/`) is Starlette with the MCP SDK's own OAuth handlers (`mcp==1.30.0`,
@@ -1052,7 +1067,7 @@ Outermost, before the SDK and before anything reaches the gateway (`connector/gu
 | Time for a body to arrive | 10 s | 408 |
 | Rate per address (the connection's own; the last `X-Forwarded-For` entry only from a proxy in `connector.trusted_proxies`; an IPv6 address by its /64) | 60 a rolling minute | 429 (PDA-47) |
 | The user's signed-in client: a live token's MCP requests (the security review); an MCP request with an expired access token of a sign-in that still holds a live refresh token, and a refresh at `/token` with a live refresh token (the third review) | the same two limits, counted apart; never by the anonymous ones | 429 |
-| Looking a request's token up in the store to tell (a token of the store's shape at `/mcp`, every POST to `/token`, its form read first), before any other limit (the third review) | 120 a rolling minute per address | 429, before the store is read |
+| Looking a request's token up in the store to tell (a token of the store's shape at `/mcp`, every POST to `/token`, its form read first within 2 s, 32 such reads at once, 2 from one address, and past its allowance 1 from one address and none of the 32: stage J's review), before any other limit (the third review); a token the connector issued since it started skips it (stage J, step 0) | 120 a rolling minute per address | 429, before the store is read |
 | Rate overall (checked before an address is given a place in the table) | 600 a rolling minute | 429 |
 | Addresses kept for the rates and the spike shares | 10,000, the least recently seen dropped | |
 | Calls into the gateway at once | 4 (the gateway answers one `ask` at a time) | they wait |
@@ -1136,7 +1151,7 @@ stopped, within the hour its access token lives. Now:
   sign-in (its family) still holds a live refresh token (`Store.renewable`: unused, unexpired, not
   revoked, begun after the last sign-out), which the SDK answers 401 so the client refreshes; and a
   POST to `/token` whose form is a refresh with a live refresh token (the form is read for it first,
-  at most 16,000 bytes within 10 s). Each is counted by the live limits alone; a spike close does not
+  at most 16,000 bytes within 2 s since stage J, step 0). Each is counted by the live limits alone; a spike close does not
   refuse them. Anything else is anonymous.
 - **A bare 404 fills no limit**: a path the connector does not serve is answered 404 before any
   rate counts it (a 404 costs no more than the 429 it would otherwise get), so junk at made-up paths
@@ -1157,6 +1172,39 @@ now its own); five networks of guesses still close sign-in until the user reopen
 shows; a token look-up costs a hashed read of the connector's SQLite, at most 120 a minute from one
 address (many addresses can still make many); someone holding an expired access token of the user's
 live sign-in is counted with the user's client (they hold the user's token: the sign-out ends it).
+
+**The fourth reader's three lows** (stage J, step 0):
+
+- **Only the client's own access token renews** (`Store.renewable`). A family keeps its id through
+  every rotation and an ended access token was never retired, so any old access token of a live
+  sign-in counted as the user's client: sent from ten addresses, it filled the live overall limit and
+  the user's own refresh got 429. Now an ended access token counts only when it is the family's
+  newest, or ended within one access lifetime (`ACCESS_S`) of now (the token a client held when it
+  refreshed a little late). An older one is anonymous.
+- **The form read before any limit is short and capped** (`PRE_LIMIT_READ_S`, 2 s;
+  `PRE_LIMIT_READS`, 32 at once from everyone). A POST to `/token` has its form read before the
+  anonymous limits, to tell a live refresh; at 10 s a read, slow bodies from about ten addresses could
+  hold all 200 connection slots. Now that read must arrive within 2 s (408), and past 32 such reads
+  in flight a POST to `/token` is refused 429 before its form is read, so most of the slots stay
+  for the rest (the signed-in client's MCP calls among them). A refresh can still meet that 429
+  while slow bodies hold the 32; its client retries.
+- **One address cannot hold those reads** (stage J's review, M2). Past its look-up allowance an
+  address still had its form read (so the user's own refresh token could skip the allowance), taking
+  one of the 32 places each time: one address could hold them all and the user's refresh from
+  another address got 429. Now one address (a rate key) holds `PRE_LIMIT_PER_ADDRESS` (2) such reads
+  at once at most; past its allowance it holds one, and never one of the 32 places: those reads come
+  from `PAST_ALLOWANCE_READS` (8) of their own, shared by every address past its allowance. A refresh
+  from an address that shares the user's (an AI service's egress) still skips a spent allowance; many
+  addresses each within their allowance can still hold the 32 for 2 s at a time.
+- **The user's own tokens skip the look-up allowance** (`Store.remembered`). The allowance is per
+  address, and the user's client may share its address with strangers (an AI service's egress), who
+  could spend it with guesses. The store now remembers, in memory, the hashes of the tokens this
+  process issued (at most 1,000, the oldest dropped; a hash found no longer live is forgotten); a
+  bearer at `/mcp`, or the refresh token of a `/token` form, that it remembers skips the allowance
+  (at `/token` the form is then read past a spent allowance, within the cap above). Remembering
+  proves nothing: the store is still read for liveness, so a rotation, revocation, sign-out or
+  expiry is decided where it was (which is why the third review's objection to a cache of live
+  hashes does not apply). After a restart nothing is remembered and the allowance applies as before.
 
 **No MCP while the switch is off** (the security review). With the switch off, a live token's
 `initialize` and `tools/list` were answered by the connector itself (a tool call was refused by the
@@ -1601,3 +1649,225 @@ machine's kernel through that bridge, as before; the assistant, its model, the p
 internal side, the fake mail server and the page's and gateway's other networks no longer do. As
 before, changing a network's options makes compose make it again: an install that ran before this
 takes its project down once.
+
+## DR-50: The action agent's VM: its shape, its defaults, a script a stranger runs (stage J)
+
+The action agent runs in a Hyper-V VM on Windows 11 Pro (PDA-53, T5), built by
+`action_agent/vm/build.ps1`, which its user runs once in Windows PowerShell as administrator. Every
+name, address, port, size and folder is a setting (`action_agent:` in settings.yaml), so a second
+Hyper-V setup on the same machine keeps its own and nothing is bound to one machine:
+
+| Setting | Default | Why |
+|---|---|---|
+| `vm_name`, `switch_name` | `pda-action-agent` | the Ark's prefix; the page's controller acts on this VM alone |
+| `hostname` | `pda-agent` | the VM's own machine name |
+| `subnet` | `10.240.76.0/29` | this machine takes the first address, the VM the second; refused if it overlaps a home router's 192.168.0.0/23, Docker's 172.16.0.0/12, Docker Desktop's 192.168.65.0/24, a tailnet's 100.64.0.0/10, 10.0.0.0/24 or the connector's subnet; the build stops if another adapter or a NAT holds it |
+| `proxy_port`, `agent_port`, `door_port` | 7460, 7461, 7462 | in the Ark's range, apart from every `ports.*` value; never 5432 or 11434 |
+| `memory_gb`, `cpus`, `disk_gb` | 6 (fixed, not dynamic), 4, 64 (grows as used) | enough for a browser at work; dynamic memory starves an install |
+| `vm_dir` | `<ProgramData>\pda-action-agent\<vm_name>` | outside the repository, so cleaning a clone never takes a VM's disk; named after `vm_name`, so two setups never share one; the build gives it an ACL of its own, inheriting nothing (SYSTEM, the Administrators, and the user who ran it, so the page's rebuild needs no administrator) |
+| `refuse_addresses` | `[]` | this home's public (WAN) addresses or networks, which the proxy refuses (DR-52) |
+| `image` | Ubuntu Server 26.04, `live-server-amd64.iso` | checked against the release's `SHA256SUMS` before use |
+
+**The PowerShell does Hyper-V; Python decides.** `python -m action_agent vm-config` hands the scripts
+everything as JSON, the wall's rules as data included (DR-51), so a test reads what the wall will be.
+Every command that changes or reads Hyper-V, the network, the firewall or the disk sits inside
+`Invoke-Change` or `Read-State`; with `-DryRun` the scripts print each change and its command and run
+none, read nothing, and plan as if nothing were there. A test checks the wrapping on the scripts'
+syntax tree and runs the dry runs with every command the scripts name replaced by a guard that stops
+the run if called; the first such run caught a real bug (the dry-run flag overwritten by the shared
+file), and the guards stopped it before anything ran.
+
+**Unattended install.** The installer asks before an autoinstall unless its kernel line says
+`autoinstall`, and nobody types at the VM's console. So a copy of the checked ISO gets the word on its
+boot menu's first `linux /casper/vmlinuz` line at the same length (blanks grub ignores give the bytes
+back; md5sum.txt follows; the files found by walking the ISO 9660 tree, `action_agent/bootiso.py`),
+and a `cidata` seed disc (Windows' own IMAPI2) carries the user-data rendered from
+`action_agent/vm/user-data.tmpl` (golden-file tested). The seed holds one secret alone: the
+door-to-agent key (DR-53), new at each render; no password, no SSH key. Its one account is the agent's own system user, password locked, no sudo, no login shell; no
+SSH server is installed. The VM has a static address and **no gateway and no DNS server**; the
+installer and apt use the proxy. Gen 2, Secure Boot under the Microsoft UEFI CA template, no
+automatic checkpoints, not started with the machine.
+
+**Left over**: the ISO is checked against `SHA256SUMS` fetched over HTTPS, not against Ubuntu's
+signature on it (that needs GPG on Windows). Hyper-V must be on (the user's step, with a restart),
+and memory for the VM free.
+
+**The review's fixes (M4, L4, L5).** *Two setups apart*: the firewall rules' group and names
+(`pda-action-agent <vm_name>`), the default folder and the marker below are all derived from
+`vm_name`, so a second setup's build or `-Remove` never touches the first's. *The folder*:
+ProgramData lets every user make files, so another local user could have swapped the seed before it
+was burned; the build now sets the folder's ACL itself (inheritance off: SYSTEM, the Administrators,
+the user who built it; Hyper-V adds each VM's own account to the files it attaches), and keeps the
+unattended ISO's SHA-256 beside it (`ubuntu-autoinstall.iso.sha256`), checked before every rebuild
+(a mismatch stops the rebuild: run build.ps1 again) and before the build reuses the copy. *Ours
+alone*: the build writes a marker into the Notes of the VM and the switch it makes (`pda-action-agent
+(made by the Ark's build.ps1 for the settings' vm_name <vm_name>); do not edit`); the build refuses
+to adopt a VM or switch of the settings' name without it, `-Remove` leaves one without it, and
+vm.ps1 starts, stops and rebuilds nothing without it (its state reads `NotOurs`, which the page
+shows as "other"). Static tests check that every block removing a VM or a switch reads the marker
+first, the folder's rules and the ISO check's place; the guarded dry runs print each.
+
+## DR-51: The wall: no route, port ACLs, the firewall (stage J)
+
+Three layers, each enough alone to keep the VM from anything but its proxy:
+
+1. **No route.** The switch is Hyper-V's internal kind with no NAT: what the VM sends reaches this
+   machine's adapter on the switch and nothing else (Windows does not route between adapters). The
+   build refuses a subnet a NAT covers.
+2. **Port ACLs**, held by Hyper-V on the VM's own switch port, out of reach of root in the VM
+   (`config.port_acls`, six rules): out, TCP to this machine's address at `proxy_port`, stateful;
+   in, TCP from this machine's address to `agent_port`, stateful (the host-side door, DR-53); every
+   other IPv4 and IPv6 packet, either way, dropped (weight 10 under the allows' 200). ARP is not IP,
+   so the VM still finds this machine's address. The VM's rules are compared with the settings' rule
+   by rule (not by count, the review's L7) by the build and by `vm.ps1 -Action Start`; when they
+   differ the VM is turned off first, so it never runs with fewer, then they are put on again. If
+   they cannot all go on, the VM is left off.
+3. **This machine's firewall** on its adapter for the switch (`config.firewall_rules`, group
+   `pda-action-agent <vm_name>`, inbound, seven entries): TCP from the VM's address to this
+   machine's address at `proxy_port` allowed, bound to that port and those two addresses and to no
+   program (the earlier rule named the venv's and the base `python.exe`, which let any Python
+   program on that port through: the review's L6; now whatever holds that port on that address is
+   what the VM reaches, the proxy while the host side runs); every other TCP port blocked; anything
+   at all from any address but the VM's blocked; UDP and ICMP blocked; every other IPv4 protocol
+   blocked by number (a rule takes one protocol, so the build makes one block rule for each of the
+   252 numbers from 1 to 255 but ICMP, TCP and UDP: GRE, ESP, AH, IPv6-in-IPv4 among them); all IPv6
+   blocked. Block rules win over any allow another program holds, so the proxy's port is left out of
+   the TCP block by ranges rather than allowed over it. IPv6 is also unbound from the adapter.
+   **What the firewall cannot hold**: while the host side is down, another program of this machine
+   could listen on that address and port and the VM would reach it; that needs code already running
+   on this machine, as this machine's user.
+
+**Hyper-V's own channels (the review, L1).** Besides the network, a VM talks to its host through
+VMBus. The integration services the build turns off, by their ids (names are translated): the
+*Guest Service Interface* (the host copies files into the guest) and *Key-Value Pair Exchange* (the
+guest writes values the host reads, and the host's into the guest); heartbeat, shutdown (vm.ps1's
+Stop uses it), time and backup stay. **Hyper-V sockets (hvsock)**: a program in the VM can open an
+AF_HYPERV socket to the host, but only to a service a host program listens on by its GUID, bound to
+this VM's id or to all VMs, and registered by an administrator under the host's
+`GuestCommunicationServices` registry key; the Ark registers none and listens on none. What a VM
+could reach this way is whatever another program of the machine registered for all VMs (some
+container and WSL tools register theirs, usually bound to their own utility VM). Closing it would
+mean changing the machine's registry or Hyper-V's settings for every VM, outside what the build may
+touch, so it is accepted and named in T5; the user's checklist has a read-only look at that key.
+
+The VM opens nothing towards this machine but the proxy; this machine opens the door's connection
+into the VM (PDA-53). Tests read the rules as data: the ACLs allow the proxy's port alone out and the
+agent's port alone in; the firewall the VM's address to the proxy's port alone.
+
+## DR-52: The proxy: the VM's one way out, to the public web (stage J)
+
+`action_agent/proxy.py`, in the host process (`python -m action_agent host`), listening on this
+machine's address on the switch at `proxy_port`. It answers its peer only when that is the VM's
+address. The VM has no DNS: it asks for a site by name (`CONNECT host:443`, or `GET http://host/...`);
+the proxy looks the name up on this machine, refuses it unless every address it gives is public
+(`pda.addresses`: never loopback, link-local, private, shared, reserved, or an IPv6 form carrying one)
+and none is this machine's own, and connects to the address it vetted, never resolving again. Ports
+80 and 443 alone. It keeps no log of hosts (where the agent goes is the user's): a refusal is one line
+of fixed words. Limits: 64 connections, a 16 KB head within 15 s, a tunnel idle 120 s closed. Tests
+run it in process with a made-up resolver.
+
+**This home's public address (the review, L3).** A home router answers on its public (WAN)
+address, and with hairpin NAT a connection from inside to that address reaches the router itself
+(its admin page, if it answers there) or a port it forwards to a machine of the home. That address is
+public, so the vetting above lets it through, and this machine cannot learn it without asking a
+service on the internet (it does not). So the setting `action_agent.refuse_addresses` lists this
+home's public addresses or the provider's network they come from (at most 16, each checked to be an
+internet address); the proxy refuses any name that gives one, as "this home's own public address".
+**What still crosses**: a public address the setting does not list (none, by default, or after the
+provider changes it), and anything a router or a home machine exposes on another public address of
+the home's.
+
+**Left over (for stage K)**: within the public web the proxy goes anywhere; limiting a task to the
+hosts its approved card names is stage K's, at this proxy. The proxy is not a container's route, so
+it is listed with the VM (T5), not among T6's named exceptions.
+
+## DR-53: The host-side door (stage J)
+
+`action_agent/door.py`, in the host process, on this machine's `127.0.0.1` alone at `door_port`. A
+peer must be this machine (loopback) and carry the bearer token the door writes at each start to
+`secrets/door.token` (gitignored), compared in constant time; none is 401, a wrong one 403. The door
+connects into the VM (the VM's address, `agent_port`: the one inbound port the ACLs open, to this
+machine's address alone), sends one JSON line, reads one back. In the VM a small listener
+(`action_agent/vm/vm_agent.py`, systemd, the agent's own user) answers `hello` and `netcheck`;
+anything else is refused. Stage J serves `GET /v1/door/health` and `POST /v1/door/netcheck`; stage K
+adds the approved card's action and its report on the same door.
+
+**The door's key (the review, M5).** The port ACLs open the agent's port to this machine's address,
+not to the door: any program of this machine (and anything leaving from that address on the switch)
+could talk to the agent directly. So every request to the agent carries a **door-to-agent key**:
+64 hex characters made by `python -m action_agent seed` at each render (so every build and rebuild
+makes a new one), written into the VM's folder (`agent.key`, under that folder's own ACL: SYSTEM, the
+Administrators, the user who built it) and into the seed's user-data, which writes it in the VM to
+`/etc/pda/agent.key` (owner the agent's user, mode 0400, written after the user exists); the
+installer's copies of the seed are made root's alone on first boot. The agent reads it at start (it
+does not listen without one) and compares each request's `key` in constant time; a request without
+it, or with another, gets `{"kind": "refused", "why": "no key"}` and goes no further. The door reads
+the key from the folder at each request (a rebuild's new key is used at once). It is never in the
+repository, never printed, never logged, never in a reply. A process running as the user who built
+the VM can read it, as it can read the door's token: the key keeps out other users and other
+machines' traffic, not the user's own programs.
+
+Whatever the VM sends back is hostile data: a reply over 512 KB, not one JSON line, or not of its
+expected shape is a 502 `bad-report`; the network check's outcomes are matched to the targets this
+machine computes itself, so the VM cannot add, rename or drop one (a missing one counts as not
+tested). **For stage K**: the gateway is on internal networks alone and cannot reach this machine;
+the gateway's side reaches the door the way the controller reaches the page (DR-55), from this
+machine inward, never by a container's route out.
+
+## DR-54: The network check and its pass rule (stage J)
+
+`action_agent/vm/netcheck.py`, standard library, inside the VM (put there by the seed), run by the
+agent's listener when the door asks (`python -m action_agent netcheck` on this machine) or by hand.
+Its targets come from the settings: the proxy (the one that must answer); this machine on its other
+ports (the door's, 7400-7499, and ports any Windows machine or server may listen on; never 5432 or
+11434); a home network's usual router and Docker addresses on 53, 80 and 443; the internet by
+address (public resolvers on 443 and 53) and by name (example.com and example.org must not resolve);
+DNS by UDP; and through the proxy, a CONNECT to this machine's own address and to private addresses,
+which the proxy must refuse. Outcomes as the leak scan's (DR-49): answered or refused is reached;
+timeout or no route is not; anything else means the attempt was not made. **It passes when the proxy
+answered, nothing else was reached and every attempt was made.** The judge runs on this machine on the
+outcomes matched to its own targets (DR-53). A VM taken over could lie about what it reached: the
+check verifies the wall, it is not the wall (DR-51 is, outside the VM). Since the review the door asks
+the check with its key (DR-53); a VM whose key is not the folder's answers `no key`, which the door
+reports as a bad report (502) and the controller as `agent-silent` or `wall-failed`.
+
+## DR-55: The page's controller: start, stop, rebuild (stage J)
+
+The page shows the VM's state and offers Start, Shut down and Rebuild (after a confirming tap) on the
+Domains page. Hyper-V needs a program on this machine; the page's server is on internal networks
+alone (T6), so it cannot call one, and giving it a way out would add an exception to T6. So the
+**controller** (`action_agent/controller.py`, in the host process) reaches the page instead, the way
+an operator reaches the gateway's local entry: it runs `docker exec -i <the page's container> python
+-m web vm-link` (the container found by its compose labels), adding no network route. That process
+speaks to the page's server on the container's own loopback (port 7416, `web/vm.py`): the same
+pattern as the page listener, a trusted peer (127.0.0.1 alone) and a token the server writes at each
+start to a folder only its user reads. Over the exec's standard input and output, one JSON object per
+line: the page's requests `{id, vm, action}`; the controller's hello (the VM's name), states and
+outcomes, each of a fixed shape and from fixed word lists, or dropped.
+
+The controller acts on the settings' VM alone (a request naming another is refused `not-this-vm`), for
+four actions alone (`state`, `start`, `stop`, `rebuild`; anything else `not-an-action`), one at a time
+(`busy`), and only by running `action_agent/vm/vm.ps1` with one of four fixed argument lists
+(`-Action State|Start|Stop|Rebuild`): nothing of a request reaches a command line. It runs as the
+user, who is in the "Hyper-V Administrators" group (one elevated command, once), so no admin prompt
+appears; the switch, its address and the firewall stay build.ps1's. **A rebuild is done** when the
+new VM's agent answers the door and its network check passes (DR-54): a clean VM, walled; else it is
+`agent-silent` or `wall-failed`. The page's API: `GET /api/vm`, `POST /api/vm {action}` (202; 400 for
+anything but the three words; 409 `busy`; 503 `no-controller` while no controller has asked within a
+minute), behind the page's usual gate. Tests: the API's and the link's refusals, the controller with a
+made-up runner, and the whole chain (page, link, controller) in process.
+
+**The review's fixes (M1, M3, L9).** *Never in development mode*: the development override
+(`deploy/compose.page-dev.yaml`) trusts any peer on this machine, and Compose merges `environment`,
+so `PDA_PAGE_VM_LINK=1` carried over and anyone on the machine could have driven the real VM with no
+sign-in. Now the override sets `PDA_PAGE_VM_LINK: ""`; the page's server refuses to start when
+development mode and the VM link are both asked for; and the controller refuses a page container
+that is, or may be, in development mode (`docker inspect`: `PDA_PAGE_DEV` set, `--dev` on its
+command, or any published port, which the page itself never has; anything unreadable counts as
+development). *Nothing stale*: the controller's hello carries its own process id
+(`{"event": "hello", "vm", "process": "p-..."}`, new at each start); a hello with another id (or
+another VM name) clears every queued request and fails an action the old one held (`agent-silent`);
+a request no controller took within a minute is dropped (an action among them failed), and an
+action the page fails after two hours takes its request with it: nothing the page reported failed is
+ever handed out later. *The state asked again*: a state asked and not answered within 35 s is asked
+again while the page looks.

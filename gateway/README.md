@@ -233,6 +233,15 @@ published): `python -m gateway conformance status | window-open | consent CODE a
 ID send-once|not-this-time | caller ID on|off | switch on|off`, run by `docker compose exec`. They
 act on the fixture's callers and their cards alone; each use is logged (`tool: conformance`).
 
+### The action agent (stage J; the gate is stage K)
+
+The gateway does not reach the action agent's VM yet. Stage J built the **host-side door**
+(`action_agent/door.py`): on this machine's 127.0.0.1, with a token made at each start, into the
+agent's listener in the VM, which the VM's port ACLs open to this machine alone. The gateway is on
+internal networks alone and cannot reach this machine, so stage K's gateway side reaches the door the
+way the page's VM controls do (DR-55): a process on this machine reaches into the gateway's container
+(`docker exec`), never a container's route out (DR-53).
+
 ## Modules
 
 | Module | What it holds |

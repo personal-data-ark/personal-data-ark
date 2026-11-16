@@ -410,3 +410,40 @@ def test_the_organisations_the_user_named_stay_below_full():
     answer = "Harbour Lamps wrote twice, and Zorvath did not."
     assert ask.place(None, config, contract, Session(), answer, lease, "Who wrote?")[0] == \
         "Harbour Lamps wrote twice, and [a person] did not."
+
+
+# --- stage J, step 0: a guessed full name, and a name before punctuation (the fourth reader) -------
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Ann Smith.", "[a name]."),
+    ("Ann Quillby and Ann Smith both wrote", "Person B and [a name] both wrote"),
+    ("ann smith's mail", "[a name]'s mail"),
+    ("Quillby Ann wrote", "Person B wrote"),
+    # Joined by a hyphen or an apostrophe, or with a short particle: one name still (review, L8).
+    ("Ann-Smith wrote", "[a name] wrote"),
+    ("Ann O'Smith wrote", "[a name] wrote"),
+    ("Ann ’Smith wrote", "[a name] wrote"),
+    ("Ann-Quillby wrote", "Person B wrote"),
+])
+def test_a_guessed_full_name_is_not_read_as_two_shown_people(answer, expected):
+    """Ann Quillby and Bob Smith were shown at full; "Ann Smith" is neither: it reads as one name of
+    no one, never as two shown people, and the same whether the store holds an Ann Smith or not."""
+    out = []
+    for holds in (True, False):
+        session = Session()
+        session.placeholder("person", TARGET if holds else "zz@example.com")
+        out.append(_place_beside_basics(_store(holds), "Who wrote?", answer, session))
+    assert out[0] == out[1] == expected, out
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Name: Ann Smith.", "Name: [a person]."),
+    ("Name: Ann Smith!", "Name: [a person]!"),
+    ("Name: Ann Smith, here", "Name: [a person], here"),
+    ("(Ann Smith) wrote", "([a person]) wrote"),
+    ('I saw "Ann Smith" today', 'I saw "[a person]" today'),
+    ("Ann. Smith said", "Ann. Smith said"),          # nothing joins across a full stop
+])
+def test_a_name_before_punctuation_is_taken_out_whole(answer, expected):
+    assert ask.unmask(ask.names_out(answer, []), []) == expected

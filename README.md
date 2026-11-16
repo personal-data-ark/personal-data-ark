@@ -23,8 +23,8 @@ front door (the design, the threat model, the contract, the repository's hooks),
 data store with its made-up life, the sources (mail and calendars, read-only), your
 errands on the web page (tailnet only), the gateway's core with its local entry for a
 client on this machine, and tickets with their approval cards, the Domains and Log
-pages and notifications on your phone, the assistant, and the internet-facing connector
-(reachable from your own machine until stage I gives it a public address) are built. The
+pages and notifications on your phone, the assistant, the internet-facing connector with
+its public address, and the action agent's walled VM (its gate comes with stage K) are built. The
 [demo](demo/README.md)
 comes with the later stages.
 

@@ -187,6 +187,18 @@ the gateway's side drives a **door on the host side** into the VM, hands the act
 agent an approved card's action through it and takes back its report. The action
 agent never opens a route to the gateway or the data store.
 
+As built in stage J ([action_agent/README.md](../action_agent/README.md), DR-50 to DR-55): the VM
+sits on an internal Hyper-V switch of its own with no NAT; Hyper-V's port ACLs on its switch port let
+it reach one thing, the proxy on this machine's address on the switch (to public web addresses alone,
+names looked up on this machine), and let this machine alone reach the agent's listener in it; the
+firewall on this machine's adapter for the switch says the same. One host process (`python -m
+action_agent host`) holds the proxy, the host-side door (on 127.0.0.1 alone, with a token; it
+sends the agent a key made with each seed, which the agent requires on every request) and the
+page's controller. The page's server, on internal networks alone, cannot reach that process: the
+controller reaches the page instead, by `docker exec` into the page's container (no network route),
+and runs only the Ark's own VM script with fixed arguments (start, stop, rebuild, state). Stage K's
+gateway side will reach the door the same way, from this machine inward.
+
 The connector's container has one route inward: the gateway's internal port,
 with a shared secret, so no other program can pose as the connector. That makes
 the connector a trusted position, not a harmless one: it says which caller is

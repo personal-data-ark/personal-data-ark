@@ -1,0 +1,149 @@
+"""The VM's settings (DR-50) and the wall's rules as data (DR-51): the port ACLs let the VM reach
+the proxy's port alone, and this machine reach the agent's port alone; the firewall lets the VM's
+address reach the proxy's port and blocks everything else on the switch's adapter."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+
+import pytest
+
+from action_agent import config
+from pda import settings
+
+
+def test_the_defaults_collide_with_nothing_usual():
+    c = config.load(settings.load())
+    net = ipaddress.ip_network(c.subnet)
+    for usual in ("192.168.0.0/16", "172.16.0.0/12", "100.64.0.0/10", "10.0.0.0/24", "10.240.74.0/28"):
+        assert not net.overlaps(ipaddress.ip_network(usual))
+    assert (c.host_address, c.vm_address) == (str(net.network_address + 1), str(net.network_address + 2))
+    ports = settings.load().get("ports")
+    for port in (c.proxy_port, c.agent_port, c.door_port):
+        assert 7400 <= port <= 7499 and port not in ports.values()
+    assert (c.memory_gb, c.cpus, c.disk_gb) == (6, 4, 64)
+    assert c.vm_name == c.switch_name == "pda-action-agent"
+    assert c.vm_dir.endswith(os.path.join("pda-action-agent", "pda-action-agent"))      # <ProgramData>\<prefix>\<vm_name>
+    assert c.refuse == ()
+
+
+def test_the_settings_apply(made_up):
+    _, c = made_up
+    assert (c.vm_name, c.switch_name, c.hostname) == ("made-up-agent-vm", "made-up-agent-switch", "made-up-agent")
+    assert (c.host_address, c.vm_address, c.prefix) == ("10.231.9.9", "10.231.9.10", 29)
+    assert (c.proxy_port, c.agent_port, c.door_port, c.memory_gb, c.cpus, c.disk_gb) == (7481, 7482, 7483, 5, 3, 40)
+    assert c.vm_dir == "D:\\made-up\\vms\\agent"
+    assert c.adapter == "vEthernet (made-up-agent-switch)"
+
+
+@pytest.mark.parametrize("text,key", [
+    ("action_agent:\n  subnet: 192.168.1.0/24\n", "action_agent.subnet"),        # a home network
+    ("action_agent:\n  subnet: 172.18.0.0/29\n", "action_agent.subnet"),         # Docker's
+    ("action_agent:\n  subnet: 10.240.74.0/29\n", "action_agent.subnet"),        # the connector's own
+    ("action_agent:\n  subnet: 100.64.9.0/29\n", "action_agent.subnet"),         # shared (a tailnet's)
+    ("action_agent:\n  subnet: 10.231.0.0/16\n", "action_agent.subnet"),         # too wide
+    ("action_agent:\n  proxy_port: 5432\n", "action_agent.proxy_port"),
+    ("action_agent:\n  door_port: 11434\n", "action_agent.door_port"),
+    ("action_agent:\n  agent_port: 7401\n", "action_agent.agent_port"),          # ports.store_dev
+    ("action_agent:\n  agent_port: 7460\n", "action_agent"),                     # = proxy_port
+    ("action_agent:\n  vm_name: Bad Name\n", "action_agent.vm_name"),
+    ("action_agent:\n  memory_gb: 1\n", "action_agent.memory_gb"),
+    ("action_agent:\n  vm_dir: relative\\\\folder\n", "action_agent.vm_dir"),
+    ("action_agent:\n  image: {release: 'http://releases.example/26.04', match: x.iso}\n", "action_agent.image.release"),
+])
+def test_a_bad_value_is_refused_naming_the_key(tmp_path, text, key):
+    path = tmp_path / "settings.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match=key.replace(".", r"\.")):
+        settings.load(path)
+
+
+def test_the_port_acls_allow_the_proxys_port_alone(made_up):
+    _, c = made_up
+    rules = config.port_acls(c)
+    allows = [r for r in rules if r["action"] == "Allow"]
+    out = [r for r in allows if r["direction"] == "Outbound"]
+    into = [r for r in allows if r["direction"] == "Inbound"]
+    # Out: TCP to this machine's address, at the proxy's port, and nothing else.
+    assert out == [{**out[0], "protocol": "TCP", "remote": "10.231.9.9/32", "remote_port": 7481, "stateful": True}]
+    assert "local_port" not in out[0]
+    # In: TCP from this machine's address to the agent's port (the host-side door), and nothing else.
+    assert into == [{**into[0], "protocol": "TCP", "remote": "10.231.9.9/32", "local_port": 7482, "stateful": True}]
+    assert "remote_port" not in into[0]
+    # Everything else, either way, IPv4 and IPv6, dropped, below the allows' weight.
+    denies = {(r["direction"], r["remote"]) for r in rules if r["action"] == "Deny"}
+    assert denies == {(d, n) for d in ("Inbound", "Outbound") for n in ("0.0.0.0/0", "::/0")}
+    assert all(r["weight"] < allows[0]["weight"] for r in rules if r["action"] == "Deny")
+    assert len(rules) == 6
+
+
+def test_the_firewall_lets_the_vm_reach_the_proxys_port_alone(made_up):
+    _, c = made_up
+    rules = config.firewall_rules(c)
+    allows = [r for r in rules if r["action"] == "Allow"]
+    assert allows == [{**allows[0], "protocol": "TCP", "local_port": "7481", "remote": "10.231.9.10/32",
+                       "local": "10.231.9.9/32"}]
+    assert "program" not in allows[0]                         # the port and the two addresses, no program (L6)
+    blocks = {r["name"].split(" ", 2)[-1]: r for r in rules if r["action"] == "Block"}
+    # Every TCP port but the proxy's is blocked, from anyone; anything at all from anyone but the VM.
+    assert blocks["tcp blocked"]["local_port"] == "1-7480,7482-65535" and blocks["tcp blocked"]["remote"] == "Any"
+    others = blocks["anything from others blocked"]
+    assert others["protocol"] == "Any" and others["remote"] == "0.0.0.0-10.231.9.9,10.231.9.11-255.255.255.255"
+    assert blocks["udp blocked"]["local_port"] == blocks["icmp blocked"]["local_port"] == "Any"
+    assert blocks["ipv6 blocked"]["protocol"] == "Any" and blocks["ipv6 blocked"]["remote"] == "::/0"
+    # Every other IPv4 protocol, by number (GRE, ESP, IPv6-in-IPv4 among them): nothing but TCP gets through.
+    numbers = blocks["protocol blocked"]["protocols"]
+    assert set(numbers) | {1, 6, 17} == set(range(1, 256)) and not {1, 6, 17} & set(numbers)
+    assert {41, 47, 50, 51, 132} <= set(numbers) and blocks["protocol blocked"]["remote"] == "Any"
+    assert all(r["name"].startswith("pda-action-agent made-up-agent-vm ") for r in rules)
+
+
+def test_vm_config_is_what_the_scripts_read(made_up):
+    _, c = made_up
+    data = json.loads(config.as_json(c))
+    assert data["vm_name"] == "made-up-agent-vm" and data["adapter"] == "vEthernet (made-up-agent-switch)"
+    assert data["port_acls"] == config.port_acls(c) and data["firewall"] == config.firewall_rules(c)
+    assert data["disk"].startswith("D:\\made-up\\vms\\agent") and data["boot_iso"].endswith("ubuntu-autoinstall.iso")
+    assert data["firewall_group"] == "pda-action-agent made-up-agent-vm"
+    assert data["marker"].startswith("pda-action-agent (") and "made-up-agent-vm" in data["marker"]
+    assert data["boot_iso_hash"] == data["boot_iso"] + ".sha256" and data["agent_key"].endswith("agent.key")
+    assert data["agent_key"].startswith("D:\\made-up\\vms\\agent")
+    assert [s["name"] for s in data["integration_off"]] == ["Guest Service Interface", "Key-Value Pair Exchange"]
+
+
+def test_two_setups_on_one_machine_are_kept_apart(tmp_path):
+    """(the review, M4) Two settings files differing in vm_name alone: their firewall groups, markers,
+    rule names and default folders all differ, so one's build or -Remove never touches the other's."""
+    made = []
+    for name in ("pda-action-agent", "second-agent-vm"):
+        path = tmp_path / f"{name}.yaml"
+        path.write_text(f"action_agent:\n  vm_name: {name}\n", encoding="utf-8")
+        made.append(config.load(settings.load(path)))
+    one, two = made
+    assert one.firewall_group != two.firewall_group and one.marker != two.marker and one.vm_dir != two.vm_dir
+    assert not {r["name"] for r in config.firewall_rules(one)} & {r["name"] for r in config.firewall_rules(two)}
+    assert one.vm_dir.endswith("pda-action-agent") and two.vm_dir.endswith("second-agent-vm")
+    assert one.marker not in two.marker and two.marker not in one.marker
+
+
+@pytest.mark.parametrize("value, ok", [
+    ("[]", True), (f"['{81}.{2}.{69}.7']", True), (f"['{81}.{2}.{69}.0/24']", True), ("['203.0.113.0/24']", True),
+    ("['192.168.1.1']", False), ("['10.0.0.0/8']", False), ("['127.0.0.1']", False), ("['0.0.0.0/0']", False),
+    ("['not an address']", False), ("'203.0.113.7'", False), ("[" + ",".join(["'203.0.113.7'"] * 17) + "]", False),
+])
+def test_the_homes_public_addresses_setting(tmp_path, value, ok):
+    path = tmp_path / "settings.yaml"
+    path.write_text(f"action_agent:\n  refuse_addresses: {value}\n", encoding="utf-8")
+    if ok:
+        assert config.load(settings.load(path)).refuse == tuple(yaml_list(value))
+    else:
+        with pytest.raises(settings.SettingsError, match=r"action_agent\.refuse_addresses"):
+            settings.load(path)
+
+
+def yaml_list(text: str) -> list:
+    import yaml
+
+    return yaml.safe_load(text)

@@ -18,9 +18,16 @@
   client's next step is the refresh), and a refresh at `/token` with a live refresh token. Whether
   a request is one of these is decided before the anonymous limits, by looking its token up in the
   store; a request carrying a token of the store's shape at `/mcp`, and every POST to `/token`
-  (whose form is read for it, at most FORM_MAX within BODY_READ_S), is looked up LOOKUP_PER_ADDRESS
+  (whose form is read for it, at most FORM_MAX within PRE_LIMIT_READ_S, and at most
+  PRE_LIMIT_READS such reads at once from everyone and PRE_LIMIT_PER_ADDRESS from one address: 429
+  past that; an address past its look-up allowance never takes one of the PRE_LIMIT_READS places,
+  only one read at a time of its own, from PAST_ALLOWANCE_READS shared by all such addresses, so
+  one address cannot hold the places the user's refresh needs: the review), is looked up LOOKUP_PER_ADDRESS
   times a rolling minute from one address at most, and refused 429 past that before the store is
-  read (twice what the live limit lets one address make, so the user's own client never meets it).
+  read (twice what the live limit lets one address make). A token this process issued and has not
+  found ended since (`Store.remembered`, memory only) skips that allowance, so others sharing the
+  user's client's address (an AI service's egress) cannot spend it for them; the store is still read
+  for its liveness (stage J, step 0).
 - **Sizes** (413): MCP_BODY_MAX for the MCP path, FORM_MAX for the OAuth forms; a body must
   arrive within BODY_READ_S (408).
 - **The spike close** (PDA-50): SPIKE refused guesses in a rolling window close the connector to
@@ -67,6 +74,10 @@ PAIRING_GUESS = "authorize-pairing"   # a wrong pairing code (connector/oauth.py
 MCP_BODY_MAX = 64_000          # a question and a purpose are 2,000 characters each at most
 FORM_MAX = 16_000
 BODY_READ_S = 10.0
+PRE_LIMIT_READ_S = 2.0         # a /token form read before any rate limit must arrive within this
+PRE_LIMIT_READS = 32           # and at most this many such reads at once, from everyone
+PRE_LIMIT_PER_ADDRESS = 2      # and this many at once from one address (a rate key)
+PAST_ALLOWANCE_READS = 8       # reads of addresses past their look-up allowance: one each, this many in all
 RATE_PER_ADDRESS = (60, 60)    # requests in a rolling minute from one address
 RATE_OVERALL = (600, 60)       # and from everyone
 LOOKUP_PER_ADDRESS = (120, 60)  # requests whose token is looked up in the store, a rolling minute from one address
@@ -394,6 +405,9 @@ class Guard:
     def __init__(self, app, door: Door, settings: Settings, routes: tuple[str, ...]):
         self.app, self.door, self.settings, self.routes = app, door, settings, routes
         self.origins = {settings.origin, *ORIGINS_EXTRA}
+        self.reading = 0           # /token form reads before any rate limit, in flight now (within allowance)
+        self.reading_past = 0      # those of addresses past their look-up allowance
+        self.reading_from: dict[str, int] = {}   # in flight now, by rate key
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -427,19 +441,49 @@ class Guard:
             # does not refuse them.
             token = bearer(headers) if path == "/mcp" else None
             live = renewing = refresh = read = False
-            if shaped(token) or (path == "/token" and scope["method"] == "POST"):
-                if not self.door.limits.look(key):
+            store = self.door.store
+            if path == "/mcp" and shaped(token):
+                if not store.remembered(token) and not self.door.limits.look(key):
                     return await Response(status_code=429)(scope, receive, sent)
-                if path == "/mcp":
-                    found = self.door.store.known(token, "access")
-                    live = found == "live"
-                    renewing = found == "ended" and self.door.store.renewable(token)
+                found = store.known(token, "access")
+                live = found == "live"
+                renewing = found == "ended" and store.renewable(token)
+                if not (live or renewing):
+                    store.forget(token)
+            elif path == "/token" and scope["method"] == "POST":
+                # The allowance first; past it, the form is still read (within the overall cap) so
+                # that a refresh token this process issued can skip it.
+                # One address holds PRE_LIMIT_PER_ADDRESS reads at once at most; past its allowance,
+                # one, and never one of the PRE_LIMIT_READS places others' refreshes need.
+                allowed = self.door.limits.look(key)
+                mine = self.reading_from.get(key, 0)
+                if allowed:
+                    if mine >= PRE_LIMIT_PER_ADDRESS or self.reading >= PRE_LIMIT_READS:
+                        return await Response(status_code=429)(scope, receive, sent)
+                    self.reading += 1
+                elif mine or self.reading_past >= PAST_ALLOWANCE_READS:
+                    return await Response(status_code=429)(scope, receive, sent)
                 else:
-                    refused, body, receive = await self._read_body(path, headers, receive)
-                    if refused is not None:
-                        return await refused(scope, receive, sent)
-                    read = True
-                    refresh = self._live_refresh(body)
+                    self.reading_past += 1
+                self.reading_from[key] = mine + 1
+                try:
+                    refused, body, receive = await self._read_body(path, headers, receive, PRE_LIMIT_READ_S)
+                finally:
+                    if allowed:
+                        self.reading -= 1
+                    else:
+                        self.reading_past -= 1
+                    left = self.reading_from.get(key, 1) - 1
+                    if left > 0:
+                        self.reading_from[key] = left
+                    else:
+                        self.reading_from.pop(key, None)
+                if refused is not None:
+                    return await refused(scope, receive, sent)
+                read = True
+                if not allowed and not store.remembered(self._refresh_token(body)):
+                    return await Response(status_code=429)(scope, receive, sent)
+                refresh = self._live_refresh(body)
             if not self.door.limits.allow(key, live or renewing or refresh):
                 return await Response(status_code=429)(scope, receive, sent)
             if path in GATED and path != "/token" and not (live or renewing) and await self.door.is_closed():
@@ -474,15 +518,15 @@ class Guard:
                 log({"route": path, "status": code})
 
     @staticmethod
-    async def _read_body(path: str, headers: Headers, receive):
-        """The request's body, at most its path's cap, within BODY_READ_S: (None, body, receive), or
-        (the refusal, None, receive): 413 too big, 408 too slow."""
+    async def _read_body(path: str, headers: Headers, receive, within: float = BODY_READ_S):
+        """The request's body, at most its path's cap, within `within` seconds: (None, body,
+        receive), or (the refusal, None, receive): 413 too big, 408 too slow."""
         cap = MCP_BODY_MAX if path == "/mcp" else FORM_MAX
         length = headers.get("content-length")
         if length is not None and (not length.isdigit() or int(length) > cap):
             return Response(status_code=413), None, receive
         try:
-            with anyio.fail_after(BODY_READ_S):
+            with anyio.fail_after(within):
                 body, receive = await _buffer(receive, cap)
         except TimeoutError:
             return Response(status_code=408), None, receive
@@ -501,12 +545,23 @@ class Guard:
         except (UnicodeDecodeError, ValueError):
             return {}
 
-    def _live_refresh(self, body: bytes | None) -> bool:
-        """A refresh with a live refresh token: the user's own signed-in client, not a sign-in."""
+    def _refresh_token(self, body: bytes | None) -> str | None:
+        """The one refresh token of a refresh's form, if it has the store's shape."""
         form = self._form(body)
         given = form.get("refresh_token") or []
-        return (form.get("grant_type") == ["refresh_token"] and len(given) == 1 and shaped(given[0])
-                and self.door.store.known(given[0], "refresh") == "live")
+        if form.get("grant_type") == ["refresh_token"] and len(given) == 1 and shaped(given[0]):
+            return given[0]
+        return None
+
+    def _live_refresh(self, body: bytes | None) -> bool:
+        """A refresh with a live refresh token: the user's own signed-in client, not a sign-in."""
+        given = self._refresh_token(body)
+        if given is None:
+            return False
+        if self.door.store.known(given, "refresh") == "live":
+            return True
+        self.door.store.forget(given)
+        return False
 
     def _a_guess(self, path: str, headers: Headers, body: bytes | None) -> bool:
         """Whether a refusal could be a guess: a token or code of the store's shape."""

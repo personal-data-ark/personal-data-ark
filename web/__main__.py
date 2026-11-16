@@ -5,6 +5,9 @@
         internal networks; on this machine: 127.0.0.1 at ports.page_dev)
     python -m web names [--names FILE]
         the display names the page is given, as JSON (what /api/session hands the page)
+    python -m web vm-link
+        run inside the page's container by the action agent's VM controller (`docker exec -i`): it
+        carries the page's start, stop and rebuild to the controller and its answers back (web/vm.py)
 
 With --gateway (compose: `http://gateway-for-page:7411`) the page's Approvals, Domains and Log
 pages reach the gateway's page listener with the token the gateway left on their shared volume;
@@ -123,6 +126,13 @@ def serve(args) -> int:
         print("page: refused: development mode (--dev, PDA_PAGE_DEV) serves the made-up life alone; "
               "add --mode demo", file=sys.stderr, flush=True)
         return 2
+    vm_link = args.vm_link or _env("PDA_PAGE_VM_LINK") == "1"
+    if dev and vm_link:
+        # Development trusts any local peer: the link would let one drive the real VM with no
+        # sign-in (the review, M1). The dev override sets PDA_PAGE_VM_LINK to "".
+        print("page: refused: the action agent VM's link (--vm-link, PDA_PAGE_VM_LINK) is never "
+              "started in development mode", file=sys.stderr, flush=True)
+        return 2
     if dev and gateway_token_mounted():
         # The dev override replaces the page's volumes (`!override`); a Docker Compose older than
         # 2.24.4 adds them instead, and the gateway's token for the page would be here.
@@ -171,10 +181,16 @@ def serve(args) -> int:
         subscriptions = notices.Subscriptions(args.push_dir or Path(_env("PDA_PAGE_PUSH_DIR") or PUSH_DIR))
         notifier = notices.Notifier(client, push_url, subscriptions)
         threading.Thread(target=notifier.run, name="notifier", daemon=True).start()
+    vm_control = None
+    if vm_link:
+        from web import vm
+
+        vm_control = vm.VmControl()
+        vm.start_link(vm_control)   # the controller's link, on this container's loopback (DR-55)
     config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
                            dist=args.dist or server.DIST, hosts=hosts, gateway=client, push_key=push_key,
-                           subscriptions=subscriptions)
+                           subscriptions=subscriptions, vm=vm_control)
     httpd = server.PageServer((args.listen, port), config)
     print(f"page: serving the {mode} page on {args.listen}:{port}"
           f"{' (DEV: any peer is trusted; send the identity header yourself)' if dev else ''}"
@@ -223,9 +239,16 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--push", help="the push sender, http://name:port (default: PDA_PAGE_PUSH; none: no notifications)")
     s.add_argument("--push-key", type=Path, help="the VAPID public key file (default: PDA_PAGE_PUSH_KEY)")
     s.add_argument("--push-dir", type=Path, help=f"where subscriptions are kept (default: {PUSH_DIR})")
+    s.add_argument("--vm-link", action="store_true",
+                   help="listen for the action agent's VM controller on this container's loopback (PDA_PAGE_VM_LINK=1)")
     n = sub.add_parser("names", help="the display names the page is given, as JSON")
     n.add_argument("--names", type=Path)
+    sub.add_parser("vm-link", help="run by the VM's controller inside this container (docker exec -i): carries its lines")
     args = parser.parse_args(argv)
+    if args.command == "vm-link":
+        from web import vm
+
+        return vm.link_main()
     return serve(args) if args.command == "serve" else show_names(args)
 
 

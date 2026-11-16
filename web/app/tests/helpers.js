@@ -7,7 +7,7 @@ import { flushSync } from 'svelte';
 const KEYS = ['app.title', 'app.short_title', 'assistant.name', 'assistant.greeting', 'pages.approvals',
   'pages.domains', 'pages.errands', 'pages.chat', 'pages.log', 'pages.connector', 'domains.mail',
   'domains.calendar', 'domains.errands', 'levels.summary', 'levels.basics', 'levels.full', 'beyond.ask',
-  'beyond.never', 'cards.send_once', 'cards.not_this_time', 'callers.claude'];
+  'beyond.never', 'cards.send_once', 'cards.not_this_time', 'callers.claude', 'action_agent.label'];
 
 export function testNames() {
   if (process.env.PDA_TEST_NAMES) return JSON.parse(readFileSync(process.env.PDA_TEST_NAMES, 'utf8'));
@@ -18,10 +18,10 @@ export function testNames() {
  *  like the real API, and records every request the page sends. */
 export function fakeServer({ names = testNames(), today = '2026-10-05', errands = [], status = 200, mode = 'own',
   cards = [], unlisted = [], callers = [], log = [], connector = { set_up: false, switch: null }, push = { available: false, key: null },
-  chat = [] } = {}) {
+  chat = [], vm = { set_up: false, vm: null, state: null, busy: null, last: null } } = {}) {
   const server = { names, today, errands: errands.map((e) => ({ ...e })), requests: [], nextId: 100,
     cards: cards.map((c) => ({ ...c })), unlisted: unlisted.map((c) => ({ ...c })), callers: structuredClone(callers), log, connector, push,
-    chat: [...chat] };
+    chat: [...chat], vm: { ...vm } };
   const reply = (code, body) => Promise.resolve(new Response(JSON.stringify(body), {
     status: code, headers: { 'Content-Type': 'application/json' },
   }));
@@ -71,6 +71,12 @@ export function fakeServer({ names = testNames(), today = '2026-10-05', errands 
     }
     if (path.startsWith('/api/log') && method === 'GET') return reply(200, { entries: server.log });
     if (path === '/api/push' && method === 'GET') return reply(200, server.push);
+    if (path === '/api/vm' && method === 'GET') return reply(200, server.vm);
+    if (path === '/api/vm' && method === 'POST') {
+      if (server.vm.busy) return reply(409, { error: 'busy', message: 'the VM is already being started, stopped or rebuilt' });
+      server.vm = { ...server.vm, busy: body.action };
+      return reply(202, server.vm);
+    }
     if (path === '/api/chat' && method === 'POST') {
       // Each answer the test scripted, in turn: {status?, body}.
       const next = server.chat.shift() || { body: { text: 'Nothing scripted.', proposals: [], reads: 0 } };

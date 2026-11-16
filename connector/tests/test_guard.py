@@ -361,3 +361,162 @@ def test_a_token_is_looked_up_only_within_its_addresss_allowance(tmp_path):
 def test_the_lookup_allowance_is_more_than_the_live_limit():
     assert guard.LOOKUP_PER_ADDRESS[0] >= 2 * guard.RATE_PER_ADDRESS[0]
     assert guard.LOOKUP_PER_ADDRESS[1] == guard.RATE_PER_ADDRESS[1]
+
+
+# -- stage J, step 0: the security review's fourth reader -------------------------------------------
+
+
+def test_only_the_newest_access_token_of_a_sign_in_is_renewing(tmp_path):
+    """(a) An old access token of a live sign-in, two rotations back, no longer counts as the user's
+    client: sent from many addresses it cannot fill the live limits and starve the user's refresh."""
+    wall = {"t": time.time()}
+    with Running(tmp_path, trusted=("127.0.0.1",), wall=lambda: wall["t"]) as r:
+        first = sign_in(r)
+        old, refresh = first["access_token"], first["refresh_token"]
+        newest = old
+        for _ in range(2):
+            wall["t"] += 7200
+            answer = r.http.post("/token", data={"grant_type": "refresh_token", "client_id": CLIENT,
+                                                 "refresh_token": refresh},
+                                 headers={"X-Forwarded-For": "203.0.113.5"})
+            assert answer.status_code == 200, answer.text
+            refresh, newest = answer.json()["refresh_token"], answer.json()["access_token"]
+        wall["t"] += 7200
+        assert not r.store.renewable(old), "two rotations old: not the client's"
+        assert r.store.renewable(newest), "the newest, ended: the client's next step is the refresh"
+        before = r.built.door.limits.live_overall.count()
+        for n in range(10):
+            for _ in range(guard.RATE_PER_ADDRESS[0]):
+                r.http.post("/mcp", json={}, headers={"Authorization": f"Bearer {old}",
+                                                      "X-Forwarded-For": f"198.51.{n}.9"})
+        assert r.built.door.limits.live_overall.count() == before, "the old token drew on no live limit"
+        user = r.http.post("/token", data={"grant_type": "refresh_token", "client_id": CLIENT,
+                                           "refresh_token": refresh}, headers={"X-Forwarded-For": "203.0.113.5"})
+        assert user.status_code == 200, user.text
+
+
+def test_an_access_token_ended_within_one_lifetime_still_counts(tmp_path):
+    """The client's previous access token, ended a moment before it refreshed, is still its own."""
+    wall = {"t": time.time()}
+    with Running(tmp_path, wall=lambda: wall["t"]) as r:
+        first = sign_in(r)
+        wall["t"] += 3700
+        answer = r.http.post("/token", data={"grant_type": "refresh_token", "client_id": CLIENT,
+                                             "refresh_token": first["refresh_token"]})
+        assert answer.status_code == 200
+        assert r.store.renewable(first["access_token"]), "ended 100 s ago, a newer one exists"
+        wall["t"] += 3600
+        assert not r.store.renewable(first["access_token"]), "ended more than a lifetime ago"
+
+
+def test_a_slow_token_form_is_cut_off_at_the_pre_limit_deadline(tmp_path):
+    """(b) A /token form read before any rate limit must arrive within PRE_LIMIT_READ_S, not the
+    general BODY_READ_S, so slow bodies cannot hold the connection slots."""
+    import socket
+
+    assert guard.PRE_LIMIT_READ_S <= 2.0 < guard.BODY_READ_S
+    with Running(tmp_path) as r:
+        with socket.create_connection(("127.0.0.1", r.port), timeout=15) as conn:
+            conn.sendall(f"POST /token HTTP/1.1\r\nHost: 127.0.0.1:{r.port}\r\n"
+                         "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\n"
+                         "grant_type=".encode())
+            began = time.monotonic()
+            answer = conn.recv(200)
+            took = time.monotonic() - began
+        assert answer.startswith(b"HTTP/1.1 408"), answer
+        assert took < guard.PRE_LIMIT_READ_S + 2
+
+
+def test_pre_limit_form_reads_are_capped_overall(tmp_path, monkeypatch):
+    """(b) Past PRE_LIMIT_READS reads in flight at once, a /token POST is refused before its form is read."""
+    monkeypatch.setattr(guard, "PRE_LIMIT_READS", 0)
+    with Running(tmp_path) as r:
+        answer = r.http.post("/token", data={"grant_type": "refresh_token", "client_id": CLIENT,
+                                             "refresh_token": guesses(1)[0]})
+        assert answer.status_code == 429
+
+
+def _held_token_reads(port: int, address: str, count: int) -> list:
+    """`count` /token POSTs from `address` whose forms never arrive (each holds a read until cut off)."""
+    import socket
+
+    held = []
+    for _ in range(count):
+        conn = socket.create_connection(("127.0.0.1", port), timeout=10)
+        conn.sendall(f"POST /token HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Forwarded-For: {address}\r\n"
+                     "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\n".encode())
+        held.append(conn)
+    time.sleep(0.3)
+    return held
+
+
+def test_one_address_holds_a_few_pre_limit_reads_at_most_and_the_users_refresh_goes_through(tmp_path):
+    """(the review, M2) One address past its look-up allowance opens many slow /token posts: it
+    holds one read at most and none of the PRE_LIMIT_READS places, so the user's refresh from another
+    address is served; within its allowance it holds PRE_LIMIT_PER_ADDRESS at most."""
+    assert guard.PRE_LIMIT_PER_ADDRESS <= 2 < guard.PRE_LIMIT_READS
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        tokens = sign_in(r)
+        busy = "203.0.113.66"
+        held = _held_token_reads(r.port, busy, guard.PRE_LIMIT_PER_ADDRESS)
+        try:
+            assert r.http.post("/token", headers={"X-Forwarded-For": busy},
+                               data={"grant_type": "x"}).status_code == 429, "past its own few reads"
+        finally:
+            for conn in held:
+                conn.close()
+        time.sleep(0.3)
+        for _ in range(guard.LOOKUP_PER_ADDRESS[0] + 2):
+            r.http.post("/token", headers={"X-Forwarded-For": busy}, data={"grant_type": "x"})
+        held = _held_token_reads(r.port, busy, guard.PRE_LIMIT_READS + 2)
+        try:
+            user = r.http.post("/token", headers={"X-Forwarded-For": "198.51.100.9"}, data={
+                "grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": tokens["refresh_token"]})
+            assert user.status_code == 200, user.text
+        finally:
+            for conn in held:
+                conn.close()
+
+
+def test_the_users_own_tokens_skip_a_spent_lookup_allowance(tmp_path):
+    """(c) Others sharing the user's client's address (an AI service's egress) spend its look-up
+    allowance with guesses; the tokens this process issued are recognised in memory first, so the
+    user's MCP calls and refresh still go through, while a guess is still refused."""
+    wall = {"t": time.time()}
+    with Running(tmp_path, trusted=("127.0.0.1",), wall=lambda: wall["t"]) as r:
+        tokens = sign_in(r)
+        shared = {"X-Forwarded-For": "198.51.100.40"}
+        for token in guesses(guard.LOOKUP_PER_ADDRESS[0]):
+            r.http.post("/mcp", json={}, headers={**shared, "Authorization": f"Bearer {token}"})
+        assert r.http.post("/mcp", json={}, headers={**shared, "Authorization": f"Bearer {guesses(1)[0]}"}
+                           ).status_code == 429
+        from connector.tests.test_oauth import ACCEPT, INIT
+
+        mine = r.http.post("/mcp", json=INIT, headers={**shared, **ACCEPT,
+                                                       "Authorization": f"Bearer {tokens['access_token']}"})
+        assert mine.status_code == 200, mine.text
+        assert r.http.post("/token", headers=shared, data={
+            "grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": guesses(1)[0]}).status_code == 429
+        wall["t"] += 7200
+        refreshed = r.http.post("/token", headers=shared, data={
+            "grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": tokens["refresh_token"]})
+        assert refreshed.status_code == 200, refreshed.text
+        # spent, the old refresh token is forgotten: coming back, it meets the allowance like a guess
+        assert not r.store.remembered(tokens["refresh_token"]) or r.http.post("/token", headers=shared, data={
+            "grant_type": "refresh_token", "client_id": CLIENT, "refresh_token": tokens["refresh_token"]}
+        ).status_code in (400, 429)
+        assert not r.store.remembered(tokens["refresh_token"])
+
+
+def test_remembered_hashes_are_bounded_and_prove_nothing(tmp_path):
+    from connector import store as store_module
+
+    s = store_module.Store(tmp_path / "s.sqlite")
+    access, refresh, _ = s.issue(CLIENT, "claude", ["read"])
+    assert s.remembered(access) and s.remembered(refresh)
+    assert not s.remembered(guesses(1)[0]) and not s.remembered(None)
+    s.forget(access)
+    assert not s.remembered(access)
+    for _ in range(store_module.REMEMBERED_MAX):
+        s.issue(CLIENT, "claude", ["read"])
+    assert len(s._remembered) == store_module.REMEMBERED_MAX and not s.remembered(refresh)

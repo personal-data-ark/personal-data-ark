@@ -39,6 +39,8 @@ API:
     GET   /api/log[?before=N]       the log, newest first
     POST  /api/chat                 {messages: [{role, text}]}: one turn of the chat with the assistant,
                                     through the gateway (which holds the assistant): {text, proposals}
+    GET   /api/vm                   the action agent's VM (stage J): its state, an action under way, the last outcome
+    POST  /api/vm                   {action: start | stop | rebuild}: passed to the VM's controller (web/vm.py)
     GET   /api/push                 whether notifications are set up, and the push key to subscribe with
     POST  /api/push/subscribe       {endpoint, keys: {p256dh, auth}}: this device's subscription
     POST  /api/push/unsubscribe     {endpoint}
@@ -109,6 +111,8 @@ GATEWAY_WORDS = {"no-gateway": "the page cannot reach the gateway just now", "an
                  "assistant-unavailable": "the assistant could not answer just now",
                  "busy": "the assistant is answering something else; try again in a minute",
                  "closed": "the connector is switched off or closed: turn it on or reopen it first"}
+VM_WORDS = {"no-controller": "the VM's controller is not running on the computer (python -m action_agent host)",
+            "busy": "the VM is already being started, stopped or rebuilt"}
 NOT_BUILT = ("<!doctype html><meta charset='utf-8'><title>{title}</title><p>{title}: the page is not built "
              "yet. Run <code>npm ci</code> and <code>npm run build</code> in <code>web/app</code>, then reload.</p>")
 
@@ -128,6 +132,7 @@ class Config:
     gateway: object | None = None            # web.gateway_client.GatewayClient: cards, levels, the log
     push_key: str | None = None              # the VAPID public key a device subscribes with; None: no push
     subscriptions: object | None = None      # web.notices.Subscriptions, on the volume the push sender reads
+    vm: object | None = None                 # web.vm.VmControl: the action agent's VM, through its controller
 
 
 class PageServer(ThreadingHTTPServer):
@@ -431,7 +436,33 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(405, "not-allowed", "not with this method")
         if path == "/api/push" or path.startswith("/api/push/"):
             return self._push(method, path)
+        if path == "/api/vm":
+            return self._vm(method)
         return self._gateway(method, path)
+
+    def _vm(self, method: str) -> None:
+        """The action agent's VM (stage J, DR-55): its state; start, stop or rebuild, passed to the
+        controller on this machine through its link (web/vm.py). The action is one of three words."""
+        from web import vm
+
+        control = self.server.config.vm
+        if method == "GET":
+            return self._json(200, control.view() if control else {"set_up": False, "vm": None, "state": None,
+                                                                   "busy": None, "last": None})
+        if method != "POST":
+            raise Refused(405, "not-allowed", "not with this method")
+        self._check_write()
+        body = self._body()
+        if not isinstance(body, dict) or set(body) != {"action"} or body["action"] not in vm.ACTIONS:
+            raise Refused(400, "invalid", "the action must be start, stop or rebuild, and nothing else", "action")
+        if control is None:
+            raise Refused(503, "no-controller", VM_WORDS["no-controller"])
+        try:
+            return self._json(202, control.request(body["action"]))
+        except vm.NoController:
+            raise Refused(503, "no-controller", VM_WORDS["no-controller"]) from None
+        except vm.Busy:
+            raise Refused(409, "busy", VM_WORDS["busy"]) from None
 
     def _gateway(self, method: str, path: str) -> None:
         """Cards, domains and the log: the gateway's page listener answers (gateway/page_api.py)."""

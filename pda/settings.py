@@ -333,6 +333,7 @@ def _validate(s: dict) -> None:
           "gateway.named_organisations", "each label must be a short line of text (1 to 60 characters)")
 
     _validate_sources(s["sources"])
+    _validate_action_agent(s["action_agent"], s)
 
     model = s["assistant"]["model"]
     _need(isinstance(model, str) and bool(MODEL_NAME.match(model)), "assistant.model",
@@ -384,6 +385,80 @@ def _whole(value, low: int, high: int) -> bool:
 
 def _strings(value, pattern) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) and pattern.match(v) for v in value)
+
+
+AGENT_PORTS = ("proxy_port", "agent_port", "door_port")
+NEVER_PORTS = (POSTGRES_PORT, 11434)   # another database's, a model server's: very likely taken on this machine
+# Networks a typical machine already uses (a home router's, Docker's and Docker Desktop's, the
+# tailnet's): the action agent's VM subnet must overlap none (DR-50).
+TAKEN_NETWORKS = ("192.168.0.0/23", "172.16.0.0/12", "192.168.65.0/24", "100.64.0.0/10", "10.0.0.0/24")
+_VM_NAME = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
+
+
+def vm_subnet(text):
+    """The action agent's VM subnet, the PC's address on it (the first) and the VM's (the second):
+    (network, host, vm), or None when it is not a private IPv4 network of /24 to /30."""
+    try:
+        net = ipaddress.ip_network(text, strict=True)
+    except (TypeError, ValueError):
+        return None
+    if net.version != 4 or not net.is_private or not 24 <= net.prefixlen <= 30:
+        return None
+    hosts = list(net.hosts())
+    return net, hosts[0], hosts[1]
+
+
+def _public_network(text) -> bool:
+    """An IP address or network of the internet's (an address a home's router answers on from it):
+    not a home's, loopback, link-local, multicast or shared one, which the proxy refuses anyway."""
+    try:
+        net = ipaddress.ip_network(text, strict=False) if isinstance(text, str) else None
+    except ValueError:
+        return False
+    if net is None or net.prefixlen < (16 if net.version == 4 else 32):
+        return False
+    local = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
+    return not (net.is_loopback or net.is_link_local or net.is_multicast or net.is_unspecified
+                or any(net.version == ipaddress.ip_network(x).version and net.overlaps(ipaddress.ip_network(x))
+                       for x in local))
+
+
+def _validate_action_agent(a: dict, s: dict) -> None:
+    """The action agent's VM (stage J, DR-50): names, its subnet, its three ports and its size."""
+    for key in ("vm_name", "switch_name", "hostname"):
+        _need(isinstance(a[key], str) and bool(_VM_NAME.match(a[key])), f"action_agent.{key}",
+              "must be 3 to 40 lower-case letters, digits or '-', starting with a letter")
+    found = vm_subnet(a["subnet"])
+    _need(found is not None, "action_agent.subnet", "must be a private IPv4 network of /24 to /30 (10.240.76.0/29)")
+    net = found[0]
+    for taken in TAKEN_NETWORKS + (s["tunnel"]["connector_subnet"],):
+        _need(not net.overlaps(ipaddress.ip_network(taken)), "action_agent.subnet",
+              f"must not overlap {taken}, which a typical machine (or the Ark) already uses")
+    own = [s["ports"][k] for k in s["ports"]]
+    values = []
+    for key in AGENT_PORTS:
+        value = a[key]
+        _need(isinstance(value, int) and not isinstance(value, bool) and 1024 <= value <= 65535,
+              f"action_agent.{key}", "must be a port number from 1024 to 65535")
+        _need(value not in NEVER_PORTS, f"action_agent.{key}",
+              "must not be 5432 or 11434 (another database's, a model server's); the defaults are in 7400-7499")
+        _need(value not in own, f"action_agent.{key}", "must differ from every ports.* value")
+        values.append(value)
+    _need(len(set(values)) == len(values), "action_agent", "proxy_port, agent_port and door_port must all differ")
+    for key, low, high in (("memory_gb", 2, 64), ("cpus", 1, 16), ("disk_gb", 20, 512)):
+        _need(_whole(a[key], low, high), f"action_agent.{key}", f"must be a whole number from {low} to {high}")
+    vm_dir = a["vm_dir"]
+    _need(vm_dir is None or (isinstance(vm_dir, str) and bool(re.match(r"^[A-Za-z]:\\[^\"'<>|?*\r\n]{1,200}$", vm_dir))),
+          "action_agent.vm_dir", "must be null or an absolute Windows folder (D:\\vms\\pda-action-agent)")
+    refuse = a["refuse_addresses"]
+    _need(isinstance(refuse, list) and len(refuse) <= 16 and all(_public_network(x) for x in refuse),
+          "action_agent.refuse_addresses", "must be a list of at most 16 public IP addresses or networks (203.0.113.7)")
+    img = a["image"]
+    _need(isinstance(img, dict) and set(img) == {"release", "match"}, "action_agent.image", "must hold release and match")
+    _need(isinstance(img["release"], str) and bool(re.match(r"^https://[a-z0-9.-]+(/[A-Za-z0-9._~/-]*)?$", img["release"])),
+          "action_agent.image.release", "must be an https address of a folder holding SHA256SUMS")
+    _need(isinstance(img["match"], str) and bool(re.match(r"^[A-Za-z0-9._-]{4,80}\.iso$", img["match"])),
+          "action_agent.image.match", "must be the end of the ISO's file name (live-server-amd64.iso)")
 
 
 def _validate_sources(src: dict) -> None:

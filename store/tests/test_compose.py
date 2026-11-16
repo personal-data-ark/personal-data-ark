@@ -231,6 +231,8 @@ def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
     assert page["ports"] == ["127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"]
     assert page["environment"] == {"PDA_PAGE_DEV": "1", "PDA_PAGE_PORT": "${PDA_PAGE_PORT:-7403}",
                                    "PDA_PAGE_GATEWAY": "",
+                                   # never the VM's link: this page trusts any local peer (DR-55, the review's M1)
+                                   "PDA_PAGE_VM_LINK": "",
                                    # its own role: the made-up life's errands alone (store/tests/test_roles.py)
                                    "PDA_STORE_USER": "${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}",
                                    "PDA_STORE_PASSWORD": "${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}"}

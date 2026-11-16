@@ -54,3 +54,7 @@ export const loadLog = (before) => api('GET', `/api/log${before ? `?before=${bef
 export const pushInfo = () => api('GET', '/api/push');
 export const subscribePush = (subscription) => api('POST', '/api/push/subscribe', subscription);
 export const unsubscribePush = (endpoint) => api('POST', '/api/push/unsubscribe', { endpoint });
+
+// Stage J: the action agent's VM, through the controller on the computer (start, stop, rebuild).
+export const loadVm = () => api('GET', '/api/vm');
+export const changeVm = (action) => api('POST', '/api/vm', { action });

@@ -1,0 +1,94 @@
+#cloud-config
+# The action agent's VM (stage J, DR-50): Ubuntu Server installed with nobody at the keyboard, by
+# action_agent/vm/build.ps1. Rendered by `python -m action_agent seed` from the settings. One secret
+# alone is in it once rendered: the door-to-agent key, new at each render, for the agent's user alone
+# (no password, no SSH key). The VM has no gateway and no DNS server: its one way out is
+# the proxy on this machine's address on the switch, which looks names up itself. The installer and
+# the installed system's apt use it too.
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard: {layout: us}
+  network:
+    version: 2
+    ethernets:
+      wall:
+        match: {name: "e*"}
+        addresses: [10.231.9.10/29]
+        dhcp4: false
+        dhcp6: false
+        accept-ra: false
+        link-local: []
+  proxy: http://10.231.9.9:7481
+  apt:
+    geoip: false
+  storage:
+    layout: {name: direct}
+  ssh:
+    install-server: false
+  late-commands:
+    # Every program that honours the usual variables reaches the web through the proxy.
+    - |
+      curtin in-target -- sh -c 'printf "%s\n" \
+        "http_proxy=http://10.231.9.9:7481" "https_proxy=http://10.231.9.9:7481" \
+        "HTTP_PROXY=http://10.231.9.9:7481" "HTTPS_PROXY=http://10.231.9.9:7481" \
+        "no_proxy=localhost,127.0.0.1" "NO_PROXY=localhost,127.0.0.1" >> /etc/environment'
+    # No IPv6 but loopback (the port ACLs drop it either way).
+    - |
+      curtin in-target -- sh -c 'printf "%s\n" "net.ipv6.conf.all.disable_ipv6 = 1" \
+        "net.ipv6.conf.default.disable_ipv6 = 1" "net.ipv6.conf.lo.disable_ipv6 = 0" \
+        > /etc/sysctl.d/60-pda-no-ipv6.conf'
+  user-data:
+    hostname: made-up-agent
+    # The one account: the agent's own, a system user with no password, no sudo and no login.
+    users:
+      - name: pda-agent
+        gecos: the action agent
+        system: true
+        shell: /usr/sbin/nologin
+        lock_passwd: true
+    write_files:
+      - path: /etc/pda/netcheck.json
+        permissions: "0644"
+        content: |
+          {"host": "10.231.9.9", "proxy_port": 7481, "door_port": 7483}
+      - path: /etc/pda/agent.key
+        owner: pda-agent:pda-agent
+        permissions: "0400"
+        defer: true
+        content: |
+          {{AGENT_KEY}}
+      - path: /opt/pda/netcheck.py
+        permissions: "0755"
+        content: |
+{{FILE:netcheck.py}}
+      - path: /opt/pda/vm_agent.py
+        permissions: "0755"
+        content: |
+{{FILE:vm_agent.py}}
+      - path: /etc/systemd/system/pda-vm-agent.service
+        permissions: "0644"
+        content: |
+          [Unit]
+          Description=The action agent's listener (the host-side door's way in)
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          User=pda-agent
+          ExecStart=/usr/bin/python3 /opt/pda/vm_agent.py --listen 10.231.9.10 --port 7482 --key-file /etc/pda/agent.key
+          Restart=always
+          RestartSec=5
+          NoNewPrivileges=true
+          ProtectSystem=strict
+          ProtectHome=true
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=multi-user.target
+    runcmd:
+      # The installer's copies of this seed (they hold the key): root's alone.
+      - [sh, -c, "chmod 0600 /etc/cloud/cloud.cfg.d/*installer*.cfg /var/log/installer/autoinstall-user-data 2>/dev/null; chmod -R go-rwx /var/log/installer 2>/dev/null; true"]
+      - [systemctl, daemon-reload]
+      - [systemctl, enable, --now, pda-vm-agent.service]
+  shutdown: reboot

@@ -121,6 +121,9 @@ _PERSON_MARK = "\U0010fffd"                     # private use: a word of the que
 A_CONTACT = "[a contact detail]"
 _KEPT_BASE = 0x100000                           # private use: a word of the question kept as written
 _NEXT_TO = "[ \t'’-]{1,3}"                  # what joins two words of one name
+# Where a word meets punctuation after it, or an opening bracket or quote before it: a separator,
+# never a join.
+_PUNCTUATION_EDGE = "(?=[.,;:!?)\\]”\"])|(?<=[(\\[“\"])"
 MAX_ANSWER = 6000       # characters of the model's answer kept; more is cut, and says so
 GRACE = 1.0             # seconds with no read after Hermes says it runs nothing, before a profile reopens
 # A caller whose questions left the ask profile closed after their answers (the gateway stopped
@@ -477,8 +480,10 @@ def mask_question(answer: str, question: str, keep_shown: bool = False) -> tuple
 
 def _join_marks(text: str, kept: list[str], joins) -> str:
     """A capitalised word (or a kept word written with one) next to a word taken out is part of the
-    same name, when `joins` says its key may be; marks next to each other are one."""
-    tokens = re.split(rf"({_NEXT_TO})", text)
+    same name, when `joins` says its key may be; marks next to each other are one. Punctuation
+    after a word ("Ann Smith.") or an opening bracket or quote before one stands apart, so it does
+    not hide a word from the mark beside it, and nothing joins across it (stage J, step 0)."""
+    tokens = re.split(rf"({_NEXT_TO}|{_PUNCTUATION_EDGE})", text)
     changed = True
     while changed:
         changed = False
