@@ -1,13 +1,18 @@
 # FOR TESTS ON THIS MACHINE ONLY: the conformance mode (stage H2, DR-46), for the conformance suite.
 # After compose.yaml, compose.connector.yaml and compose.connector-dev.yaml, with the demo profile,
-# on the tests' own project:
+# on the tests' own project. `python -m conformance.reference` does all of it (and refuses the live
+# project); by hand, with an env file of the tests' store subnet alone (the compose files' own
+# defaults, the example's, for the rest), never your deploy/.env (its own mode, real passwords,
+# the live subnet), and the tests' project as `python -m pda.settings projects` names it (pda-test
+# by default):
 #
-#   docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml \
+#   python -m pda.settings env --test | grep -E "^PDA_STORE_(SUBNET|GATEWAY)=" > deploy/.env.test   (gitignored)
+#   docker compose -p pda-test --env-file deploy/.env.test -f deploy/compose.yaml -f deploy/compose.connector.yaml \
 #     -f deploy/compose.connector-dev.yaml -f deploy/compose.conformance.yaml --profile demo up -d --build --wait
 #
 # then the suite (conformance/README.md):
 #
-#   python -m conformance --url http://127.0.0.1:7405 --controls "docker compose -p pda-test -f ... exec -T gateway python -m gateway conformance"
+#   python -m conformance --url http://127.0.0.1:7405 --controls "docker compose -p pda-test --env-file deploy/.env.test -f ... exec -T gateway python -m gateway conformance"
 #
 #   demo-generate  writes the suite's fixture (conformance/fixture/life.json) instead of the generated
 #                  life, by the same loader (demo/fixture.py), into the same volume; the demo's load,

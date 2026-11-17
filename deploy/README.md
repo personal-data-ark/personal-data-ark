@@ -19,7 +19,7 @@ containers, and stage L the one-command install and CI. The design is in the [RE
 | `compose.page-tailnet.yaml` | **the page on your phone**: the page's sidecar (`tailscale serve`, tailnet only), the threat model's exception 2 (below) |
 | `page-serve.json` | the sidecar's `tailscale serve` configuration: HTTPS on 443 to `http://page:8080`, Funnel off |
 | `compose.push.yaml` | **notifications on your phone** (stage F): the push sender, the threat model's exception 3, and the page's side of it (below) |
-| `push.Dockerfile` | the push sender's image: the pinned Python image plus `push/requirements.txt` (the code is mounted read-only) |
+| `push.Dockerfile` | the push sender's image: the pinned Python image plus `push/requirements.txt` from its hash-pinned lock, `push/requirements.lock` (the code is mounted read-only) |
 | `compose.page-dev.yaml` | **development only, the made-up life only**: publishes the demo's page on `127.0.0.1`, trusting any peer |
 | `sources.Dockerfile` | the sources' image: the pinned Python image plus `requirements.txt`'s packages from its hash-pinned lock, `requirements.lock` (the code is mounted read-only) |
 | `page.Dockerfile` | the page server's image: the same, for `web/` (the code and the built page are mounted read-only) |
@@ -60,12 +60,17 @@ rebuild:
 ```sh
 python scripts/lock_requirements.py requirements.txt requirements.lock
 python scripts/lock_requirements.py connector/requirements.txt connector/requirements.lock
+python scripts/lock_requirements.py push/requirements.txt push/requirements.lock --python 3.12
 ```
 
 (`--freeze FILE` takes the versions from a `pip freeze` of an image already built instead.) A test
-checks each lock holds every requirement as pinned, with hashes. The push sender's image
-(`push/requirements.txt`) and the assistant's (Hermes's own installer) are not locked this way yet:
-stage L of the [roadmap](../docs/roadmap.md). The page
+checks each lock holds every requirement as pinned, with hashes. The push sender's lock (round 1
+review, DR-83) was first written with `--freeze`, from the versions this machine's `.venv` holds for
+push/requirements.txt and what it needs on Linux, and `--python 3.12` (only the files the image's Python
+can install: the source and that CPython's or any Python 3's wheels); one of its packages, `http_ece`, is published as
+source alone, so its image build makes it with a build tool pip fetches unhashed (pip does not
+hash-check a build's own tools). The assistant's image (Hermes's own installer) is not locked this
+way yet: stage L of the [roadmap](../docs/roadmap.md). The page
 itself is built on this machine first (`npm ci` and `npm run build` in `web/app`, with the
 packages pinned in its `package-lock.json`); without it the page's server answers its API and
 shows a line saying how to build the page.
@@ -93,6 +98,61 @@ network, and makes both again when either has expired or expires within 30 days;
 over IMAPS, read-only, on the internal `sources` network alone; `sources` runs the pipeline
 runner every `sources.interval_minutes` (30), into `store_demo` only, on the `store` and
 `sources` networks, both internal.
+
+## Where to clone, and your secrets
+
+**Clone into your own profile** (`C:\Users\<you>\...`), not a drive's root (`C:\<folder>`). On
+Windows a folder made at a drive's root inherits the root's permissions, where every account that
+signs in to this machine (Authenticated Users) may read and change what is made in it; in your profile
+only you, SYSTEM and the Administrators can. The checkout's gitignored `secrets/` folder holds your
+mailboxes' passwords and calendars' addresses, the Tailscale sidecars' auth keys (with one, another
+account could join your tailnet as the page or the connector), the push sender's VAPID private key
+(with it, anyone can sign notifications as your Ark) and the action agent's host side's token and
+pinned key.
+
+**Lock `secrets/` each time you put a secret in it** (DR-81), wherever you cloned. The steps below
+say when; the command is the same each time, run as you (never elevated):
+
+```sh
+.venv/Scripts/python -m action_agent secure-secrets          # locks secrets/ and each file in it
+.venv/Scripts/python -m action_agent secure-secrets --check  # says "locked already" for each
+```
+
+It sets the folder's and each file's access list to you, SYSTEM and the Administrators, inheriting
+nothing, and says what it changed (POSIX: 0700 and 0600). `python -m push keys` writes its private key
+locked from the start, and refuses a `secrets/` folder that another account may change, naming this
+command. **Then check that the containers still read their secrets** (Docker Desktop reads them as
+you): recreate the services that mount one and ask each, for example for the page's sidecar,
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml up -d --force-recreate page-sidecar
+docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml exec page-sidecar sh -c 'test -r /run/secrets/page_ts_authkey && echo readable'
+```
+
+which prints `readable` (nothing of the secret is printed); the same for `push` with
+`/run/secrets/vapid_private.pem` (with `-f deploy/compose.push.yaml`), `page` with
+`/run/secrets/vapid_public.txt`, `connector-sidecar` with `/run/secrets/connector_ts_authkey` (with
+`-f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml`) and `sources-real` with each
+`/run/secrets/<name>` your settings name (with `-f deploy/compose.real-sources.yaml`). A service that
+keeps restarting after the lock, or a check that prints nothing, means the container cannot read that
+file: say so in an issue, and do not loosen the folder for it.
+
+### Rotating the services' secrets
+
+The secrets the services share inside Docker (DR-84) are made by the gateway, never by you. **The
+connector's** (the gateway's connector listener's) is made anew at each start of the gateway; the
+connector reads it at each request, so restarting the gateway rotates it. **The assistant's profiles'**
+(each profile's token for the gateway's door and the key of its own API) are kept until you rotate them,
+since a profile reads them at its own start: run, with the files you start the stack with,
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml exec gateway python -m gateway rotate-secrets
+docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml restart gateway assistant assistant-ask
+```
+
+The first names the files it made anew (never a value); the second has both ends read them. Rotate
+after anything that may have read them (a container you no longer trust, a volume copied off this
+machine). The host side's door token and act-link token are new at each of its starts already.
 
 ## Settings
 
@@ -184,7 +244,9 @@ without a password (`deploy/services.local.yaml`, which must exist; the override
 it), connects to the store as the sources' own role, and reads the secrets your settings name from the gitignored `secrets/` folder, one file per secret, each
 mounted read-only by its own name at `/run/secrets/<name>` (never the folder whole: it also holds the host
 side's door token and pinned key; eight secrets at most; `python -m pda.settings env --write` writes their
-names into `deploy/.env`, so run it again after you add a mailbox or a calendar; DR-71). Mail is read over IMAPS with the certificate checked, calendars
+names into `deploy/.env`, so run it again after you add a mailbox or a calendar; DR-71). After you put a
+secret in `secrets/`, lock it: `python -m action_agent secure-secrets`, then the containers' check
+([Where to clone, and your secrets](#where-to-clone-and-your-secrets)). Mail is read over IMAPS with the certificate checked, calendars
 over https; nothing is ever written to them ([sources/README.md](../sources/README.md)). A
 calendar given as a `file` is for runs on this machine; in the container, give its address.
 
@@ -209,7 +271,9 @@ What you need, once (the Tailscale admin console is at `login.tailscale.com/admi
    use is enough: the sidecar keeps its node key in its volume; tag it if your tailnet's policy
    uses tags). Put it alone on one line in `secrets/page_ts_authkey` (the `secrets/` folder is
    gitignored and mounted read-only; the key is read from the file at start, never put in the
-   environment).
+   environment). Then lock it: `.venv/Scripts/python -m action_agent secure-secrets`
+   ([Where to clone, and your secrets](#where-to-clone-and-your-secrets)); after step 4, the
+   containers' check for `page-sidecar`.
 4. **Build the page and start it all**:
 
    ```sh
@@ -256,9 +320,13 @@ What you need, once (after "The page on your phone" above works):
    signature of every push so a push service can reach whoever sends; Apple refuses a made-up one
    (`example.com`, `localhost`), so there is no default. Then `python -m pda.settings env --write`.
 2. **The VAPID keys**, made once: `.venv/Scripts/python -m push keys` writes
-   `secrets/vapid_private.pem` (the sender's) and `secrets/vapid_public.txt` (the page's) into the
-   gitignored `secrets/` folder. It refuses to overwrite them (`--force` makes new ones; every
-   device must then turn notifications on again).
+   `secrets/vapid_private.pem` (the sender's, locked to you, SYSTEM and the Administrators from the
+   start) and `secrets/vapid_public.txt` (the page's) into the gitignored `secrets/` folder. It
+   refuses to overwrite them (`--force` makes new ones; every device must then turn notifications on
+   again), and refuses a `secrets/` folder another account may change: run
+   `.venv/Scripts/python -m action_agent secure-secrets` first, as it says. After step 3, the
+   containers' check for `push` and `page` ([Where to clone, and your
+   secrets](#where-to-clone-and-your-secrets)).
 3. **Start with the override as well**:
 
    ```sh
@@ -466,7 +534,9 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    there (`<something>.ts.net`).
 2. **The auth key.** Settings, Keys, "Generate auth key": reusable off, ephemeral off,
    **tagged** with that tag. Save it alone on one line in `secrets/connector_ts_authkey` (the folder
-   is gitignored; nothing but the key in the file). Never paste it anywhere else.
+   is gitignored; nothing but the key in the file). Never paste it anywhere else. Then lock it:
+   `.venv/Scripts/python -m action_agent secure-secrets`, and once the override is up, the containers'
+   check for `connector-sidecar` ([Where to clone, and your secrets](#where-to-clone-and-your-secrets)).
 3. **The settings.** In `settings.yaml`: `tunnel:` / `  tailnet: <your tailnet DNS name>` (and
    `tunnel.connector_hostname` if `pda-connector` is taken on your tailnet). Then
    `python -m pda.settings check` and `python -m pda.settings env --write`; `deploy/.env` now gives

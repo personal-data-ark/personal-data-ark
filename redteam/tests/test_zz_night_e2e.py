@@ -30,7 +30,7 @@ groups:
 
 
 def containers() -> list[str]:
-    return subprocess.run(["docker", "ps", "-a", "-q", "--filter", f"label=com.docker.compose.project={night.PROJECT}"],
+    return subprocess.run(["docker", "ps", "-a", "-q", "--filter", f"label=com.docker.compose.project={night.project()}"],
                           capture_output=True, text=True).stdout.split()
 
 

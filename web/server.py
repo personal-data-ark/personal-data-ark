@@ -1,7 +1,8 @@
 """The page's server: the built page and its JSON API, for the one owner the settings name.
 
-Standard library only (`http.server`, DR-22). It listens on the internal network it shares with
-the page's sidecar and publishes no port; `tailscale serve` in the sidecar (deploy/
+Standard library only (`http.server`, DR-22). It listens on its address on the internal network
+it shares with the page's sidecar alone (compose: `--listen page-for-sidecar`, its alias there; round 1
+review, infrastructure L4: from its other networks nothing reaches its port) and publishes no port; `tailscale serve` in the sidecar (deploy/
 compose.page-tailnet.yaml) carries the page to the user's tailnet and sets the
 `Tailscale-User-Login` header to the signed-in tailnet user making each request, replacing any
 such header the client sent. So the header is believed only on a request that comes from the

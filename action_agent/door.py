@@ -273,6 +273,17 @@ class DoorConfig:
 
 class DoorServer(ThreadingHTTPServer):
     daemon_threads = True
+    # Its port is its own (round 1 review, infrastructure L1): the standard library's default sets
+    # SO_REUSEADDR, which on Windows lets a later socket bind the same port and take its callers (and
+    # lets the door start on a port another program already listens on). Without it, and with
+    # SO_EXCLUSIVEADDRUSE on Windows, a second bind is refused either way round.
+    allow_reuse_address = False
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, address, config: DoorConfig):
         self.config = config

@@ -83,6 +83,44 @@ def test_the_keys_are_made_once(keys, tmp_path):
         sender.make_keys(tmp_path / "secrets")
 
 
+def test_the_private_key_is_written_locked_in_a_locked_folder(keys, tmp_path):
+    """(Round 1 review, crypto-auth M1) Through pda/secret_files.py: on Windows the key's access list is
+    this machine's user, SYSTEM and the Administrators, inheriting nothing (a chmod did nothing there);
+    the folder made locked. Tests on pytest's own folder alone."""
+    from pda import secret_files
+
+    private, public = keys
+    for each in (private, private.parent):
+        assert secret_files.problems(each) == [], each
+        assert secret_files._loose(each) is None, each
+    assert isinstance(serialization.load_pem_private_key(secret_files.read(private).encode("ascii"), password=None),
+                      ec.EllipticCurvePrivateKey)
+    assert not list(private.parent.glob("*.new"))
+
+
+def test_keys_are_refused_into_a_folder_another_account_may_change(tmp_path, capsys):
+    """A secrets folder that is there and not locked (a checkout at a drive's root): no key is made, and
+    the words name the command that locks it."""
+    from pda import secret_files
+    from push import __main__ as cli
+
+    folder = tmp_path / "secrets"
+    folder.mkdir()
+    if secret_files.WINDOWS:
+        me = secret_files.current_sid()
+        secret_files.set_sddl(folder, f"D:(A;OICI;0x1301bf;;;AU)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{me})")
+    else:
+        os.chmod(folder, 0o777)
+    with pytest.raises(secret_files.Unsafe):
+        sender.make_keys(folder)
+    assert cli.main(["keys", "--out", str(folder)]) == 2
+    assert "secure-secrets" in capsys.readouterr().err
+    assert list(folder.iterdir()) == []
+    secret_files.secure(folder)                    # the user's one command, then the keys are made
+    private, _ = sender.make_keys(folder)
+    assert secret_files.problems(private) == []
+
+
 @pytest.mark.parametrize("value, ok", [
     ("https://push.example.org", True), ("mailto:someone@example.org", True), ("mailto:me@example.net", False),
     ("https://push.example.org/contact", False), (None, False), ("", False),

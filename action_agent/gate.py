@@ -40,6 +40,13 @@ LASTED_S = 60          # a link that lasted this long resets the wait
 _CARD = re.compile(r"^c-[A-Za-z0-9_-]{16,40}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _SIGNATURE = re.compile(r"^[0-9a-f]{128}$")
+
+
+def local_opener() -> urllib.request.OpenerDirector:
+    """An opener for this machine's own loopback services that never asks a proxy: urllib follows
+    HTTP_PROXY and the Windows proxy settings even for 127.0.0.1, and a proxy would see the door's
+    token and the approved values, and could forge the door's answer (round 1 review, infrastructure M1)."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 REPORT_KEYS = ("outcome", "why", "status", "sent")
 
 
@@ -79,7 +86,7 @@ def door_caller(port: int, token: Callable[[], str]) -> Callable[[dict], dict]:
                                          method="POST", headers={"Authorization": f"Bearer {token()}",
                                                                  "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=DOOR_S) as response:
+            with local_opener().open(request, timeout=DOOR_S) as response:
                 found = json.loads(response.read(LINE_MAX + 1))
         except urllib.error.HTTPError:
             return {"outcome": "failed", "why": "no-door"}

@@ -55,6 +55,9 @@ services:
       - gateway-page-token:/run/pda-gateway-page:ro
       - push-subscriptions:/var/lib/pda-push
       - test-push-keys:/keys:ro
+      # The page's own approval key (DR-68): with its read-only root (round 1, infrastructure L2) the page
+      # can write it nowhere else, so an override of its volumes must keep it.
+      - page-approval-key:/var/lib/pda-page-approval
 
   fake-push:
     profiles: [push-probe]

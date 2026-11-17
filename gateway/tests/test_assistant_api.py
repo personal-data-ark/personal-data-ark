@@ -116,3 +116,34 @@ def test_the_secrets_are_made_once_and_kept(tmp_path):
     first = assistant_api.ensure_secret(tmp_path / "chat" / "api.key")
     assert assistant_api.ensure_secret(tmp_path / "chat" / "api.key") == first and len(first) >= 32
     assert assistant_api.ensure_secret(tmp_path / "ask" / "api.key") != first
+
+
+def test_the_secrets_can_be_made_anew_and_the_command_names_files_alone(tmp_path, capsys):
+    """(Round 1 review, crypto-auth L2; DR-84) `renew` makes a secret anew; `python -m gateway
+    rotate-secrets` renews each assistant profile's token and key there (never printing one), and
+    leaves a profile not set up alone."""
+    from gateway import __main__ as cli
+
+    kept = assistant_api.ensure_secret(tmp_path / "chat" / "api.key")
+    token = assistant_api.ensure_secret(tmp_path / "chat" / "mcp.token")
+    renewed = assistant_api.ensure_secret(tmp_path / "chat" / "api.key", renew=True)
+    assert renewed != kept and len(renewed) >= 32
+    assert (tmp_path / "chat" / "api.key").read_text(encoding="ascii").strip() == renewed
+    assert cli.main(["rotate-secrets", "--assistant-keys", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "chat/mcp.token made anew" in out and "chat/api.key made anew" in out and "ask/" not in out
+    assert (tmp_path / "chat" / "mcp.token").read_text(encoding="ascii").strip() != token
+    assert renewed not in out and not (tmp_path / "ask").exists()
+    assert cli.main(["rotate-secrets", "--assistant-keys", str(tmp_path / "none")]) == 0
+    assert "not set up" in capsys.readouterr().out
+
+
+def test_the_gateway_makes_the_connectors_secret_anew_at_each_start():
+    """The connector reads its secret at each request (connector/link.py), so the gateway renews it at
+    each start: a secret taken from a compromised connector lasts until the gateway's next start."""
+    import inspect
+
+    from gateway import __main__ as cli
+
+    source = inspect.getsource(cli.serve)
+    assert "ensure_secret(args.connector_secret_file, renew=True)" in source

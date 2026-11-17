@@ -457,7 +457,15 @@ key. Now every compose file mounts secrets by name, never the folder (a test hol
 secrets its settings name (each mailbox's `password_secret`, each calendar's `url_secret`, eight at most,
 each at its own name in `/run/secrets`), the page's sidecar `page_ts_authkey`, the connector's sidecar its
 auth key, the push sender `vapid_private.pem`, the page `vapid_public.txt`; no container mounts
-`door.token`, `door-handed.txt` or `page-approval.pub`. The checkout's code itself, at a drive's root,
+`door.token`, `door-handed.txt` or `page-approval.pub`. **The other secrets** (round 1 review, DR-81): the
+mail passwords, the calendars' addresses, the two Tailscale auth keys and the VAPID private key sit in the
+same folder and were, before, locked only when the action agent's section was followed; at a drive's root
+any signed-in account could read them (join the tailnet as the page or the connector, sign pushes as the
+Ark). Now the install steps (deploy/README.md, README.md) say to clone into your own profile and to run
+`secure-secrets` right after each secret is written, then check that the containers still read theirs;
+`python -m push keys` writes the VAPID key locked from the start (pda/secret_files.py, which the push
+image carries) and refuses a folder another account may change. A secret you write by hand is locked only
+when you run the command. The checkout's code itself, at a drive's root,
 stays as changeable as the root lets it be: the lock guards the secrets, not the code that reads them (keep
 the checkout in your own profile, or lock it, if other people sign in to this machine). Values that
 display as something else (invisible, combining, right-to-left or look-alike characters) are refused in an
@@ -654,6 +662,17 @@ running `docker exec` into the page's container, which gives the page no route o
 controller then asks the VM's SYSTEM tasks by name (DR-64), a step on this machine, not a network
 route.
 
+**Each container hardened alike** (round 1 review, DR-82): besides the connector, its Funnel sidecar
+and the assistant's containers, the page's server, the gateway, the page's sidecar, the push sender and
+sources-real now run with every capability dropped, no new privileges, a read-only root (/tmp in memory,
+their volumes their only other writes) and memory, CPU and process limits; the sidecars use Tailscale's
+userspace networking, so they need no capability. Ollama's container (deploy/compose.assistant.yaml) is
+not part of this change.
+**The tests' project is never the live one** (DR-80): the tests' store, the conformance runner, the attack
+suite's reference run and the night runner take compose.test_project from the settings and refuse to run
+when it is the live project (which the settings also refuse, as they refuse the live project named
+`pda-test`); they take a project down with its volumes only after their own start brought it up.
+
 ### T6b. The sources' credentials and the mail they read
 
 **Threat:** the mail source holds a credential to the user's mailbox (an app password
@@ -716,13 +735,18 @@ any identity header a client sends, and the page's server believes the header on
 request from the sidecar itself (its address on the internal `page` network): a request
 from anywhere else, the store's network included, is refused whatever it claims, and so
 is one with no identity, another login or two logins (tests for each, in process and in
-the containers). The sidecar signs in a *device*, so a hostile site open in the owner's
+the containers). The server listens on its address on `page` alone (`page-for-sidecar`; round 1
+review, DR-82): from the store's, the gateway's or the push network its port does not answer at
+all, so its parsing of a request before that check is reached from the sidecar's network alone. The sidecar signs in a *device*, so a hostile site open in the owner's
 browser could send requests through it: every write must be JSON with the page's own
 header (which a cross-site form cannot send and cross-site scripts cannot without CORS,
 never granted), and Origin and Sec-Fetch-Site, when sent, must be the page's; answers
 carry a strict Content-Security-Policy and are never framed. The page shows the user's
 words as text, never markup. The sidecar's auth key is a gitignored secret file, read at
 start and never put in the environment; its machine name must differ from the server's.
+Both Tailscale sidecars run with `--no-logs-no-support` (DR-82): their clients upload no logs to
+Tailscale's log service (the cost: Tailscale's support cannot read those nodes' logs); Tailscale's
+coordination server still sees what it sees of any node (its addresses, when it connects).
 The gateway's internal API trusts only the page's server on the internal network: its page
 listener (cards, levels, the log) binds to the gateway's address on `gateway-page`, a network
 the two share alone, answers that server's address alone and requires the token the gateway

@@ -2,7 +2,7 @@
 # never to `pda`. `page-sidecar` stands in for the real sidecar (deploy/compose.page-tailnet.yaml)
 # under its service name, on the internal `page` network alone, with no way out and no tailnet:
 # the page's server believes requests from it. `probe-store-side` sits on the store's network,
-# where the page's server listens too, and must be refused whatever header it sends.
+# where the page's server is too but does not listen: its port must not answer there at all.
 services:
   page-sidecar:
     profiles: [probe]

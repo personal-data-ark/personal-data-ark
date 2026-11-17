@@ -47,20 +47,25 @@ def notification(card: str, names) -> dict:
 
 
 def make_keys(folder: Path, force: bool = False) -> tuple[Path, Path]:
-    """A new VAPID key pair: the private key (PEM, readable by its owner alone) for the push
-    sender, the public key (the browser's applicationServerKey, base64url) for the page."""
+    """A new VAPID key pair: the private key (PEM) for the push sender, the public key (the browser's
+    applicationServerKey, base64url) for the page. The private key is written locked, in a locked
+    folder (pda/secret_files.py: on Windows an access list of this machine's user, SYSTEM and the
+    Administrators alone, made so from the start; POSIX 0600 in 0700): a chmod alone does nothing on
+    Windows, where a checkout at a drive's root hands every signed-in account the files made in it
+    (round 1 review, crypto-auth M1). A folder there already and not locked is refused (Unsafe), naming
+    `python -m action_agent secure-secrets`, which locks it."""
+    from pda import secret_files
+
+    folder = Path(folder)
     private, public = folder / "vapid_private.pem", folder / "vapid_public.txt"
     if not force and (private.exists() or public.exists()):
         raise FileExistsError("push: the VAPID keys exist already (--force makes new ones; every device then "
                               "subscribes again)")
-    folder.mkdir(parents=True, exist_ok=True)
+    secret_files.locked_folder(folder)
     key = ec.generate_private_key(ec.SECP256R1())
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                             serialization.NoEncryption())
-    private.unlink(missing_ok=True)
-    with open(private, "xb") as f:
-        f.write(pem)
-    private.chmod(0o600)
+    secret_files.write(private, pem.decode("ascii"))
     public.write_text(public_key(key) + "\n", encoding="ascii")
     return private, public
 

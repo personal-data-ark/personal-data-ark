@@ -311,6 +311,36 @@ def test_a_reused_code_ends_the_sign_in_it_was_exchanged_for(running):
     assert _refresh(running, first.json()["refresh_token"]).status_code == 400
 
 
+def test_the_loser_of_two_code_exchanges_at_once_ends_the_sign_in(running, monkeypatch):
+    """(Round 1 review, crypto-auth L3) Two token requests racing one code, each having read the code while
+    it was still live: the second finds it taken, and that is a reuse: the first's sign-in ends."""
+    from connector import oauth
+
+    code, verifier = _approved_code(running)
+    provider = running.built.provider
+    client = asyncio.run(provider.get_client(CLIENT))
+    stale = running.store.code(code)                         # what both read before either took it
+    monkeypatch.setattr(running.store, "code", lambda raw: stale)
+
+    async def race():
+        mark = oauth.REQUEST_NOTE.set({"verifier": verifier})
+        try:
+            a = await provider.load_authorization_code(client, code)
+            b = await provider.load_authorization_code(client, code)
+            assert a is not None and b is not None, "both passed the first look"
+            won = await provider.exchange_authorization_code(client, a)
+            with pytest.raises(TokenError):
+                await provider.exchange_authorization_code(client, b)
+            return won
+        finally:
+            oauth.REQUEST_NOTE.reset(mark)
+
+    won = asyncio.run(race())
+    monkeypatch.undo()
+    assert mcp_post(running, won.access_token).status_code == 401, "the race's loser is a reuse: the sign-in ended"
+    assert running.store.token(won.refresh_token, "refresh") is None
+
+
 def test_the_loser_of_two_refreshes_at_once_ends_the_chain(running):
     tokens = sign_in(running)
     provider = running.built.provider

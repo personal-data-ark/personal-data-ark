@@ -216,6 +216,23 @@ def dev_mode(inspected: str) -> bool:
     return bool(host.get("PortBindings")) or any(published)
 
 
+LINK_LINE_MAX = 4096       # a longer line from the page's link is dropped, read in pieces of this size
+
+
+def read_lines(stream, limit: int = LINK_LINE_MAX):
+    """The stream's lines of at most `limit` characters (the line end counted); a longer one is read
+    in pieces of `limit` and dropped, so no line is ever held whole (round 1 review, infrastructure L5)."""
+    while True:
+        line = stream.readline(limit + 1)
+        if not line:
+            return
+        if len(line) > limit:
+            while line and not line.endswith("\n"):
+                line = stream.readline(limit + 1)
+            continue
+        yield line
+
+
 def link_once(project: str, controller: Controller, popen=subprocess.Popen, find=page_container) -> str:
     """One link to the page's server, for as long as it lasts; why it ended. The one controller
     outlives its links: an action running when a link ends reports on the next."""
@@ -236,9 +253,7 @@ def link_once(project: str, controller: Controller, popen=subprocess.Popen, find
 
     controller.send = send
     controller.hello()
-    for line in proc.stdout:
-        if len(line) > 4096:
-            continue
+    for line in read_lines(proc.stdout):
         try:
             controller.handle(json.loads(line))
         except ValueError:

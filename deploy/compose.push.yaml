@@ -35,6 +35,15 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # Hardened like the connector (round 1 review, infrastructure L2): no capability, no new
+    # privileges, a read-only root with /tmp in memory, memory and CPU capped.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
     networks: [push, push-egress]
     restart: unless-stopped
 

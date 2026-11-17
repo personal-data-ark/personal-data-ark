@@ -165,6 +165,7 @@ def test_a_built_image_starts_from_a_pinned_image_and_copies_no_code():
     ("page.Dockerfile", "requirements.lock", "requirements.txt"),
     ("sources.Dockerfile", "requirements.lock", "requirements.txt"),
     ("connector.Dockerfile", "connector/requirements.lock", "connector/requirements.txt"),
+    ("push.Dockerfile", "push/requirements.lock", "push/requirements.txt"),     # round 1 review, infrastructure L5
 ])
 def test_an_image_installs_a_hash_pinned_lock_of_its_requirements(dockerfile, lock, source):
     """The security review: the images' packages were pinned by version alone (the connector's only
@@ -209,7 +210,7 @@ def test_the_push_sender_is_the_one_way_out_it_adds_and_holds_the_private_key_al
     assert "push-subscriptions:/var/lib/pda-push" in page["volumes"]
     dockerfile = (DEPLOY.parent / push["build"]["dockerfile"]).read_text(encoding="utf-8")
     assert all(PINNED.match(b) for b in re.findall(r"^FROM\s+(\S+)", dockerfile, re.M))
-    assert re.findall(r"^COPY\s+(\S+)", dockerfile, re.M) == ["push/requirements.txt"]
+    assert re.findall(r"^COPY\s+(\S+)", dockerfile, re.M) == ["push/requirements.lock"]   # its hash-pinned lock
     for line in (DEPLOY.parent / "push" / "requirements.txt").read_text(encoding="utf-8").splitlines():
         assert not line.strip() or line.startswith("#") or re.match(r"^[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*$", line), line
 
@@ -338,7 +339,8 @@ def test_default_ports_are_in_the_arks_range():
 
 def test_the_page_server_is_internal_and_believes_its_sidecar_alone():
     page = BASE["services"]["page"]
-    assert page["networks"] == {"store": {}, "page": {}, "gateway-page": {"aliases": ["page-for-gateway"]}}
+    assert page["networks"] == {"store": {}, "page": {"aliases": ["page-for-sidecar"]},
+                                "gateway-page": {"aliases": ["page-for-gateway"]}}
     assert "profiles" not in page and "ports" not in page and "expose" not in page
     assert page["environment"]["PDA_PAGE_TRUSTED_PEERS"] == "page-sidecar"
     assert page["environment"]["PDA_PAGE_GATEWAY"] == "http://gateway-for-page:7411"
@@ -417,7 +419,7 @@ def test_the_gateway_is_internal_with_no_port_and_its_local_listener_inside():
     assert sorted(members) == ["gateway", "page"], "the page listener's network: the two alone"
     command = gateway["command"]
     assert command[command.index("--page-bind") + 1] == "gateway-for-page"
-    assert gateway["tmpfs"] == ["/run/pda-gateway:uid=10001,gid=10001,mode=0700"], "the token: its user alone"
+    assert gateway["tmpfs"] == ["/run/pda-gateway:uid=10001,gid=10001,mode=0700", "/tmp"], "the token: its user alone"
     assert gateway["image"] == "pda-gateway:0.1-dev" and gateway["build"]["dockerfile"] == "deploy/gateway.Dockerfile"
     for override in (DEV, PAGE_DEV):
         assert "gateway" not in override["services"], "no override publishes the gateway"
@@ -523,3 +525,44 @@ def test_the_assistant_is_internal_and_its_model_pull_the_one_way_out():
     assert all(PINNED.match(b) for b in re.findall(r"^FROM\s+(\S+)", dockerfile, re.M))
     assert "ARG HERMES_PIN=952c941e741e922a9be8fc403c8944c6e96318bb" in dockerfile
     assert not re.findall(r"^COPY", dockerfile, re.M), "no code in the image: it is mounted"
+
+
+# Round 1 review, infrastructure L2: every service the Ark builds or runs with a way out or a secret is
+# hardened like the connector; L4: the page listens on its `page` address alone; privacy L1: the
+# Tailscale sidecars upload no logs.
+FUNNEL = yaml.safe_load((DEPLOY / "compose.funnel.yaml").read_text(encoding="utf-8"))
+HARDENED = [("compose.yaml", BASE, "page", "512m"), ("compose.yaml", BASE, "gateway", "1g"),
+            ("compose.page-tailnet.yaml", TAILNET, "page-sidecar", "256m"), ("compose.push.yaml", PUSH, "push", "256m"),
+            ("compose.real-sources.yaml", REAL, "sources-real", "512m"),
+            ("compose.funnel.yaml", FUNNEL, "connector-sidecar", "256m")]
+
+
+@pytest.mark.parametrize("file, data, name, memory", HARDENED, ids=[h[2] for h in HARDENED])
+def test_each_service_with_a_way_out_or_a_secret_is_hardened(file, data, name, memory):
+    service = data["services"][name]
+    assert service["cap_drop"] == ["ALL"] and "cap_add" not in service, (file, name)
+    assert service["security_opt"] == ["no-new-privileges:true"], (file, name)
+    assert service["read_only"] is True, (file, name)
+    assert "/tmp" in service["tmpfs"], (file, name)
+    assert service["mem_limit"] == memory and 0 < float(service["cpus"]) <= 2, (file, name)
+    assert 0 < service["pids_limit"] <= 256, (file, name)
+
+
+def test_the_page_listens_on_its_page_address_alone():
+    page = BASE["services"]["page"]
+    command = page["command"]
+    listen = command[command.index("--listen") + 1]
+    assert listen == "page-for-sidecar" and listen in page["networks"]["page"]["aliases"]
+    assert not any(listen in (net or {}).get("aliases", []) for name, net in page["networks"].items() if name != "page")
+    assert "page-for-sidecar" in " ".join(page["healthcheck"]["test"])
+    # The development override listens on all its addresses (its published port), asked on its loopback.
+    dev = PAGE_DEV["services"]["page"]
+    assert "127.0.0.1" in " ".join(dev["healthcheck"]["test"])
+    assert any(t.startswith("/var/lib/pda-page-approval:") for t in dev["tmpfs"])
+
+
+@pytest.mark.parametrize("data, name", [(TAILNET, "page-sidecar"), (FUNNEL, "connector-sidecar")])
+def test_the_tailscale_sidecars_upload_no_logs(data, name):
+    service = data["services"][name]
+    assert service["environment"]["TS_TAILSCALED_EXTRA_ARGS"] == "--no-logs-no-support"
+    assert service["environment"]["TS_USERSPACE"] == "true"

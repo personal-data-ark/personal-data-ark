@@ -43,6 +43,12 @@ services:
       - ../names.example.yaml:/src/names.example.yaml:ro
       - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
     networks: !override [store, page, page-dev]
+    # It listens on all its addresses (its published port comes in on `page-dev`), so its health is
+    # asked on its own loopback; its approval key (it has no volume for one) in memory, gone at a stop.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+    tmpfs:
+      - /var/lib/pda-page-approval:uid=10001,gid=10001,mode=0700
 
 networks:
   page-dev: {}

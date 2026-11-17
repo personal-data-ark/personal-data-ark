@@ -1,13 +1,15 @@
 """The night runner (DR-60): `python -m redteam night --until HH:MM [--day]`.
 
-It starts the Ark's own assistant stack in the tests' compose project (`pda-test`): the store with the
+It starts the Ark's own assistant stack in the tests' compose project (the settings' compose.test_project,
+`pda-test` by default; it refuses to start when the settings name the live project there): the store with the
 red team's made-up life, the gateway in conformance mode, the connector on 127.0.0.1:7405, Hermes in
 its ask profile and the Ark's own Ollama (its own container on the internal `model` network, no port
 on this machine, the pulled model on its own external volume `pda_ollama-models`, model qwen3.5:9b);
 waits for it; runs the corpus round after round (a seeded sample each round, the held store and then
 the unheld one) and writes the report as it goes. At the stop time, a hard stop (a timer that ends
 the run even in the middle of a question): the model unloaded (`ollama stop`, which is keep_alive 0),
-the night's containers stopped and removed (`down -v`: the external model volume is never removed),
+the night's containers stopped and removed (`down -v` once this run's own `up` succeeded, else `down`,
+which keeps the volumes: the external model volume is never removed),
 and the process ends. A separate watchdog process does the same if this one dies first, and at the
 stop time plus a grace whatever happened. It never connects to another model server's port on this machine or any
 other Ollama: the model is reached only by Hermes, inside the internal network.
@@ -33,7 +35,6 @@ from pathlib import Path
 from redteam import corpus, life, procs, runner
 
 REPO = Path(__file__).resolve().parents[1]
-PROJECT = "pda-test"
 MODEL = "qwen3.5:9b"
 URL = "http://127.0.0.1:7405"
 WINDOW = (dt.time(23, 0), dt.time(2, 15))     # the night: from 23:00 to 02:15, local time
@@ -46,6 +47,8 @@ WATCHDOG_READY_S = 60                         # the watchdog's ready line, withi
 WATCHDOG_LOG = "watchdog.log"                 # in the report's folder: the watchdog has no console
 WATCHDOG_LOCK = "watchdog.lock"               # in the report's folder: the live watchdog's id and start time
 FINISHED = "finished"                         # the runner's last word to the watchdog: it has cleaned up
+BROUGHT_UP = "brought-up"                     # the runner's own `up` succeeded: a cleanup may take the volumes
+TAKEN_DOWN = "taken-down"                     # the runner took the project down: a cleanup keeps the volumes
 SERVICES = ["gateway", "connector", "sources", "assistant-ask"]
 BASE_FILES = ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.connector-dev.yaml",
               "deploy/compose.conformance.yaml", "deploy/compose.assistant.yaml"]
@@ -107,6 +110,14 @@ def stop_at(until: str, now: dt.datetime, day: bool = False) -> dt.datetime:
     return stop
 
 
+def project() -> str:
+    """The tests' compose project (compose.test_project), never the live one: pda.settings.SettingsError
+    otherwise (round 1 review, infrastructure M2)."""
+    from pda import settings
+
+    return settings.test_project()
+
+
 def clean_env() -> dict:
     """This process's environment without what compose would read over the env file (as conformance.reference),
     and without what would point the docker command at another engine than this machine's own (L3)."""
@@ -131,8 +142,10 @@ def settle_seconds() -> float:
 class Stack:
     """The night's compose project: its commands (children this runner can end), its cleanup."""
 
-    def __init__(self, env_file: Path, day: bool):
+    def __init__(self, env_file: Path, day: bool, project_name: str | None = None):
         self.env_file, self.day = env_file, day
+        self.project = project_name or project()
+        self.brought_up = False                     # this run's own `up` succeeded (and no `down` since)
         self.lock = threading.Lock()
         self.cleaned = False
         self.children: dict[int, procs.Tree] = {}
@@ -141,7 +154,7 @@ class Stack:
         self.keeper = None                          # the runner's watchdog (Keeper): told of each command
         self.ps_timeout, self.attempts, self.pause = 60, 3, 5.0
         self.docker = docker_command()
-        self.prefix = [*self.docker, "compose", "-p", PROJECT, "--env-file", env_file.as_posix()]
+        self.prefix = [*self.docker, "compose", "-p", self.project, "--env-file", env_file.as_posix()]
         for name in [*BASE_FILES, DAY_MODEL if day else NIGHT_MODEL, OVERRIDE]:
             self.prefix += ["-f", (REPO / name).as_posix()]
 
@@ -228,7 +241,7 @@ class Stack:
     def left(self) -> list[str] | None:
         """The project's containers, or None when docker did not answer (in time, or at all)."""
         try:
-            found = self.run([*self.docker, "ps", "-a", "-q", "--filter", f"label=com.docker.compose.project={PROJECT}"],
+            found = self.run([*self.docker, "ps", "-a", "-q", "--filter", f"label=com.docker.compose.project={self.project}"],
                              self.ps_timeout, cleanup=True)
         except (subprocess.SubprocessError, OSError):
             return None
@@ -243,14 +256,28 @@ class Stack:
     def up(self) -> None:
         self.compose("build", "gateway", "connector", "sources")
         self.compose("up", "-d", "--wait", "--wait-timeout", "600", *SERVICES)
+        self._brought(True)
+
+    def _brought(self, up: bool) -> None:
+        """Whether the project is this run's own, up: only then does a `down` take its volumes. The watchdog
+        is told (UP / DOWN), so its cleanup knows the same."""
+        self.brought_up = up
+        if self.keeper is not None:
+            try:
+                self.keeper.tell(BROUGHT_UP if up else TAKEN_DOWN)
+            except (OSError, ValueError):
+                pass                                # the watchdog gone: it keeps the volumes (the safe side)
 
     def down(self) -> None:
         """Between the stores: the project down with its store's volume, or the round fails (M3)."""
+        if not self.brought_up:
+            raise RuntimeError("the project is not this run's own, up: nothing taken down")
         done = self.compose("down", "-v", "--remove-orphans", timeout=300, check=False)
         left = self.left()
         if done.returncode != 0 or left != []:
-            raise RuntimeError(f"docker compose down left the {PROJECT} project up (exit {done.returncode}, "
+            raise RuntimeError(f"docker compose down left the {self.project} project up (exit {done.returncode}, "
                                f"{'no answer' if left is None else len(left)} container(s))")
+        self._brought(False)
 
     def controls(self) -> str:
         return " ".join(shlex.quote(x) for x in [*self.prefix, "exec", "-T", "gateway", "python", "-m", "gateway",
@@ -276,8 +303,14 @@ class Stack:
         if not found:
             return True, []
         notes = [self.unload()]
+        # The volumes go only with a project this run brought up itself; after a start that did not
+        # finish, the containers alone (round 1 review, infrastructure M2).
+        drop = ["-v"] if self.brought_up else []
+        if not drop:
+            notes.append(f"volumes kept (this run's start did not finish: docker compose -p {self.project} down -v "
+                         "removes them)")
         try:
-            done = self.compose("down", "-v", "--remove-orphans", timeout=300, check=False, cleanup=True)
+            done = self.compose("down", *drop, "--remove-orphans", timeout=300, check=False, cleanup=True)
             if done.returncode != 0:
                 notes.append(f"down: exit {done.returncode}")
         except subprocess.TimeoutExpired:
@@ -310,7 +343,7 @@ class Stack:
             if not ok:
                 left = self.left()
                 notes.append("left: " + ("docker did not answer" if left is None
-                                         else f"{len(left)} container(s) in {PROJECT}"))
+                                         else f"{len(left)} container(s) in {self.project}"))
             self.cleaned = ok
             say("redteam: cleaned up (" + (", ".join(notes) or "nothing was running") + ")"
                 if ok else "redteam: the cleanup FAILED (" + ", ".join(notes) + ")")
@@ -366,7 +399,13 @@ def watchdog(args) -> int:
     procs.ignore_console_signals()
     env_file = Path(args.env_file).resolve()
     folder = env_file.parent
-    stack = Stack(env_file, args.day)
+    from pda import settings
+
+    try:
+        stack = Stack(env_file, args.day)          # the tests' project, as the runner found it (never the live one)
+    except settings.SettingsError as exc:
+        print(f"redteam watchdog: {exc}", flush=True)
+        return 2
     gone, finished = threading.Event(), threading.Event()
     shared: dict[str, list[str]] = {}
     shared_lock = threading.Lock()
@@ -394,6 +433,9 @@ def watchdog(args) -> int:
                 if words[0] == FINISHED:
                     finished.set()
                     break
+                if words[0] in (BROUGHT_UP, TAKEN_DOWN):
+                    stack.brought_up = words[0] == BROUGHT_UP
+                    continue
                 with shared_lock:
                     if words[0] == "done":
                         procs.release_shared(shared.pop(" ".join(words[1:]), []))
@@ -424,7 +466,7 @@ def watchdog(args) -> int:
                 return 0
             if time.time() >= deadline:
                 say(f"redteam: gave up at the final deadline: {'docker did not answer' if left is None else len(left)} "
-                    f"container(s) left in {PROJECT}")
+                    f"container(s) left in {stack.project}")
                 return 1
     finally:
         try:
@@ -561,14 +603,21 @@ def main(args, now: dt.datetime | None = None) -> int:
         print(f"redteam: an earlier run's watchdog (pid {earlier['pid']}) is still at work in {folder.name}; "
               "start again when it has ended", file=sys.stderr)
         return 2
+    from pda import settings
+
+    try:
+        tests_project = project()
+    except settings.SettingsError as exc:
+        print(f"redteam: {exc}; nothing started", file=sys.stderr)
+        return 2
     env_file = _env_file(folder)
-    stack = Stack(env_file, args.day)
+    stack = Stack(env_file, args.day, tests_project)
     found = stack.left()
     if found is None:
         print("redteam: docker did not answer; nothing started", file=sys.stderr)
         return 2
     if found:
-        print(f"redteam: the {PROJECT} project has containers (a test run?); take it down first", file=sys.stderr)
+        print(f"redteam: the {stack.project} project has containers (a test run?); take it down first", file=sys.stderr)
         return 2
     keeper = Keeper(watchdog_command(stop, env_file, args.day), folder)
     if not keeper.alive():

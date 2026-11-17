@@ -17,7 +17,7 @@
         ends with image.match): exit 0
         and a last line "ISO <sha256> <name>" from the verified bytes (the build uses that line alone), 1 not
     python -m action_agent host [--no-controller] [--no-act-link]
-        the host side, kept running while the VM runs: the proxy (the VM's one way out), the
+        the host side, kept running while the VM runs, as you (it refuses to run elevated): the proxy (the VM's one way out), the
         host-side door (127.0.0.1 alone, a token made at each start in secrets/door.token), the
         page's controller (start, stop, rebuild from the page) and the act link (stage K: the
         gateway's approved actions to the door, their reports back; action_agent/gate.py). Its
@@ -54,6 +54,13 @@ HANDED_FILE = REPO / "secrets" / "door-handed.txt"
 def _host(args) -> int:
     from action_agent import approval, config, controller, door, gate, proxy, secret_files, tasks
 
+    if tasks.is_elevated():
+        # As register-prepare: the host side runs as the daily account (round 1 review, infrastructure L5).
+        # Elevated, the checkout's code (writable by that account) would run with an administrator's token,
+        # and the secrets it writes would be made as the Administrators'.
+        print("host: not started: this runs as your daily account, not elevated: open an ordinary window and "
+              "run it there")
+        return 2
     c = config.load()
     checks = {"host": c.host_address, "proxy_port": c.proxy_port, "door_port": c.door_port}
     try:
@@ -127,7 +134,7 @@ def _host(args) -> int:
 
 
 def _netcheck(args) -> int:
-    from action_agent import config, secret_files
+    from action_agent import config, gate, secret_files
 
     c = config.load()
     try:
@@ -143,7 +150,7 @@ def _netcheck(args) -> int:
     request = urllib.request.Request(f"http://127.0.0.1:{c.door_port}/v1/door/netcheck", data=b"{}", method="POST",
                                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=200) as response:
+        with gate.local_opener().open(request, timeout=200) as response:
             found = json.loads(response.read())
     except urllib.error.HTTPError as exc:
         print(f"netcheck: the door answered {exc.code} ({json.loads(exc.read() or b'{}').get('error', '?')})")

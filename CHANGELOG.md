@@ -10,6 +10,25 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 1 fixes (B)
+
+- **The host side's loopback calls ask no proxy** (DR-83): the door caller and `netcheck` no longer follow
+  `HTTP_PROXY` or the Windows proxy settings. `python -m action_agent host` refuses to run elevated; the
+  controller reads the page's link in bounded pieces; the door's port cannot be bound twice (DR-82).
+- **The tests' project is the settings', never the live one** (DR-80): the settings refuse the live project
+  named `pda-test` and the tests' named `pda`; `python -m pda.settings projects` prints both; every runner
+  refuses when the tests' project is the live one, and takes volumes down only after its own start.
+- **Every secret locked** (DR-81): `python -m push keys` writes the VAPID key locked (the module is now
+  `pda/secret_files.py`); the install steps say to clone into your profile and to run `python -m
+  action_agent secure-secrets` after each secret, then check the containers still read theirs.
+- **Containers hardened alike** (DR-82): page, gateway, page sidecar, push and sources-real drop every
+  capability, run read-only with limits; the page listens on its sidecar's network alone; both Tailscale
+  sidecars upload no logs. **Your step**: recreate them (`up -d --force-recreate`) and check they start.
+- **The push image installs a hash-pinned lock** (`push/requirements.lock`; `scripts/lock_requirements.py
+  --python X.Y`).
+- **Crypto lows** (DR-84): a broken pinned key fails closed; `python -m gateway rotate-secrets` and the
+  connector's secret renewed at each gateway start; a code exchange racing another ends the sign-in.
+
 ### Added (Part K: the action agent's gate)
 
 - **Every action is a card first** (DR-65): the assistant's chat has a new tool, `propose_action`, which

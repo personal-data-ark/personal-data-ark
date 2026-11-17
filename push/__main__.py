@@ -111,9 +111,11 @@ def main(argv: list[str] | None = None) -> int:
     from push import sender
 
     if args.command == "keys":
+        from pda import secret_files
+
         try:
             private, public = sender.make_keys(args.out, args.force)
-        except FileExistsError as exc:
+        except (FileExistsError, secret_files.Unsafe) as exc:
             print(exc, file=sys.stderr)
             return 2
         print(f"push: made {private} (the push sender's, keep it secret) and {public} (the page's)")

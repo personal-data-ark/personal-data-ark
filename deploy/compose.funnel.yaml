@@ -54,6 +54,9 @@ services:
       TS_AUTH_ONCE: "true"
       TS_ACCEPT_DNS: "false"
       TS_SERVE_CONFIG: /config/serve.json
+      # Tailscale's client keeps its logs to itself (round 1 review, privacy L1): no upload to
+      # Tailscale's log service (the cost: Tailscale's support cannot read this node's logs).
+      TS_TAILSCALED_EXTRA_ARGS: "--no-logs-no-support"
     volumes:
       - connector-tailscale:/var/lib/tailscale
       - ./funnel-serve.json:/config/serve.json:ro

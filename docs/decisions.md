@@ -1381,6 +1381,8 @@ the caller it names is); the check stops a dev-override or misconfigured connect
 inside the connector, against whom the kill switch, the sign-out and the gateway's own registration
 of sign-ins remain the controls (T4).
 
+**Later (round 1 review, DR-84):** the shared secret is made anew at each start of the gateway; the connector reads it at each request.
+
 ## DR-44: The kill switch and signing every outside client out (stage H)
 
 The switch is a row in the gateway's store (`gateway.connector`), not the connector's, so it closes
@@ -2283,6 +2285,8 @@ the gateway, the page's server and the sources so reached this machine's kernel 
 This closes DR-49's and T6's left-over: no internal network of the Ark carries an address of this
 machine now.
 
+**Later (round 1 review, DR-80):** the tests' project itself comes from the settings (compose.test_project), never the live one, and its volumes go only with a runner's own start.
+
 ## DR-64: The VM's actions through narrow SYSTEM tasks, and the rebuild's seed staged outside the VM's folder (Part J3)
 
 **Why not "Hyper-V Administrators".** DR-55's controller ran `vm.ps1` as the user, who had to be in
@@ -2711,6 +2715,8 @@ read whole. The listener keeps one store connection for its polls and makes a ne
 connection error, so an idle link costs one connection, not one a second. Each action line now carries the
 approval as well: `{"card", "action", "hash", "approval"}` (DR-68).
 
+**Later (round 1 review, DR-83):** the host side's call to the door asks no proxy (`gate.local_opener`), and the host side refuses to run elevated.
+
 ## DR-68: The user's approval is the page's signature, which the gateway cannot make (Part K's fix round)
 
 **The finding.** The hash (DR-65) proves that the action that runs is the one stored and shown. It does not
@@ -2864,6 +2870,8 @@ and the page's signature with its values: either would let someone holding the s
 (the hash directly; the signature with the page's public key). The log no longer records the hash. The claim
 and the report, which compare them, are done long before.
 
+**Later (round 1 review, DR-81):** the module is now `pda/secret_files.py` (the same module under `action_agent.secret_files`); `python -m push keys` writes through it, and the install steps name `secure-secrets` after each secret.
+
 ## DR-71: Secrets mounted by name; what the lock does not undo; a changed card needs a second tap (Part K's third fix round)
 
 **Every compose file mounts secrets by name, never the folder.** sources-real, the one container of the Ark's
@@ -2904,3 +2912,83 @@ the page `secrets-unlocked` instead of failing without an answer.
 the tab's life, in its session storage when there is one). A later load showing the same card with another
 hash marks it "changed since you first saw it", shows the first hash, and Do it once then needs a second
 tap. It is a check of the page's own memory: a card first seen in a new tab has nothing to compare with.
+
+**Later (round 1 review, DR-81, DR-82, DR-84):** every secret is locked by the same command, named where each is written; the containers that mount one are hardened alike; a pinned key file that cannot be used fails closed.
+
+## DR-80: The tests' project is the settings', never the live one; its volumes go only with its own start (round 1 review)
+
+**What happened.** The conformance runner, the attack suite's reference run and the night runner named the
+tests' compose project `pda-test` in code and took it down with its volumes (`down -v`), even in a
+`finally` after a start that failed; the tests' store took its project from the example settings; and the
+settings let the live project be named `pda-test` (they refused only the two names being equal). A user
+whose live project was `pda-test` would lose its store to a conformance run.
+
+**Decided.** One source for the tests' project: compose.test_project, read by the compose rules alone
+(`pda.settings.compose_projects`, `test_project`; `python -m pda.settings projects` for the
+standard-library runner), so another key's problem neither hides nor breaks it, and a settings file that
+cannot be read is refused, never taken as the example's. The settings refuse the live project named
+`pda-test` and the tests' project named `pda` (each the other's default), as well as the two being equal;
+every runner refuses (nothing started) when the tests' project is the live one. `down -v` only after the
+run's own `up` succeeded (the night runner tells its watchdog, `brought-up` / `taken-down`, so its cleanup
+knows the same); after a start that failed, `down` removes the containers and keeps the volumes, and says
+how to remove them. The attack suite's reference run uses the conformance runner's own code (and with it
+the tests' store subnet, DR-63). The by-hand command in compose.conformance.yaml uses an env file of the
+tests' subnet alone, never deploy/.env.
+
+## DR-81: Every secret locked, by the same command, named where each is written (round 1 review)
+
+**What happened.** Only the action agent's host side wrote its files locked (DR-70, DR-71). The mail
+passwords, the calendars' addresses, the two Tailscale auth keys and the VAPID private key sat in the same
+`secrets/` folder, written by hand or with a chmod that does nothing on Windows; the install steps named
+`secure-secrets` only in the action agent's section. At a drive's root every signed-in account could read
+them.
+
+**Decided.** The locked-secrets module moves to `pda/secret_files.py` (the push image carries `pda/` and
+`push/`, never `action_agent/`); `action_agent.secret_files` stays the same module object. `python -m push
+keys` writes the private key through it, locked from the start, and refuses a folder another account may
+change. The install steps (deploy/README.md, "Where to clone, and your secrets", and README.md) say to clone
+into the user's profile and why, and to run `python -m action_agent secure-secrets` right after each secret
+is written, then check that the containers still read theirs; each step that writes a secret points there.
+A `pda.settings` alias was not added: one command, one name. A secret written by hand stays as the folder
+makes it until the command runs (the folder, once locked, makes new files locked too).
+
+## DR-82: The containers hardened alike; the page on its sidecar's network alone; no Tailscale log upload (round 1 review)
+
+**Decided.** The page's server, the gateway, the page's sidecar, the push sender and sources-real run as
+the connector does (DR-48): `cap_drop: [ALL]`, `no-new-privileges`, a read-only root with `/tmp` in memory
+(the gateway's token tmpfs and every volume kept), and limits (page 512 MB, gateway 1 GB and two CPUs, the
+sidecar and the push sender 256 MB, sources-real 512 MB; 128 to 256 processes). The page's sidecar uses
+userspace networking like the Funnel sidecar, so no `NET_ADMIN`; neither sidecar's hardening has been
+tried live (DR-48's note stands: if the image needs one thing more, its first start's log shows it, and
+the one line is relaxed and recorded here). The development page keeps its throwaway approval key in
+memory. The page's server listens on `page-for-sidecar`, its alias on `page`, instead of `0.0.0.0`: its
+health check asks that address; the development override listens on all (its published port comes in on
+`page-dev`). Both Tailscale sidecars run with `TS_TAILSCALED_EXTRA_ARGS=--no-logs-no-support`. The door's
+server no longer sets `SO_REUSEADDR` and sets `SO_EXCLUSIVEADDRUSE` on Windows, so its port cannot be
+bound twice (the proxy, asyncio's, already refused; the controller listens on nothing).
+
+## DR-83: The host side's own calls and inputs (round 1 review)
+
+**Decided.** Every host-side call to a loopback service opens through an opener with no proxy
+(`gate.local_opener`, as the VM's side and the other loopback clients do): urllib follows `HTTP_PROXY` and
+the Windows proxy settings even for 127.0.0.1, so a proxy saw the door's token and the approved values and
+could forge the door's answer. `python -m action_agent host` refuses to run elevated, as register-prepare
+does. The controller reads the page's link in bounded pieces (4,096 characters a line; a longer one is read
+in pieces and dropped). The push image installs a hash-pinned lock like the other images
+(`push/requirements.lock`, first written with `--freeze` from the `.venv`'s versions and the new
+`--python 3.12`, which keeps only the files that Python installs); `http_ece` is published as source alone,
+so its build tool comes unhashed (pip does not hash-check a build's own tools).
+
+## DR-84: Fail closed on a broken pin; the shared secrets rotate; a raced code is a reuse (round 1 review)
+
+**Decided.** (1) A pinned page key file that is there but cannot be read, or holds no key to trust, is
+`broken`: nothing is trusted, nothing pinned over it, and the host side's words name the fix (compare the
+fingerprint, delete the file, start again), as the door's record fails closed (DR-71). (2) The secrets the
+gateway shares can be made anew: the connector's at each start of the gateway, since the connector reads
+it at each request (both ends pick the new one up with no other step); the assistant profiles' token and
+key by `python -m gateway rotate-secrets`, since a profile reads them at its own start, so the gateway and
+the profiles restart after it (deploy/README.md, "Rotating the services' secrets"). Rotating those at each
+start too was set aside: a gateway restarted alone would lock its running profiles out. (3) A code
+exchange that finds the code taken is a reuse whatever it read before (a second request racing the
+first): the sign-in it was exchanged for ends (RFC 6749 section 4.1.2), and one exchange runs at a time,
+so the second always finds the first's tokens there to end.

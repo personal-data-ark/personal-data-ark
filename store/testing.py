@@ -1,5 +1,7 @@
-"""The tests' own data store: the compose file under the tests' project name (`pda-test` by
-default), with its own volumes and the dev override's port for tests (7402 by default).
+"""The tests' own data store: the compose file under the tests' project name (the settings file's
+compose.test_project, `pda-test` by default; never the live project: a settings file that names it
+there, or that cannot be read, stops the tests' store before anything is taken down), with its own
+volumes and the dev override's port for tests (7402 by default).
 
 `session_store()` is the body of a session fixture. The first test that asks for it removes
 whatever the tests' project left behind (`down -v`), brings the store up from nothing and waits
@@ -59,7 +61,9 @@ class TestStore:
 
     def __init__(self, settings=None):
         self.settings = settings or settings_module.load(settings_module.EXAMPLE_FILE)
-        self.project = self.settings.get("compose.test_project")
+        # The settings file's own tests' project, checked against its live one (round 1 review,
+        # infrastructure M2): `down` below takes this project's volumes.
+        self.project = settings_module.test_project()
         self.env = {**os.environ, **self.settings.compose_env(test=True), **network_env()}
 
     def compose(self, *args: str, timeout: int = UP_TIMEOUT, check: bool = True,

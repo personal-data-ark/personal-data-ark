@@ -89,6 +89,11 @@ def test_callers_starting_levels(tmp_path):
     ("store:\n  password: short\n", "store.password"),
     ("store:\n  password: \"has space in it\"\n", "store.password"),
     ("compose:\n  test_project: pda\n", "compose.test_project"),
+    # (Round 1 review, infrastructure M2) the live project never takes the tests' default name, which the
+    # tests' runners take down with its volumes, nor the tests' project the live one's default
+    ("compose:\n  project: pda-test\n  test_project: pda-tests\n", "compose.project"),
+    ("compose:\n  project: my-ark\n  test_project: pda\n", "compose.test_project"),
+    ("compose:\n  project: my-ark\n  test_project: my-ark\n", "compose.test_project"),
     ("tunnel:\n  page_hostname: pda-connector\n", "tunnel.page_hostname"),
     ("connector:\n  trusted_proxies: [not-an-address]\n", "connector.trusted_proxies"),
     ("connector:\n  trusted_proxies: 172.30.0.5\n", "connector.trusted_proxies"),
@@ -461,3 +466,33 @@ def test_the_store_network_subnets_and_their_env(tmp_path):
 def test_a_store_subnet_that_collides_is_refused(tmp_path, text, key):
     with pytest.raises(settings.SettingsError, match=key.replace(".", r"\.")):
         settings.load(user_file(tmp_path, text))
+
+
+def test_the_compose_projects_are_read_and_checked_apart_from_the_rest(tmp_path, monkeypatch):
+    """The runners' own read (round 1 review, infrastructure M2): the compose rules alone, so another
+    key's problem does not hide them, and a file that cannot be used is refused, never the example's."""
+    monkeypatch.delenv(settings.PATH_VARIABLE, raising=False)
+    assert settings.compose_projects(settings.EXAMPLE_FILE) == ("pda", "pda-test")
+    other = user_file(tmp_path, "compose:\n  project: my-ark\n  test_project: my-ark-tests\nports:\n  store_dev: 80\n")
+    assert settings.compose_projects(other) == ("my-ark", "my-ark-tests")
+    assert settings.test_project(other) == "my-ark-tests"
+    for text in ("compose:\n  project: pda-test\n  test_project: pda-tests\n",
+                 "compose:\n  project: pda-test\n", "compose: [pda]\n", "compose:\n  other: x\n", "[unclosed\n"):
+        with pytest.raises(settings.SettingsError):
+            settings.test_project(user_file(tmp_path, text))
+    with pytest.raises(settings.SettingsError):
+        settings.test_project(tmp_path / "missing.yaml")
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(user_file(tmp_path, "compose:\n  project: pda-test\n")))
+    with pytest.raises(settings.SettingsError):
+        settings.test_project()
+
+
+def test_the_projects_command_prints_both_or_refuses(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != settings.PATH_VARIABLE}
+    run = lambda path: subprocess.run([sys.executable, "-m", "pda.settings", "projects"], cwd=REPO,  # noqa: E731
+                                      capture_output=True, text=True, timeout=60,
+                                      env={**env, settings.PATH_VARIABLE: str(path)})
+    done = run(user_file(tmp_path, "compose:\n  project: my-ark\n  test_project: my-ark-tests\n"))
+    assert done.returncode == 0 and done.stdout.splitlines() == ["project=my-ark", "test_project=my-ark-tests"]
+    done = run(user_file(tmp_path, "compose:\n  project: pda-test\n  test_project: pda-tests\n"))
+    assert done.returncode == 2 and done.stdout == "" and "compose.project" in done.stderr

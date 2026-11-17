@@ -58,6 +58,15 @@ services:
       - {type: bind, source: "${PDA_SOURCES_SECRET_F_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_F:-.unused-f}", read_only: true, bind: {create_host_path: false}}
       - {type: bind, source: "${PDA_SOURCES_SECRET_G_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_G:-.unused-g}", read_only: true, bind: {create_host_path: false}}
       - {type: bind, source: "${PDA_SOURCES_SECRET_H_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_H:-.unused-h}", read_only: true, bind: {create_host_path: false}}
+    # Hardened like the connector (round 1 review, infrastructure L2): no capability, no new
+    # privileges, a read-only root with /tmp in memory, memory and CPU capped.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
     networks: [store, sources-egress]
     restart: unless-stopped
 

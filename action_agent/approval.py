@@ -17,7 +17,9 @@ machine's user and its administrators. The file is written locked (this machine'
 Administrators alone, inheriting nothing) and is trusted only while neither it nor the secrets folder
 may be changed by any other account (action_agent/secret_files.py; `python -m action_agent
 secure-secrets` locks a folder made before: Part K's second fix round, M2). A key that is not a point,
-or a point of small order, is never trusted (L1).
+or a point of small order, is never trusted (L1). A pinned file that is there but cannot be read, or
+holds no key that may be trusted, is never pinned over: every action is refused until the user looks
+and deletes it (round 1 review, crypto-auth L1: fail closed, as the door's record does).
 """
 
 from __future__ import annotations
@@ -93,8 +95,13 @@ def page_key(project: str, run=subprocess.run, find: Callable | None = None) -> 
 
 def pin(shown: str | None, path: Path = PAGE_KEY_FILE) -> tuple[str, str | None]:
     """Pin the page's key the first time: (what happened, the key now trusted). What happened is
-    `pinned` (first time), `same`, `differs` (the pinned one stays trusted), or `none` (no key yet)."""
+    `pinned` (first time), `same`, `differs` (the pinned one stays trusted), `none` (no key yet), or
+    `broken` (a pinned file is there that cannot be read or holds no key to trust: nothing is trusted,
+    nothing pinned over it)."""
+    path = Path(path)
     pinned = read_pinned(path)
+    if pinned is None and (path.exists() or path.is_symlink()):
+        return "broken", None                           # never re-pinned: the user looks first
     if shown is not None and (not _PUBLIC.fullmatch(shown) or weak(shown)):
         shown = None                                    # a page that shows a weak key shows none
     if pinned is None and shown is not None:
@@ -109,6 +116,11 @@ def pin(shown: str | None, path: Path = PAGE_KEY_FILE) -> tuple[str, str | None]
 
 def words(what: str, trusted: str | None, shown: str | None = None) -> str:
     """The host side's line about the key."""
+    if what == "broken":
+        where = PAGE_KEY_FILE.relative_to(REPO).as_posix()
+        return (f"page approval key: NOT TRUSTED, every action is refused: {where} is there but cannot be read or "
+                f"holds no key to trust. Compare the fingerprint on the page (its log, or an action card), delete "
+                f"{where} and start the host side again (it pins the page's key afresh); then rebuild the VM")
     if trusted is None:
         return ("page approval key: none yet (the page's server has not started, or its container was not "
                 "found): every action is refused until the host side has it")

@@ -161,6 +161,44 @@ def test_the_link_says_hello_and_carries_lines_both_ways():
     assert len(lines) == 3                                             # the over-long line was dropped
 
 
+class _Bounded:
+    """A link's output read with a bound alone: readline(size) with size > 0, never iterated whole."""
+
+    def __init__(self, text: str):
+        import io
+
+        self.inner, self.sizes = io.StringIO(text), []
+
+    def readline(self, size=-1):
+        assert size and size > 0, "an unbounded readline"
+        self.sizes.append(size)
+        return self.inner.readline(size)
+
+    def __iter__(self):
+        raise AssertionError("the link's output iterated without a bound")
+
+
+def test_the_links_lines_are_read_with_a_bound():
+    """(Round 1 review, infrastructure L5) An over-long line from the page's link is read in pieces and
+    dropped, never held whole; the next line is still taken."""
+    stream = _Bounded("y" * 1_000_000 + "\n" + json.dumps({"id": rid(), "vm": VM, "action": "state"}) + "\n")
+
+    class Proc:
+        stdin, stdout = io.StringIO(), stream
+
+        def wait(self):
+            return 0
+
+    ctl = controller.Controller(VM, lambda m: None, runner=Runner())
+    assert controller.link_once("made-up-project", ctl, popen=lambda a, **k: Proc(), find=lambda p: "c0ffee") == \
+        "the link ended"
+    assert max(stream.sizes) == controller.LINK_LINE_MAX + 1
+    lines = [json.loads(x) for x in Proc.stdin.getvalue().splitlines()]
+    assert lines[1:] == [{"id": rid(), "outcome": "done", "state": "running"}]
+    exact = "z" * (controller.LINK_LINE_MAX - 1) + "\n"
+    assert list(controller.read_lines(_Bounded(exact + "z" * controller.LINK_LINE_MAX + "\n" + "a\n"))) == [exact, "a\n"]
+
+
 def test_no_page_container_no_link():
     ctl = controller.Controller(VM, lambda m: None, runner=Runner())
     assert controller.link_once("made-up-project", ctl, popen=None, find=lambda p: None) == "no page container"

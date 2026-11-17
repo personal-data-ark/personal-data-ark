@@ -132,6 +132,15 @@ your own in `settings.yaml` ([deploy/README.md, Settings](deploy/README.md#setti
 the example's passwords left (in any role), `python -m pda.settings check`, `env --write` and
 `python -m store migrate` refuse, and so do the gateway and the page themselves.
 
+**Where to clone, and your secrets.** On Windows, clone into your own profile (`C:\Users\<you>\...`),
+not a drive's root: a folder made at a drive's root lets every account that signs in to the machine
+read and change what is made in it, and the checkout's gitignored `secrets/` folder will hold your
+mail passwords, the Tailscale auth keys and the push key. Each time you put a secret there (the
+install steps in [deploy/README.md](deploy/README.md#where-to-clone-and-your-secrets) say when), run
+`python -m action_agent secure-secrets` once, as you, which locks the folder and each file in it to
+you, SYSTEM and the Administrators, and then check that the containers still read their secrets as
+that section shows.
+
 ## Testing
 
 Each part has its tests beside it (`<part>/tests`, run with pytest from the repository's `.venv`; the

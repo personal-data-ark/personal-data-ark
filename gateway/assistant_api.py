@@ -63,16 +63,20 @@ PERIOD_WORDS = {"this week": "week", "the week": "week", "current week": "week",
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 
 
-def ensure_secret(path: Path) -> str:
-    """A secret shared with one profile's container, made once and kept (0600) in the volume the
-    two alone mount: the profile reads it at its start, the gateway at each use."""
+def ensure_secret(path: Path, *, renew: bool = False) -> str:
+    """A secret shared with one other container, kept (0600) in the volume the two alone mount: made
+    the first time and kept, or, `renew`, made anew (round 1 review, crypto-auth L2; DR-84). The
+    assistant's profile reads its own at its start, the gateway at each use: `python -m gateway
+    rotate-secrets` renews them, then both restart. The connector reads its own at each request: the
+    gateway renews it at each of its starts."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        found = path.read_text(encoding="ascii").strip()
-        if len(found) >= 32:
-            return found
-    except OSError:
-        pass
+    if not renew:
+        try:
+            found = path.read_text(encoding="ascii").strip()
+            if len(found) >= 32:
+                return found
+        except OSError:
+            pass
     value = secrets.token_urlsafe(32)
     tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -80,6 +84,19 @@ def ensure_secret(path: Path) -> str:
         out.write(value + "\n")
     os.replace(tmp, path)
     return value
+
+
+def rotate(key_dir: Path = KEY_DIR) -> list[str]:
+    """`python -m gateway rotate-secrets`: each assistant profile's token and key made anew (the names
+    of the files renewed, never a value); a profile whose folder is not there is left alone."""
+    renewed = []
+    for identity in sorted(PORTS):
+        folder = key_dir / identity
+        if folder.is_dir():
+            for name in ("mcp.token", "api.key"):
+                ensure_secret(folder / name, renew=True)
+                renewed.append(f"{identity}/{name}")
+    return renewed
 
 
 def read(gateway, identity: str, arguments: dict) -> str:

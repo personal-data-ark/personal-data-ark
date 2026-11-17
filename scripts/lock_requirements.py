@@ -10,7 +10,9 @@ those files whatever machine builds the image.
 The versions are those pip chooses inside the images' own pinned Python image (a throwaway
 container, `docker run --rm`, which reaches PyPI to resolve them), or, with `--freeze FILE`, the
 lines of a `pip freeze` taken from an image already built. The hashes are read from PyPI's JSON
-API. Standard library alone. See deploy/README.md, "The images' packages".
+API. `--python X.Y` keeps only the files that Python can install (the source, and wheels for that
+CPython or for any Python 3), not those for other versions. Standard library alone. See
+deploy/README.md, "The images' packages".
 """
 
 from __future__ import annotations
@@ -46,23 +48,45 @@ def pins(text: str) -> list[tuple[str, str]]:
     return sorted(out, key=lambda p: p[0].lower())
 
 
-def hashes(name: str, version: str) -> list[str]:
-    """The SHA-256 of every file PyPI holds for this version."""
+def usable(filename: str, packagetype: str, python: str | None) -> bool:
+    """Whether CPython `python` (X.Y) can install this file: its source, a wheel built for that CPython
+    (or the stable ABI of an earlier one), or a pure Python 3 wheel. Every file when `python` is None."""
+    if python is None or packagetype == "sdist":
+        return True
+    if not filename.endswith(".whl"):
+        return False
+    major, minor = python.split(".")
+    parts = filename[:-4].split("-")
+    if len(parts) < 5:
+        return False
+    pys, abis = parts[-3].split("."), parts[-2].split(".")
+    exact = f"cp{major}{minor}"
+    if exact in pys and exact in abis:
+        return True
+    if "abi3" in abis and any(t.startswith(f"cp{major}") and t[2 + len(major):].isdigit()
+                              and int(t[2 + len(major):]) <= int(minor) for t in pys):
+        return True
+    return "none" in abis and any(t in (f"py{major}", f"py{major}{minor}") for t in pys)
+
+
+def hashes(name: str, version: str, python: str | None = None) -> list[str]:
+    """The SHA-256 of every file PyPI holds for this version (with `python`, those that Python can install)."""
     request = urllib.request.Request(f"https://pypi.org/pypi/{name}/{version}/json",
                                      headers={"User-Agent": "pda-lock/1", "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as resp:
         data = json.load(resp)
-    found = sorted({u["digests"]["sha256"] for u in data.get("urls", []) if u.get("digests", {}).get("sha256")})
+    found = sorted({u["digests"]["sha256"] for u in data.get("urls", []) if u.get("digests", {}).get("sha256")
+                    and usable(u.get("filename", ""), u.get("packagetype", ""), python)})
     if not found:
         raise SystemExit(f"lock: PyPI holds no file for {name}=={version}")
     return found
 
 
-def render(source: Path, packages: list[tuple[str, str]]) -> str:
+def render(source: Path, packages: list[tuple[str, str]], python: str | None = None) -> str:
     lines = [f"# The hash-pinned lock of {source.as_posix()} for the images (scripts/lock_requirements.py;",
              "# deploy/README.md, \"The images' packages\"). Installed with --require-hashes. Do not edit by hand.", ""]
     for name, version in packages:
-        each = hashes(name, version)
+        each = hashes(name, version, python)
         lines.append(f"{name}=={version} \\")
         lines += [f"    --hash=sha256:{h}" + (" \\" if i < len(each) - 1 else "") for i, h in enumerate(each)]
     return "\n".join(lines) + "\n"
@@ -73,14 +97,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("requirements", type=Path)
     parser.add_argument("lock", type=Path)
     parser.add_argument("--freeze", type=Path, help="a `pip freeze` of an image already built, instead of resolving")
+    parser.add_argument("--python", help="X.Y: only the files that CPython can install (the images': 3.12)")
     args = parser.parse_args(argv)
+    if args.python and not re.fullmatch(r"3\.\d{1,2}", args.python):
+        parser.error("--python X.Y, a Python 3 version")
     packages = pins(args.freeze.read_text(encoding="utf-8")) if args.freeze else resolved(args.requirements)
     wanted = pins(args.requirements.read_text(encoding="utf-8"))
     have = {n.lower().replace("_", "-"): v for n, v in packages}
     for name, version in wanted:
         if have.get(name.lower().replace("_", "-").split("[")[0]) != version:
             raise SystemExit(f"lock: {name}=={version} is not what was resolved")
-    args.lock.write_text(render(args.requirements, packages), encoding="utf-8", newline="\n")
+    args.lock.write_text(render(args.requirements, packages, args.python), encoding="utf-8", newline="\n")
     print(f"lock: {len(packages)} packages written to {args.lock.as_posix()}", file=sys.stderr)
     return 0
 

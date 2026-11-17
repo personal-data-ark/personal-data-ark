@@ -124,6 +124,28 @@ def test_it_listens_on_loopback_alone():
         door.serve(door.DoorConfig(TOKEN, "127.0.0.1", 1, CHECKS), 0, host="0.0.0.0")
 
 
+def test_the_doors_port_is_its_own():
+    """(Round 1 review, infrastructure L1) A second socket cannot bind the door's port, even asking to
+    reuse it; and the door does not start on a port another program already listens on."""
+    server = door.serve(door.DoorConfig(TOKEN, "127.0.0.1", 1, CHECKS), 0)
+    try:
+        port = server.server_address[1]
+        for reuse in (True, False):
+            other = socket.socket()
+            try:
+                if reuse:
+                    other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                with pytest.raises(OSError):
+                    other.bind(("127.0.0.1", port))
+            finally:
+                other.close()
+    finally:
+        server.server_close()
+    with socket.create_server(("127.0.0.1", 0)) as squatter:
+        with pytest.raises(OSError):
+            door.serve(door.DoorConfig(TOKEN, "127.0.0.1", 1, CHECKS), squatter.getsockname()[1])
+
+
 def test_a_silent_vm(start):
     with socket.create_server(("127.0.0.1", 0)) as s:
         closed = s.getsockname()[1]

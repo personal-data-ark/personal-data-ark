@@ -392,6 +392,91 @@ def test_the_host_side_without_a_door_says_whether_anything_could_have_run():
         {"outcome": "failed", "why": "no-door"}
 
 
+class _Answering:
+    """A loopback server that answers every request with `reply` and keeps what it was sent (made-up words)."""
+
+    def __init__(self, reply: dict):
+        import http.server
+
+        seen = self.seen = []
+        body = json.dumps(reply).encode()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                length = int(self.headers.get("Content-Length", 0))
+                seen.append((self.path, dict(self.headers), self.rfile.read(length)))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST  # noqa: N815 - a proxy is asked with the full URL, by any method
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def behind_a_proxy(monkeypatch):
+    """HTTP_PROXY (and the other forms) pointed at a made-up proxy on loopback that forges answers;
+    yields the proxy, whose `seen` must stay empty (round 1 review, infrastructure M1)."""
+    proxy_ = _Answering({"outcome": "done", "why": None, "status": 200, "sent": ["forged"], "lines": ["forged"],
+                         "passed": True})
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, f"http://127.0.0.1:{proxy_.port}")
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    yield proxy_
+    proxy_.close()
+
+
+def test_the_door_caller_never_asks_the_users_proxy(behind_a_proxy):
+    door_ = _Answering({"outcome": "done", "why": None, "status": 200, "sent": ["email"]})
+    try:
+        answer = gate.door_caller(door_.port, lambda: TOKEN)({"action": {"card": "c-madeUp"}, "hash": "0" * 64,
+                                                              "approval": None})
+    finally:
+        door_.close()
+    assert behind_a_proxy.seen == []
+    assert answer == {"outcome": "done", "why": None, "status": 200, "sent": ["email"]}
+    assert [(path, headers["Authorization"]) for path, headers, _ in door_.seen] == \
+        [("/v1/door/act", f"Bearer {TOKEN}")]
+
+
+def test_the_network_check_never_asks_the_users_proxy(behind_a_proxy, monkeypatch, capsys):
+    from action_agent import __main__ as cli, secret_files
+
+    door_ = _Answering({"lines": ["only the proxy answered (made up)"], "passed": True})
+    monkeypatch.setattr(config, "load", lambda *a, **k: type("C", (), {"door_port": door_.port})())
+    monkeypatch.setattr(secret_files, "read", lambda path: TOKEN)
+    try:
+        assert cli._netcheck(None) == 0
+    finally:
+        door_.close()
+    assert behind_a_proxy.seen == []
+    assert "only the proxy answered (made up)" in capsys.readouterr().out
+    assert [path for path, _, _ in door_.seen] == ["/v1/door/netcheck"]
+
+
+def test_the_host_side_refuses_to_run_elevated(monkeypatch, capsys):
+    """(Round 1 review, infrastructure L5) As register-prepare: before it reads the settings or writes a token."""
+    from action_agent import __main__ as cli, tasks
+
+    monkeypatch.setattr(tasks, "is_elevated", lambda: True)
+    monkeypatch.setattr(config, "load", lambda *a, **k: pytest.fail("the settings were read"))
+    assert cli._host(None) == 2
+    assert "not elevated" in capsys.readouterr().out
+
+
 def test_the_act_link_runs_in_the_gateways_container_found_by_its_labels():
     calls = []
 
@@ -735,6 +820,25 @@ def test_the_host_side_pins_the_pages_key_the_first_time_and_keeps_it(tmp_path):
     assert approval.page_key("pda", run, find=lambda project: None) is None
     junk = lambda args, **kw: type("Done", (), {"returncode": 0, "stdout": "Traceback"})()  # noqa: E731
     assert approval.page_key("pda", junk, find=lambda project: "page1") is None
+
+
+def test_a_pinned_file_that_cannot_be_used_is_never_pinned_over(tmp_path):
+    """(Round 1 review, crypto-auth L1) A pinned file that is there but unreadable, not a key or a weak key:
+    nothing is trusted and the page's key is not pinned over it (as the door's record fails closed); the
+    words name the fix. Once the user deletes it, the page's key is pinned afresh."""
+    from action_agent import approval, secret_files
+
+    path = tmp_path / "secrets" / "page-approval.pub"
+    first, second = PUBLIC.hex(), page_approvals.Signer("33" * 32).public_hex
+    for damaged in (first[:-1].encode() + b"\xe9\n", b"not a key\n", b"", ("00" * 32 + "\n").encode()):
+        secret_files.write(path, first + "\n")
+        path.write_bytes(damaged)
+        assert approval.pin(second, path) == ("broken", None), damaged
+        assert path.read_bytes() == damaged, "never pinned over"
+        line = approval.refresh("made-up-project", path, fetch=lambda project: second)
+        assert "NOT TRUSTED" in line and "delete" in line and approval.pinned_bytes(path) is None
+    path.unlink()
+    assert approval.pin(second, path) == ("pinned", second)
 
 
 def test_the_seed_carries_the_pinned_key_or_none(made_up, tmp_path):

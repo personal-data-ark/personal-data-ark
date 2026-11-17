@@ -11,6 +11,8 @@ variable PDA_SETTINGS may name another file.
     python -m pda.settings env [--test]           the values the compose file reads, KEY=VALUE
     python -m pda.settings env --write            the same, into deploy/.env (gitignored), and the
                                                   settings without a password into deploy/services.local.yaml
+    python -m pda.settings projects               the live and the tests' compose projects (project=,
+                                                  test_project=), checked: what the tests' runners use
 """
 
 from __future__ import annotations
@@ -47,6 +49,11 @@ POSTGRES_PORT = 5432  # refused for every ports.* value: it is very likely anoth
 RESERVED_DATABASES = ("postgres", "template0", "template1")
 
 _PROJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
+# The example's two project names: the live project may never take the tests' (the tests' runners take
+# their project down with its volumes), nor the tests' project the live one's default (round 1 review,
+# infrastructure M2).
+DEFAULT_PROJECT = "pda"
+DEFAULT_TEST_PROJECT = "pda-test"
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _CALLER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -194,13 +201,54 @@ def _need(cond: bool, key: str, why: str) -> None:
         raise SettingsError(f"settings: {key} {why}")
 
 
-def _validate(s: dict) -> None:
-    _need(s.get("version") == 1, "version", "must be 1")
-    c = s["compose"]
+def _validate_compose(c: dict) -> None:
+    """The two compose projects: the tests' runners and fixtures take the tests' project down with its
+    volumes (`down -v`), so the live project can never be it, by name or by the tests' default."""
     for key in ("project", "test_project"):
         _need(isinstance(c[key], str) and bool(_PROJECT.match(c[key])), f"compose.{key}",
               "must be lower-case letters, digits, '-' or '_'")
     _need(c["project"] != c["test_project"], "compose.test_project", "must differ from compose.project")
+    _need(c["project"] != DEFAULT_TEST_PROJECT, "compose.project",
+          f"must not be {DEFAULT_TEST_PROJECT}, the tests' project's default name: the tests take it down with "
+          "its volumes")
+    _need(c["test_project"] != DEFAULT_PROJECT, "compose.test_project",
+          f"must not be {DEFAULT_PROJECT}, the live project's default name")
+
+
+def compose_projects(path: str | os.PathLike | None = None) -> tuple[str, str]:
+    """(compose.project, compose.test_project) from the settings file `load` would read, checked by the
+    compose rules alone (another key's problem does not hide them; a file that cannot be read is
+    refused, never taken as the example's): SettingsError otherwise. For the runners that bring the
+    tests' project up and take it down with its volumes."""
+    base = _read(EXAMPLE_FILE)
+    chosen = path or os.environ.get(PATH_VARIABLE) or (USER_FILE if USER_FILE.is_file() else None)
+    raw = {}
+    if chosen is not None:
+        if not Path(chosen).is_file():
+            raise SettingsError(f"settings: the settings file {Path(chosen).name} does not exist")
+        raw = _read(Path(chosen))
+    given = raw.get("compose", {})
+    if not isinstance(given, dict) or set(given) - set(base["compose"]):
+        raise SettingsError("settings: compose holds keys other than project and test_project")
+    c = {**base["compose"], **given}
+    _validate_compose(c)
+    return c["project"], c["test_project"]
+
+
+def test_project(path: str | os.PathLike | None = None) -> str:
+    """The tests' compose project (compose.test_project), refused (SettingsError) when it is the live one."""
+    live, tests = compose_projects(path)
+    if tests == live:      # the compose rules refuse it; said again where the volumes are at stake
+        raise SettingsError("settings: compose.test_project is the live project; nothing is taken down")
+    return tests
+
+
+test_project.__test__ = False       # not a test, whatever its name
+
+
+def _validate(s: dict) -> None:
+    _need(s.get("version") == 1, "version", "must be 1")
+    _validate_compose(s["compose"])
 
     st = s["store"]
     for key in ("user", "database", "demo_database"):
@@ -811,7 +859,16 @@ def main(argv: list[str] | None = None) -> int:
     env = sub.add_parser("env", help="print the values the compose file reads")
     env.add_argument("--test", action="store_true", help="the tests' port instead of the dev port")
     env.add_argument("--write", action="store_true", help="write them to deploy/.env")
+    sub.add_parser("projects", help="print the live and the tests' compose projects (project=, test_project=)")
     args = parser.parse_args(argv)
+    if args.command == "projects":
+        try:
+            live, tests = compose_projects()
+        except SettingsError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        print(f"project={live}\ntest_project={tests}")
+        return 0
     try:
         settings = load()
     except SettingsError as exc:

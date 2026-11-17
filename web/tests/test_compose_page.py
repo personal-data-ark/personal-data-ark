@@ -76,12 +76,15 @@ def test_through_the_sidecar_the_owner_is_admitted_and_no_one_else(page_up):
                        [403, "not-this-host"]]
 
 
-def test_from_the_stores_network_even_the_owners_login_is_refused(page_up):
+def test_from_the_stores_network_the_page_does_not_answer_at_all(page_up):
+    """(Round 1 review, infrastructure L4) The page listens on its `page` address alone: from the
+    store's network its port does not answer, the owner's login or not (the peer check stays behind
+    that, web/tests/test_gate.py)."""
     answers = ask(page_up, "probe-store-side", [
         {"path": "/api/session", "headers": login(OWNER)},
         {"method": "POST", "path": "/api/errands", "headers": {**login(OWNER), **WRITE}, "body": {"title": "x"}},
     ], run=True)
-    assert answers == [[403, "not-through-the-sidecar"], [403, "not-through-the-sidecar"]]
+    assert len(answers) == 2 and all(a[0] == "unreachable" for a in answers), answers
 
 
 def test_errands_through_the_sidecar_land_in_the_users_store(page_up):

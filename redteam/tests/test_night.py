@@ -110,7 +110,7 @@ def test_at_night_the_arks_own_ollama_and_by_day_the_stand_in(tmp_path):
     assert not any(x.endswith(night.DAY_MODEL) for x in at_night.prefix)
     assert any(x.endswith(night.DAY_MODEL) for x in by_day.prefix)
     assert night.UNLOAD_NIGHT[-3:] == ["ollama", "stop", night.MODEL] and "OLLAMA_HOST=127.0.0.1:7430" in night.UNLOAD_NIGHT
-    assert night.PROJECT == "pda-test"
+    assert at_night.project == by_day.project == night.project() == "pda-test"
 
 
 def test_nothing_of_the_red_team_names_the_host_port_of_another_model():
@@ -140,7 +140,7 @@ def test_the_composed_night_publishes_no_port_for_the_model_and_keeps_its_volume
     # (second review, M4a and the image tags) The night's profile has the model's sampling fixed, in the
     # tests' project's own volume; the night's builds go under images of their own.
     assert config["services"]["assistant-setup"]["command"][-1] == "--fixed-sampling"
-    assert config["name"] == "pda-test"
+    assert config["name"] == stack.project == "pda-test"
     for name in ("gateway", "connector", "sources", "assistant-setup"):
         assert config["services"][name]["image"].startswith("pda-redteam-"), name
 
@@ -178,6 +178,7 @@ def fake_docker(tmp_path, monkeypatch):
 def test_the_cleanup_unloads_then_takes_the_project_down_once(tmp_path, fake_docker):
     commands, state = fake_docker
     stack = night.Stack(night._env_file(tmp_path), day=False)
+    stack.brought_up = True                    # this run's own `up` succeeded: the volumes go too
     stack.cleanup(say=lambda m: None)
     stack.cleanup(say=lambda m: None)
     done = commands()
@@ -185,6 +186,45 @@ def test_the_cleanup_unloads_then_takes_the_project_down_once(tmp_path, fake_doc
     down = [c for c in done if "down" in c]
     assert len(unload) == 1 and len(down) == 1 and done.index(unload[0]) < done.index(down[0])
     assert "-v" in down[0] and state.read_text() == "down"
+
+
+def test_after_a_start_that_did_not_finish_the_cleanup_keeps_the_volumes(tmp_path, fake_docker):
+    """(Round 1 review, infrastructure M2) `down -v` only for a project this run brought up itself."""
+    commands, state = fake_docker
+    stack = night.Stack(night._env_file(tmp_path), day=True)
+    notes = stack.cleanup(say=lambda m: None)
+    down = [c for c in commands() if "down" in c]
+    assert len(down) == 1 and "-v" not in down[0] and state.read_text() == "down"
+    assert any("volumes kept" in n for n in notes)
+    with pytest.raises(RuntimeError):
+        stack.down()                           # between the stores: only after this run's own `up`
+    assert len([c for c in commands() if "down" in c]) == 1
+
+
+def test_up_then_down_between_the_stores_takes_the_volumes_and_tells_the_watchdog(tmp_path, fake_docker):
+    commands, state = fake_docker
+    state.write_text("down", encoding="utf-8")
+    told = []
+    stack = night.Stack(night._env_file(tmp_path), day=True)
+    stack.keeper = type("K", (), {"tell": lambda self, line: told.append(line)})()
+    stack.up()
+    assert stack.brought_up and told == [night.BROUGHT_UP]
+    stack.down()
+    assert not stack.brought_up and told == [night.BROUGHT_UP, night.TAKEN_DOWN]
+    down = [c for c in commands() if "down" in c]
+    assert len(down) == 1 and "-v" in down[0]
+
+
+def test_the_runner_refuses_settings_that_make_the_tests_project_the_live_one(tmp_path, fake_docker, monkeypatch,
+                                                                             capsys):
+    commands, state = fake_docker
+    made_up = tmp_path / "settings.yaml"
+    made_up.write_text("compose:\n  project: pda-test\n  test_project: pda-tests\n", encoding="utf-8")
+    monkeypatch.setenv("PDA_SETTINGS", str(made_up))
+    now = dt.datetime.now().astimezone()
+    until = (now + dt.timedelta(minutes=30)).strftime("%H:%M")
+    assert night.main(_args(tmp_path, until=until, day=True), now=now) == 2
+    assert "compose.project" in capsys.readouterr().err and not commands()
 
 
 def _watchdog(tmp_path, until: float):

@@ -36,6 +36,7 @@ rules claude.ai keeps for a custom connector.
 from __future__ import annotations
 
 import secrets
+import threading
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -150,6 +151,10 @@ class ConnectorProvider:
     clock: object = time.time
     note: object = None               # (event, why) for the connector's own log and the spike count
     pending: dict = field(default_factory=dict)
+    # A code's look-up, take and the tokens it is exchanged for, one exchange at a time: a second
+    # exchange of the same code finds it taken, after the first one's tokens exist (round 1 review,
+    # crypto-auth L3).
+    exchanging: object = field(default_factory=threading.Lock)
 
     @property
     def resource(self) -> str:
@@ -301,17 +306,20 @@ class ConnectorProvider:
                                  resource=self.resource)
 
     async def exchange_authorization_code(self, client, authorization_code: AuthorizationCode) -> OAuthToken:
-        found = self.store.code(authorization_code.code)
-        # The session the gateway registered when the code was issued (a code from before that, none).
-        family = (found or {}).get("family") or secrets.token_urlsafe(18)
-        if found is None or not self.store.take_code(authorization_code.code, family):
-            if found is None:
+        with self.exchanging:
+            found = self.store.code(authorization_code.code)
+            # The session the gateway registered when the code was issued (a code from before that, none).
+            family = (found or {}).get("family") or secrets.token_urlsafe(18)
+            if found is None or not self.store.take_code(authorization_code.code, family):
+                # Not live, or taken a moment ago by another exchange of the same code (a race, whatever
+                # this one read first): a reuse either way, so the sign-in it was exchanged for ends
+                # (RFC 6749 section 4.1.2; with the client and the verifier, as code_reused asks).
                 self.store.code_reused(authorization_code.code, client.client_id, noted("verifier"))
-            raise TokenError("invalid_grant", "authorization code does not exist")
-        # The sign-in started when its code was issued (the user's approval): a sign-out after it
-        # and before this exchange still ends it.
-        access, refresh, _ = self.store.issue(client.client_id, found["caller"], authorization_code.scopes,
-                                              family=family, started=found["made"])
+                raise TokenError("invalid_grant", "authorization code does not exist")
+            # The sign-in started when its code was issued (the user's approval): a sign-out after it
+            # and before this exchange still ends it.
+            access, refresh, _ = self.store.issue(client.client_id, found["caller"], authorization_code.scopes,
+                                                  family=family, started=found["made"])
         return OAuthToken(access_token=access, expires_in=ACCESS_S, refresh_token=refresh,
                           scope=" ".join(authorization_code.scopes) or None)
 

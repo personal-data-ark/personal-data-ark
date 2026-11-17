@@ -16,6 +16,10 @@
     python -m gateway act-link
         the act link (stage K, gateway/act_link.py), run inside the gateway's container by the host
         side (`python -m action_agent host`): approved actions out, their reports back
+    python -m gateway rotate-secrets [--assistant-keys DIR]
+        run inside the gateway's container: each assistant profile's token and API key made anew (the
+        files named, never a value); then restart the gateway and the profiles (DR-84). The
+        connector's secret is made anew at each start of the gateway
 
 Values come from the flags, then the environment the compose file sets (PDA_GATEWAY_*), then the
 settings file. The gateway serves one database: the user's own (`own`, which must carry the
@@ -229,8 +233,9 @@ def serve(args) -> int:
         from gateway import connector_api
         from gateway.assistant_api import ensure_secret
 
-        # The connector's one internal port (DR-43): its network alone, its peer alone, the secret.
-        secret = ensure_secret(args.connector_secret_file)
+        # The connector's one internal port (DR-43): its network alone, its peer alone, the secret, made
+        # anew at each start (the connector reads it at each request; round 1 review, crypto-auth L2, DR-84).
+        secret = ensure_secret(args.connector_secret_file, renew=True)
         door = connector_api.ConnectorListener((connector_bind_address(connector_bind), args.connector_port), gateway,
                                                secret, trusted_peers=args.connector_peer or (connector_api.PEER,),
                                                callers=(settings.get("connector.caller"),
@@ -298,7 +303,22 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--api", default="http://127.0.0.1:7415")
     c.add_argument("--token-file", type=Path, default=Path("/run/pda-gateway/conformance.token"))
     sub.add_parser("act-link", help="the act link, run inside the gateway's container by the host side (stage K)")
+    r = sub.add_parser("rotate-secrets", help="new secrets for the assistant's profiles (in the gateway's container); "
+                       "then restart the gateway and the profiles")
+    r.add_argument("--assistant-keys", type=Path, default=Path("/run/pda-assistant"))
     args = parser.parse_args(argv)
+    if args.command == "rotate-secrets":
+        from gateway import assistant_api
+
+        renewed = assistant_api.rotate(args.assistant_keys)
+        for name in renewed:
+            print(f"rotate-secrets: {name} made anew")
+        if not renewed:
+            print("rotate-secrets: no assistant profile's secrets here (the assistant is not set up)")
+            return 0
+        print("rotate-secrets: now restart the gateway and the assistant's profiles (deploy/README.md, \"Rotating "
+              "the services' secrets\"); the connector's secret is made anew at each start of the gateway")
+        return 0
     if args.command == "act-link":
         from gateway import act_link
         return act_link.link_main()

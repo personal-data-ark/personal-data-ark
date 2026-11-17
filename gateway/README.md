@@ -197,7 +197,8 @@ starts with the doors; the user changes it on the Domains page like any caller.
 gateway-for-connector` (or `PDA_GATEWAY_CONNECTOR_BIND`, which `deploy/compose.connector.yaml` sets)
 the gateway joins the internal `connector` network and serves the **connector listener** on 7414:
 the connector's address alone (`connector-for-gateway`) and the **shared secret** on every request
-(`Authorization: Bearer`; made once, 0600, in the volume `connector-secret` the two alone mount;
+(`Authorization: Bearer`; made anew at each start of the gateway, 0600, in the volume `connector-secret`
+the two alone mount, which the connector reads at each request: DR-84;
 401 `no-secret` without it).
 
 | Method and path | What it does |

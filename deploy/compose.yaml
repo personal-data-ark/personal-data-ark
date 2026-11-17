@@ -165,7 +165,10 @@ services:
   # opt-in override deploy/compose.page-tailnet.yaml), and refuses every other request. It
   # writes the errands of your own store (mode own, the default) or of the made-up life (mode
   # demo: settings page.mode), each only when the database carries its mark. Cards, levels and
-  # the log it reaches through the gateway's page listener (stage F), on `gateway-page`.
+  # the log it reaches through the gateway's page listener (stage F), on `gateway-page`. It listens
+  # on its address on `page` alone (`page-for-sidecar`; round 1 review, infrastructure L4): from the
+  # store's, the gateway's or the push sender's network nothing reaches its port, not even its
+  # parsing of a request before the peer is checked.
   page:
     build:
       context: ..
@@ -184,7 +187,7 @@ services:
       PDA_PAGE_HOSTS: ${PDA_PAGE_HOSTS:-}
       PDA_PAGE_GATEWAY: http://gateway-for-page:7411
       PDA_PAGE_VM_LINK: "1"   # the action agent VM controller's link, on the container's loopback (stage J, DR-55)
-    command: ["python", "-m", "web", "serve", "--mode", "${PDA_PAGE_MODE:-demo}", "--listen", "0.0.0.0",
+    command: ["python", "-m", "web", "serve", "--mode", "${PDA_PAGE_MODE:-demo}", "--listen", "page-for-sidecar",
               "--port", "8080", "--names", "/src/names.yaml",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
               "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}"]
@@ -202,11 +205,21 @@ services:
       - page-approval-key:/var/lib/pda-page-approval
     networks:
       store: {}
-      page: {}
+      page:
+        aliases: [page-for-sidecar]
       gateway-page:
         aliases: [page-for-gateway]
+    # Hardened like the connector (round 1 review, infrastructure L2): unprivileged, no capability, no
+    # new privileges, a read-only root (/tmp in memory: the VM link's token), its volumes its only writes.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('page-for-sidecar', 8080), 2).close()"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -247,6 +260,15 @@ services:
       - ${PDA_SETTINGS_FILE:-../settings.example.yaml}:/src/settings.yaml:ro
     tmpfs:
       - /run/pda-gateway:uid=10001,gid=10001,mode=0700
+      - /tmp
+    # Hardened like the connector (round 1 review, infrastructure L2): no capability, no new
+    # privileges, a read-only root (its tokens on the tmpfs above, its secrets on their volumes).
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 256
     networks:
       store: {}
       gateway-page:
