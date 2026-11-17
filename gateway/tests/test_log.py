@@ -4,6 +4,8 @@ the store none of the tickets the answer would have given."""
 
 from __future__ import annotations
 
+import json
+
 import psycopg
 import pytest
 
@@ -80,3 +82,53 @@ def test_the_log_is_append_only(gateway, caller, connect):
     with connect() as conn:
         with pytest.raises(psycopg.Error, match="append-only"):
             conn.execute("update gateway.log set status = 'ok' where caller_id = %s", (name,))
+
+
+# --- what the log keeps of a crossing at full (round 1, DR-77) -----------------------------------------
+
+def _text(connect, name):
+    return [(e["level"], e["crossed"].get("text"), e["crossed"].get("placeholders")) for e in _log(connect, name)]
+
+
+def test_full_level_text_is_wiped_after_the_hour_and_nothing_else(gateway, caller, connect):
+    name = caller(mail=("full", "ask"))
+    result = details(gateway, name, "full", domain="mail", period="week", level="full")
+    [(level, text, placeholders)] = _text(connect, name)
+    assert level == "full" and text == result.text.split("\n" + words.FOOTER_LINE)[0]
+    before = _log(connect, name)[0]
+    for minutes, kept in ((59, True), (61, False)):
+        later = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE,
+                                         clock=lambda m=minutes: NOW + core.dt.timedelta(minutes=m)))
+        later.sweep()
+        [after] = _log(connect, name)
+        assert (after["crossed"]["text"] == text) is kept, minutes
+    assert after["crossed"]["text"] == core.LOG_TEXT_WIPED
+    assert {k: v for k, v in after.items() if k != "crossed"} == {k: v for k, v in before.items() if k != "crossed"}
+    assert {k: v for k, v in after["crossed"].items() if k != "text"} == \
+        {k: v for k, v in before["crossed"].items() if k != "text"}, "who, the counts and the map stay"
+
+
+def test_basics_text_stays_and_a_clock_ahead_of_the_store_wipes_nothing_early(caller, connect):
+    import datetime as dt
+
+    real = dt.datetime.now(dt.timezone.utc)
+    now = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: real))
+    full, basics = caller(mail=("full", "ask")), caller(mail=("basics", "never"))
+    details(now, full, domain="mail", period=ALL, level="full")
+    details(now, basics, domain="mail", period=ALL)
+    ahead = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE,
+                                     clock=lambda: real + dt.timedelta(days=2)))
+    ahead.sweep()
+    assert _text(connect, full)[0][1] != core.LOG_TEXT_WIPED, "the store's own clock bounds the wipe"
+    assert _text(connect, basics)[0][1] != core.LOG_TEXT_WIPED
+
+
+def test_the_gateway_may_wipe_but_never_change_the_log_itself(gateway, caller, connect):
+    name = caller(mail=("full", "ask"))
+    details(gateway, name, domain="mail", period="week", level="full")
+    with connect() as conn:
+        assert conn.execute("select gateway.wipe_log_text(%s)", (NOW,)).fetchone()[0] >= 0
+        conn.commit()
+        with pytest.raises(psycopg.Error):
+            conn.execute("update gateway.log set crossed = jsonb_set(crossed, '{text}', %s::jsonb) where caller_id = %s",
+                         (json.dumps(core.LOG_TEXT_WIPED), name))

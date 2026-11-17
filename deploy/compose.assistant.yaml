@@ -7,11 +7,13 @@
 #
 # Every container here is on an internal network alone (no route to this machine or the internet)
 # except `ollama-pull`, the threat model's exception 5: a one-off pull of the model into the Ark's own
-# volume, on a way out of its own, only while it runs. After it, Ollama runs on `model` alone.
+# volume, on a way out of its own, only while it runs. After it, Ollama runs on `model-backend` alone, behind its door.
 #
 #   assistant      the chat profile (the user's page, through the gateway): on `assistant` and `model`
 #   assistant-ask  the ask profile (an outside caller's question): on `assistant` and `model`
-#   ollama         the model server: on `model` alone; it reaches nothing
+#   model-door     the model's door (DR-78): on `model` as `ollama`, and on `model-backend`; it passes
+#                  the model calls alone, never Ollama's admin API
+#   ollama         the model server: on `model-backend` alone, behind its door; it reaches nothing
 #   gateway        joins `assistant` (alias gateway-for-assistant) with its two doors (7412 chat,
 #                  7413 ask), each answering its own profile's container with its own token
 #
@@ -61,14 +63,17 @@ services:
     depends_on: &assistant-needs
       gateway: {condition: service_healthy}
       assistant-setup: {condition: service_completed_successfully}
-      ollama: {condition: service_started}
+      model-door: {condition: service_started}
     environment:
       PDA_ASSISTANT_ROLE: chat
     # No capabilities, no privilege gained by any program it runs. Not a read-only root: Hermes
-    # writes all through its own home and install (its state, logs, caches, its installs' leases,
-    # its sources' bytecode), and a home elsewhere sets off its installer's downloads (DR-34).
+    # writes all through its own home and install (its logs, caches, its installs' leases, its
+    # sources' bytecode), and a home elsewhere sets off its installer's downloads (DR-34). Its
+    # sessions (each turn's messages and tool calls) on a tmpfs of its own, linked from its home by
+    # the start script, so nothing of a turn reaches a disk or outlives the run (DR-76).
     cap_drop: &assistant-caps [ALL]
     security_opt: &assistant-security ["no-new-privileges:true"]
+    tmpfs: &assistant-state ["/run/hermes-state:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=10001,gid=10001"]
     volumes:
       - ../assistant:/src/assistant:ro
       - assistant-profile:/profile:ro
@@ -88,6 +93,7 @@ services:
       PDA_ASSISTANT_ROLE: ask
     cap_drop: *assistant-caps
     security_opt: *assistant-security
+    tmpfs: *assistant-state
     volumes:
       - ../assistant:/src/assistant:ro
       - assistant-profile:/profile:ro
@@ -96,9 +102,34 @@ services:
     healthcheck: *assistant-health
     restart: unless-stopped
 
+  # The model's door (DR-78): the one way to Ollama, on `model` under Ollama's own name and port, so the
+  # profiles reach `ollama:7430` as before. It passes the model calls (chat, generate, the model list
+  # and a model's details) and refuses Ollama's admin API (create, copy, delete, pull, push) and
+  # everything else: one profile taken over cannot replace the other's model in the shared volume.
+  # The gateway's image (Python), the door alone mounted, no capabilities, a read-only root.
+  model-door:
+    image: pda-gateway:0.1-dev
+    depends_on:
+      ollama: {condition: service_started}
+    command: ["python", "/door/model_door.py", "7430", "ollama-backend", "7430"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ../assistant/model_door.py:/door/model_door.py:ro
+    networks:
+      model:
+        aliases: [ollama]
+      model-backend: {}
+    restart: unless-stopped
+
   # The model server: the window served by Ollama itself (Hermes refuses one under 64K, and Ollama's
   # OpenAI-style endpoint ignores a client's own), one model and one request at a time, flash
   # attention and an 8-bit cache to keep it near 8 GB of GPU memory, unloaded a minute after use.
+  # Behind the model's door, on `model-backend` alone (DR-78): no capabilities, no privilege gained, a
+  # read-only root with its models' volume and a tmpfs. Still the image's root user: the models' volume
+  # is root's (a user of its own would need the volume handed over first).
   ollama:
     image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
     environment: &ollama-env
@@ -111,7 +142,13 @@ services:
       OLLAMA_NUM_PARALLEL: "1"
     volumes:
       - ollama-models:/root/.ollama
-    networks: [model]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      model-backend:
+        aliases: [ollama-backend]
     deploy:
       resources:
         reservations:
@@ -140,6 +177,11 @@ networks:
     driver_opts:
       com.docker.network.bridge.inhibit_ipv4: "true"
   model:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
+  # Ollama and its door alone (DR-78): the profiles reach Ollama through the door, never on this network.
+  model-backend:
     internal: true
     driver_opts:
       com.docker.network.bridge.inhibit_ipv4: "true"

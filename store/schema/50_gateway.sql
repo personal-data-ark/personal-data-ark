@@ -64,9 +64,26 @@ create table if not exists gateway.log (
 alter table gateway.log add column if not exists rule text;
 create index if not exists log_caller_at on gateway.log (caller_id, at);
 
+-- Append-only for everyone (PDA-43), with one change alone (round 1, DR-77): the wipe below, run as
+-- its owner (the store's superuser, which applies this file) through gateway.wipe_log_text, replacing a
+-- full-level entry's text with a fixed mark, every other column and key as it was.
 create or replace function gateway.log_is_append_only() returns trigger
 language plpgsql as $$
 begin
+    if tg_op = 'UPDATE'
+       and current_setting('gateway.wiping_log_text', true) = 'on'
+       and current_user = (select pg_get_userbyid(p.proowner) from pg_proc p
+                            where p.oid = 'gateway.wipe_log_text(timestamptz)'::regprocedure)
+       and old.level = 'full' and old.crossed ? 'text'
+       and new.crossed = jsonb_set(old.crossed, '{text}',
+                                   '"[full-level text wiped an hour after it crossed (DR-77)]"'::jsonb)
+       and (new.log_id, new.at, new.caller_id, new.contract, new.session_id, new.tool, new.domain, new.purpose,
+            new.question, new.status, new.reason, new.rule, new.level, new.ticket_id)
+           is not distinct from
+           (old.log_id, old.at, old.caller_id, old.contract, old.session_id, old.tool, old.domain, old.purpose,
+            old.question, old.status, old.reason, old.rule, old.level, old.ticket_id) then
+        return new;
+    end if;
     raise exception 'gateway.log is append-only';
 end
 $$;
@@ -77,6 +94,31 @@ create trigger log_append_only before update or delete on gateway.log
 drop trigger if exists log_no_truncate on gateway.log;
 create trigger log_no_truncate before truncate on gateway.log
     for each statement execute function gateway.log_is_append_only();
+
+-- What the log keeps of a crossing at full (round 1, DR-77): its text no longer than a ticket's detail is
+-- kept (PDA-33, PDA-36: the hour), then a fixed mark; who, when, the level, the counts and the
+-- placeholder map stay. The gateway runs this at each sweep, with its clock (never later than the
+-- store's own: it cannot wipe early); it may execute it and nothing else changes the log.
+create index if not exists log_full_text on gateway.log (at)
+    where level = 'full' and crossed ? 'text'
+      and crossed->>'text' <> '[full-level text wiped an hour after it crossed (DR-77)]';
+create or replace function gateway.wipe_log_text(asked timestamptz) returns integer
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+    wiped integer;
+begin
+    perform set_config('gateway.wiping_log_text', 'on', true);
+    update gateway.log
+       set crossed = jsonb_set(crossed, '{text}', '"[full-level text wiped an hour after it crossed (DR-77)]"'::jsonb)
+     where level = 'full' and crossed ? 'text'
+       and crossed->>'text' <> '[full-level text wiped an hour after it crossed (DR-77)]'
+       and at < least(asked, now()) - interval '1 hour';
+    get diagnostics wiped = row_count;
+    perform set_config('gateway.wiping_log_text', 'off', true);
+    return wiped;
+end
+$$;
+revoke all on function gateway.wipe_log_text(timestamptz) from public;
 
 -- One ticket: a detail beyond a caller's level, held until its card is answered. The detail
 -- is wiped once collected, declined or lapsed (PDA-36).

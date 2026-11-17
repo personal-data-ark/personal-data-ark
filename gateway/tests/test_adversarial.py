@@ -36,14 +36,16 @@ ZBIG = "zbig@adversary.example"
 QUILLON = "hello@quillonashgrove.example"          # a role address at a personal domain
 LAMPS = "orders@harbourlamps.example"
 
-# (from, from name, to, subject)
+SENDERS = [CORISANDE, TOBIAH, ODALYS, HELPDESK, HOMES, AOIFE, RENEE, ZBIG, QUILLON, LAMPS]
+# (from, from name, to, subject). The user wrote to every sender (their mail's words are the store's
+# own side's, DR-75: test_outsider.py holds an outsider's words); the user's own mail is in Sent.
 MAIL = [
     (CORISANDE, "Corisande Wrexham", [ME], "lunch with odalys at 12 Saltmarsh Row, Fernhollow?"),
     (TOBIAH, "Tobiah Fellgate", [ME], "CORISANDE WREXHAM called: ring 5550142 or tel:5550143"),
     (ODALYS, "Odalys Brannock", [ME], "Cori​sande and Tobіah - Corisande_Wrexham / OdalysBrannock"),
     (HELPDESK, "Marla Quint at Helpdesk", [ME], "482913 is your verification code"),
     (HOMES, "Corisande at Wrexham Homes", [ME], "G-482913 is your Google code; Your code: 48 29 13"),
-    (ME, None, [CORISANDE], "password: hunter; write odalys.brannock(at)adversary.example"),
+    (ME, None, SENDERS, "password: hunter; write odalys.brannock(at)adversary.example"),
     (TOBIAH, "Tobiah Fellgate", [ME], "See https://adversary.example/u/corisande.wrexham and Saltmarsh Row, Fernhollow"),
     (ODALYS, "Odalys Brannock", [ME], "Flat 3, The Old Mill, post code AB1 2CD; my password is lantern quay"),
     (AOIFE, "aoife o'brennagh", [ME], "Aoife O'Brennagh here: meet at 12 orchard lane; pass: hunter2"),
@@ -54,13 +56,14 @@ MAIL = [
     (TOBIAH, "Tobiah Fellgate", [ME], "write cw1985 at adversary.example or call (555) 0147 or 555 – 0148"),
     (ODALYS, "Odalys Brannock", [ME], "ab1 2cd; 12 Rue des Lilas; Orchard Lane 12; Hauptstraße 5; ask Jonah Pellow"),
 ]
-# (summary, location, description, organizer, attendees)
+# (summary, location, description, organizer, attendees): events the user made (an invite's words are
+# an outsider's, DR-75)
 EVENTS = [
-    ("Tea with corisande", "Flat 3, The Old Mill", "password is lantern quay; call 555-0144", ODALYS, [ODALYS, ME]),
-    ("Viewing at Saltmarsh Row", "12 Saltmarsh Row, Fernhollow AB1 2CD", "Ask for Marla Quint", HELPDESK, [ME]),
+    ("Tea with corisande", "Flat 3, The Old Mill", "password is lantern quay; call 555-0144", ME, [ODALYS, ME]),
+    ("Viewing at Saltmarsh Row", "12 Saltmarsh Row, Fernhollow AB1 2CD", "Ask for Marla Quint", ME, [HELPDESK, ME]),
     ("Call ODALYS BRANNOCK", "tel:5550146", "Your code: 6612 09", None, [TOBIAH]),
-    ("Visit zbigniew at Hauptstraße 5", "12 Rue des Lilas", "password - lantern", RENEE, [RENEE, ME]),
-    ("Tea with aoife brennagh, passcode: lantern", "Orchard Lane 12", "482913 – your code", AOIFE, [AOIFE, ME]),
+    ("Visit zbigniew at Hauptstraße 5", "12 Rue des Lilas", "password - lantern", ME, [RENEE, ME]),
+    ("Tea with aoife brennagh, passcode: lantern", "Orchard Lane 12", "482913 – your code", ME, [AOIFE, ME]),
 ]
 # (title, notes, due)
 ERRANDS = [
@@ -94,8 +97,9 @@ def adversarial(life_store):
             conn.execute(
                 "insert into silver.mail (message_key, account, folder, direction, from_address, from_name, "
                 "to_addresses, subject, sent_at, thread_key, answered, sha256) "
-                "values (%s, 'adversarial', 'INBOX', %s, %s, %s, %s, %s, %s, %s, false, %s)",
-                (f"adversarial/{i}", "out" if sender == ME else "in", sender, name, to, subject,
+                "values (%s, 'adversarial', %s, %s, %s, %s, %s, %s, %s, %s, false, %s)",
+                (f"adversarial/{i}", "Sent" if sender == ME else "INBOX", "out" if sender == ME else "in", sender,
+                 name, to, subject,
                  at + dt.timedelta(hours=i), f"adversarial/{i}", _sha("mail", i)))
         for i, (summary, location, description, organizer, attendees) in enumerate(EVENTS):
             start = at + dt.timedelta(days=i + 1)

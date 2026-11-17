@@ -10,7 +10,8 @@
 #   page      writes errands.errands alone; nothing of the gateway's (cards, levels and the log
 #             it reaches through the gateway's page listener)
 #   gateway   reads the domain tables (mail, calendar, errands) and writes its own (gateway.*;
-#             gateway.log by insert alone)
+#             gateway.log by insert alone, and its full-level text wiped after the hour through
+#             gateway.wipe_log_text, DR-77)
 #   page_dev  the development page's (deploy/compose.page-dev.yaml): errands.errands in the
 #             made-up life's database alone; it cannot even connect to the user's own
 #
@@ -83,6 +84,8 @@ grant select on bronze.mail_messages, bronze.calendar_events, silver.mail, gold.
     gold.calendar_days, errands.errands to :"gateway";
 grant select, insert, update, delete on all tables in schema gateway to :"gateway";
 revoke update, delete on gateway.log from :"gateway";
+-- The one change to the log it may ask for: full-level text wiped after the hour (DR-77).
+grant execute on function gateway.wipe_log_text(timestamptz) to :"gateway";
 grant usage, select on all sequences in schema gateway to :"gateway";
 
 \if :dev_errands

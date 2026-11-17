@@ -244,7 +244,9 @@ that server's address alone and a token made at each start on a volume the two a
 mount. The page's chat with the assistant goes the same way (the page never reaches the
 assistant). The assistant (stage G) reaches the gateway through two MCP doors on the internal
 `assistant` network, one per profile, each admitting its own profile's container and token;
-the assistant and Ollama share the internal `model` network, and the assistant is on no other
+the assistant reaches Ollama through the model's door on the internal `model` network (the door
+passes model calls alone, never Ollama's admin API; Ollama itself is on `model-backend`, DR-78), and the
+assistant is on no other
 (not the store's, the page's or `gateway-page`). The gateway holds the sessions' placeholders
 in its memory and reads the contract in force at every call; see
 [gateway/README.md](../gateway/README.md) and DR-25 to DR-44 in the [decision record](decisions.md).

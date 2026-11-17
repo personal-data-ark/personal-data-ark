@@ -210,8 +210,9 @@ def test_answers_and_collections_are_logged(gateway, caller, connect, phone_erra
     name, result = contact_ticket(gateway, caller)
     ticket = result.fields["ticket"]
     answer(gateway, connect, ticket, True)
+    released = collect(gateway, name, ticket)
     collect(gateway, name, ticket)
-    collect(gateway, name, ticket)
+    assert released.status == "released" and PHONE in released.text, "the caller gets the value, once"
     with connect() as conn:
         rows = conn.execute("select tool, status, ticket_id, crossed from gateway.log where caller_id = %s "
                             "order by log_id", (name,)).fetchall()
@@ -219,7 +220,9 @@ def test_answers_and_collections_are_logged(gateway, caller, connect, phone_erra
                                                ("get_answer", "released"), ("get_answer", "collected")]
     assert all(r[2] == ticket for r in rows)
     assert rows[0][3]["card"] == card_of(connect, ticket)["card"] and rows[1][3]["answer"] == "send once"
-    assert PHONE in rows[2][3]["text"] and "text" not in rows[3][3]
+    # the log keeps that the detail crossed and under which placeholder, never its value (DR-77)
+    assert PHONE not in rows[2][3]["text"] and f"[phone]: {core.RELEASED_VALUE}" in rows[2][3]["text"]
+    assert "text" not in rows[3][3]
 
 
 def test_a_card_is_taken_for_its_notice_once(gateway, caller, connect, phone_errand):

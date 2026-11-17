@@ -1,0 +1,93 @@
+"""DR-77 (round 1, privacy MEDIUM): the log keeps that a value crossed, to whom, at what level and
+under which placeholder, never a contact detail's released value; full-level text no longer than a
+ticket's detail is kept (the hour), then a fixed mark, by the one change the log takes. Without a
+store: the collection's log entry against a fake connection, and the schema's and the roles' text.
+With the store: gateway/tests/test_log.py."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+from gateway import core
+from gateway.placeholders import Session
+
+REPO = Path(__file__).resolve().parents[2]
+NOW = dt.datetime(2026, 10, 5, 16, 0, tzinfo=dt.timezone.utc)
+VALUE = "briony.ashdown@example.org"
+
+
+class FakeConn:
+    """A connection that answers the ticket's look-up with a released contact ticket."""
+
+    def __init__(self, detail: dict):
+        self.detail, self.done = json.dumps(detail), []
+
+    def execute(self, sql, params=()):
+        self.done.append(sql)
+        row = ("released", self.detail, "errands") if sql.lstrip().startswith("select state, detail") else None
+        return SimpleNamespace(fetchone=lambda: row)
+
+    def commit(self):
+        pass
+
+
+def _collect(detail: dict):
+    logged = []
+    gateway = core.Gateway(core.Config(connect=None, today=NOW.date(), clock=lambda: NOW,
+                                       log=lambda conn, entry: logged.append(entry)))
+    contract = SimpleNamespace(caller="c", name="c@1")
+    entry = {"at": NOW, "caller_id": "c", "contract": "c@1", "session_id": "s", "tool": "get_answer",
+             "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
+             "level": None, "ticket_id": None, "crossed": {}}
+    result = gateway._collect(FakeConn(detail), contract, Session(), {"ticket": "t-made-up"}, entry, NOW)
+    return result, logged[0]
+
+
+def test_a_released_contact_detail_goes_to_the_caller_and_never_into_the_log():
+    held = {"kind": "contacts", "contacts": [{"record": 2, "placeholder": "[email of someone]", "value": VALUE,
+                                              "label": "email", "of": "someone"}]}
+    result, entry = _collect(held)
+    assert f"2. [email of someone]: {VALUE}" in result.text
+    assert VALUE not in json.dumps(entry, default=str)
+    assert f"2. [email of someone]: {core.RELEASED_VALUE}" in entry["crossed"]["text"]
+    assert entry["crossed"]["records"] == 1 and entry["level"] == "full"
+
+
+def test_a_released_level_detail_is_logged_as_it_crossed_until_the_hour():
+    held = {"kind": "level", "level": "basics", "records": [{"record": 1, "line": "Lunch with Person A"}]}
+    result, entry = _collect(held)
+    assert "1. Lunch with Person A" in result.text and "1. Lunch with Person A" in entry["crossed"]["text"]
+
+
+def _sql() -> str:
+    return (REPO / "store" / "schema" / "50_gateway.sql").read_text(encoding="utf-8")
+
+
+def test_the_wipe_is_the_one_change_the_log_takes_and_its_mark_is_the_gateways():
+    sql = _sql()
+    wipe = sql[sql.index("create or replace function gateway.wipe_log_text"):]
+    wipe = wipe[:wipe.index("$$;") + 3]
+    assert "security definer set search_path = pg_catalog, pg_temp" in wipe
+    assert "at < least(asked, now()) - interval '1 hour'" in wipe, "never earlier than the store's own clock allows"
+    assert "where level = 'full' and crossed ? 'text'" in wipe
+    assert "revoke all on function gateway.wipe_log_text(timestamptz) from public;" in sql
+    trigger = sql[sql.index("create or replace function gateway.log_is_append_only"):]
+    trigger = trigger[:trigger.index("$$;")]
+    assert "'gateway.wipe_log_text(timestamptz)'::regprocedure" in trigger and "current_user" in trigger
+    for column in ("log_id", "at", "caller_id", "tool", "purpose", "question", "status", "level", "ticket_id"):
+        assert f"new.{column}" in trigger and f"old.{column}" in trigger
+    marks = set(re.findall(r"\[full-level text wiped[^\]]*\]", sql))
+    assert marks == {core.LOG_TEXT_WIPED}, marks
+    roles = (REPO / "store" / "initdb" / "20_roles.sh").read_text(encoding="utf-8")
+    assert re.findall(r"grant execute on function [^;]+;", roles) == [
+        'grant execute on function gateway.wipe_log_text(timestamptz) to :"gateway";']
+
+
+def test_each_sweep_asks_the_store_to_wipe_with_the_gateways_clock():
+    conn = FakeConn({})
+    core.sweep(conn, NOW)
+    assert conn.done[-1] == "select gateway.wipe_log_text(%s)"

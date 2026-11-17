@@ -4,7 +4,9 @@
   detail and no words of any record (PDA-13).
 - `basics`: one line per record: its headline (subject, title), time and state, with people and
   personal places as placeholders, contact details as contact placeholders, and no body text
-  (PDA-14). Organisations appear as `Organisation A`, unless the user named their domain as safe
+  (PDA-14). An outsider's words (a subject from an address the user never wrote to, an invite's
+  summary and place) are placed without asking the store (DR-75): capitalised words `[a person]`,
+  contact details with no owner; an invite's people are counted, never placed. Organisations appear as `Organisation A`, unless the user named their domain as safe
   to name.
 - `full`: the records with real names, addresses and their words (notes, descriptions).
 Credentials are `[removed]` at every level (PDA-16). Each record is one numbered line, its words
@@ -130,11 +132,15 @@ class Lines:
         self.removed = 0
         self.shown: list[tuple[str, str, bool]] = []      # at full: whom the page gave in clear
 
-    def words(self, value: str | None, owner: str | None = None) -> str:
+    def words(self, value: str | None, owner: str | None = None, outsider: bool = False) -> str:
+        """A record's words at the level: below full, the user's side's words placed against the
+        store, an outsider's (`outsider`, DR-75) without it."""
         if self.level == "full":
             text, n = full_text(one_line(value))
             self.removed += n
             return text
+        if outsider:
+            return self.scrub.outsider(one_line(value))
         return self.scrub.text(one_line(value), owner)
 
     def who(self, address: str | None, name: str | None = None) -> str:
@@ -160,7 +166,7 @@ class Lines:
         else:
             f["who"] = "the user to " + (_people(r["to_addresses"], self.who, 3) or "nobody")
         f["when"] = periods.moment(r["sent_at"], self.zone)
-        f["subject"] = self.words(r["subject"], owner)
+        f["subject"] = self.words(r["subject"], owner, outsider=not self.directory.own_mail(r))
         f["state"] = (("replied" if r["answered"] else "no reply yet") if r["direction"] == "in" else "sent") + thread
         return f
 
@@ -177,11 +183,12 @@ class Lines:
         persons = [a for a in people if self.directory.get(a) and not self.directory.get(a).is_self
                    and not self.directory.get(a).is_org]
         owner = persons[0] if persons else None
-        f["summary"] = self.words(r["summary"], owner)
+        outsider = not self.directory.own_event(r)
+        f["summary"] = self.words(r["summary"], owner, outsider)
         if r["moved"]:
             f["moved"] = "moved"
         if r["location"]:
-            f["location"] = self.words(r["location"], owner)
+            f["location"] = self.words(r["location"], owner, outsider)
         others = [a for a in people if not (self.directory.get(a) and self.directory.get(a).is_self)]
         if self.level == "full":
             if r["organizer"]:
@@ -190,6 +197,11 @@ class Lines:
                 f["attendees"] = _people(r["attendees"], self.who, 20)
             if r["description"]:
                 f["description"] = self.words(r["description"])
+        elif others and outsider:
+            # an invite's people are the outsider's to write (any address, any number): counted,
+            # never placed, so none of them is a placeholder the caller met elsewhere (DR-75)
+            count = len(dict.fromkeys(a.strip().lower() for a in others))
+            f["with"] = f"{count} other" + ("s" if count != 1 else "")
         elif others:
             f["with"] = _people(others, self.who)
         return f

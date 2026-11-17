@@ -133,7 +133,10 @@ model might follow, to make it leak data, raise a level or act.
   changes a level or reads the log; no shell, files, web, memory or skills (every built-in
   toolset of its agent off, checked at each use). Its two containers and its setup run with no
   capabilities and `no-new-privileges`; the profiles' roots are not read-only, since Hermes
-  writes through its own home and install (DR-34). An errand it is asked to add is a proposal the
+  writes through its own home and install (DR-34). It keeps nothing beyond the turn: each turn is a
+  Hermes session of its own, deleted once it is over, and Hermes's session store sits on a tmpfs of
+  its container, emptied at each start, so no question, record or action value it read outlives the
+  turn on a disk (round 1, DR-76). An errand it is asked to add is a proposal the
   user adds on the page, or not (DR-37). Its chat reads as a caller of its own, which the user
   sets like any other (DR-35).
 - **Nothing a model says can raise a level, answer a card or skip the log**
@@ -168,16 +171,26 @@ Monday").
 derived from the value (PDA-25, PDA-26, PDA-57); a selector matches only what that
 caller was shown in that session, and an unknown one matches nothing,
 indistinguishably from a person with no records (PDA-27); the map stays inside (PDA-28); contact
-details have their own placeholders and leave only on a ticket (PDA-24). A worded answer below
+details have their own placeholders and leave only on a ticket (PDA-24). The log, which the user
+reads, keeps the map and that a detail crossed, never a released contact value, and full-level text
+for an hour alone, as long as a ticket's detail lives (DR-77). A worded answer below
 full never turns a name or an address the caller wrote, or had the model decode or spell, into
 a placeholder, so a caller cannot link a placeholder to a name it guessed, nor learn from the
-answer whether the store holds that name (the security review, DR-39; T2).
+answer whether the store holds that name (the security review, DR-39; T2). The same holds for the
+records: below full, words an outsider wrote into one (the subject of mail from an address the user
+never wrote to, an invite's summary, place and people, a display name) are placed without asking the
+store, and a name only an outsider gives is no one's, so planting a guess in a mail or an invite tells
+nothing either (round 1 of the whole-system review, DR-75).
 
 **Left over:** inference. A placeholder hides a name, not a pattern; enough
 headlines, times and counts can identify someone to a reader who already knows the
 user's life. Summary exists for domains where that matters. The `person` selector is
 refused where a domain is at summary, and at basics matches only what the line shows,
-so it cannot turn counts into one person's counts or reveal whose name a note holds.
+so it cannot turn counts into one person's counts or reveal whose name a note holds. A
+message's sender (and the recipients of one the user sent) is placed by its address: an outsider
+whose forged sender passes the user's mail provider's checks is placed as the address it forged,
+and a forged correspondent's mail is read as the user's side's (DR-75). A name an outsider writes in
+lower case crosses as written, the same whether the store holds it or not.
 
 ### T4. The internet-facing connector
 
@@ -492,7 +505,9 @@ action's lapse (it has no clock source); the gateway, the page and the door do. 
 cards it passed on (kept on disk beside its token until each card's lapse) and the VM's own list stop a
 replay across a restart or a rebuild; a record that cannot be read refuses every action until it is fixed.
 Once an action is closed and a lapse has passed, its values, its hash and the page's signature are wiped
-(the hash or the signature would let a guessed value be confirmed); the log holds neither. A VM taken over could report a clean network check while lying: the check verifies the wall,
+(the hash or the signature would let a guessed value be confirmed); the log holds neither. The chat's
+assistant, which proposed it, keeps no copy either: its turn's session is deleted as the turn ends
+(DR-76). A VM taken over could report a clean network check while lying: the check verifies the wall,
 it is not the wall (the port ACLs and the firewall are, outside the VM). A flaw in the proxy or the door
 (on this machine, in the user's account) is a flaw on this machine; both are small, standard library
 and tested in process. The ISO is checked against Ubuntu's published checksums over HTTPS, not its
@@ -614,8 +629,10 @@ the demo's sources container that neither the internet nor the machine is reacha
 (5) the one-off model pull at setup, after which Ollama runs internal
 alone: the `ollama-pull` service of `deploy/compose.assistant.yaml` (stage G), in the
 `model-pull` profile, on an ordinary network of its own (`model-pull-egress`) only while it runs,
-into the model's volume; the running `ollama` is on the internal `model` network alone, with the
-assistant's two containers, which are also on the internal `assistant` network with the gateway
+into the model's volume; the running `ollama` is on the internal `model-backend` network alone,
+behind the model's door, which stands on the internal `model` network under Ollama's name with the
+assistant's two containers and passes the model calls alone, never Ollama's admin API (create, copy,
+delete, pull, push: DR-78); the two containers are also on the internal `assistant` network with the gateway
 and nothing else (a test probes each of the two from inside: it reaches its own gateway door and
 the model alone, not this machine nor the internet, the other profile's door refuses it and the
 other profile's API server wants that profile's key; the model reaches nothing). The assistant's
@@ -646,7 +663,7 @@ refused too; a connector taken over can lie here, and the kill switch remains th
 checks both. **No address of this machine on an internal network** (the security review, DR-49):
 an internal network's bridge holds its gateway address, where this machine's own kernel answers
 the containers on it; no internal network of the Ark (`store`, `sources`, `page`, `gateway-page`,
-`assistant`, `model`, `push`, `connector`) gives one (`com.docker.network.bridge.inhibit_ipv4`),
+`assistant`, `model`, `model-backend`, `push`, `connector`) gives one (`com.docker.network.bridge.inhibit_ipv4`),
 since no container there needs it; the ordinary networks above (the exceptions' ways out and the
 dev overrides') keep theirs, which they need, and a test holds both. `store` is on a fixed subnet
 (the settings' `store.subnet`, 10.240.77.0/28 by default; the tests' own beside it) whose first
@@ -824,6 +841,11 @@ its signature; they see no content (the fixed words are encrypted to the device 
   still hold off a new sign-in.
 - **Physical access, backups and disk encryption.** The user's machine's own
   protection is the user's.
+- **What the log keeps, and for how long.** The log keeps, for its life, who asked, when, at what
+  level, the counts and the placeholder map (each placeholder's key: an address), and the text of
+  answers below full; full-level text for an hour, then a fixed mark; a released contact value never
+  (DR-77). A wiped entry's old row version stays in the store's files until Postgres reclaims it, and
+  a backup keeps what it holds: erasing a person from a backup is the user's.
 - **A user who sets every level to full.** The Ark then does what it is told, and
   logs it.
 

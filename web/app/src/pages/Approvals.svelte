@@ -4,7 +4,7 @@
 <script>
   import { onMount } from 'svelte';
   import { answerCard, getCard, listCards } from '../lib/api.js';
-  import { cardInHash } from '../lib/cards.js';
+  import { cardInHash, forgetFirstHash, keepWaitingHashes } from '../lib/cards.js';
   import { pushState, turnOff, turnOn } from '../lib/push.js';
   import Card from '../components/Card.svelte';
 
@@ -31,6 +31,7 @@
         }
       }
       cards = found;
+      keepWaitingHashes(found);
     } catch (error) {
       problem = error.message;
     } finally {
@@ -68,6 +69,7 @@
     try {
       const changed = await answerCard(card.card, choice, card.kind === 'action' ? card.hash : undefined);
       cards = cards.map((c) => (c.card === changed.card ? changed : c));
+      if (changed.state !== 'waiting') forgetFirstHash(changed.card);
     } catch (error) {
       problem = error.message;
       await load();

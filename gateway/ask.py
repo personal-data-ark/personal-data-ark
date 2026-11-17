@@ -39,8 +39,8 @@ from dataclasses import dataclass, field
 
 from gateway import DOMAINS, outside, rank, rules, words
 from gateway import scrub as scrub_module
-from gateway.scrub import (EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key, join_wrapped_streets,
-                           normalise, plain_lines, without_credentials, without_private)
+from gateway.scrub import (COMMON, EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key,
+                           join_wrapped_streets, normalise, plain_lines, without_credentials, without_private)
 from pda import deadlines
 
 ASK_WAIT = deadlines.LEASE_WAIT   # seconds a question waits for the assistant's ask profile to be free
@@ -58,65 +58,6 @@ SUMMARY_WORDS = {"person": "[a person]", "place": "[a place]"}     # else "[an o
 CONTACT = re.compile(r"\[(?:email|phone|address)(?: \d+)?(?: of [^\]]{1,40})?\]")
 # A word as the question and the answer hold it: letters of any script, no digits or joiners.
 WORD = re.compile(r"[^\W\d_]+")
-# Words of a question kept as written in the answer at summary, capitalised or not: the words a
-# question is asked with, the days and months, the domains. (A name among them is the residual
-# DR-39 states: it crosses as the caller wrote it, the same whether the store holds it or not.)
-KEEP = frozenset(
-    "who whom whose what when where which why how did does do is are was were has have had can could will would "
-    "should any anyone tell show list give please the this that these those my me i and or but for from with "
-    "today tomorrow yesterday week month year monday tuesday wednesday thursday friday saturday sunday january "
-    "february march april may june july august september october november december mail email calendar errand "
-    "errands".split())
-# Words often written with a capital that are no one's name (with KEEP's): below full, a capitalised
-# word of an answer is taken out as a name (`names_out`) unless it is one of these, at a sentence's
-# start, or a word of what the reads gave the model (DR-39). They never join a name taken out next
-# to them either.
-COMMON = KEEP | frozenset(
-    "a an of in on at to by as into onto about above after before between during under over up down out off "
-    "per via than then there here it its they them their we us our you your yours he she him her his hers "
-    "not no yes none nothing all some most more less many much few several each every both either neither also "
-    "only just still yet already again too very so if else while because since until unless although though "
-    "however therefore otherwise instead meanwhile note notes summary total totals overview count counts "
-    "number numbers ok okay sure sorry unfortunately thanks thank hello hi dear regards best kind warm cheers "
-    "next last first second third new old open opened closed done due overdue waiting pending read unread sent "
-    "received inbox outbox board list lists area areas life domain domains level levels basics full record records "
-    "event events meeting meetings appointment appointments task tasks reminder reminders thread threads message "
-    "messages reply replies answer answers question questions ticket tickets card cards approval approvals "
-    "person people place places organisation organisations organization organizations contact detail details "
-    "name names link links phone address removed someone user page morning afternoon evening night noon midnight "
-    "am pm utc gmt mon tue tues wed thu thur thurs fri sat sun jan feb mar apr jun jul aug sep sept oct nov dec "
-    "spring summer autumn fall winter weekend weekday weekdays weekly daily monthly yearly hour hours minute "
-    "minutes day days weeks months years ask call write send check see reply text meet book pay buy remind let "
-    "try look keep follow find get make take bring visit wait".split()) | frozenset(
-    # (the third review) A modest lexicon of nouns an answer writes with a capital, and of widely known
-    # services and bodies, generic and public: fixed here, never read from the store, so a word of it
-    # reads the same whether the store holds it as someone's name or not. No common given name is in it.
-    "important urgent action info tip tips step steps option options reason result results example overall "
-    "finally upcoming recent recently tonight everything something anything nothing nobody everyone "
-    "subject date time location status re fwd fw fyi cc bcc attachment attachments note reminder "
-    "work personal family friends health finance finances money travel chores chore admin misc other others "
-    "general home house flat apartment garden kitchen garage office school class lesson homework exam course "
-    "dentist doctor clinic hospital pharmacy prescription surgery vet gym yoga checkup appointment physio "
-    "budget invoice invoices receipt receipts order orders delivery deliveries shipping shipment parcel package "
-    "payment payments bills rent mortgage insurance tax taxes bank account accounts statement statements "
-    "subscription subscriptions renewal login password security alert alerts warning notice newsletter "
-    "sale sales discount offer offers coupon promo deal deals refund return returns update updates "
-    "review reviews report reports project projects plan plans agenda team teams standup sync workshop "
-    "dinner lunch breakfast brunch coffee birthday anniversary wedding party holiday holidays vacation trip "
-    "flight flights hotel train bus taxi car parking service repair plumber electrician cleaner cleaning "
-    "groceries grocery shopping laundry water electricity gas energy broadband internet mobile laptop "
-    "computer printer router wifi wi fi bluetooth usb pdf url api sms otp pin faq tv id "
-    "invitation invite confirmation booking reservation concert movie film library museum church "
-    "christmas easter halloween thanksgiving hanukkah diwali ramadan eid "
-    "mr mrs ms mx dr prof uk us usa eu un "
-    "amazon prime google gmail youtube microsoft outlook hotmail apple icloud iphone ipad mac macbook android "
-    "samsung facebook instagram whatsapp messenger twitter linkedin github gitlab slack zoom skype dropbox "
-    "netflix spotify paypal stripe ebay etsy uber lyft airbnb expedia tripadvisor ikea tesco walmart costco "
-    "visa mastercard amex dhl ups fedex usps nhs irs hmrc dvla dmv gp vat bbc cnn wikipedia reddit tiktok "
-    "pinterest yahoo bing chrome firefox safari linux openai chatgpt anthropic adobe oracle intel nvidia "
-    "nike lidl aldi asda ocado deliveroo revolut monzo venmo zelle shopify trello notion jira atlassian "
-    "figma canva duolingo strava fitbit garmin kindle audible hulu steam xbox playstation nintendo vodafone "
-    "verizon comcast xfinity post".split())
 _PERSON_MARK = "\U0010fffd"                     # private use: a word of the question taken out
 A_CONTACT = "[a contact detail]"
 _KEPT_BASE = 0x100000                           # private use: a word of the question kept as written

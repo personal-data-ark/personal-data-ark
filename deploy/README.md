@@ -403,6 +403,11 @@ The first build of the assistant's image takes a few minutes (Hermes's installer
 commit). The page's Chat then talks to it; a local MCP client's `ask` gets worded answers
 (answers take from a few seconds to a minute or two on the demo's model; one at a time).
 
+**The model's door** (DR-78): the profiles reach Ollama as `ollama:7430` on `model`, which is the
+`model-door` service; it passes model calls alone and refuses Ollama's admin API (create, copy, delete,
+pull, push). Ollama itself is on `model-backend` with a read-only root, no capabilities and no privilege
+gained.
+
 **The model's settings** (DR-38), in the `ollama` service: `OLLAMA_CONTEXT_LENGTH=65536` (Hermes
 needs a 64K window, served by Ollama itself), `OLLAMA_FLASH_ATTENTION=1` and
 `OLLAMA_KV_CACHE_TYPE=q8_0` (about 8 GB), `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`,
@@ -415,7 +420,7 @@ listens on 7430 inside its network, never on a port of this machine. Another mod
 **Stop it**, giving the GPU back at once:
 
 ```sh
-docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml stop ollama assistant assistant-ask
+docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml stop ollama model-door assistant assistant-ask
 ```
 
 Without the override the gateway answers `ask` with `unavailable` in fixed words, and the page's

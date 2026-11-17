@@ -214,8 +214,8 @@ def _directory():
     return Directory.from_rows(mail=[
         {"direction": "in", "from_address": "briony.ashdown@example.org", "from_name": "Briony Ashdown",
          "to_addresses": ["me@home.example"], "cc_addresses": []},
-        {"direction": "out", "from_address": "me@home.example", "from_name": "Kit Ashdown",
-         "to_addresses": ["rowan.vexley@example.net"], "cc_addresses": []},
+        {"direction": "out", "from_address": "me@home.example", "from_name": "Kit Ashdown",     # wrote to both
+         "to_addresses": ["rowan.vexley@example.net", "briony.ashdown@example.org"], "cc_addresses": []},
         {"direction": "in", "from_address": "billing@coldbrook-energy.example", "from_name": "Coldbrook Energy",
          "to_addresses": [], "cc_addresses": []}], headers=[], events=[])
 

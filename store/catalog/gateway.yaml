@@ -79,7 +79,8 @@ datasets:
     grain: One crossing (an answer or a refusal to a caller).
     description: >
       Every crossing, written before the answer leaves (PDA-40, PDA-41, PDA-42). Append-only:
-      a trigger refuses any change or removal (PDA-43).
+      a trigger refuses any change or removal (PDA-43), but the one wipe of DR-77 (a full-level
+      entry's text replaced with a fixed mark an hour after it crossed, by gateway.wipe_log_text).
     refresh: Appended by the gateway (stage E) on every call.
     fields:
       - name: log_id
@@ -133,7 +134,9 @@ datasets:
           (below full, with placeholders as the caller saw them), the records given and in the
           period, the page, the credentials removed, and each placeholder the result used with the
           address or place it stands for (the map stays inside, PDA-28; the user's log page shows
-          it). Never a released detail's value. A read the assistant made while answering a
+          it). Never a released detail's value (a contact detail collected through a ticket is
+          logged under its placeholder with a fixed mark, DR-77); at full, the text for an hour,
+          then a fixed mark. A read the assistant made while answering a
           caller's question or the user's chat carries `via` (ask or chat); an `ask` carries the
           reads it was answered from, the assistant's time (and its failure, if any), and the
           answer as sent (stage G).

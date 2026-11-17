@@ -35,7 +35,8 @@ whose `extra_body`, merged by Hermes into every request to it, sets `temperature
 
 `start.sh` (the containers' start) copies the profile into Hermes's home, writes Hermes's `.env`
 from the two secrets the gateway keeps for that profile (its API server's key; the token for the
-gateway's door), and runs Hermes's API server (port 7420 inside the container) alone.
+gateway's door), empties Hermes's session store and links it into the container's own tmpfs
+(`/run/hermes-state`), and runs Hermes's API server (port 7420 inside the container) alone (DR-76).
 
 ## How the gateway uses it
 
@@ -45,7 +46,9 @@ model's reasoning is never taken for an answer. It waits for an answer `deadline
 in all; a run Hermes is still in after that keeps its profile closed until `idle()` (Hermes's own
 count of its live runs) says it is over (DR-36). Each profile bounds a run by its own limits
 (`pda/deadlines.py`): eight or ten model calls, each one attempt with a timeout and no automatic
-recovery, each tool call a timeout.
+recovery, each tool call a timeout. Hermes keeps nothing beyond the turn (DR-76): each request names a
+fresh session (`X-Hermes-Session-Id`), which the client has Hermes delete once the turn is over, with
+any session left before it, after the answer and off its deadline.
 
 - **Chat** (`gateway/ask.py`, `converse`): the page's turn, today's date and the conversation go to
   the chat profile while the gateway holds the chat's lease; its reads come back through the door
@@ -80,3 +83,9 @@ alone (not this machine, the other door or the other profile's API server); and 
 as live until it is over (the stand-in makes a model call slow on purpose), which the gateway waits
 on after it gave up on a run.
 `test_profile.py`, `test_client.py` and `test_standin.py` need no Docker.
+
+## The model's door
+
+`model_door.py` (the `model-door` service, DR-78) stands in front of the Ark's one Ollama, on `model` as
+`ollama:7430`: it passes the profiles' model calls (chat, generate, the model list and details) and
+refuses Ollama's admin API (create, copy, delete, pull, push) and anything else without passing it on.

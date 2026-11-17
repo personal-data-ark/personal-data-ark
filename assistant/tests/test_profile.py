@@ -69,3 +69,28 @@ def test_the_red_teams_profile_alone_fixes_the_models_sampling():
                                               "extra_body": {"temperature": 0, "seed": profile.FIXED_SAMPLING["seed"]}}]
         assert fixed["model"]["provider"] == "custom"
         assert {k: v for k, v in fixed.items() if k != "custom_providers"} == plain
+
+
+# --- Hermes keeps nothing between turns (DR-76) -------------------------------------------------------
+
+def test_the_start_script_puts_hermes_session_store_on_its_tmpfs_and_starts_it_empty():
+    script = (REPO / "assistant" / "start.sh").read_text(encoding="utf-8")
+    lines = [line.strip() for line in script.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    assert "state=/run/hermes-state" in lines
+    steps = ['[ -d "$state" ] && [ -w "$state" ] || { echo "assistant: $state is not mounted (a tmpfs, compose)" >&2; '
+             'exit 1; }',
+             'rm -rf "$home/state.db" "$home/state.db-wal" "$home/state.db-shm" "$home/state.db-journal" "$home/sessions"',
+             'rm -rf "${state:?}/"*', 'mkdir -p "$state/sessions"', 'ln -s "$state/state.db" "$home/state.db"',
+             'ln -s "$state/sessions" "$home/sessions"', "exec hermes gateway run"]
+    at = [lines.index(step) for step in steps]
+    assert at == sorted(at), "refused unless mounted, emptied and linked before Hermes starts"
+
+
+def test_both_assistant_containers_mount_the_tmpfs_for_hermes_state():
+    services = yaml.safe_load((REPO / "deploy" / "compose.assistant.yaml").read_text(encoding="utf-8"))["services"]
+    for name in ("assistant", "assistant-ask"):
+        mounts = [m for m in services[name].get("tmpfs") or [] if m.split(":", 1)[0] == "/run/hermes-state"]
+        assert len(mounts) == 1, name
+        options = set(mounts[0].split(":", 1)[1].split(","))
+        assert {"noexec", "nosuid", "nodev", "mode=0700", "uid=10001", "gid=10001"} <= options, (name, options)
+        assert any(o.startswith("size=") for o in options)

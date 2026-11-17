@@ -11,6 +11,12 @@ The whole answer (the check and a redraft included) is waited for `deadlines.ANS
 Hermes is still in when the gateway stops waiting is not stopped by that (Hermes finishes it): the
 error says so (`outstanding`), and the gateway keeps that profile's door closed until `idle()` says
 Hermes runs nothing (gateway/ask.py `Leases`, DR-36).
+
+Hermes keeps nothing between turns (DR-76): each request names a session of its own (a fresh
+`X-Hermes-Session-Id`, so no two turns share Hermes's memory of one), and once the turn is over the
+client has Hermes delete it and every other session it still holds but a live run's (`forget`), in a
+thread of its own, off the answer's deadline. Its state
+itself sits on a tmpfs and is removed at each start (assistant/start.sh).
 """
 
 from __future__ import annotations
@@ -18,16 +24,19 @@ from __future__ import annotations
 import datetime as dt
 import json
 import queue
+import secrets
 import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 from pda import deadlines
 
 API_PORT = 7420          # each profile's API server, inside its container
+SESSION_HEADER = "X-Hermes-Session-Id"
 
 
 # getaddrinfo's answers that the name does not exist (a stopped container's), as against a
@@ -100,18 +109,24 @@ class HermesClient:
     def __init__(self, base_url: str, key_file: Path, *, timeout: float = deadlines.ANSWER, opener=None):
         self.base_url, self.key_file, self.timeout = base_url.rstrip("/"), Path(key_file), timeout
         self._opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self._live: set[str] = set()          # the sessions of a run asked now: never swept
+        self._lock = threading.Lock()
+        self._forgetting: threading.Thread | None = None
 
-    def _request(self, path: str, body: dict | None = None, timeout: float = deadlines.CHECK) -> dict:
-        """One request. An error after a run's request was sent and before its answer came is
-        `outstanding`: Hermes may still be in that run."""
+    def _request(self, path: str, body: dict | None = None, timeout: float = deadlines.CHECK, *,
+                 method: str | None = None, session: str | None = None) -> dict:
+        """One request (`session`: the Hermes session it names). An error after a run's request was
+        sent and before its answer came is `outstanding`: Hermes may still be in that run."""
         try:
             key = self.key_file.read_text(encoding="ascii").strip()
         except OSError:
             raise AssistantError("no key") from None
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        if session:
+            headers[SESSION_HEADER] = session
         request = urllib.request.Request(
-            self.base_url + path, method="POST" if body is not None else "GET",
-            data=json.dumps(body).encode("utf-8") if body is not None else None,
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+            self.base_url + path, method=method or ("POST" if body is not None else "GET"),
+            data=json.dumps(body).encode("utf-8") if body is not None else None, headers=headers)
         try:
             raw = self._exchange(request, max(timeout, 0.1))
         except urllib.error.HTTPError as exc:
@@ -122,7 +137,7 @@ class HermesClient:
             kind = type(reason).__name__
             if isinstance(reason, socket.gaierror) and reason.errno in NO_SUCH_NAME:
                 kind = "no such name"          # the container is not there: not a resolver's hiccup
-            raise AssistantError(kind, outstanding=body is not None and not never_sent) from None
+            raise AssistantError(kind, outstanding=body is not None and method is None and not never_sent) from None
         try:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
@@ -181,18 +196,81 @@ class HermesClient:
             return None
         return runs == 0
 
+    def sessions(self) -> list[str]:
+        """The ids of the sessions Hermes holds (its own list, newest first; at most 200 a time)."""
+        doc = self._request("/api/sessions?limit=200")
+        items = doc.get("data", []) if isinstance(doc, dict) else []
+        return [str(s["id"]) for s in items if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]]
+
+    def forget(self, session: str | None = None) -> int:
+        """Has Hermes delete one session (`session`), or every one it holds but those of a run asked
+        now: what it keeps of a turn, its messages and its tool calls (DR-76). One still in a run
+        (Hermes refuses: 409) or one that cannot be deleted now stays for the next time; nothing here
+        fails a turn. The number deleted."""
+        try:
+            ids = [session] if session else self.sessions()
+        except AssistantError:
+            return 0
+        with self._lock:
+            ids = [each for each in ids if each == session or each not in self._live]
+        deleted = 0
+        for each in ids:
+            try:
+                doc = self._request(f"/api/sessions/{urllib.parse.quote(each, safe='')}", method="DELETE")
+            except AssistantError:
+                continue
+            deleted += bool(isinstance(doc, dict) and doc.get("deleted"))
+        return deleted
+
     def complete(self, messages: list[dict], attempts: int = 2) -> str:
         """The profile's answer in words, within `timeout` seconds in all. A turn that ended in the
         model's reasoning alone is asked again once (a redraft); the reasoning itself is never an
-        answer."""
+        answer. Each attempt is a Hermes session of its own; once the turn is over, off its deadline,
+        its sessions and every other one Hermes still holds are deleted (DR-76: one a run Hermes may
+        still be in is refused, and deleted after a later turn)."""
         end = time.monotonic() + self.timeout
         self.check()
+        done: list[str] = []
+        try:
+            return self._attempts(messages, attempts, end, done)
+        finally:
+            with self._lock:
+                self._live.difference_update(done)
+            self._forget_later(done)
+
+    def _forget_later(self, done: list[str]) -> None:
+        """After a turn, off its clock: Hermes deletes the turn's sessions, then every other it still
+        holds but a live run's, in a thread of its own (each request with its own short deadline), so
+        no delete ever counts against an answer's deadline (DR-76)."""
+        def run():
+            for each in done:
+                self.forget(each)
+            self.forget()
+
+        thread = threading.Thread(target=run, name="assistant-forget", daemon=True)
+        with self._lock:
+            self._forgetting = thread
+        thread.start()
+
+    def forgotten(self, timeout: float = deadlines.CHECK * 3) -> bool:
+        """Whether the deletes after the last turn are over (waiting for them `timeout` at most)."""
+        thread = self._forgetting
+        if thread is not None:
+            thread.join(timeout)
+        return thread is None or not thread.is_alive()
+
+    def _attempts(self, messages: list[dict], attempts: int, end: float, done: list[str]) -> str:
         for attempt in range(attempts):
             left = end - time.monotonic()
             if left <= 0:
                 raise AssistantError("TimeoutError")
+            session = "pda-" + secrets.token_hex(16)
+            with self._lock:
+                self._live.add(session)
+            done.append(session)
             doc = self._request("/v1/chat/completions",
-                                {"model": "hermes-agent", "messages": messages, "stream": False}, timeout=left)
+                                {"model": "hermes-agent", "messages": messages, "stream": False}, timeout=left,
+                                session=session)
             try:
                 message = doc["choices"][0]["message"]
                 text = message.get("content") or ""

@@ -15,7 +15,7 @@ def _directory(named=frozenset()):
     def mail(address, name, direction="in", to=("me@home.example",)):
         return {"direction": direction, "from_address": address, "from_name": name,
                 "to_addresses": list(to), "cc_addresses": []}
-    return Directory.from_rows(mail=[
+    senders = [
         mail("corisande.wrexham@example.org", "Corisande Wrexham"),
         mail("tobiah.fellgate@example.net", "Tobiah Fellgate"),
         mail("me@home.example", "Ysolde Penrice", "out", ("corisande.wrexham@example.org",)),
@@ -27,8 +27,12 @@ def _directory(named=frozenset()):
         mail("renee.dulac@example.org", "Renée Dulac"),
         mail("zbig@example.org", "Zbigniew Łukaszewski"),
         mail("hello@odalysbrannock.example", "Odalys Brannock"),         # a role address at a personal domain
-    ], headers=[], events=[], texts=["Dinner at 4 Mill Lane, Fernhollow", "Party at 9 Saltmarsh Row"],
-        named_organisations=named)
+    ]
+    # the user wrote to each of them: their names are the store's own (DR-75)
+    wrote = mail("me@home.example", "Ysolde Penrice", "out", [m["from_address"] for m in senders])
+    return Directory.from_rows(mail=senders + [wrote], headers=[], events=[],
+                               texts=["Dinner at 4 Mill Lane, Fernhollow", "Party at 9 Saltmarsh Row"],
+                               named_organisations=named)
 
 
 @pytest.fixture

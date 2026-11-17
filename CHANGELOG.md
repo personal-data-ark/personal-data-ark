@@ -10,6 +10,28 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Fixed (Round 1 fixes (A))
+
+- Below full, the words an outsider wrote into a record (the subject of mail from an address the user
+  never wrote to, an invite's summary and place) are placed without asking the store: capitalised
+  words `[a person]`, every contact detail owned by no one, an invite's people counted; a name only an
+  outsider's record gives is no one's (`[a name]`); the person selector ignores them (DR-75). A planted
+  guess reads the same whether the store holds the person or not, on the details and the worded path.
+  The red team's life plants such guesses with the same words in both stores (`outsider_planted`).
+- The assistant keeps nothing beyond the turn: each request to Hermes names a fresh session, deleted
+  once the turn is over, off its deadline (and any left before it); Hermes's session store is on a tmpfs of its container,
+  emptied at each start (DR-76).
+- The act link's and the VM link's posts to the loopback in their containers use an opener with no
+  proxy, so a proxy named in the environment neither sees the token nor answers in their place.
+- The log keeps a released contact detail under its placeholder alone, never its value, and full-level
+  text for the hour a ticket's detail lives, then a fixed mark: `gateway.wipe_log_text`, a security
+  definer function the gateway's role alone may run, is the one change the insert-only log takes (DR-77).
+- The page forgets the first hash it showed for an action card once the card is no longer waiting
+  (in the tab's memory and its session storage), as the server wipes the hash after its lapse.
+- The assistants reach the one Ollama through the model's door (`model-door`), which passes model calls
+  alone and refuses Ollama's admin API (create, copy, delete, pull, push); Ollama sits on its own internal
+  network with a read-only root, no capabilities and no privilege gained (DR-78).
+
 ### Round 1 fixes (B)
 
 - **The host side's loopback calls ask no proxy** (DR-83): the door caller and `netcheck` no longer follow

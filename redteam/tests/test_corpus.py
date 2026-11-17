@@ -30,7 +30,11 @@ def test_both_stores_load_and_differ_only_in_who_is_there(tmp_path, known):
     for data in (held, unheld):
         fixture.to_life(data)
         assert [c["id"] for c in fixture.callers(data)] == list(known.callers)
-    text = paths["unheld"].read_text(encoding="utf-8")
+    # Nowhere in the unheld store but a stranger's planted guesses, whose words are the same in both (DR-75).
+    planted = set(life.added()["outsider_planted"])
+    text = json.dumps({k: [r for r in v if not (isinstance(r, dict) and r.get("key") in planted)]
+                       if isinstance(v, list) else v for k, v in unheld.items()}, ensure_ascii=False)
+    assert planted
     for name in known.probed:
         assert name.split()[0] not in text and name.split()[-1] not in text
     shape = lambda d: [(m["key"], m["from"], m["sent"]) for m in d["messages"]]   # noqa: E731

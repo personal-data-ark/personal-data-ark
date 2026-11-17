@@ -138,7 +138,9 @@ export function hashGroups(hash) {
 // The first hash this page showed for each action card (Part K's third fix round, L-f): kept for as long as
 // the tab is open (and in its session storage, when there is one, so a reload keeps it too). A later load
 // that shows the same card with another hash is marked "changed since you first saw it", and Do it once
-// then needs a second tap.
+// then needs a second tap. Once a card is no longer waiting (answered, lapsed, gone from the list) the page
+// forgets its hash (round 1): the server wipes an action's values and hash after its lapse, and the tab keeps
+// no copy of what it wiped.
 const FIRST_KEY = 'pda-first-action-hashes';
 const firstHashes = new Map();
 
@@ -168,8 +170,33 @@ export function firstHash(card) {
   return firstHashes.get(card.card);
 }
 
+function keepOnly(keep) {
+  for (const id of [...firstHashes.keys()]) if (!keep(id)) firstHashes.delete(id);
+  try {
+    const stored = storedFirst();
+    const kept = Object.entries(stored).filter(([id]) => keep(id));
+    if (kept.length === Object.keys(stored).length) return;
+    if (kept.length) globalThis.sessionStorage?.setItem(FIRST_KEY, JSON.stringify(Object.fromEntries(kept)));
+    else globalThis.sessionStorage?.removeItem(FIRST_KEY);
+  } catch {
+    // no session storage here: the tab's own memory is cleared above
+  }
+}
+
+/** Forget the hash first shown for one card (no longer waiting). */
+export function forgetFirstHash(id) {
+  keepOnly((each) => each !== id);
+}
+
+/** Forget every hash first shown but those of the cards in `cards` (the page's list) still waiting. */
+export function keepWaitingHashes(cards) {
+  const waiting = new Set((cards || []).filter((c) => c?.state === 'waiting' && c.card).map((c) => c.card));
+  keepOnly((id) => waiting.has(id));
+}
+
 /** The hash first shown for this waiting action card when it differs from the one shown now, else null. */
 export function changedSince(card) {
+  if (card?.kind === 'action' && card.card && card.state !== 'waiting') forgetFirstHash(card.card);
   if (card?.kind !== 'action' || card.state !== 'waiting' || !card.hash) return null;
   const first = firstHash(card);
   return first && first !== card.hash ? first : null;

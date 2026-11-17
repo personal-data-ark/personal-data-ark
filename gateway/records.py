@@ -24,7 +24,7 @@ def mail(conn, period: Period, zone) -> list[dict]:
     """Messages sent in the period, newest first, each with its thread's size in the store."""
     start, end = period.bounds(zone)
     return _rows(conn, """
-        select m.message_key, m.direction, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
+        select m.message_key, m.direction, m.folder, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
                m.subject, m.sent_at, m.answered, m.thread_key,
                (select count(*) from silver.mail t where t.thread_key = m.thread_key) as thread_size
           from silver.mail m
@@ -79,7 +79,8 @@ def involving(domain: str, records: list[dict], key: str, directory: Directory, 
     organiser or attendee, or named in any of the record's words. At `basics`, only what the
     basics layout shows: the sender (a message received), the first three recipients (one sent),
     the first five people of an event, and the headline (subject, title, summary and location),
-    never notes, descriptions or people the line does not show (PDA-27)."""
+    never notes, descriptions or people the line does not show (PDA-27), and never an outsider's words
+    or an invite's people (DR-75: basics places them without the store, so they name no one)."""
     def lowered(values):
         return [(v or "").strip().lower() for v in values]
 
@@ -91,11 +92,11 @@ def involving(domain: str, records: list[dict], key: str, directory: Directory, 
             return [r for r in records
                     if key in (lowered([r["from_address"]]) if r["direction"] == "in"
                                else list(dict.fromkeys(lowered(r["to_addresses"])))[:3])
-                    or _names_person(r["subject"], directory, key)]
+                    or (directory.own_mail(r) and _names_person(r["subject"], directory, key))]
         if domain == "calendar":
-            return [r for r in records
-                    if key in list(dict.fromkeys(others([r["organizer"], *r["attendees"]])))[:5]
-                    or any(_names_person(r[f], directory, key) for f in ("summary", "location"))]
+            return [r for r in records if directory.own_event(r)
+                    and (key in list(dict.fromkeys(others([r["organizer"], *r["attendees"]])))[:5]
+                         or any(_names_person(r[f], directory, key) for f in ("summary", "location")))]
         return [r for r in records if _names_person(r["title"], directory, key)]
     if domain == "mail":
         return [r for r in records if key in lowered([r["from_address"], *r["to_addresses"], *r["cc_addresses"]])

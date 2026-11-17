@@ -294,10 +294,15 @@ def start_link(control: VmControl, token_file: Path = TOKEN_FILE, port: int = LI
 
 # --- python -m web vm-link: run inside the container by the controller -------------------------------
 
+# The loopback in this container, never through a proxy its environment names (round 1): a proxy
+# would see the token and could answer in the other side's place.
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _post(port: int, token: str, path: str, body: dict, timeout: float) -> dict:
     request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), method="POST",
                                      headers={TOKEN_HEADER: token, "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with _LOCAL.open(request, timeout=timeout) as response:
         return json.loads(response.read())
 
 

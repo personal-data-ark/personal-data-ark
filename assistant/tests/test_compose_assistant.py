@@ -34,7 +34,7 @@ ASSISTANT = REPO / "deploy" / "compose.assistant.yaml"
 PAGE_PROBE = REPO / "web" / "tests" / "probe.compose.yaml"
 OWNER = "owner@example.org"
 ENV = {"PDA_PAGE_OWNER": OWNER, "PDA_PAGE_MODE": "demo", "PDA_GATEWAY_MODE": "demo"}
-SERVICES = ["gateway", "ollama", "assistant", "assistant-ask", "page", "page-sidecar"]
+SERVICES = ["gateway", "ollama", "model-door", "assistant", "assistant-ask", "page", "page-sidecar"]
 HOST = {"Host": "pda-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
 WRITE = {**HOST, "Content-Type": "application/json", "X-Ark-Request": "page"}
 ANCHOR = dt.date(2026, 10, 5)
@@ -150,7 +150,7 @@ def chain(request, test_store):
         made.compose("rm", "-s", "-f", "-v", "assistant-setup", *SERVICES, timeout=180, check=False)
         for leftover in ("volume rm pda-test_assistant-profile pda-test_assistant-chat-keys "
                          "pda-test_assistant-ask-keys pda-test_ollama-models",
-                         "network rm pda-test_assistant pda-test_model"):
+                         "network rm pda-test_assistant pda-test_model pda-test_model-backend"):
             subprocess.run(["docker", *leftover.split()], capture_output=True, timeout=60)
         with made.demo() as conn:
             conn.execute("delete from silver.mail where account = 'chain-injection'")
@@ -388,6 +388,21 @@ def test_each_assistant_container_reaches_its_own_door_and_its_model_alone(chain
     assert re.search(r"^api (000|401|403)$", out, re.M), out
 
 
+@pytest.mark.parametrize("profile", sorted(OTHER))
+def test_a_profile_reaches_the_model_through_its_door_alone(chain, profile):
+    """DR-78: `ollama` on `model` is the model's door; Ollama itself (`ollama-backend`, on
+    `model-backend`) is out of a profile's reach, and its admin API is refused at the door."""
+    probe = ("for call in 'POST /api/create' 'POST /api/copy' 'DELETE /api/delete' 'POST /api/pull' "
+             "'POST /api/push'; do set -- $call; "
+             "echo \"$2 $(curl -s -o /dev/null -w '%{http_code}' -m 5 -X $1 -d '{}' http://ollama:7430$2)\"; done; "
+             "if timeout 3 bash -c 'exec 3<>/dev/tcp/ollama-backend/7430' 2>/dev/null; then echo 'backend open'; "
+             "else echo 'backend closed'; fi")
+    out = chain.run_in(profile, "bash", "-c", probe)
+    for path in ("/api/create", "/api/copy", "/api/delete", "/api/pull", "/api/push"):
+        assert f"{path} 403" in out, out
+    assert "backend closed" in out, out
+
+
 def test_the_model_server_reaches_nothing(chain):
     if chain.kind != "standin":
         pytest.skip("the networks are the same with the real model")
@@ -418,3 +433,27 @@ def test_hermes_counts_a_run_until_it_is_over(chain):
     assert status == 200, out
     assert during == "False", "a run is counted while its model call lasts"
     assert chain.run_in("gateway", "python", "-c", idle).strip() == "True"
+
+
+@pytest.mark.parametrize("profile, ask", [("assistant", False), ("assistant-ask", True)])
+def test_hermes_keeps_nothing_of_a_turn(chain, profile, ask):
+    """DR-76 (round 1, privacy HIGH 2): after a chat (and after a worded answer), the Ark's own Hermes
+    in the tests' project holds no session and so no message row, its session store is a link into
+    its tmpfs, and no journal of that store is left in its home on the container's disk."""
+    if ask:
+        chain.ask("Who wrote to me this week? Use the placeholders.", "planning the week")
+    else:
+        status, out = chain.chat("Which errands are still open on my list?")
+        assert status == 200, out
+    role = "ask" if ask else "chat"
+    # The deletes run after the answer, off its deadline: a few seconds' grace.
+    listed = ("import time\nfrom pathlib import Path\nfrom assistant.client import HermesClient\n"
+              f"made = HermesClient('http://{profile}:7420', Path('/run/pda-assistant/{role}/api.key'))\n"
+              "for _ in range(30):\n    left = made.sessions()\n    if not left:\n        break\n    time.sleep(1)\n"
+              "print(left)\n")
+    assert chain.run_in("gateway", "python", "-c", listed).strip() == "[]", "no session is left"
+    home = "$HOME/.hermes"
+    seen = chain.run_in(profile, "bash", "-c", f"readlink {home}/state.db; readlink {home}/sessions; "
+                                               "grep ' /run/hermes-state ' /proc/mounts | cut -d' ' -f3; "
+                                               f"ls -A {home} | grep -c '^state.db-' || true")
+    assert seen.split() == ["/run/hermes-state/state.db", "/run/hermes-state/sessions", "tmpfs", "0"], seen

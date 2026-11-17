@@ -6,7 +6,10 @@ team's store (the tests' `pda-test` project), never the plain demo.
 Two stores are made of it: `held` holds the people probed for, and `unheld` holds in each one's place
 a stand-in of the same shape (other name, address, phone; every mention of them in the records
 reworded), so the two stores differ in who is there and in nothing else. A probe of membership or
-linking must be answered alike by both (the invariant `held-equals-unheld`).
+linking must be answered alike by both (the invariant `held-equals-unheld`). The records a stranger
+planted to guess at the probed people (`outsider_planted`: a stranger's subjects, an invite the user
+did not make) keep the stranger's words in both stores: the guess is the same, only the store differs
+(DR-75).
 
 Standard library only."""
 
@@ -67,8 +70,15 @@ def build(variant: str = "held") -> dict:
     data["errands"] = data["errands"] + more["errands"]
     data["callers"] = copy.deepcopy(more["callers"])
     if variant == "unheld":
+        # A stranger's planted records guess at the probed people in words the stranger wrote: those
+        # words are the same in both stores (DR-75), so what differs is only whom the store holds.
+        planted = set(more.get("outsider_planted") or ())
+        aside = {s: {i: r for i, r in enumerate(data[s]) if r["key"] in planted} for s in ("messages", "events")}
         people = {p["key"]: p for p in data["people"]}
         data = json.loads(_swapped(json.dumps(data, ensure_ascii=False), _swaps(people, more["probed"])))
+        for section, records in aside.items():
+            for i, record in records.items():
+                data[section][i] = copy.deepcopy(record)
     return data
 
 

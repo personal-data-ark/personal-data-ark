@@ -60,6 +60,10 @@ from gateway.scrub import Scrubber
 PURPOSE_MAX = 2000
 QUESTION_MAX = 2000
 LAPSE = dt.timedelta(hours=1)          # an unanswered card lapses after an hour (PDA-33)
+# What the log keeps for a contact detail released through a ticket, in its value's place (DR-77);
+# and what stands for a full-level entry's text once the hour has passed (store/schema/50_gateway.sql).
+RELEASED_VALUE = "[released: the value is not kept]"
+LOG_TEXT_WIPED = "[full-level text wiped an hour after it crossed (DR-77)]"
 BUDGET_TOOLS = ("ask", "get_details")  # get_answer counts against no budget
 EPOCH = dt.datetime(2000, 1, 3, tzinfo=dt.timezone.utc)  # a Monday: budget periods are counted from it
 ARGUMENTS = {"get_details": {"domain", "purpose", "level", "period", "person", "page"},
@@ -129,7 +133,9 @@ class Result:
 def sweep(conn, now: dt.datetime, lapse: dt.timedelta = LAPSE) -> None:
     """Lapse every waiting ticket past its hour and every released one not collected within the
     hour after its release, and wipe the detail of every ticket lapsed, collected or declined
-    (PDA-33, PDA-36); lapse waiting cards past their time too."""
+    (PDA-33, PDA-36); lapse waiting cards past their time too; and have the store wipe the text of
+    every log entry at full older than the hour (DR-77: `gateway.wipe_log_text`, the one change the
+    log takes, at the store's clock at the latest)."""
     conn.execute("update gateway.tickets set state = 'lapsed', detail = null "
                  "where state = 'waiting' and lapses_at <= %s", (now,))
     conn.execute("update gateway.tickets set state = 'lapsed', detail = null "
@@ -138,6 +144,7 @@ def sweep(conn, now: dt.datetime, lapse: dt.timedelta = LAPSE) -> None:
                  "where state in ('collected', 'declined', 'lapsed') and detail is not null")
     conn.execute("update gateway.cards set state = 'lapsed' "
                  "where state = 'waiting' and lapses_at is not null and lapses_at <= %s", (now,))
+    conn.execute("select gateway.wipe_log_text(%s)", (now,))
 
 
 def write_log(conn, entry: dict) -> None:
@@ -415,22 +422,27 @@ class Gateway:
         fork = session.fork()
         out = release(held, fork)
         level = held.get("level") if held.get("kind") == "level" else "full"
-        lines = []
+        lines, kept = [], []
         for item in out.get("contacts") or out.get("records") or []:
             if "placeholder" in item:
                 text = f"{item['placeholder']}: {item['value']}"
+                # the log keeps that it crossed, to whom and under which placeholder, never the value (DR-77)
+                kept.append(f"{item.get('record')}. {item['placeholder']}: {RELEASED_VALUE}")
             elif "line" in item:
                 text = item["line"]
             else:
                 text = " - ".join(f"{k}: {v}" for k, v in item.get("fields", {}).items())
             lines.append(f"{item.get('record')}. {text}")
-        text = "\n".join([f"{DOMAIN_TITLE[domain]}, released at {level}. {words.QUOTED}", words.BEGIN, *lines,
-                          words.END, words.RELEASED])
+            if "placeholder" not in item:
+                kept.append(lines[-1])
+        head = f"{DOMAIN_TITLE[domain]}, released at {level}. {words.QUOTED}"
+        text = "\n".join([head, words.BEGIN, *lines, words.END, words.RELEASED])
+        logged = "\n".join([head, words.BEGIN, *kept, words.END, words.RELEASED])
         conn.execute("update gateway.tickets set state = 'collected', collected_at = %s, detail = null "
                      "where ticket_id = %s", (now, ticket))
         used = sorted(set(PLACEHOLDER.findall(text)))
         entry["level"] = level
-        entry["crossed"].update(text=text, records=len(lines),
+        entry["crossed"].update(text=logged, records=len(lines),
                                 placeholders={p: fork.lookup(p)[1] for p in used if fork.lookup(p)})
         return self._finish(conn, entry, session, fork, text, "released", contract, now, level=level)
 

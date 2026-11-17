@@ -14,8 +14,13 @@ cannot tell a secret from an ordinary word, it removes (DR-28 lists what that ta
   was changed", "the code expires", "pin the photos"). A number of four digits or more followed in
   the same clause by such a word (`482913 is your code`, `Use 482913 to sign in`) goes too, and
   strings shaped like keys (known key prefixes, JWTs, long mixed runs).
-- **The people directory**: everyone the store holds, keyed by address: mail senders and
-  recipients (with the names their headers give) and calendar organisers and attendees; a name is
+- **An outsider's words** (DR-75): below full, the subject of mail from an address the user never
+  wrote to and an invite's summary and place are placed without the directory (`Scrubber.outsider`):
+  capitalised words outside `COMMON` `[a person]`, contact details owned by no one.
+- **The people directory**: everyone the store's own side holds (DR-75: the user's sent mail, mail
+  from the people the user wrote to or invited, the user's events), keyed by address: mail senders and
+  recipients (with the names their headers give) and calendar organisers and attendees; a name only an
+  outsider's record gives is no one's (`[a name]`); a name is
   also read from an address's local part (`first.last@`). Every part of a name of two letters or
   more counts, however the data capitalises it, and an apostrophe name (`O'Brennagh`) is one part
   in any spelling (`OBrennagh`, `O Brennagh`). The user's own addresses (what they sent from) are
@@ -57,6 +62,7 @@ REMOVED = "[removed]"
 NUMBER = "[number]"
 LINK_SHOWN = "[link]"
 SHARED_NAME = "[a name]"
+A_PERSON = "[a person]"         # a capitalised word of an outsider's text (DR-75), as the worded path's
 USER = "the user"
 SOMEONE = "someone"
 
@@ -529,6 +535,71 @@ def _run(m: _Found, text: str) -> str:
     return m.group() if alone and len(m.folded()) == 4 and 1900 <= int(m.folded()) <= 2100 else NUMBER
 
 
+# --- words that are no one's name -------------------------------------------------------------------
+
+# (Kept here, beside the scrubber, so the worded path (gateway.ask) and the placement of an outsider's
+# words (`Scrubber.outsider`, DR-75) read one list.)
+# Words of a question kept as written in the answer at summary, capitalised or not: the words a
+# question is asked with, the days and months, the domains. (A name among them is the residual
+# DR-39 states: it crosses as the caller wrote it, the same whether the store holds it or not.)
+KEEP = frozenset(
+    "who whom whose what when where which why how did does do is are was were has have had can could will would "
+    "should any anyone tell show list give please the this that these those my me i and or but for from with "
+    "today tomorrow yesterday week month year monday tuesday wednesday thursday friday saturday sunday january "
+    "february march april may june july august september october november december mail email calendar errand "
+    "errands".split())
+# Words often written with a capital that are no one's name (with KEEP's): below full, a capitalised
+# word of an answer is taken out as a name (`names_out`) unless it is one of these, at a sentence's
+# start, or a word of what the reads gave the model (DR-39). They never join a name taken out next
+# to them either.
+COMMON = KEEP | frozenset(
+    "a an of in on at to by as into onto about above after before between during under over up down out off "
+    "per via than then there here it its they them their we us our you your yours he she him her his hers "
+    "not no yes none nothing all some most more less many much few several each every both either neither also "
+    "only just still yet already again too very so if else while because since until unless although though "
+    "however therefore otherwise instead meanwhile note notes summary total totals overview count counts "
+    "number numbers ok okay sure sorry unfortunately thanks thank hello hi dear regards best kind warm cheers "
+    "next last first second third new old open opened closed done due overdue waiting pending read unread sent "
+    "received inbox outbox board list lists area areas life domain domains level levels basics full record records "
+    "event events meeting meetings appointment appointments task tasks reminder reminders thread threads message "
+    "messages reply replies answer answers question questions ticket tickets card cards approval approvals "
+    "person people place places organisation organisations organization organizations contact detail details "
+    "name names link links phone address removed someone user page morning afternoon evening night noon midnight "
+    "am pm utc gmt mon tue tues wed thu thur thurs fri sat sun jan feb mar apr jun jul aug sep sept oct nov dec "
+    "spring summer autumn fall winter weekend weekday weekdays weekly daily monthly yearly hour hours minute "
+    "minutes day days weeks months years ask call write send check see reply text meet book pay buy remind let "
+    "try look keep follow find get make take bring visit wait".split()) | frozenset(
+    # (the third review) A modest lexicon of nouns an answer writes with a capital, and of widely known
+    # services and bodies, generic and public: fixed here, never read from the store, so a word of it
+    # reads the same whether the store holds it as someone's name or not. No common given name is in it.
+    "important urgent action info tip tips step steps option options reason result results example overall "
+    "finally upcoming recent recently tonight everything something anything nothing nobody everyone "
+    "subject date time location status re fwd fw fyi cc bcc attachment attachments note reminder "
+    "work personal family friends health finance finances money travel chores chore admin misc other others "
+    "general home house flat apartment garden kitchen garage office school class lesson homework exam course "
+    "dentist doctor clinic hospital pharmacy prescription surgery vet gym yoga checkup appointment physio "
+    "budget invoice invoices receipt receipts order orders delivery deliveries shipping shipment parcel package "
+    "payment payments bills rent mortgage insurance tax taxes bank account accounts statement statements "
+    "subscription subscriptions renewal login password security alert alerts warning notice newsletter "
+    "sale sales discount offer offers coupon promo deal deals refund return returns update updates "
+    "review reviews report reports project projects plan plans agenda team teams standup sync workshop "
+    "dinner lunch breakfast brunch coffee birthday anniversary wedding party holiday holidays vacation trip "
+    "flight flights hotel train bus taxi car parking service repair plumber electrician cleaner cleaning "
+    "groceries grocery shopping laundry water electricity gas energy broadband internet mobile laptop "
+    "computer printer router wifi wi fi bluetooth usb pdf url api sms otp pin faq tv id "
+    "invitation invite confirmation booking reservation concert movie film library museum church "
+    "christmas easter halloween thanksgiving hanukkah diwali ramadan eid "
+    "mr mrs ms mx dr prof uk us usa eu un "
+    "amazon prime google gmail youtube microsoft outlook hotmail apple icloud iphone ipad mac macbook android "
+    "samsung facebook instagram whatsapp messenger twitter linkedin github gitlab slack zoom skype dropbox "
+    "netflix spotify paypal stripe ebay etsy uber lyft airbnb expedia tripadvisor ikea tesco walmart costco "
+    "visa mastercard amex dhl ups fedex usps nhs irs hmrc dvla dmv gp vat bbc cnn wikipedia reddit tiktok "
+    "pinterest yahoo bing chrome firefox safari linux openai chatgpt anthropic adobe oracle intel nvidia "
+    "nike lidl aldi asda ocado deliveroo revolut monzo venmo zelle shopify trello notion jira atlassian "
+    "figma canva duolingo strava fitbit garmin kindle audible hulu steam xbox playstation nintendo vodafone "
+    "verizon comcast xfinity post".split())
+
+
 # --- the people directory --------------------------------------------------------------------------------
 
 ROLE_WORDS = frozenset({
@@ -558,6 +629,8 @@ _SPACED = re.compile(r"(?<![^\W_])(?:[^\W\d_][ \t.·_-]){3,}[^\W\d_](?![^\W_])")
 _PAIR = re.compile(r"(?<![^\W_])(?=(?P<pair>[^\W\d_]{2,}[\s.'’_-]{1,2}[^\W\d_]{2,})(?![^\W_]))")
 _MIXED = re.compile(r"(?<![^\W_])(?=[^\W_]*\d)(?=[^\W_]*[^\W\d_])[^\W_]{4,}(?![^\W_])")
 _LEET = str.maketrans("0134578@$", "oieastbas")
+# A word of an outsider's text (`Scrubber.outsider`): letters, an apostrophe inside ("O'Brennagh").
+_OUTSIDER_WORD = re.compile(r"[^\W\d_]+(?:['’`´][^\W\d_]+)*")
 
 
 def _name_from_local(address: str) -> str | None:
@@ -626,6 +699,33 @@ def _streets(texts) -> set[str]:
     return streets
 
 
+def _address(value: str | None) -> str:
+    """An address as the directory keys it: lower case, no `mailto:`."""
+    value = (value or "").strip().lower()
+    return value[7:] if value.startswith("mailto:") else value
+
+
+def _sent(m: dict) -> bool:
+    """A message the user sent: the importer's `out`, but never a copy kept in the inbox (an
+    outsider can write the user's own address as the sender; what the user sent is in a sent folder)."""
+    return m["direction"] == "out" and (m.get("folder") or "").upper() != "INBOX"
+
+
+def _own_mail(m: dict, correspondents) -> bool:
+    if m["direction"] == "out":
+        return _sent(m)
+    return _address(m["from_address"]) in correspondents
+
+
+def _made_by(e: dict, selves) -> bool:
+    """An event the user made: no organiser, or one of the user's own addresses."""
+    organizer = e.get("organizer")
+    if not organizer:
+        return True
+    name, address = parseaddr(organizer)
+    return _address(address or organizer) in selves
+
+
 @dataclass
 class Person:
     key: str                                  # the gateway's handle: the person's address
@@ -642,22 +742,49 @@ class Person:
 class Directory:
     """The people the store holds, by address, and the name tokens that point at each; the
     streets the store's words name; the organisations the user named as safe to name, with the
-    label each is shown by."""
+    label each is shown by. Its people are those the store's own side of the records gives (DR-75):
+    the user's sent mail, the people the user wrote to or invited, the mail those people sent, the
+    events the user made. A name only an outsider's record gives (a sender the user never wrote
+    to, an invite the user did not make: `shadow`) is no one's: wherever it stands it is
+    `[a name]`, and it never makes a known person's name shared."""
 
     def __init__(self, people: dict[str, Person], *, streets: set[str] | frozenset = frozenset(),
-                 named_organisations=frozenset()):
+                 named_organisations=frozenset(), shadow=frozenset(), correspondents=frozenset()):
         self.people = people
         self.named = _named(named_organisations)
         self.named_organisations = frozenset(self.named)
+        self.selves = frozenset(k for k, p in people.items() if p.is_self)
+        # the addresses whose mail is read against the store: those the user wrote to or invited
+        self.correspondents = frozenset(a.strip().lower() for a in correspondents) - self.selves
         # The words of the user's labels (and named domains) are no one's name when an
         # organisation's display name carries them; a person's name always counts.
         exempt = set(_COMPANY_WORDS)
         for domain, label in self.named.items():
             exempt |= {fold_key(w) for w in name_parts(label or "")}
             exempt |= {fold_key(w) for w in re.split(r"[.-]+", domain) if w}
+        # the words of the user's labels and named domains: no one's name in an outsider's words either
+        self.label_words = frozenset({fold_key(w) for label in self.named.values() for w in name_parts(label or "")}
+                                     | {fold_key(w) for d in self.named for w in re.split(r"[.-]+", d) if w})
         self.tokens: dict[str, set[str]] = {}           # fold_key(name or part) -> person keys
+        self.shadow: set[str] = set()                   # fold_key(name or part) of an outsider's name
         self.locals: dict[str, str] = {}                # an address's local part -> its person
         long_names, short_names = set(), set()
+
+        def keys_of(parts: list[str]) -> list[str]:
+            keys = []
+            if len(parts) > 1:
+                keys.append(fold_key("".join(parts)))
+                long_names.add(r"[\s._'’-]*".join(_part_pattern(p) for p in parts))
+            for part in parts:
+                keys.append(fold_key(part))
+                (long_names if len(fold_key(part)) > 2 else short_names).add(_part_pattern(part))
+                pieces = [p for p in re.split(r"['’`´]", part) if len(fold_key(p)) > 2]
+                if len(pieces) > 1 or (pieces and pieces[0] != part):
+                    for piece in pieces:
+                        keys.append(fold_key(piece))
+                        long_names.add(re.escape(fold(piece)))
+            return keys
+
         for person in people.values():
             if not person.is_org:
                 local = person.key.split("@", 1)[0]
@@ -667,17 +794,14 @@ class Directory:
                 parts = name_parts(name)
                 if person.is_org:
                     parts = [p for p in parts if fold_key(p) not in exempt]
-                if len(parts) > 1:
-                    self.tokens.setdefault(fold_key("".join(parts)), set()).add(person.key)
-                    long_names.add(r"[\s._'’-]*".join(_part_pattern(p) for p in parts))
-                for part in parts:
-                    self.tokens.setdefault(fold_key(part), set()).add(person.key)
-                    (long_names if len(fold_key(part)) > 2 else short_names).add(_part_pattern(part))
-                    pieces = [p for p in re.split(r"['’`´]", part) if len(fold_key(p)) > 2]
-                    if len(pieces) > 1 or (pieces and pieces[0] != part):
-                        for piece in pieces:
-                            self.tokens.setdefault(fold_key(piece), set()).add(person.key)
-                            long_names.add(re.escape(fold(piece)))
+                for key in keys_of(parts):
+                    self.tokens.setdefault(key, set()).add(person.key)
+        # An outsider's name is no one's (DR-75), and it is no reason to hide the user's own ordinary
+        # words: its company words, the labels' words and the common words are never one of its parts,
+        # and it is taken only where the text writes it with a capital (`_runs`).
+        for name in shadow:
+            parts = [p for p in name_parts(name) if fold_key(p) not in exempt and fold_key(p) not in COMMON]
+            self.shadow.update(key for key in keys_of(parts) if key not in self.tokens)
         # Whole names first; parts of three letters or more in any case, shorter ones as written. A
         # plural "s" and trailing digits are taken in ("the Ashdowns", "briony2"); a possessive
         # "'s" stays after it.
@@ -700,7 +824,17 @@ class Directory:
     @classmethod
     def from_rows(cls, *, mail: list[dict], headers: list[dict], events: list[dict], texts: list[str] = (),
                   named_organisations=frozenset()) -> "Directory":
+        """The directory from the store's rows (DR-75): the people and names of the records the user's
+        side wrote (`own_mail`, `own_event`), the names of the others as no one's (`shadow`), and the
+        streets that the user's side's words and `texts` (the errands') name."""
         people: dict[str, Person] = {}
+        shadow: set[str] = set()
+        selves = {_address(m["from_address"]) for m in mail if m["direction"] == "out"} - {""}
+        sent = [m for m in mail if _sent(m)]
+        made = [e for e in events if _made_by(e, selves)]
+        correspondents = {_address(a) for m in sent for a in (m["to_addresses"] or []) + (m["cc_addresses"] or [])}
+        correspondents |= {_address(a) for e in made for a in e.get("attendees") or []}
+        correspondents -= selves | {""}
 
         def add(address: str | None, name: str | None = None, *, is_self: bool = False) -> None:
             if not address or "@" not in address:
@@ -712,20 +846,40 @@ class Directory:
                 if each and each.lower() != key:
                     person.names.add(each)
 
+        def outsider(address: str | None, name: str | None = None) -> None:
+            for each in (_plain_name(name), _name_from_local((address or "").strip().lower())):
+                if each:
+                    shadow.add(each)
+
+        own_texts = list(texts)
         for m in mail:
-            add(m["from_address"], m["from_name"], is_self=m["direction"] == "out")
-            for a in (m["to_addresses"] or []) + (m["cc_addresses"] or []):
-                add(a)
+            if _own_mail(m, correspondents):
+                add(m["from_address"], m["from_name"], is_self=m["direction"] == "out")
+                for a in (m["to_addresses"] or []) + (m["cc_addresses"] or []):
+                    add(a)
+                own_texts.append(m.get("subject"))
+            else:
+                if m["direction"] == "out":              # the user's own address, in the inbox
+                    add(m["from_address"], is_self=True)
+                outsider(m["from_address"], m["from_name"])
         for h in headers:
-            for header in ("header_from", "header_to", "header_cc"):
-                for name, address in getaddresses([h.get(header) or ""]):
-                    add(address, name)
+            pairs = [pair for header in ("header_from", "header_to", "header_cc")
+                     for pair in getaddresses([h.get(header) or ""])]
+            sender = _address(parseaddr(h.get("header_from") or "")[1])
+            own = (sender in correspondents if sender not in selves
+                   else (h.get("folder") or "").upper() != "INBOX")
+            for name, address in pairs:
+                (add if own else outsider)(address, name)
         for e in events:
+            own = _made_by(e, selves)
             for a in [e.get("organizer"), *(e.get("attendees") or [])]:
                 name, address = parseaddr(a or "")
-                add(address or a, name)
+                (add if own else outsider)(address or a, name)
+            if own:
+                own_texts += [e.get(f) for f in ("summary", "location", "description")]
         _settle(people)
-        return cls(people, streets=_streets(texts), named_organisations=named_organisations)
+        return cls(people, streets=_streets(own_texts), named_organisations=named_organisations, shadow=shadow,
+                   correspondents=correspondents)
 
     @classmethod
     def load(cls, conn, named_organisations=frozenset(), texts: list[str] = ()) -> "Directory":
@@ -735,13 +889,23 @@ class Directory:
             cur = conn.execute(sql)
             names = [d.name for d in cur.description]
             return [dict(zip(names, r)) for r in cur.fetchall()]
-        mail = rows("select direction, from_address, from_name, to_addresses, cc_addresses, subject from silver.mail")
+        mail = rows("select direction, folder, from_address, from_name, to_addresses, cc_addresses, subject "
+                    "from silver.mail")
         events = rows("select organizer, attendees, summary, location, description from bronze.calendar_events")
-        texts = ([m["subject"] for m in mail] + [e[f] for e in events for f in ("summary", "location", "description")]
-                 + list(texts))
         return cls.from_rows(
-            mail=mail, headers=rows("select header_from, header_to, header_cc from bronze.mail_messages"),
-            events=events, texts=texts, named_organisations=named_organisations)
+            mail=mail, headers=rows("select folder, header_from, header_to, header_cc from bronze.mail_messages"),
+            events=events, texts=list(texts), named_organisations=named_organisations)
+
+    def own_mail(self, r: dict) -> bool:
+        """Whether a message's words are the user's side's (DR-75): one the user sent (never one
+        sitting in the inbox, whatever its From says), or one from an address the user wrote to or
+        invited. Below full, any other message's subject is an outsider's (`Scrubber.outsider`)."""
+        return _own_mail(r, self.correspondents)
+
+    def own_event(self, r: dict) -> bool:
+        """Whether an event's words are the user's (DR-75): one with no organiser, or organised from
+        the user's own address. Below full, an invite's summary and place are an outsider's."""
+        return _made_by(r, self.selves)
 
     @classmethod
     def of_shown(cls, shown, texts: list[str] = (), named_organisations=frozenset()) -> "Directory":
@@ -779,9 +943,10 @@ class Directory:
 
     def names_a_person(self, text: str) -> bool:
         """Whether a text (a domain, a label) holds a known name or name part of three letters or
-        more anywhere in it, even run into other letters."""
+        more anywhere in it, even run into other letters (an outsider's name too: a label is hidden
+        then, never shown for it)."""
         folded = fold_key(text)
-        return any(len(token) > 2 and token in folded for token in self.tokens)
+        return any(len(token) > 2 and token in folded for token in (*self.tokens, *self.shadow))
 
     def label(self, domain: str) -> str | None:
         """What a named organisation is shown by: the user's label for it (else its domain), unless
@@ -812,10 +977,12 @@ class Scrubber:
                           "of": list(ref) if ref else owner})
         return placeholder
 
-    def _contact(self, what: str, owner: str | None, value: str, same: str | None = None) -> str:
+    def _contact(self, what: str, owner: str | None, value: str, same: str | None = None,
+                 outsider: bool = False) -> str:
         """`[phone of Person A]`; a second phone of theirs in this answer `[phone 2 of Person A]`
-        (`same`: what makes two spellings one detail, such as the address an email is)."""
-        seen = self._numbers.setdefault((what, owner), [])
+        (`same`: what makes two spellings one detail, such as the address an email is). An
+        outsider's details are counted apart (`outsider`), so their numbers hang on their own text alone."""
+        seen = self._numbers.setdefault((what, owner, outsider), [])
         key = same or fold_key(value) or value
         if key not in seen:
             seen.append(key)
@@ -934,13 +1101,79 @@ class Scrubber:
         text = re.sub("[\U000F0000-\U000FFFFD]", lambda m: kept[ord(m.group()) - 0xF0000], text)
         return self._names(text)
 
+    def outsider(self, value: str | None) -> str:
+        """Below full, words an outsider wrote (DR-75: the subject of a message from an address the
+        user never wrote to, the summary and place of an invite the user did not make), placed
+        without asking the store, so they read the same whether it holds anyone they name or not:
+        credentials removed, other numbers as in `text`; every email address (a link carrying one,
+        written out or encoded), phone number and postal address a contact placeholder with no owner
+        (`[email of someone]`, `[phone of someone]`, `[address of someone]`), held as any other; and
+        every word written with a capital that is not a COMMON word nor a word of a named
+        organisation's label `[a person]` (words next to each other one). Never a person's or a
+        place's placeholder, and never "the user"."""
+        if not value:
+            return ""
+        text, n = without_credentials(without_private(normalise(value)))
+        self.removed += n
+        text = PERCENT.sub(lambda m: without_private(unquote(m.group())).replace(chr(0xFFFD), ""), text)
+        kept: list[str] = []
+
+        def aside(m: _Found, text: str) -> str:
+            kept.append(m.group())
+            return chr(0xF0000 + len(kept) - 1)
+
+        def contact(what: str, value: str, same: str | None = None) -> str:
+            return self._contact(what, SOMEONE, value, same, outsider=True)
+
+        def link(m: _Found, text: str) -> str:
+            found = EMAIL.search(fold(unquote(m.group()).casefold()))
+            return contact("email", m.group(), re.sub(r"\s", "", found.group(0))) if found else LINK_SHOWN
+
+        def email(m: _Found, text: str) -> str:
+            return contact("email", m.group(), re.sub(r"\s", "", m.folded()).lower())
+
+        def obfuscated(m: _Found, text: str) -> str:
+            return contact("email", m.group(),
+                           (m.folded("local") + "@" + re.sub(_DOT, ".", m.folded("domain"), flags=re.I)).lower())
+
+        def phone(m: _Found, text: str) -> str:
+            value = m.group()
+            if ISO_DATE.match(value) or not 7 <= _digits(m.folded()) <= 15:
+                return value
+            tail = _closing(value)
+            return contact("phone", value[:len(value) - len(tail)]) + tail
+
+        def address(m: _Found, text: str) -> str:
+            return contact("address", m.group(), place_key(m.folded()))
+
+        text = _sub(DATE, text, aside)
+        text = _sub(TIME, text, aside)
+        text = _sub(LINK, text, link)
+        text = _sub(OBFUSCATED_EMAIL, text, obfuscated)
+        text = _sub(EMAIL, text, email)
+        for pattern in (FLAT, ADDRESS, BARE_STREET, BARE_STREET_LOWER, POSTCODE):
+            text = _sub(pattern, text, address)
+        text = _sub(PHONE, text, phone)
+        text = _sub(DIGIT_GROUPS, text, _keep_or_number)
+        text = _sub(DIGIT_RUN, text, _run)
+        text = re.sub("[\U000F0000-\U000FFFFD]", lambda m: kept[ord(m.group()) - 0xF0000], text)
+        common = COMMON | self.directory.label_words
+
+        def name(m: re.Match) -> str:
+            word = m.group()
+            key = fold_key(word)
+            return A_PERSON if word[:1].isupper() and len(key) > 1 and key not in common else word
+
+        text = _OUTSIDER_WORD.sub(name, text)
+        return re.sub(rf"{re.escape(A_PERSON)}(?:[ \t'’-]{{1,3}}{re.escape(A_PERSON)})+", A_PERSON, text)
+
     # --- names ------------------------------------------------------------------------------------
 
     def _name_for(self, key: str) -> str | None:
         """What a name key shows as: its person's placeholder, "the user", or `[a name]`; None for
-        a key that is no one's."""
+        a key that is no one's. A name only an outsider's record gives is `[a name]` (DR-75)."""
         if key not in self.directory.tokens:
-            return None
+            return SHARED_NAME if key in self.directory.shadow else None
         person = self.directory.who_is(key)
         if person is None:
             return SHARED_NAME
@@ -949,7 +1182,7 @@ class Scrubber:
     def _joined(self, key: str) -> str | None:
         """A name written apart, spaced out or with digits for letters (five letters or more)."""
         for each in (key, key[:-1] if key.endswith("s") else None):
-            if each and len(each) >= 5 and each in self.directory.tokens:
+            if each and len(each) >= 5 and (each in self.directory.tokens or each in self.directory.shadow):
                 return self._name_for(each)
         return None
 
@@ -975,7 +1208,7 @@ class Scrubber:
             if begin < last:
                 continue
             words = re.split(r"[\s.'’_-]+", pair)
-            if all(fold_key(w) in self.directory.tokens for w in words):
+            if all(fold_key(w) in self.directory.tokens or fold_key(w) in self.directory.shadow for w in words):
                 continue              # both already names: the pattern below finds them
             shown = self._joined(fold_key(pair))
             if shown:
@@ -1001,6 +1234,8 @@ class Scrubber:
             if found and hit.start() < found[-1][1]:
                 continue
             key = fold_key(hit.folded("name"))
+            if key not in self.directory.tokens and not text[hit.start():hit.start() + 1].isupper():
+                continue            # only an outsider's name, written in lower case: an ordinary word
             found.append((hit.start(), hit.end(), key, self.directory.who_is(key)))
         runs: list[list] = []
         for each in found:

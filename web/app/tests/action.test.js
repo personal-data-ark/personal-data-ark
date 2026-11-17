@@ -186,6 +186,26 @@ describe('the action card', () => {
     expect(server.requests.filter((r) => r.method === 'POST')).toEqual([]);
   });
 
+  test('the page forgets a card\'s first hash once it is no longer waiting', async () => {
+    // Round 1 (privacy LOW 2): the server wipes an action's hash after its lapse; the tab keeps no copy.
+    await open('#/approvals', { cards: [actionCard(), actionCard({ card: 'c-madeUpActionCard0002' })] });
+    const kept = () => Object.keys(JSON.parse(sessionStorage.getItem('pda-first-action-hashes') || '{}')).sort();
+    expect(kept()).toEqual([CARD, 'c-madeUpActionCard0002']);
+    unmount(app);
+    app = undefined;
+    await open('#/approvals', { cards: [actionCard({ state: 'approved', run: 'done' })] });
+    expect(kept()).toEqual([]);
+    unmount(app);
+    app = undefined;
+    // and once answered on this page: Not this time leaves nothing of it behind
+    const server = await open('#/approvals', { cards: [actionCard()] });
+    expect(kept()).toEqual([CARD]);
+    target.querySelector(`[data-card="${CARD}"] .answers button:not(.primary)`).click();
+    await settle();
+    expect(server.requests.filter((r) => r.method === 'POST').length).toBe(1);
+    expect(kept()).toEqual([]);
+  });
+
   test('a card shown again with the same hash needs one tap', async () => {
     await open('#/approvals', { cards: [actionCard()] });
     unmount(app);

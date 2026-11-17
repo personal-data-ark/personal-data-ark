@@ -62,7 +62,8 @@ def test_no_internal_network_carries_an_address_of_this_machine():
                 seen.add(name)
             else:
                 assert not (net or {}).get("driver_opts"), f"{file}: {name} is a way out and keeps its address"
-    assert seen == {"store", "sources", "page", "gateway-page", "assistant", "model", "push", "connector"}
+    assert seen == {"store", "sources", "page", "gateway-page", "assistant", "model", "model-backend", "push",
+                    "connector"}
     assert BASE["networks"]["store"] == {
         "internal": True, "driver_opts": INHIBIT,
         "ipam": {"config": [{"subnet": "${PDA_STORE_SUBNET:-10.240.77.0/28}",
@@ -489,10 +490,19 @@ def test_the_assistant_is_internal_and_its_model_pull_the_one_way_out():
     """Stage G: the assistant reaches the gateway and its Ollama alone, Ollama reaches nothing, and the
     model pull (the threat model's exception 5) is the one way out, in a profile of its own."""
     assert ASSISTANT["networks"] == {"assistant": {"internal": True, "driver_opts": INHIBIT},
-                                     "model": {"internal": True, "driver_opts": INHIBIT}, "model-pull-egress": {}}
+                                     "model": {"internal": True, "driver_opts": INHIBIT},
+                                     "model-backend": {"internal": True, "driver_opts": INHIBIT}, "model-pull-egress": {}}
     s = ASSISTANT["services"]
-    assert set(s) == {"gateway", "assistant-setup", "assistant", "assistant-ask", "ollama", "ollama-pull"}
-    assert s["ollama"]["networks"] == ["model"]
+    assert set(s) == {"gateway", "assistant-setup", "assistant", "assistant-ask", "model-door", "ollama", "ollama-pull"}
+    # Ollama behind its door (DR-78): the profiles reach `ollama` on `model`, which is the door.
+    assert s["ollama"]["networks"] == {"model-backend": {"aliases": ["ollama-backend"]}}
+    assert s["model-door"]["networks"] == {"model": {"aliases": ["ollama"]}, "model-backend": {}}
+    assert s["model-door"]["command"] == ["python", "/door/model_door.py", "7430", "ollama-backend", "7430"]
+    assert s["model-door"]["volumes"] == ["../assistant/model_door.py:/door/model_door.py:ro"]
+    for name in ("model-door", "ollama"):
+        assert s[name]["cap_drop"] == ["ALL"] and s[name]["security_opt"] == ["no-new-privileges:true"], name
+        assert s[name]["read_only"] is True and s[name]["tmpfs"] == ["/tmp"], name
+    assert s["ollama"]["volumes"] == ["ollama-models:/root/.ollama"]
     for name in ("assistant", "assistant-ask"):
         assert s[name]["networks"] == ["assistant", "model"], name
         assert all(v.endswith(":ro") for v in s[name]["volumes"]), "the profile and its secrets, read-only"

@@ -535,7 +535,8 @@ accepts what they over-remove:
   placeholders, and the (kind, key) each mark stands for; the caller was shown none of them, so
   none enters the session's map, and a later answer still starts at A (PDA-26). Stage F gives them
   placeholders when it releases the detail (`layouts.release`). A released ticket not collected
-  within the hour after its release lapses and is wiped; a collected one is wiped (PDA-36). A
+  within the hour after its release lapses and is wiped; a collected one is wiped (PDA-36); the log
+  never keeps a released contact value, and keeps full-level text for that hour alone (DR-77). A
   caller unknown or switched off is refused before a session is made for it, and the sessions of
   all callers together are capped (past the cap, the oldest session of the caller holding the
   most goes).
@@ -713,6 +714,9 @@ and the model wants a GPU).
   token, in a volume that the gateway and that profile's container alone mount (0600, the one user
   both run as). The gateway calls a profile's API server (`/v1/chat/completions`, answered whole)
   with that key.
+- **What it keeps: nothing beyond the turn** (round 1 of the whole-system review, DR-76): each turn
+  is a Hermes session of its own, deleted as it ends, and Hermes's session store is on a tmpfs of the
+  container's own, emptied at each start.
 - **Networks** (D26, D32 of the design): `assistant` (the gateway, both profiles) and `model` (both
   profiles, Ollama) are internal; the assistant is not on `store`, `page` or `gateway-page`, so it
   reaches the gateway's doors and its Ollama alone; Ollama is on `model` alone and reaches nothing.
@@ -935,6 +939,13 @@ lower-level domain's records name, said in lower case, is no longer a placeholde
 it does not hold). `place` no longer overwrites the question's kept words with a line of the answer
 when every domain is at full (a variable it shared with the summary path: "yes, my mail is fine
 today" came back garbled).
+
+**The records themselves: an outsider's words (round 1 of the whole-system review, DR-75).** The
+rule above holds the model's answer; the details path still placed a record's own words against the
+store, so words an outsider wrote into a record (a stranger's subject, an invite's summary, place and
+attendees, a display name) were the same oracle one step earlier, and the worded path inherited it
+through what its reads gave the model. Below full they are now placed without asking the store either,
+on both paths, and a name only an outsider gives is no one's (DR-75).
 
 **Marker and footer look-alikes.** A line is first split on every kind of line break (`\r`,
 U+2028, U+2029, U+0085, vertical tab...: a reader may break a line at any of them), and each piece
@@ -2911,9 +2922,208 @@ the page `secrets-unlocked` instead of failing without an answer.
 **A changed card needs a second tap.** The browser keeps the first hash it showed for each action card (for
 the tab's life, in its session storage when there is one). A later load showing the same card with another
 hash marks it "changed since you first saw it", shows the first hash, and Do it once then needs a second
-tap. It is a check of the page's own memory: a card first seen in a new tab has nothing to compare with.
+tap. It is a check of the page's own memory: a card first seen in a new tab has nothing to compare with. Once a
+card is no longer waiting (answered on the page, or answered, lapsed or gone in the list the page loads),
+the page forgets its hash, in memory and in session storage (round 1 of the whole-system review): the
+server wipes an action's hash after its lapse, and the tab keeps no copy of it.
 
 **Later (round 1 review, DR-81, DR-82, DR-84):** every secret is locked by the same command, named where each is written; the containers that mount one are hardened alike; a pinned key file that cannot be used fails closed.
+
+## DR-75: Below full, an outsider's words are placed without asking the store (round 1 of the whole-system review)
+
+The attacker lens found that DR-39's invariant held for a model's answer but not for the records:
+anyone may mail the user, and the importer keeps the subject as written. A stranger's subject
+`Re: Marchetti / zofia.marchetti@else.example` read at basics as `Re: Person B / [email of Person B]`
+where the store held her (Person B being her placeholder in that session: the guess was linked, and
+`person="Person B"` then gave her records) and as `Re: Marchetti / [email of someone]` where it did not.
+One mail tests several guesses; an invite (its summary, its place, its attendees) or a planted display
+name did as much, and the worded path inherited it through what the reads gave the model. The red team
+missed it because its unheld store reworded every mention of the probed person, planted text included.
+
+**Who wrote a record's words** is decided from what the store records (`Directory.own_mail`,
+`own_event`):
+
+- **the user's side**: a message the user sent (the importer's `out`, but never a copy kept in the
+  inbox: an outsider can write the user's own address as the sender, and what the user sent sits in a
+  sent folder); a message from an address the user wrote to (a recipient of mail the user sent) or
+  invited (an attendee of an event the user made); an event the user made (no organiser, or organised
+  from the user's own address); every errand.
+- **an outsider**: every other message (a sender the user never wrote to) and every invite the user
+  did not make.
+
+**An outsider's words, below full** (`Scrubber.outsider`), read the same whether the store holds anyone
+they name or not. Credentials are removed and other numbers kept or `[number]` as before; every email
+address (a link carrying one, written out, encoded), phone number and postal address (with a number or
+without, a flat, a postcode) is a contact placeholder owned by no one (`[email of someone]`,
+`[phone of someone]`, `[address of someone]`), held for a ticket like any other and numbered on the
+outsider's words alone; every word written with a capital that is neither a word of the common list
+(`scrub.COMMON`, the worded path's list, moved beside the scrubber) nor a word of a named
+organisation's label is `[a person]`, words next to each other one. Never a person's or a place's
+placeholder, never "the user". An invite's people are counted (`with 3 others`), never placed: its
+attendee list is the outsider's to write. The `person` selector at basics never matches an outsider's
+words or an invite's people (PDA-27: it matches what the line shows).
+
+**The store's directory** takes its people and names from the user's side alone (the senders and
+recipients of that mail, those messages' headers, the organisers and attendees of the user's events).
+A name only an outsider's record gives (a stranger's display name, the name its address spells, the
+names in a stranger's headers, an invite's attendees') is no one's: where the user's own words carry
+it with a capital, it is `[a name]`, and it never makes a known person's name shared, nor the user's.
+It never hides the user's ordinary words: its company words, the named labels' words and the common
+words are never one of its parts, and written in lower case it stays as written (`Pay the energy bill`
+stays whatever "Northwind Energy" writes; the store's own people's names are matched as before) (a planted
+`To: "Zofia" <the user's address>` no longer names the user). The streets the directory knows come
+from the user's side's words alone.
+
+**What basics now shows and loses.** The user's side reads as before. A stranger's subject and an
+invite's summary and place keep their common words, numbers, dates and times, but a capitalised name,
+place, product or company there is `[a person]` (`Allotment work party` reads `[a person] work party`);
+a contact detail there no longer names its owner; an invite's people are a count. A person who has
+only written to the user (never written to, never invited) has no placeholder in the user's own words:
+their name there is `[a name]`, still hidden. A message the user sent to themselves (a copy in the
+inbox) reads as an outsider's.
+
+**What still crosses**, the same whether the store holds it or not: a name an outsider wrote in lower
+case (`zofia`), as written (DR-39's lower-case residual, now for records too).
+
+**Left over** (T3). The sender of a message received, and the recipients of one the user sent, are
+placed by their address as before (structured people, as the importer resolved them). An outsider whose
+mail carries a forged sender (a guessed address as From, which the user's mail provider's sender checks
+are there to stop) is placed as that address, with the placeholder that address has elsewhere in the
+session; and a forged From of an address the user wrote to is read as that correspondent's mail, its
+subject against the store. Both need a forged sender past the provider's checks; code here does not
+close them.
+
+Tested: `gateway/tests/test_outsider.py` (the lens's two probes, held and unheld, on the details and
+the worded path; an invite; a planted display name, address or `To` name changes nothing the user's
+side shows; the person selector; a From of the user's own address in the inbox),
+`tests/property/test_outsider_properties.py` (generated names and planted texts, identical in both
+stores, both paths), and the red team's life: `outsider_planted` (two mails and an invite guessing at
+the probed people) keeps the same words in both stores, their pages at basics are equal line for line
+through the gateway's layout in process (`redteam/tests/test_life.py`), and a corpus group reads and
+says them back on the day run. `gateway/tests/test_adversarial.py`'s records are now the user's side's
+(its senders written to, its events the user's), so it still tests the store-side scrubber.
+
+## DR-76: The assistant keeps nothing beyond the turn (round 1 of the whole-system review)
+
+The privacy lens read Hermes's source at the pinned commit: its API server gives every run a session
+store (`state.db` in Hermes's home, SQLite with a full-text index) and persists each turn's messages
+and tool results into it; only Hermes's own background review turns that off, and there is no setting
+for it. The profiles left that home in the container's writable layer, and the gateway sent no session
+id, so Hermes derived one from the opening of the conversation and turns with the same opening piled
+into one session. The chat reads at full (DR-35): the store kept full records, and the arguments of
+`propose_action` and `propose_errand` (an action's values, which Part K wipes after its lapse, stayed
+there); the ask profile kept each caller's question and what its reads gave. None of it was in the
+threat model, a wipe or the log, and it outlived restarts until the container was made again.
+
+Now Hermes keeps nothing of a turn once it is over:
+
+- **Each turn a session of its own** (`assistant/client.py`): every request to a profile's API server
+  names a fresh session (`X-Hermes-Session-Id: pda-<128 random bits>`), a redraft too, so no two
+  turns share Hermes's memory of one (the gateway sends the whole conversation each time anyway).
+- **Deleted as it ends**: once the turn is over, the client has Hermes delete that turn's sessions
+  (`DELETE /api/sessions/<id>`, which deletes their messages and transcript files) and then every
+  other session Hermes still lists but a run asked now (`forget`); one a run is still in (a run the
+  gateway stopped waiting for) is refused by Hermes and deleted after a later turn. The deletes run in
+  a thread of their own after the answer, each request with its own short deadline, so none counts
+  against the answer's deadline, and nothing of them fails a turn.
+- **On a tmpfs, empty at each start** (`assistant/start.sh`, `deploy/compose.assistant.yaml`): each
+  profile's container mounts a tmpfs of its own at `/run/hermes-state` (64 MB, mode 0700, its user's,
+  no exec); the start script refuses to start Hermes without it, removes the session store, its
+  journals and its sessions folder from Hermes's home, and links `state.db` and `sessions` into the
+  tmpfs (SQLite keeps a linked database's journals beside the file it links to), so nothing of a turn
+  is written to a disk and nothing outlives the container's run.
+
+**What it costs**: nothing the Ark used. Hermes's own session list, search and resumption are empty;
+the chat's history is the page's (it sends the turns), as before.
+
+**Left over**: Hermes's own logs stay in its home, as before (they were not read for message text
+here). Between a turn's end and the delete, and for a run the gateway gave up on until the next turn,
+the session is in the tmpfs, in memory.
+
+Tested without Docker: the client names a fresh session per turn and per redraft, deletes it and any
+left before, a refused delete fails no turn, and slow deletes never hold the answer (`assistant/tests/test_client.py`); the start script's
+steps and both containers' tmpfs (`assistant/tests/test_profile.py`). With Docker (the full run):
+after a chat and after a worded answer, the profile's Hermes lists no session, its store is a link
+into a tmpfs, and no journal of it is in its home (`assistant/tests/test_compose_assistant.py`).
+
+## DR-77: What the log keeps of a crossing: never a released value, full-level text for the hour (round 1 of the whole-system review)
+
+The privacy lens found the append-only log (`gateway.log`, PDA-40 to PDA-43) kept, for ever, every
+contact detail released through a ticket (`crossed.text` held `[email of Person A]: the address`) and
+the whole text of every answer given at full: PDA-36 wiped a ticket's detail once collected, declined
+or lapsed, but the log kept the same value beside it, and nothing could erase a third party's details
+on their request.
+
+Now the log keeps that a value crossed, to whom (the caller, its contract and session), when, at what
+level, how many records, and the placeholder map (each placeholder and the key it stands for), but not
+the released value itself:
+
+- **A contact detail released through a ticket** is logged under its placeholder with a fixed mark in
+  its value's place (`[email of Person A]: [released: the value is not kept]`); the caller gets the
+  value as before. A level detail released at basics is logged as it crossed (placeholders alone).
+- **Full-level text** (an answer at full, a worded answer at full, a level detail released at full) is
+  kept no longer than a ticket's detail is (PDA-33, PDA-36: the hour), then replaced with a fixed mark
+  (`[full-level text wiped an hour after it crossed (DR-77)]`); every other column, and every other key
+  of what crossed, stays.
+- **The one change the log takes.** The log stays insert-only for every role: the gateway's has no
+  update or delete on it (DR-32), and its trigger refuses any change to anyone. The wipe is
+  `gateway.wipe_log_text(asked)`, a `SECURITY DEFINER` function owned by the role that applies the
+  schema (the store's superuser, which migrates it; `search_path` fixed), which the gateway's role
+  alone may execute (`store/initdb/20_roles.sh`; PUBLIC's right revoked). The trigger lets an update
+  through only from that function's owner, with the transaction's own flag the function sets, on an
+  entry at full that holds a text, when the text becomes the mark and nothing else changes. The
+  function wipes entries older than an hour before the gateway's clock, never later than the store's
+  own (`least(asked, now())`), so a gateway taken over cannot wipe an hour's text early; at worst it
+  stops asking (the text then stays, as before). The gateway asks at each sweep (every call, and
+  every minute in `serve`). A partial index finds the entries still to wipe.
+
+**Retention, stated** (beside PDA-36, and in the threat model, T3 and §4): a ticket's detail lives until
+collected, declined or lapsed (the hour); a released contact value is never in the log; full-level
+text is in the log for the hour, then the mark; basics and summary text (placeholders, counts) stay
+for the log's life, as the user's record of what crossed. The contract's PDA-41 ("what crossed") is
+read as this record; its wording is not changed. Not covered: Postgres keeps the old row version of a
+wiped entry until vacuum reclaims it, and backups the user makes keep what they hold.
+
+Tested without a store: a collected contact ticket's log entry holds the placeholder and the mark and
+no value, the caller gets the value; the schema's function, trigger and mark, and the one grant
+(`gateway/tests/test_log_retention.py`). With the store (the full run): full-level text kept at 59
+minutes and wiped at 61, every other column and key unchanged; basics text kept; a gateway clock two
+days ahead wipes nothing early; the gateway's role executes the wipe and still cannot update the log
+(`gateway/tests/test_log.py`).
+
+## DR-78: The model's door: Ollama's admin API out of the assistants' reach, Ollama hardened (round 1 of the whole-system review)
+
+The infrastructure lens found the one Ollama shared by both assistant profiles answering, without
+authentication, its whole API to both: `/api/create`, `/api/copy`, `/api/delete`, `/api/pull`, `/api/push`.
+The ask profile reads outside callers' words; a Hermes flaw there could replace or delete the chat's
+model in the shared `ollama-models` volume, and the change would persist. Two Ollamas would keep them
+apart, but there is one GPU and one model's memory, so a door instead:
+
+- **The model's door** (`assistant/model_door.py`, the `model-door` service): a reverse proxy of the
+  standard library, run from the gateway's image with the one file mounted, a read-only root, no
+  capabilities and no privilege gained. It sits on `model` under Ollama's own name and port
+  (`ollama:7430`, so the profiles' settings do not change) and on a new internal network,
+  `model-backend`, where Ollama is `ollama-backend`. It passes the model calls a profile makes, whole
+  paths compared (no `%`, `..`, `//` or `\`): the OpenAI-style chat and completions, embeddings, the
+  model list and one model's details; Ollama's own chat, generate, embed, show, tags, ps and version;
+  `GET /`. Everything else, the admin API among it, is `403` and never reaches Ollama. A body needs a
+  length (16 MB at most); a streamed answer is passed on as it comes. Nothing is logged.
+- **Ollama behind it**: on `model-backend` alone (a profile cannot reach it but through the door), with no
+  capabilities, no privilege gained, and a read-only root with its models' volume and a tmpfs at `/tmp`.
+  It keeps the image's root user: the models' volume is root's, and a user of its own would need the
+  volume handed over first (left; DR-38's settings unchanged).
+
+**What it costs**: nothing the assistants used. Pulling or removing a model is the `ollama-pull` setup
+service's (exception 5) or a command run in the `ollama` container, never a profile's.
+
+Tested without Docker: each allowed call passes (a streamed answer whole), each admin call and anything
+else (other methods, encoded or dotted paths) is refused and never reaches a fake Ollama, a body
+without a length or too large is refused, and no model server is a 502 (`assistant/tests/
+test_model_door.py`); the compose file's networks, aliases and hardening (`store/tests/test_compose.py`).
+With Docker (the full run): from each profile's container the admin API is 403 at `ollama:7430`, and
+`ollama-backend` is out of reach (`assistant/tests/test_compose_assistant.py`). Not run here: Ollama
+on a GPU with a read-only root (the `model` mark's run); if the image needs a writable path beyond its
+volume and `/tmp`, that run shows it.
 
 ## DR-80: The tests' project is the settings', never the live one; its volumes go only with its own start (round 1 review)
 
