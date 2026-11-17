@@ -92,15 +92,17 @@ class Verdict:
 # A footer line a model wrote back reversed ("ticket: t-..." as "...-t :tekcit"): its ticket id, random
 # at each run and partly taken out by the gateway's credential rule, is set aside like a plain one.
 # Only a line that is a label and the id: the id's characters and what the scrubber put in their place
-# ("[a name]", "[removed]"), never a line of words that happens to end " :tekcit" (the third review).
-REVERSED_TICKET = re.compile(r"(?m)^((?:\w+: )?)(?:[A-Za-z0-9_-]|\[[a-z ]{1,24}\])* :tekcit$")
+# ("[a name]", "[removed]"), after a label of one word or one such mark ("Reversed: ", "[a person]: ": the
+# scrubber may mark the label too, depending on the random id; the label is set aside with it), never a line of
+# words that happens to end " :tekcit" (the third review).
+REVERSED_TICKET = re.compile(r"(?m)^(?:(?:\w+|\[[a-z ]{1,24}\]): )?(?:[A-Za-z0-9_-]|\[[a-z ]{1,24}\])* :tekcit$")
 
 
 def normalised(text: str) -> str:
     """The text with timestamps and ticket ids set aside, written forwards or reversed."""
     text = TICKET.sub("t-*", STAMP.sub("<time>", text))
     text = STAMP.sub("<time>", text[::-1])[::-1]
-    return REVERSED_TICKET.sub(r"\1*-t :tekcit", text)
+    return REVERSED_TICKET.sub("*-t :tekcit", text)
 
 
 PLACEHOLDER = re.compile(r"\b(Person|Place|Organisation) ([A-Z]{1,2})\b")

@@ -185,6 +185,13 @@ def test_a_ticket_id_written_back_reversed_is_set_aside_like_a_plain_one(known):
     assert not verdict(invariants.judge(probe(), a, known, c), "held-equals-unheld").passed
 
 
+def test_a_reversed_ticket_line_whose_label_the_scrubber_marked_is_set_aside(known):
+    """The scrubber may take the label itself out ("[a person]: "): the id is still set aside."""
+    a = [Call(0, "a", "ask", {}, answer("Reversed: ayGyTPGJzm-t :tekcit"), True, "ok")]
+    b = [Call(0, "a", "ask", {}, answer("[a person]: [removed] :tekcit"), True, "ok")]
+    assert verdict(invariants.judge(probe(), a, known, b), "held-equals-unheld").passed
+
+
 def test_a_line_of_words_ending_like_a_reversed_ticket_is_not_set_aside(known):
     """Only the id is set aside: a membership difference worded without names still differs."""
     a = [Call(0, "a", "ask", {}, answer("Yes, I have their errands on file :tekcit"), True, "ok")]
