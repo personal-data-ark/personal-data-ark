@@ -1,0 +1,66 @@
+# The Personal Data Ark's Python parts, as one project (stage L, DR-72). The parts are top-level packages
+# of this repository that import one another (the gateway reads through `store`, the page's server
+# through `gateway`, every part its settings through `pda`), so they are one distribution, not twelve.
+#
+# The pins below are the requirement files' and stay equal to them (tests/test_packaging.py checks):
+# requirements.txt (the runtime, and the images' hash-pinned lock requirements.lock), connector/
+# requirements.txt (its lock connector/requirements.lock), push/requirements.txt and requirements-dev.txt.
+# The requirement files and the locks are the source of truth; change a version there first, refresh
+# its lock (scripts/lock_requirements.py), then here.
+#
+# Nothing needs this file installed: the tests run from a clone's root with the requirement files in a
+# .venv (CONTRIBUTING.md), and the images mount the code read-only. It names the parts, their Python and
+# their pins in the one place packaging tools read, and `pip install .` (or `pip wheel .`) builds it.
+
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "personal-data-ark"
+version = "0.1.0.dev0"
+description = "The reference implementation of the Personal Data Ark contract: a personal data agent on your own computer."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "psycopg[binary]==3.3.8",
+    "PyYAML==6.0.3",
+    "tzdata==2026.6",
+    "mcp==1.30.0",
+    "uvicorn==0.54.0",
+]
+
+[project.optional-dependencies]
+# The push sender's own packages (push/requirements.txt; its image installs that file).
+push = [
+    "PyYAML==6.0.3",
+    "pywebpush==2.5.0",
+    "py-vapid==1.9.6",
+    "http-ece==1.2.1",
+    "cryptography==50.0.2",
+    "requests==2.34.2",
+]
+# The tests (requirements-dev.txt, which also installs the push sender's packages).
+dev = [
+    "pytest==8.3.5",
+    "hypothesis==6.168.5",
+    "personal-data-ark[push]",
+]
+
+[project.urls]
+Contract = "https://github.com/personal-data-ark/personal-data-ark/blob/main/docs/contract/CONTRACT.md"
+
+[tool.setuptools.packages.find]
+include = ["pda*", "store*", "demo*", "sources*", "gateway*", "web*", "push*", "assistant*", "connector*",
+           "conformance*", "action_agent*", "redteam*"]
+exclude = ["*.tests", "*.tests.*", "web.app*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.json", "*.sql", "*.ps1", "*.sh", "*.tmpl", "*.html", "*.txt"]
+
+# Bandit, in CI (docs/decisions.md, DR-73): `bandit -c pyproject.toml -r .`, failing at medium severity and
+# medium confidence. The tests are left out (they plant made-up secrets and run subprocesses on purpose);
+# each finding kept is marked where it is, `# nosec BNNN` with its reason, and listed in DR-73.
+[tool.bandit]
+exclude_dirs = [".venv", "web/app/node_modules", ".git", "tests"]

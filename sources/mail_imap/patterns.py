@@ -156,9 +156,9 @@ def rebuild(conn, sent_folders: dict[str, set[str]], own: dict[str, set[str]], t
     gold = gold_rows(silver, own, ZoneInfo(timezone))
     cur.execute("truncate silver.mail, gold.mail_patterns")
     if silver:
-        cur.executemany(f"insert into silver.mail ({', '.join(SILVER)}) values ({', '.join('%s' for _ in SILVER)})",
+        cur.executemany(f"insert into silver.mail ({', '.join(SILVER)}) values ({', '.join('%s' for _ in SILVER)})",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                         [[r[c] for c in SILVER] for r in silver])
     if gold:
-        cur.executemany(f"insert into gold.mail_patterns ({', '.join(GOLD)}) values ({', '.join('%s' for _ in GOLD)})",
+        cur.executemany(f"insert into gold.mail_patterns ({', '.join(GOLD)}) values ({', '.join('%s' for _ in GOLD)})",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                         [[r[c] for c in GOLD] for r in gold])
     return {"silver.mail": len(silver), "gold.mail_patterns": len(gold)}

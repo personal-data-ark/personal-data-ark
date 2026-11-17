@@ -11,6 +11,8 @@ variable PDA_SETTINGS may name another file.
     python -m pda.settings env [--test]           the values the compose file reads, KEY=VALUE
     python -m pda.settings env --write            the same, into deploy/.env (gitignored), and the
                                                   settings without a password into deploy/services.local.yaml
+    python -m pda.settings demo-only              exit 0 when no setting says the Ark serves or reads your
+                                                  own data (own mode, your accounts); 1 when one does
     python -m pda.settings projects               the live and the tests' compose projects (project=,
                                                   test_project=), checked: what the tests' runners use
 """
@@ -161,6 +163,14 @@ def example_passwords() -> frozenset[str]:
     return frozenset([example["password"], *(example["roles"][name]["password"] for name in ROLES)])
 
 
+def own_data(settings: "Settings") -> list[str]:
+    """The settings that say the Ark serves or reads your own data (empty: the made-up life alone)."""
+    own = [key for key in ("gateway.mode", "page.mode") if settings.get(key) == "own"]
+    if settings.get("sources.mail") or settings.get("sources.calendars"):
+        own.append("sources (your own accounts)")
+    return own
+
+
 def demo_password_problem(settings: "Settings") -> str | None:
     """Why these settings must not run with the example's demo passwords, or None. They are the
     same in every clone, so they are for the made-up life alone: settings that serve your own store
@@ -168,9 +178,7 @@ def demo_password_problem(settings: "Settings") -> str | None:
     give the store and every role a password of its own: none may be any of the example's (a role
     given another role's example password is no better)."""
     st, examples = settings.data["store"], example_passwords()
-    own = [key for key in ("gateway.mode", "page.mode") if settings.get(key) == "own"]
-    if settings.get("sources.mail") or settings.get("sources.calendars"):
-        own.append("sources (your own accounts)")
+    own = own_data(settings)
     if not own:
         return None
     kept = (["store.password"] if st["password"] in examples else []) + [
@@ -859,6 +867,7 @@ def main(argv: list[str] | None = None) -> int:
     env = sub.add_parser("env", help="print the values the compose file reads")
     env.add_argument("--test", action="store_true", help="the tests' port instead of the dev port")
     env.add_argument("--write", action="store_true", help="write them to deploy/.env")
+    sub.add_parser("demo-only", help="exit 0 when the settings serve the made-up life alone (scripts/demo.sh --wipe)")
     sub.add_parser("projects", help="print the live and the tests' compose projects (project=, test_project=)")
     args = parser.parse_args(argv)
     if args.command == "projects":
@@ -874,6 +883,14 @@ def main(argv: list[str] | None = None) -> int:
     except SettingsError as exc:
         print(exc, file=sys.stderr)
         return 2
+    if args.command == "demo-only":
+        own = own_data(settings)
+        if own:
+            print(f"settings: this Ark holds your own data ({', '.join(own)}), not the made-up life alone "
+                  f"({settings.source})", file=sys.stderr)
+            return 1
+        print(f"settings: the made-up life alone ({settings.source})")
+        return 0
     problem = demo_password_problem(settings) if args.command == "check" or args.write else None
     if problem:
         print(problem, file=sys.stderr)

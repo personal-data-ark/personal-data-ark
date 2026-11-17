@@ -25,9 +25,29 @@ if settings is not None:
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "fuzz: a Hypothesis fuzzing test (longer with --hypothesis-profile=fuzz)")
+    config.addinivalue_line("markers", "docker: needs the Docker Engine running (starts containers); CI's tests job "
+                            "deselects these with -m 'not docker' and the Linux job runs the stack itself (DR-72)")
+    config.addinivalue_line("markers", "windows: needs Windows PowerShell (the action agent's VM scripts); skipped "
+                            "elsewhere")
 
 
 import pytest  # noqa: E402
+
+# The fixtures that start the tests' store in Docker (store/testing.py session_store): a test asking for one,
+# directly or through another fixture, needs the Docker Engine and is marked `docker` (stage L, DR-72). A test
+# that runs `docker compose config` alone needs only the docker CLI and is not marked.
+DOCKER_FIXTURES = frozenset({"test_store", "fixture_store"})
+# Modules whose tests start containers without asking for those fixtures.
+DOCKER_MODULES = frozenset({"redteam/tests/test_day.py", "redteam/tests/test_zz_night_e2e.py"})
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        where = item.nodeid.split("::", 1)[0].replace("\\", "/")
+        if DOCKER_FIXTURES & set(getattr(item, "fixturenames", ())) or where in DOCKER_MODULES:
+            item.add_marker(pytest.mark.docker)
+        if any("PowerShell" in str(m.kwargs.get("reason", "")) for m in item.iter_markers("skipif")):
+            item.add_marker(pytest.mark.windows)       # skipped where Windows PowerShell is not (CI's runners)
 
 
 @pytest.fixture(autouse=True)

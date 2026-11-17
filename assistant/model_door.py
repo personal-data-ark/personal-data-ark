@@ -119,7 +119,7 @@ def handler(upstream: tuple[str, int]):
     return Door
 
 
-def serve(port: int, upstream: tuple[str, int], host: str = "0.0.0.0") -> ThreadingHTTPServer:
+def serve(port: int, upstream: tuple[str, int], host: str = "0.0.0.0") -> ThreadingHTTPServer:  # nosec B104  # inside its container, on the internal `model` and `model-backend` networks alone (DR-78)
     server = ThreadingHTTPServer((host, port), handler(upstream))
     server.daemon_threads = True
     return server

@@ -27,8 +27,8 @@ _CONTROL_TEXT = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")         # notes keep lin
 # reads: bidirectional overrides, embeddings, isolates and marks, and, in a title, zero-width
 # characters (the joiners too: a title is a plain line).
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
-_BIDI = re.compile(r"[؜‎‏‪-‮⁦-⁩]")
-_ZERO_WIDTH = re.compile(r"[᠎​-‍⁠﻿]")
+_BIDI = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_ZERO_WIDTH = re.compile(r"[\u180e\u200b-\u200d\u2060\ufeff]")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -133,7 +133,7 @@ def list_errands(conn, state: str | None = None) -> list[dict]:
 
 
 def get(conn, errand_id: int) -> dict | None:
-    row = conn.execute(f"select {', '.join(COLUMNS)} from errands.errands where errand_id = %s",
+    row = conn.execute(f"select {', '.join(COLUMNS)} from errands.errands where errand_id = %s",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                        (errand_id,)).fetchone()
     return as_json(row) if row else None
 
@@ -142,7 +142,7 @@ def add(conn, fields: dict) -> dict:
     """A new open errand from the page; the checked errand as stored."""
     values = checked(fields, new=True)
     row = conn.execute(
-        f"insert into errands.errands (title, notes, due_on, state, source) values (%s, %s, %s, 'open', 'page') "
+        f"insert into errands.errands (title, notes, due_on, state, source) values (%s, %s, %s, 'open', 'page') "  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
         f"returning {', '.join(COLUMNS)}",
         (values["title"], values.get("notes"), values.get("due_on"))).fetchone()
     return as_json(row)
@@ -162,6 +162,6 @@ def update(conn, errand_id: int, fields: dict) -> dict | None:
         params.append(values["state"])
     sets.append("updated_at = now()")
     row = conn.execute(
-        f"update errands.errands set {', '.join(sets)} where errand_id = %s returning {', '.join(COLUMNS)}",
+        f"update errands.errands set {', '.join(sets)} where errand_id = %s returning {', '.join(COLUMNS)}",  # nosec B608  # the set clauses are fixed column names; every value is a bound parameter
         (*params, errand_id)).fetchone()
     return as_json(row) if row else None

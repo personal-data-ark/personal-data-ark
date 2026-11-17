@@ -146,7 +146,7 @@ ordinary network can reach every service listening on your computer's localhost,
 so this wall is what keeps the Ark from reaching the rest of your machine.
 
 Some containers need a way out. Each is named, sits on a second, ordinary network,
-and is checked by name in CI, once CI exists (stage L of the [roadmap](roadmap.md)):
+and is named in CI's leak scan from inside every container (stage L, DR-74):
 
 1. **The Funnel sidecar** beside the connector: it carries the public HTTPS address. It is
    the `connector-sidecar` service of the opt-in override `deploy/compose.funnel.yaml`

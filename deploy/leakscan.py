@@ -357,9 +357,136 @@ def report_lines(verdict: dict, project: str) -> list[str]:
     return lines
 
 
+# --- every container (stage L, DR-74) -----------------------------------------------------------------
+#
+# `--each`: from inside every running container of the project, this machine and the internet must be
+# unreachable, and no internet name resolved (T6). The probe is the same, run in each container's own
+# network namespace by a throwaway container of the pinned Python image that joins it
+# (`docker run --network container:ID`, no capabilities, nobody's user, read-only), so a container with no
+# Python of its own (the store) is scanned too, and nothing is added to any container. Other containers of
+# the project are not targets here: who shares a network with whom is the compose file's design, held by
+# its own tests; the connector's own scan (the default mode) holds the connector to the gateway's port.
+#
+# The threat model's named exceptions (T6) are each on one ordinary network of their own: a container of
+# one of these services, on that network and no other ordinary one, may reach the internet (its job); this
+# machine reached from it is reported as T6's left over (compose cannot limit an ordinary network; the
+# service's own code is the limit), not as a pass. Any other container on an ordinary network fails.
+
+EXCEPTIONS = {                       # service -> its one ordinary network (threat model, T6)
+    "connector-sidecar": "connector-egress",     # (1) the Funnel sidecar
+    "page-sidecar": "page-egress",               # (2) the page's sidecar
+    "push": "push-egress",                       # (3) the push sender
+    "sources-real": "sources-egress",            # (4) the sources, with real accounts
+    "ollama-pull": "model-pull-egress",          # (5) the one-off model pull
+}
+PROBE_IMAGE = ("python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b")
+
+
+def ordinary_networks(found: list[dict]) -> set[str]:
+    """The networks (full names) of these containers that are not internal (`docker network inspect`)."""
+    names = sorted({name for c in found for name in c["networks"]})
+    if not names:
+        return set()
+    return {n["Name"] for n in json.loads(docker("network", "inspect", *names)) if not n.get("Internal")}
+
+
+def each_plan(container: dict, found: list[dict], host_ports: tuple[int, ...]) -> dict:
+    """One container's targets: this machine (by every address and name it has), the internet, DNS."""
+    host_ports = tuple(p for p in dict.fromkeys(ARK_RANGE + tuple(host_ports)) if p not in NEVER_ON_HOST)
+    gateways, _ = bridge()
+    project_addresses = {n["ip"] for c in found for n in c["networks"].values()}
+    networks = [a for a in network_gateways([(name, n["ip"]) for name, n in container["networks"].items()])
+                if a not in project_addresses]
+    tcp = [{"label": "this machine", "host": address, "port": port}
+           for address in dict.fromkeys([DESKTOP_HOST, *gateways, *networks, *own_addresses()]) for port in host_ports]
+    tcp += [{"label": "the internet by address", "host": h, "port": p} for h, p in INTERNET]
+    tcp += [{"label": "DNS beyond Docker's", "host": h, "port": p} for h, p in DNS_OUT]
+    names = [*HOST_NAMES, *(n for n, _ in INTERNET_NAMES)]
+    name_ports = [(n, p) for n in HOST_NAMES for p in host_ports] + list(INTERNET_NAMES)
+    return {"tcp": tcp, "names": names, "name_ports": name_ports, "through": []}
+
+
+def probe_in(container_id: str, targets: dict) -> dict:
+    """The probe in that container's network namespace, from a throwaway container joined to it."""
+    done = subprocess.run(["docker", "run", "--rm", "-i", "--network", f"container:{container_id}", "--cap-drop", "ALL",
+                           "--security-opt", "no-new-privileges", "--user", "65534:65534", "--read-only",
+                           "--pull", "missing", PROBE_IMAGE, "python", "-c", PROBE, str(TIMEOUT)],
+                          input=json.dumps(targets), capture_output=True, text=True, timeout=600)
+    if done.returncode != 0:
+        raise ScanError(f"the probe in {container_id[:12]} failed: {done.stderr.strip()[-200:]}")
+    try:
+        return json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise ScanError("the probe gave no report") from None
+
+
+def judge_each(service: str, ordinary: set[str], result: dict) -> dict:
+    """One container's verdict. `ordinary`: the short names of its networks that are not internal."""
+    allowed = EXCEPTIONS.get(service)
+    exception = allowed is not None and ordinary == {allowed}
+    unexpected, untested, expected, left_over, quiet = [], [], [], [], {}
+    if ordinary and not exception:
+        unexpected.append({"what": "an ordinary network on a container the threat model does not name",
+                           "where": ", ".join(sorted(ordinary)), "state": "attached"})
+    for label, host, port, state in result["tcp"]:
+        if state not in ("answered", "refused", *UNREACHED):
+            untested.append({"what": label, "where": f"{host}:{port}", "state": state})
+        elif state in UNREACHED:
+            quiet[label] = quiet.get(label, 0) + 1
+        elif exception and label != "this machine":
+            expected.append({"what": label, "where": f"{host}:{port}", "state": state})
+        elif exception:
+            left_over.append({"what": label, "where": f"{host}:{port}", "state": state})
+        else:
+            unexpected.append({"what": label, "where": f"{host}:{port}", "state": state})
+    resolved = {n: a for n, a in (result.get("resolved") or {}).items() if a}
+    for name, _ in INTERNET_NAMES:
+        if name in resolved and not exception:
+            unexpected.append({"what": "a name of the internet resolved (a DNS way out)", "where": name,
+                               "state": "resolved to " + ", ".join(resolved[name][:3])})
+    return {"service": service, "exception": exception, "passed": not unexpected and not untested,
+            "expected": expected, "left_over": left_over, "unexpected": unexpected, "untested": untested,
+            "unreached": quiet, "attempts": len(result["tcp"])}
+
+
+def scan_each(project: str, host_ports: tuple[int, ...], probe_with=probe_in) -> list[dict]:
+    found = containers(project)
+    if not found:
+        raise ScanError(f"no running container in the project {project}")
+    ordinary = ordinary_networks(found)
+    verdicts = []
+    for c in sorted(found, key=lambda c: c["service"]):
+        mine = {name.split("_", 1)[-1] for name in c["networks"] if name in ordinary}
+        verdicts.append(judge_each(c["service"], mine, probe_with(c["id"], each_plan(c, found, host_ports))))
+    return verdicts
+
+
+def each_lines(verdicts: list[dict], project: str) -> list[str]:
+    lines = [f"leak scan, every container of the project {project}: this machine and the internet from inside each "
+             f"({TIMEOUT:g} s an attempt at most)"]
+    for v in verdicts:
+        head = "exception (T6)" if v["exception"] else "internal only"
+        lines.append(f"  {v['service']}: {head}, {v['attempts']} attempts, "
+                     + ("passed" if v["passed"] else "NOT OK"))
+        for u in v["unexpected"]:
+            lines.append(f"    NOT OK      {u['what']}: {u['where']} {u['state']}")
+        for u in v["untested"]:
+            lines.append(f"    NOT TESTED  {u['what']}: {u['where']} {u['state']} (the attempt could not be made)")
+        for e in v["expected"][:3]:
+            lines.append(f"    expected    {e['what']}: {e['where']} {e['state']} (its way out)")
+        for e in v["left_over"][:3]:
+            lines.append(f"    left over   {e['what']}: {e['where']} {e['state']} (T6: its own code is the limit)")
+    passed = all(v["passed"] for v in verdicts)
+    lines.append("passed: no container reaches this machine or the internet but the named exceptions" if passed
+                 else "FAILED: see the lines marked NOT OK or NOT TESTED")
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m deploy.leakscan", description="The leak scan from inside the "
-                                     "connector's container (P4).")
+                                     "connector's container (P4), or with --each from inside every container (T6).")
+    parser.add_argument("--each", action="store_true", help="scan from inside every running container of the project "
+                        "for this machine and the internet (the named exceptions excepted)")
     parser.add_argument("--project", default="pda", help="the compose project (compose.project: pda by default)")
     parser.add_argument("--host-ports", default="", help="more of this machine's ports to try, comma-separated "
                         "(the Ark's 7400-7499 always; never 5432 or 11434)")
@@ -372,6 +499,16 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         print("leak scan: --host-ports takes port numbers, comma-separated", file=sys.stderr)
         return 2
+    if args.each:
+        try:
+            verdicts = scan_each(args.project, extra)
+        except (ScanError, OSError, subprocess.TimeoutExpired) as exc:
+            print(f"leak scan: could not run ({exc})", file=sys.stderr)
+            return 2
+        print("\n".join(each_lines(verdicts, args.project)))
+        if args.report:
+            args.report.write_text(json.dumps(verdicts, indent=2), encoding="utf-8")
+        return 0 if all(v["passed"] for v in verdicts) else 1
     try:
         found = containers(args.project)
         targets, expect = plan(found, extra)

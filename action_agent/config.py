@@ -247,7 +247,7 @@ def firewall_address_ok(entry: str) -> bool:
     entry = entry.strip()
     if entry == "Any":
         return True
-    bad = {ipaddress.ip_address("0.0.0.0"), ipaddress.ip_address("255.255.255.255"), ipaddress.ip_address("::")}
+    bad = {ipaddress.ip_address("0.0.0.0"), ipaddress.ip_address("255.255.255.255"), ipaddress.ip_address("::")}  # nosec B104  # a list of addresses refused, not a bind
     try:
         if "-" in entry:
             low, high = (ipaddress.ip_address(p.strip()) for p in entry.split("-", 1))

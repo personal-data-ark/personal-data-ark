@@ -123,7 +123,7 @@ def primary_key(block: bytes) -> tuple[str, int, int]:
             raise SignatureError("the key packet is too large")
         n, i = _mpi(body, 6)
         e, _ = _mpi(body, i)
-        fingerprint = hashlib.sha1(b"\x99" + len(body).to_bytes(2, "big") + body).hexdigest().upper()
+        fingerprint = hashlib.sha1(b"\x99" + len(body).to_bytes(2, "big") + body).hexdigest().upper()  # nosec B324  # an OpenPGP v4 fingerprint is SHA-1 by definition (RFC 4880, 12.2)
         return fingerprint, n, e
     raise SignatureError("no public key in the key file")
 

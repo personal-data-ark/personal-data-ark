@@ -2929,6 +2929,154 @@ server wipes an action's hash after its lapse, and the tab keeps no copy of it.
 
 **Later (round 1 review, DR-81, DR-82, DR-84):** every secret is locked by the same command, named where each is written; the containers that mount one are hardened alike; a pinned key file that cannot be used fails closed.
 
+## DR-72: One project file, the requirement files the truth; a one-command demo; tests marked by what they need (stage L)
+
+**One `pyproject.toml` at the root, not one per part.** The parts are top-level packages of one tree that
+import each other (the page's server through `gateway`, the gateway through `store`, every part through
+`pda`), the tests run from a clone's root, and the images mount the code read-only and install their
+packages from the hash-pinned locks. Twelve project files would each repeat the same pins and need installing
+in order, for nothing a reader or an image uses. The one file names the packages (every folder with an
+`__init__.py`), the Python (3.10 or newer: the MCP SDK's floor; the images and CI run 3.12) and the pins:
+the runtime's are `requirements.txt` and `connector/requirements.txt`, the extras `push` and `dev` are
+`push/requirements.txt` and `requirements-dev.txt`. **The requirement files and their locks stay the source
+of truth**: a test holds the project file's pins equal to them, and each lock holding its file's pins; a
+version changes in a requirement file first, its lock is refreshed (`scripts/lock_requirements.py`), then the
+project file. `pip wheel .` builds it (CI checks); nothing needs it installed.
+
+**The demo in one command**: `sh scripts/demo.sh` (Linux, macOS, Git Bash) or `scripts\demo.ps1` (Windows):
+Docker and Compose checked, `.venv` made with the pinned requirements, the page built if Node.js is there,
+the settings checked, and `gateway connector sources page` (with the demo profile) started and waited for, in
+compose project `pda`. `--page-local` adds the page on `127.0.0.1` (the development override, the made-up life
+alone); `--assistant` pulls the model once and adds the assistant (a GPU); `--standin` adds the assistant on
+the stand-in model instead, in the tests' project (`pda-test`, on the tests' store subnet) and never in `pda`,
+as the stand-in's own file asks; `--down` takes it down, every volume kept. `--down --wipe` in `pda`, which is
+also the Ark's own project, removes the made-up life's own volumes alone (`demo-life`, `demo-ca`, `demo-tls`,
+named in both scripts), never the store's data, the page's approval key, the connector's state or any other
+volume, and is refused when the settings say the Ark holds your own data (`python -m pda.settings demo-only`:
+`gateway.mode` or `page.mode` `own`, or your own accounts under `sources`); with `--standin` it is the tests'
+project, every volume of it. `python -m demo.walkthrough --question` asks in the tests' project alone. Going
+online stays deploy/README.md's steps.
+
+**Tests marked by what they need.** `docker`: a test asking for the tests' store (the `test_store` and
+`fixture_store` fixtures, directly or through another fixture), or in a module that starts containers
+itself, is marked by the root `conftest.py` at collection; `-m "not docker"` is CI's tests job. A test that
+runs `docker compose config` alone needs only the CLI and stays unmarked. Checked by running the unmarked
+tests with the Docker Engine unreachable (`DOCKER_HOST` at a closed port): all 2,551 passed, none skipped for
+Docker. `windows`: a test skipped where Windows PowerShell is not (the VM scripts' own).
+
+## DR-73: CI: what runs where, the thresholds, what is kept and why (stage L)
+
+**Where.** `.github/workflows/ci.yml`, on every push and pull request, four jobs on `ubuntu-latest`; a newer
+run of the same branch cancels the older, but a run on `main` is never cancelled (`cancel-in-progress` is
+`github.ref != 'refs/heads/main'`). Actions are pinned by commit, tools by version, downloaded binaries
+(gitleaks, Trivy) by their SHA-256. The workflows read no secret and hold no token beyond the run's own
+read-only one, and no checkout keeps even that one in `.git/config` (`persist-credentials: false`); the
+private names file is never in GitHub.
+
+| Job | Runs | Fails when |
+|---|---|---|
+| tests | every test folder with `-m "not docker and not model"` (Python 3.12); `pip wheel .` | a test fails |
+| page | `npm ci`, `npm test`, `npm run build` (Node 24.15) | a test or the build fails |
+| scan | gitleaks over the whole history; the privacy check over every tracked file; the commit check; Semgrep; Bandit; pip-audit; npm audit; Trivy over the files | any one fails (thresholds below) |
+| linux | the Linux job (DR-74, DR-85): the demo up on Docker Engine with the stand-in model, the leak scans, one question through the gateway, Trivy over the built images, the conformance suite (its report kept as the run's artifact), the walk-through, the push sender's compose test | any step fails |
+
+**The privacy check in CI is corpus-free**: `python scripts/privacy_check.py --tracked` without
+`PDA_PRIVATE_NAMES`, so the patterns alone run (addresses, numbers, keys and tokens by shape, user folders).
+The private names stay on the maintainers' machines, where the hooks read them.
+
+**The commit check** (`scripts/ci_commits.py`), in the scan job beside gitleaks and the privacy check, which
+checks out every branch's history. Which commits: a push to a branch other than `main`, every commit from the
+branch's merge base with `origin/main` to its head, so a commit whose own run a newer push cancelled is still
+checked by the newer run; a push to `main` (never cancelled), `before..after`; a pull request, base..head. A
+new branch (`before` all zeros) starts from the merge base with `main`; a force-push from the merge base of
+the old head and the new, or with `main` when the old head is no longer anywhere; a rewritten `main` whose old
+head is gone stops the check (it cannot tell what was added). Never history older than the branch's own. Each
+such commit's author email, and its committer email, must have GitHub's no-reply shape
+(`^(\d+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$`), or for the committer alone GitHub's own
+no-reply address (the committer of a merge made on GitHub's page); a failure names the commit and which email, never the
+address. Every such commit's message, and a pull request's title and body, pass the privacy check's message
+mode: what a rebase, a cherry-pick or a squash on GitHub never showed the commit-msg hook; only the kind of a
+finding and its line are printed, never the text it matched (the run's log is public once the repository is).
+**What it is not**: it runs after the push, so the commits are on GitHub by then, and it blocks a merge only
+where it is a required check of the branch's protection; GitHub's own "Block command line pushes that expose my email" (Settings, Emails, with "Keep my email addresses private") refuses
+such a push before it lands, and is the contributor's to turn on (CONTRIBUTING.md).
+
+**Thresholds.** gitleaks: any finding. Privacy check: any finding. Semgrep 1.183.0 (`p/python`,
+`p/javascript`, `p/dockerfile`, no metrics): a rule of severity ERROR. Bandit 1.9.4: medium severity and
+medium confidence (`bandit -c pyproject.toml -r .`, the tests left out: they plant made-up secrets and run
+subprocesses on purpose). pip-audit 2.10.1 over both locks (`--require-hashes`), the push sender's and the
+development requirements: any known vulnerability. npm audit: high or critical (`scripts/npm_audit.py`); an
+audit that did not run (npm's `error` object, no `metadata.vulnerabilities`, or an exit other than "found
+some") fails the step too, never reads as a clean one.
+Trivy 0.76.1 over the files (vulnerabilities, secrets, misconfigurations) and over the gateway's, page's,
+sources', connector's and push sender's images: HIGH or CRITICAL with a fixed version (`--ignore-unfixed`:
+a finding nobody can fix yet would fail every run and teach everyone to ignore the job).
+
+**Found and fixed when CI was set up.** On Linux: `action_agent/tasks.py` built whoami's Windows path with the
+host's path rules (now `ntpath`, the same on Windows), the night runner's watchdog test flushed a pipe it
+had closed (POSIX), and a calendar deadline test gave its opener a deadline that could end before the one the
+read itself starts a moment later (on a slow runner the timeout was then worded as an unreadable address). The page's test tools need Node.js 22.22 or 24.15 (jsdom's floor): `package.json`'s
+`engines` said 22.12, and says jsdom's range now; CI runs 24.15. Bandit: the page's errand rules held their invisible characters
+(bidirectional and zero-width) as literal characters in two regular expressions; they are `\u` escapes now,
+the same sets (checked code point by code point), so nothing invisible sits in the source. The boot ISO's
+checksum list (`md5sum.txt`) is MD5 by its format: now `usedforsecurity=False`.
+
+**Kept, each marked where it is** (`# nosec BNNN  # reason`): B310 `urlopen` on one fixed address (`https://pypi.org` in
+the lock script), never a URL from input (the four `http://127.0.0.1` links of this machine now go through
+openers that ask no proxy, DR-83, which Bandit does not flag);
+B324 SHA-1 in `action_agent/pgp.py` (an OpenPGP v4 fingerprint is SHA-1 by definition, RFC 4880 12.2; the
+signature itself is checked over the pinned key); B104 on two lists of addresses refused (not binds) and three
+binds to `0.0.0.0` inside a container: the connector's, on its internal networks alone; the model's door's
+(DR-78), on the internal `model` and `model-backend` networks alone; and the push
+sender's, on the internal `push` network and its own `push-egress`, an ordinary network where the host's
+bridge address can reach the listener (no port is published; it answers the page's server alone, by its
+trusted-peer check); B608 on
+eleven queries whose column or table names are the module's own constants, every value a bound parameter;
+B108 the page's VM-link token in a folder its own container makes with mode 0700. pip-audit:
+**PYSEC-2026-1845** (pytest 8.3.5, CVE-2025-71176: a predictable `/tmp/pytest-of-<user>` folder lets another
+local user of the same UNIX machine interfere): pytest is a development dependency, never in an image, and CI's
+runner has no other user; upgrading the test runner to 9.0.3 is its own change, with the whole suite run.
+npm audit: **GHSA-fc5q-39xc-vjpf** (picomatch, a ReDoS in glob matching, no fixed version yet): only in the
+page's build and test tools (vite, vitest), matching the repository's own glob patterns; nothing of it is in
+the built page (web/app/audit-allow.json; the script reports an entry that is no longer needed). Trivy:
+**CVE-2026-85091** (zlib1g in the pinned `python:3.12.16-slim` base, Debian 13.7, fixed in `+deb13u1`: a heap
+overflow in `gz_vacate()`, part of zlib's gzFile API): the images run Python, whose `zlib` and `gzip` modules use
+zlib's deflate and inflate streams alone and write the gzip format themselves, so the flaw is not reached; kept
+(`.trivyignore`) until the base image's digest is next refreshed, one change for every image with its locks
+rebuilt in it (a new version, so not taken here). The
+assistant's image is scanned by Trivy and **reported, not failing**: it is Hermes's own installer's output,
+fetched unpinned beyond its commit (T6 says so), and what it pulls in is not the Ark's to fix.
+
+**CodeQL** (`.github/workflows/codeql.yml`, Python and JavaScript in one job, `security-and-quality`) is free
+only for public repositories, so its job carries `if: ${{ github.event.repository.visibility == 'public' }}`:
+every run is skipped until the repository is public (stage M), and the switch turns it on with nothing to
+change. It asks for `public` rather than for not `private`, so an event whose payload says nothing of the
+repository (a schedule) skips it too.
+
+**Not in CI**: the tests that need the GPU (`-m model`), the PowerShell tests (Windows), the action agent's VM
+(Hyper-V), and four of the threat model's five exceptions running (each needs a key, an account or a
+download: the Funnel and page sidecars, the real sources, the model pull); the push sender's (exception 3)
+own compose test runs in the Linux job.
+
+## DR-74: The leak scan from inside every container (stage L)
+
+`python -m deploy.leakscan --each --project P` runs the leak scan's probe in the network namespace of every
+running container of the project, from a throwaway container of the compose file's pinned Python image that
+joins it (`docker run --rm --network container:ID`, no capabilities, nobody's user, read-only): so the store,
+which has no Python, is scanned too, and nothing is added to or run as any of the Ark's containers. Targets:
+this machine by every address and name it has (Docker Desktop's host address, the default bridge's gateway,
+the gateway of each network the container is on, this machine's own addresses, `host.docker.internal`) on
+the Ark's ports 7400-7499 (never 5432 or 11434), the internet by address and by name, and DNS beyond Docker's.
+Other containers of the project are not targets: who shares a network with whom is the compose file's design,
+held by its own tests; the connector's own scan (the default mode) holds the connector to the gateway's port.
+
+**Pass rule**: every attempt made, none answered or reset, and no internet name resolved. A container on an
+ordinary (not internal) network fails, unless it is one of the threat model's five named exceptions on its own
+one ordinary network (`EXCEPTIONS`, a test holds the list equal to T6's): then the internet is its job
+(`expected`), and this machine reached from it is printed as T6's **left over** (compose cannot limit an
+ordinary network; that service's own code is the limit), not as a pass of the network. CI's Linux job runs
+both scans on the stand-in demo; there every container is internal only.
+
 ## DR-75: Below full, an outsider's words are placed without asking the store (round 1 of the whole-system review)
 
 The attacker lens found that DR-39's invariant held for a model's answer but not for the records:
@@ -3202,3 +3350,19 @@ start too was set aside: a gateway restarted alone would lock its running profil
 exchange that finds the code taken is a reuse whatever it read before (a second request racing the
 first): the sign-in it was exchanged for ends (RFC 6749 section 4.1.2), and one exchange runs at a time,
 so the second always finds the first's tokens there to end.
+
+## DR-85: The scripted walk-through (stage L)
+
+`python -m demo.walkthrough` drives S1, S2, S3 and S5 on the reference build the way the conformance suite
+does (H2): the tests' own project (`pda-test`), the suite's fixture life and its first caller (the
+conformance override, whose OAuth client only that mode serves), the assistant on the stand-in model and the
+page's server behind the page's probe sidecar. The caller's side is MCP over the connector, as Claude's would
+be; **the user's side is the page's own API** (`/api/...` asked from inside the sidecar, as the owner's
+browser through the tailnet), not the conformance controls: the sign-in's consent card, the ticket's card,
+the Domains page's level, the Errands page, the connector's switch and the Log. S6 is stage K's in-process
+test of the gate (the VM is not in CI), run after the project is down. S4 is the stranger's bring-up: the
+README on a clean Windows setup (the user's, before launch) and on Linux the core by CI's Linux job. The
+notification of S1 needs the push sender with a real contact address and is not in the run; the card it would
+announce is. `--question PROJECT` asks one made-up question through the gateway's local entry of a running
+stand-in demo (CI's Linux job): it passes when the answer is worded, carries the footer at the local caller's
+level, and names no one of the made-up life.

@@ -33,7 +33,7 @@ from pathlib import Path
 
 LINK_PORT = 7416
 LINK_PEER = "127.0.0.1"         # the one peer: a process in this container
-TOKEN_FILE = Path("/tmp/pda-vm-link/link.token")
+TOKEN_FILE = Path("/tmp/pda-vm-link/link.token")  # nosec B108  # inside the page's own container, a folder made mode 0700 (DR-55)
 TOKEN_HEADER = "X-Ark-Link-Token"
 WAIT_S = 20                 # a `next` waits this long for a request
 LINKED_S = 60               # the controller counts as there while it asked within this

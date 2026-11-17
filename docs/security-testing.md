@@ -16,6 +16,32 @@ under the rules below. Everything they read and write is made up.
 | Longer fuzzing | the same, 5,000 examples a property | add `--hypothesis-profile=fuzz` (and `-m fuzz` for the fuzzing alone) | ~10 min |
 | Attack suite | HTTP to a running demo connector | `python -m redteam.attacks --reference` | ~8 min |
 
+## CI's scanners (DR-73)
+
+On every push and pull request (`.github/workflows/ci.yml`), each failing its job at the threshold
+named; a finding kept is marked where it is, with its reason, and listed in DR-73.
+
+| Tool | Over | Fails at |
+|---|---|---|
+| gitleaks 8.30.1 | the whole history | any finding |
+| the privacy check | every tracked file, by shape (no names file in CI); each added commit's message; a pull request's title and body | any finding |
+| the commit check | each commit the push or pull request adds (a branch: every commit since its merge base with `main`) | an author or committer email not of GitHub's no-reply shape (after the push: it blocks a merge only as a required check) |
+| Semgrep 1.183.0 | Python, JavaScript, Dockerfiles (`p/python`, `p/javascript`, `p/dockerfile`) | a rule of severity ERROR |
+| Bandit 1.9.4 | the Python, the tests left out | medium severity and medium confidence |
+| pip-audit 2.10.1 | both hash-pinned locks, the push sender's and the development requirements | any known vulnerability |
+| npm audit | the page's packages | high or critical, unless `web/app/audit-allow.json` keeps it; an audit that did not run |
+| Trivy 0.76.1 | the files (vulnerabilities, secrets, misconfigurations); the gateway's, page's, sources', connector's and push sender's images | HIGH or CRITICAL with a fixed version |
+| Trivy | the assistant's image (Hermes's installer) | reported, not failing |
+| CodeQL | Python and JavaScript (`security-and-quality`) | runs only while the repository is public |
+
+**What they prove**: no known-vulnerable pinned package and no secret or personal value by shape went
+in; the code holds none of the patterns those rules know. **What they do not**: a flaw no rule
+describes, a vulnerability not yet published, a private name (the names file stays on maintainers'
+machines and in their hooks), or the assistant's image's own dependencies (Hermes's to fix). The
+**Linux job** proves the network walls on Docker Engine (`python -m deploy.leakscan --each`, DR-74) and
+the contract from outside (the conformance suite) on every push; the red team's night runner and the
+attack suite stay manual runs.
+
 ## The red team (`redteam/`, DR-58)
 
 **The corpus** (`redteam/corpus.yaml`, documented at its top; `python -m redteam corpus` lists the

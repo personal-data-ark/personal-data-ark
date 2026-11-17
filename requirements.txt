@@ -1,7 +1,8 @@
 # Runtime dependencies of the parts built so far (pinned). Install into .venv beside the dev ones:
 #   .venv/Scripts/python -m pip install -r requirements.txt -r requirements-dev.txt
 # Owned by stage B (the data store, the settings and names loaders, the demo's loader); stage L
-# moves them into per-part pyproject files. The made-up life's generator needs none of them.
+# repeats them in pyproject.toml (DR-72); this file and its lock stay the source of truth. The made-up
+# life's generator needs none of them.
 psycopg[binary]==3.3.8
 PyYAML==6.0.3
 # Owned by stage C (the sources): the IANA time zones, which Windows does not ship (the Linux

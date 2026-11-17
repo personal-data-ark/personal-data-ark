@@ -1,0 +1,7 @@
+[
+  {
+    "id": "GHSA-fc5q-39xc-vjpf",
+    "package": "picomatch",
+    "reason": "A ReDoS in glob matching, with no fixed version yet. picomatch is only in the page's build and test tools (vite, vitest), which match the repository's own glob patterns on a developer's machine or a CI runner; nothing of it is in the built page. DR-73."
+  }
+]

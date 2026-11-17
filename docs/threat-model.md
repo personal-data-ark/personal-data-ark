@@ -590,8 +590,10 @@ network reaches every service listening on the machine's localhost.
 included. The gateway (stage E) is one of them: on the internal store network alone, no
 port, and its local listener bound to its own loopback with a token made at each start
 and readable inside the container alone, so no other container can reach it (a test
-checks from inside that it reaches neither the internet nor the machine). The exceptions are named, each on a second network, and each to be
-checked by name in CI once CI exists (stage L of the [roadmap](roadmap.md)): (1)
+checks from inside that it reaches neither the internet nor the machine). The exceptions are named, each on a second network, and named
+in CI's leak scan (stage L, DR-74: from inside every container, this machine and the internet must be
+unreachable but from these, each on its own one ordinary network; CI's Linux job runs it on the
+stand-in demo, where none of the five runs, and the push sender's own compose test): (1)
 the Funnel sidecar beside the connector: the `connector-sidecar` service of the opt-in
 override `deploy/compose.funnel.yaml` (stage I), on the internal `connector` network at a
 fixed address and one ordinary network (`connector-egress`), publishing no port, which a
@@ -856,7 +858,7 @@ where.
 
 | # | Promise | Held by |
 |---|---|---|
-| P1 | Nothing personal and no secret is in the repository, in any commit | the pre-commit, pre-merge-commit and commit-msg hooks (gitleaks, the privacy check) and review of every change, today; the same checks in CI once it exists (stage L of the [roadmap](roadmap.md)); [CONTRIBUTING.md](../CONTRIBUTING.md), with the check's known limits |
+| P1 | Nothing personal and no secret is in the repository, in any commit | the pre-commit, pre-merge-commit and commit-msg hooks (gitleaks, the privacy check) and review of every change; the same checks in CI on every push and pull request (stage L, DR-73: gitleaks over the whole history, the privacy check by shape over every tracked file and each added commit's message, and every added commit's author and committer a GitHub no-reply address: that check runs after the push, so it blocks a merge only as a required check, and GitHub's "Block command line pushes that expose my email" is what refuses such a push before it lands); [CONTRIBUTING.md](../CONTRIBUTING.md), with the check's known limits |
 | P2 | An outside AI never receives a person's name, contact detail or a message's text unless the domain's level for that caller allows it or the user approves a card | contract §5 Levels (PDA-12 to PDA-18), §7 Placeholders (PDA-23 to PDA-28, PDA-57, PDA-58); threats T1, T2, T3 |
 | P3 | A detail beyond the rules is released only after the user approves its card, and only once | contract §8 Tickets (PDA-29 to PDA-36), §9 Approval cards (PDA-37 to PDA-39); threat T1 |
 | P4 | The connector stores no personal data (answers pass through it in transit only) and can reach nothing but the gateway's one internal port | contract §11 (PDA-48); threats T4 (what a taken-over connector could still do) and T6; the leak scan from inside its container (`python -m deploy.leakscan`, stage I), run by a test against the tests' project and by the user at go-live with Funnel up |
@@ -869,7 +871,7 @@ test_actions.py`, `action_agent/tests/test_gate.py`, the chain's S6 test (`assis
 test_compose_assistant.py`), the page's `web/app/tests/action.test.js`. The page's controls run as narrow SYSTEM tasks the user may run, not change (DR-64, T5); the "Hyper-V Administrators" fallback is effectively an administrator's, for every program of the user's |
 | P8 | Every crossing is logged before the answer leaves | contract §10 The log (PDA-40 to PDA-43); the gateway commits the log entry (and any ticket) before it returns an answer, and a test makes the write fail and sees nothing go out |
 | P9 | Display names come from one file; code never depends on them | [names.md](names.md) |
-| P10 | A stranger can bring the demo up from the README alone | the [demo](../demo/README.md) and its walk-through, to be checked on a clean Windows setup before launch and in CI on Linux (both planned, stage L of the [roadmap](roadmap.md)) |
+| P10 | A stranger can bring the demo up from the README alone | the [demo](../demo/README.md) and its walk-through, the one-command start (scripts/demo.sh, demo.ps1); on Linux the core by CI's Linux job on every push (DR-73); on a clean Windows setup before launch, the user's (planned) |
 
 ## 6. Open, and to be tested
 

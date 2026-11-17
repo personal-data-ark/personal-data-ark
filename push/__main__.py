@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m push", description="The Ark's push sender.")
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("serve")
-    s.add_argument("--listen", default="0.0.0.0")
+    s.add_argument("--listen", default="0.0.0.0")  # nosec B104  # internal `push` and its own `push-egress`, which the host's bridge reaches (no port published); answers --trusted-peer alone
     s.add_argument("--port", type=int, default=8080)
     s.add_argument("--key", type=Path, default=Path("/run/secrets/vapid_private.pem"))
     s.add_argument("--subscriptions", type=Path, default=Path("/var/lib/pda-push/subscriptions.json"))

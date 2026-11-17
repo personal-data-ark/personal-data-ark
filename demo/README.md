@@ -1,8 +1,8 @@
 # The demo
 
-**Partly built.** The made-up life and its loader exist (stage B of the
-[roadmap](../docs/roadmap.md)), and the sources read it as they would real accounts (stage C);
-the walk-through below arrives with the later stages.
+**Built.** The made-up life and its loader (stage B of the [roadmap](../docs/roadmap.md)), the
+sources reading it as they would real accounts (stage C), the parts the walk-through below uses
+(stages D to K), and the one-command start and the scripted walk-through (stage L).
 
 ## The made-up life (built)
 
@@ -98,11 +98,17 @@ data. Nothing in it is real, and the demo never touches anyone's real accounts.
 
 ## What you will need
 
-Windows 11 with Docker Desktop (the tested platform), a GPU with 10-12 GB of
+Windows 11 with Docker Desktop (the tested platform), a GPU with 12 GB of
 memory for the demo's local model, a Tailscale account for the tunnel and the
-page, and a Claude plan that allows custom connectors. The core is meant to run on
-Linux too, and CI will check it there (planned, stage L of the
-[roadmap](../docs/roadmap.md)); the action agent there, and macOS, come later.
+page, and a Claude plan that allows custom connectors. On Linux the core runs and
+CI's Linux job checks it on every push; the action agent there, and macOS, come later
+(the README's Platforms).
 
-The walk-through and the one-command start are built in stages C to L of the
-[roadmap](../docs/roadmap.md).
+## Start it, and the walk-through as a script
+
+`sh scripts/demo.sh` (or `scripts\demo.ps1` on Windows) brings the demo up from a clean clone
+(README, Install). `python -m demo.walkthrough` drives S1, S2, S3 and S5 above on the reference
+build with a scripted stand-in model, the caller over MCP and your side through the page's own
+API, then S6 through the action agent's gate in-process (the VM is not in it), and says what each
+showed (DR-85); S4 is a stranger's bring-up from the README. It needs Docker and runs in the tests'
+project (`pda-test`).

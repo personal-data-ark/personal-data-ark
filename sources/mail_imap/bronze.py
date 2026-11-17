@@ -67,7 +67,7 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
 
 def _insert(cur, rows: list[dict]) -> None:
     if rows:
-        cur.executemany(f"insert into bronze.mail_messages ({', '.join(COLUMNS)}) "
+        cur.executemany(f"insert into bronze.mail_messages ({', '.join(COLUMNS)}) "  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                         f"values ({', '.join('%s' for _ in COLUMNS)})", [[r[c] for c in COLUMNS] for r in rows])
 
 

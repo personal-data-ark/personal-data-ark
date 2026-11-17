@@ -98,7 +98,9 @@ def test_the_deadline_is_worded_as_such(certs, monkeypatch):
     server = Trickler("body", certs / "tls")
     try:
         context = ssl.create_default_context(cafile=str(certs / "ca" / "ca.crt"))
-        opener = pipeline.build_opener(deadline=pipeline.Deadline(DEADLINE),
+        # The opener's own deadline a little past the one read_source starts after it (made a moment later), so
+        # the socket's timeout never falls before read_source's deadline on a slow machine (CI, stage L).
+        opener = pipeline.build_opener(deadline=pipeline.Deadline(DEADLINE + 0.5),
                                        vet=lambda host, port, resolver: "127.0.0.1", context=context)
         with pytest.raises(config.SourceError, match="longer than"):
             pipeline.read_source(config.CalendarSource("slow", url=f"https://localhost:{server.port}/x.ics"),

@@ -1,0 +1,34 @@
+# CodeQL, GitHub's code scanning (stage L, DR-73). It is free only for public repositories, so the job
+# runs only while this one is public: until launch (stage M) every run is skipped; the switch to public
+# turns it on with nothing to change here. The guard asks for `visibility == 'public'`, so an event whose
+# payload says nothing of the repository (a schedule may not) skips it too. Python and the page's JavaScript, in one job.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (only while the repository is public)
+    if: ${{ github.event.repository.visibility == 'public' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
+        with:
+          languages: python, javascript-typescript
+          queries: security-and-quality
+      - uses: github/codeql-action/analyze@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2

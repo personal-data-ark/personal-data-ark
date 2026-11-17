@@ -10,6 +10,34 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Added (Part L: install, CI and the walk-through)
+
+- **The demo in one command** (DR-72): `sh scripts/demo.sh` or `scripts\demo.ps1` from a clean clone:
+  Docker checked, `.venv` with the pinned requirements, the page built, the settings checked, the core
+  started and waited for. `--page-local`, `--assistant` (the GPU), `--standin` (the scripted stand-in
+  model, no GPU), `--down [--wipe]` (`--wipe` in `pda` removes the made-up life's own volumes alone, and is
+  refused when the settings say the Ark holds your own data). The README has an Install section and the platforms: Windows 11
+  with Docker Desktop tested; Linux the core, checked by CI; the action agent Windows-only; macOS
+  untested; the GPU on Linux documented, untested.
+- **`pyproject.toml`** (DR-72): the Python parts as one project, its pins held equal to the
+  requirement files and their locks (which stay the source of truth); Python 3.10 or newer.
+- **CI** (DR-73), on every push and pull request: the tests that need no Docker Engine (the new
+  `docker` marker), the page's tests and build, gitleaks over the history, the privacy check by shape,
+  a check that every added commit's author and committer are GitHub no-reply addresses and its message
+  passes the privacy check, Semgrep, Bandit, pip-audit, npm audit, Trivy over the files and the images;
+  and **the Linux job**: the demo on Docker Engine with the stand-in model, the leak scans, one made-up
+  question through the gateway, the conformance suite (its report kept with the run) and the
+  walk-through. CodeQL runs once the repository is public. A run on `main` is never cancelled; on a
+  branch the commit check reads every commit since the merge base with `main`.
+- **The leak scan from inside every container** (DR-74): `python -m deploy.leakscan --each`.
+- **The scripted walk-through** (DR-85): `python -m demo.walkthrough`, S1 to S6 on the reference build
+  with the stand-in model, your side through the page's own API.
+
+### Changed (Part L)
+
+- The page's errand rules spell their invisible characters as `\u` escapes (the same sets); the boot
+  ISO's checksum list hashes with `usedforsecurity=False`; each finding a scanner raised and the code
+  keeps is marked where it is, with its reason (DR-73).
 ### Fixed (Round 1 fixes (A))
 
 - Below full, the words an outsider wrote into a record (the subject of mail from an address the user

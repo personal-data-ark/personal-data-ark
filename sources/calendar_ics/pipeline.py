@@ -242,7 +242,7 @@ def load_calendar(conn, source: CalendarSource, timezone: str, loaded_at: dt.dat
     """Bring bronze in step with one calendar, inside the caller's transaction; what changed."""
     parsed = ics.parse(read_source(source), source.calendar, timezone, loaded_at)
     cur = conn.cursor()
-    cur.execute(f"select {', '.join(ics.COLUMNS)} from bronze.calendar_events where calendar = %s",
+    cur.execute(f"select {', '.join(ics.COLUMNS)} from bronze.calendar_events where calendar = %s",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                 (source.calendar,))
     names = [d.name for d in cur.description]
     held = {(r["uid"], r["recurrence_id"]): r for r in (dict(zip(names, rec)) for rec in cur.fetchall())}
@@ -257,7 +257,7 @@ def load_calendar(conn, source: CalendarSource, timezone: str, loaded_at: dt.dat
         cur.execute("delete from bronze.calendar_events where calendar = %s and uid = %s and recurrence_id = %s",
                     (source.calendar, r["uid"], r["recurrence_id"]))
     if new or changed:
-        cur.executemany(f"insert into bronze.calendar_events ({', '.join(ics.COLUMNS)}) "
+        cur.executemany(f"insert into bronze.calendar_events ({', '.join(ics.COLUMNS)}) "  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                         f"values ({', '.join('%s' for _ in ics.COLUMNS)})",
                         [[r[c] for c in ics.COLUMNS] for r in new + changed])
     return {"new": len(new), "changed": len(changed), "gone": len(gone), "warnings": parsed.warnings}
@@ -411,7 +411,7 @@ def rebuild_days(conn, timezone: str, reference: dt.date, days_back: int, days_a
     rows = day_rows(occurrences(events, window_end, warnings, window_start, failed), zone, first, last)
     cur.execute("truncate gold.calendar_days")
     if rows:
-        cur.executemany(f"insert into gold.calendar_days ({', '.join(DAYS)}) values ({', '.join('%s' for _ in DAYS)})",
+        cur.executemany(f"insert into gold.calendar_days ({', '.join(DAYS)}) values ({', '.join('%s' for _ in DAYS)})",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                         [[r[c] for c in DAYS] for r in rows])
     return {"gold.calendar_days": len(rows), "window": (first.isoformat(), last.isoformat()),
             "warnings": sorted(set(warnings)), "failed": sorted(failed)}

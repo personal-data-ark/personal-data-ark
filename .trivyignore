@@ -1,0 +1,9 @@
+# Trivy findings kept on purpose (stage L, DR-73): one advisory id a line, each with its reason in DR-73.
+# CI fails at HIGH or CRITICAL with a fixed version; an entry here must say why that fix is not taken.
+
+# zlib1g in the pinned python:3.12.16-slim base (Debian 13.7; fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1): a heap
+# overflow in gz_vacate(), part of zlib's gzFile API (gzwrite and friends). Python's zlib and gzip modules use
+# zlib's deflate and inflate streams alone and write the gzip format themselves, and no service of the Ark runs a
+# program that calls the gzFile API, so the flaw is not reached. Kept until the base image's digest is next
+# refreshed (one change for every image, its locks rebuilt in it): DR-73.
+CVE-2026-85091

@@ -117,7 +117,8 @@ def patch(m) -> tuple[str, str]:
     at, size = find(m, GRUB_PATH)
     cfg = bytes(m[at:at + size])
     new = patch_menu(cfg)
-    old_md5, new_md5 = hashlib.md5(cfg).hexdigest().encode(), hashlib.md5(new).hexdigest().encode()
+    old_md5 = hashlib.md5(cfg, usedforsecurity=False).hexdigest().encode()   # the ISO's own md5sum.txt format
+    new_md5 = hashlib.md5(new, usedforsecurity=False).hexdigest().encode()
     sums_at, sums_size = find(m, SUMS_PATH)
     sums = bytes(m[sums_at:sums_at + sums_size])
     line = old_md5 + b"  ./boot/grub/grub.cfg"

@@ -6,7 +6,7 @@ which older versions read as a list to add, so `python -m pda.settings check` re
 Stage B of the [roadmap](../docs/roadmap.md) built the first of it (the data store and the
 demo's loader), stage C the sources (the demo's fake mail server, the pipeline runner on its
 schedule, and the opt-in override for your own accounts); stages D, F, G and I add the other
-containers, and stage L the one-command install and CI. The design is in the [README](../README.md) and the
+containers, and stage L the one-command start (`scripts/demo.sh`, `scripts/demo.ps1`) and CI. The design is in the [README](../README.md) and the
 [architecture](../docs/architecture.md).
 
 ## The files
@@ -64,6 +64,10 @@ python scripts/lock_requirements.py push/requirements.txt push/requirements.lock
 ```
 
 (`--freeze FILE` takes the versions from a `pip freeze` of an image already built instead.) A test
+checks each lock holds every requirement as pinned, with hashes. The push sender's image
+(`push/requirements.txt`) and the assistant's (Hermes's own installer) are not locked this way yet
+(the push sender's top-level packages are pinned; CI's pip-audit checks them and Trivy its built image, the assistant's image reported:
+DR-73). The page
 checks each lock holds every requirement as pinned, with hashes. The push sender's lock (round 1
 review, DR-83) was first written with `--freeze`, from the versions this machine's `.venv` holds for
 push/requirements.txt and what it needs on Linux, and `--python 3.12` (only the files the image's Python

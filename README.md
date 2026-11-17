@@ -24,9 +24,9 @@ data store with its made-up life, the sources (mail and calendars, read-only), y
 errands on the web page (tailnet only), the gateway's core with its local entry for a
 client on this machine, and tickets with their approval cards, the Domains and Log
 pages and notifications on your phone, the assistant, the internet-facing connector with
-its public address, the action agent's walled VM and its gate (every action a card you approve) are built. The
-[demo](demo/README.md)
-comes with the later stages.
+its public address, the action agent's walled VM and its gate (every action a card you approve), the one-command
+start, CI and the scripted walk-through of the [demo](demo/README.md) are built. Left before v0.1: a stranger's
+bring-up on a clean Windows setup, and the launch.
 
 ## The three rules at the line
 
@@ -121,7 +121,43 @@ precisely in the [contract](docs/contract/CONTRACT.md#5-levels).
 The demo runs the Ark on a **made-up life** (an invented person, their invented
 mail, calendar and errands): you ask Claude a question, an approval card arrives
 on your phone, you approve it, and Claude finishes the answer. It is described in
-[demo/README.md](demo/README.md) and arrives with the later stages of v0.1.
+[demo/README.md](demo/README.md), with its walk-through.
+
+## Install
+
+You need **Docker** (Docker Desktop on Windows 11, the tested platform; Docker Engine on Linux) with
+Compose 2.24.4 or newer, **Python 3.10** or newer, **git**, and for the page **Node.js 24.15** or newer (or 22.22).
+Then, from a clone:
+
+```sh
+sh scripts/demo.sh                     # Linux, macOS, Git Bash
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\demo.ps1    # Windows
+```
+
+It checks Docker, makes `.venv` with the pinned requirements, builds the page, checks the settings and
+starts the data store with the made-up life, the sources, the page's server, the gateway and the
+connector (compose project `pda`). `--page-local` (`-PageLocal`) also puts the page on
+`http://127.0.0.1:7403`; `--assistant` adds the local assistant (it pulls the model once, about 6.6 GB,
+and needs an NVIDIA GPU with 12 GB); `--standin` runs the assistant on a scripted stand-in model
+instead (no GPU, no download, in the tests' project); `--down` takes it down and keeps every volume;
+`--down --wipe` also removes the made-up life's own volumes (`demo-life`, `demo-ca`, `demo-tls`) and nothing
+else: never the store's data or another volume of the Ark, and it refuses when your settings say the Ark
+holds your own data (with `--standin`, it removes the tests' project whole). The page on your phone,
+notifications and the connector on the internet for Claude are the next steps, in
+[deploy/README.md](deploy/README.md).
+
+### Platforms
+
+| Platform | Status |
+|---|---|
+| **Windows 11 with Docker Desktop** | tested: everything, the action agent's VM included (Hyper-V, Windows 11 Pro) |
+| **Linux with Docker Engine** | the core (store, sources, page, gateway, connector, the assistant on the stand-in model), checked by CI's Linux job on every push: the containers come up, each is shown from inside to reach neither the machine nor the internet, a made-up question is answered through the gateway, and the conformance suite and the walk-through pass |
+| Linux, the action agent | not available: its VM scripts are Hyper-V's (Windows) |
+| Linux, the GPU | documented, untested: the NVIDIA Container Toolkit, then `--assistant` as on Windows |
+| macOS | untested |
 
 **A fresh clone serves the made-up life.** The example settings (`settings.example.yaml`, and the
 compose file's defaults, which equal them) set `gateway.mode` and `page.mode` to `demo`: with no
@@ -145,7 +181,14 @@ that section shows.
 
 Each part has its tests beside it (`<part>/tests`, run with pytest from the repository's `.venv`; the
 ones that need a database start the tests' own store in Docker, project `pda-test`, made-up rows
-alone), and the page has its own (`npm test` in `web/app`). Beyond those:
+alone), and the page has its own (`npm test` in `web/app`). CONTRIBUTING.md says how to set up;
+`-m "not docker"` picks the tests that need no Docker Engine (the `docker` marker), as CI's tests job
+does. Beyond those:
+
+- `python -m demo.walkthrough`: the walk-through of S1 to S6 on the reference build with the stand-in
+  model ([docs/scenarios.md](docs/scenarios.md)): the caller over MCP, your side through the page's API.
+- `python -m deploy.leakscan --each`: from inside every container of a running Ark, that none reaches
+  your machine or the internet but the threat model's named exceptions.
 
 - `python -m conformance.reference`: the conformance suite against the reference build in compose.
 - `python -m redteam day`: the red team's corpus through the real `ask` path, with a model that does
@@ -162,6 +205,12 @@ alone), and the page has its own (`npm test` in `web/app`). Beyond those:
 
 What each proves and does not: [docs/security-testing.md](docs/security-testing.md).
 
+**CI** (`.github/workflows/`) runs on every push and pull request: the tests that need no Docker Engine,
+the page's tests and build, gitleaks, the privacy check (by shape, with no list of names), a check of
+the commits' emails and messages, Semgrep, Bandit, pip-audit, npm audit and Trivy, and the Linux job
+above. CodeQL runs once the repository is public. Thresholds and what is kept: DR-73 in the
+[decision record](docs/decisions.md).
+
 ## Documents
 
 - [Architecture](docs/architecture.md): the components, the networks, the paths
@@ -170,7 +219,7 @@ What each proves and does not: [docs/security-testing.md](docs/security-testing.
   numbered requirements (`PDA-n`), with [its own changelog](docs/contract/CHANGELOG.md)
 - [The connector](docs/connector.md): its MCP tools, sign-in, guards, kill switch
 - [Display names](docs/names.md): renaming what you see, in one file
-- [Security testing](docs/security-testing.md): the red team, property tests, the attack suite
+- [Security testing](docs/security-testing.md): the red team, property tests, the attack suite, CI's scanners
 - [Decision record](docs/decisions.md): choices made while building
 
 ## Not in v0.1
@@ -178,9 +227,8 @@ What each proves and does not: [docs/security-testing.md](docs/security-testing.
 More callers than Claude (other AIs with MCP connectors come later), a kit for
 adding domains, sub-agreements that loosen a contract for one project, hand-offs
 of tasks from an outside AI, an answer while your computer is off, an iPhone app
-(the web page comes first), and Linux or macOS as tested platforms (the core is
-meant to run on Linux too, and CI will check it there once CI exists; the action
-agent there comes later). Cloudflare Tunnel or
+(the web page comes first), and Linux or macOS as tested platforms (the core on
+Linux is checked by CI, the action agent there comes later; see Platforms above). Cloudflare Tunnel or
 another tunnel would be another sidecar in the Funnel sidecar's place; none ships.
 
 ## Contributing, security, licence

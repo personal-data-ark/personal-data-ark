@@ -406,7 +406,7 @@ def log_entries(conn, *, before: int | None = None, most: int = 50) -> list[dict
     """Log entries newest first, `most` at a time (at most 200), before a log id when given."""
     most = min(max(most, 1), 200)
     rows = conn.execute(
-        f"select {', '.join(LOG_FIELDS)} from gateway.log where (%s::bigint is null or log_id < %s) "
+        f"select {', '.join(LOG_FIELDS)} from gateway.log where (%s::bigint is null or log_id < %s) "  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
         "order by log_id desc limit %s", (before, before, most)).fetchall()
     out = []
     for row in rows:

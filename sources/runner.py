@@ -167,6 +167,6 @@ def checksums(conn, tables=TABLES + DURABLE) -> dict[str, tuple[int, str]]:
     out = {}
     for table in tables:
         out[table] = tuple(conn.execute(
-            f"select count(*), md5(coalesce(string_agg(t::text, E'\\n' order by t::text), '')) from {table} t"
+            f"select count(*), md5(coalesce(string_agg(t::text, E'\\n' order by t::text), '')) from {table} t"  # nosec B608  # the table names are the module's own constants
         ).fetchone())
     return out

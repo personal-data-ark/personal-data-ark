@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("serve", help="serve MCP and OAuth behind the guards")
     s.add_argument("--public-url", required=True)
-    s.add_argument("--bind", default="0.0.0.0", help="the address inside the container (its internal network)")
+    s.add_argument("--bind", default="0.0.0.0", help="the address inside the container (its internal network)")  # nosec B104  # inside its container, on its internal network alone (DR-41)
     s.add_argument("--port", type=int, default=PORT)
     s.add_argument("--state-dir", type=Path, default=Path("/state"))
     s.add_argument("--gateway", default="http://gateway-for-connector:7414")

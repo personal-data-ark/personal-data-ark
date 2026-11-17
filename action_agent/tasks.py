@@ -35,6 +35,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import ntpath
 import re
 import shutil
 import stat
@@ -373,7 +374,7 @@ def is_elevated() -> bool:
 
 def current_account(*, run=subprocess.run) -> tuple[str, str]:
     """This account's name and SID, as Windows' own whoami says them (by its full path)."""
-    whoami = os.path.join(os.environ.get("SystemRoot") or "C:\\Windows", "System32", "whoami.exe")
+    whoami = ntpath.join(os.environ.get("SystemRoot") or "C:\\Windows", "System32", "whoami.exe")   # a Windows path on any host
     try:
         done = run([whoami, "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):

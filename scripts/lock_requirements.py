@@ -73,7 +73,7 @@ def hashes(name: str, version: str, python: str | None = None) -> list[str]:
     """The SHA-256 of every file PyPI holds for this version (with `python`, those that Python can install)."""
     request = urllib.request.Request(f"https://pypi.org/pypi/{name}/{version}/json",
                                      headers={"User-Agent": "pda-lock/1", "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=30) as resp:
+    with urllib.request.urlopen(request, timeout=30) as resp:  # nosec B310  # a fixed https://pypi.org address
         data = json.load(resp)
     found = sorted({u["digests"]["sha256"] for u in data.get("urls", []) if u.get("digests", {}).get("sha256")
                     and usable(u.get("filename", ""), u.get("packagetype", ""), python)})

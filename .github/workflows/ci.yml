@@ -1,0 +1,237 @@
+# CI (stage L, DR-73): on every push and pull request. What runs where, and each job's threshold, are in
+# docs/decisions.md (DR-73) and docs/security-testing.md. Every action is pinned by commit, every tool by
+# version (and a downloaded binary by its SHA-256). No secret, no token beyond the run's own read token, and
+# never the private names file: the privacy check runs corpus-free here.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a branch cancels its older run (the commit check then reads the whole branch from its merge
+# base with main, so a cancelled run's commits are still checked); a run on main is never cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  TRIVY_VERSION: "0.76.1"
+  TRIVY_SHA256: "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0"
+  TRIVY_DB_REPOSITORY: "mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db"
+
+jobs:
+  tests:
+    name: Python tests (no Docker Engine, no Windows)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            connector/requirements.txt
+            push/requirements.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.15"
+          cache: npm
+          cache-dependency-path: web/app/package-lock.json
+      - name: Install the pinned requirements, the page's packages and gitleaks (the hooks' tests use it)
+        run: |
+          python -m pip install -r requirements.txt -r requirements-dev.txt -r connector/requirements.txt
+          (cd web/app && npm ci --no-audit --no-fund)
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: The tests that need no Docker Engine (the docker marker) and no model
+        run: >
+          python -m pytest tests pda/tests store/tests demo/tests sources/tests web/tests gateway/tests push/tests
+          assistant/tests connector/tests conformance/tests action_agent redteam
+          -m "not docker and not model" -q -p no:cacheprovider
+      - name: The project builds (pyproject.toml)
+        run: python -m pip wheel --no-deps -w "$RUNNER_TEMP/dist" .
+
+  page:
+    name: The page's tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.15"
+          cache: npm
+          cache-dependency-path: web/app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+
+  scan:
+    name: Secrets, privacy, commits and scanners
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0              # every branch's history: the commit check reads from the merge base with main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            connector/requirements.txt
+            push/requirements.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.15"
+          cache: npm
+          cache-dependency-path: web/app/package-lock.json
+      - name: gitleaks over the whole history (fails on any finding)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner .
+      - name: The privacy check, corpus-free, over every tracked file (fails on any finding)
+        run: python scripts/privacy_check.py --tracked
+      - name: The commits this push or pull request adds (no-reply emails, messages)
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > "$RUNNER_TEMP/pr.txt"
+            python scripts/ci_commits.py "$PR_BASE" "$PR_HEAD" --title-body "$RUNNER_TEMP/pr.txt"
+          else
+            python scripts/ci_commits.py "${BEFORE:-0000000000000000000000000000000000000000}" "$AFTER" --ref "$REF"
+          fi
+      - name: Install the scanners (pinned)
+        run: python -m pip install semgrep==1.183.0 bandit==1.9.4 pip-audit==2.10.1
+      - name: Semgrep (its Python, JavaScript and Dockerfile rules; fails on an ERROR finding)
+        run: >
+          semgrep scan --metrics off --disable-version-check --error --severity ERROR
+          --config p/python --config p/javascript --config p/dockerfile
+          --exclude web/app/node_modules --exclude .venv
+      - name: Bandit (fails at medium severity and medium confidence)
+        run: bandit -q -c pyproject.toml -r . --severity-level medium --confidence-level medium
+      - name: pip-audit (fails on any known vulnerability not listed in DR-73)
+        run: |
+          pip-audit --progress-spinner off -r requirements.lock --require-hashes --disable-pip
+          pip-audit --progress-spinner off -r connector/requirements.lock --require-hashes --disable-pip
+          pip-audit --progress-spinner off -r push/requirements.txt
+          pip-audit --progress-spinner off -r requirements-dev.txt --ignore-vuln PYSEC-2026-1845
+      - name: npm audit (fails at high or critical unless web/app/audit-allow.json lists it)
+        run: |
+          (cd web/app && npm ci --no-audit --no-fund --ignore-scripts)
+          python scripts/npm_audit.py web/app
+      - name: Trivy over the files (vulnerabilities, secrets, misconfigurations; fails at HIGH or CRITICAL with a fix)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --ignorefile .trivyignore --skip-dirs web/app/node_modules --skip-dirs .git .
+
+  linux:
+    name: The Linux job (the core in Docker Engine, the leak scans, a question, conformance, the walk-through)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            connector/requirements.txt
+            push/requirements.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.15"
+          cache: npm
+          cache-dependency-path: web/app/package-lock.json
+      - name: The repository's .venv
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r connector/requirements.txt
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+      - name: The demo from the README's script, the assistant on the stand-in model (no GPU, no model download)
+        run: sh scripts/demo.sh --standin
+      - name: Leak scan, every container (this machine and the internet unreachable but the named exceptions)
+        run: .venv/bin/python -m deploy.leakscan --each --project pda-test --report leakscan-each.json
+      - name: Leak scan, the connector (only the gateway's connector port)
+        run: .venv/bin/python -m deploy.leakscan --project pda-test --report leakscan-connector.json
+      - name: One made-up question through the gateway (ask, worded by the stand-in model)
+        run: .venv/bin/python -m demo.walkthrough --question pda-test
+      - name: Install Trivy (pinned)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+      - name: Trivy over the Ark's images (fails at HIGH or CRITICAL with a fix)
+        run: |
+          for image in pda-gateway:0.1-dev pda-page:0.1-dev pda-sources:0.1-dev pda-connector:0.1-dev; do
+            "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
+              --exit-code 1 --ignorefile .trivyignore "$image"
+          done
+      - name: Trivy over the assistant's image (reported, not failing; DR-73)
+        run: >
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 0
+          --format table pda-assistant:0.1-dev
+      - name: The demo down
+        if: always()
+        run: sh scripts/demo.sh --standin --down --wipe
+      - name: The conformance suite against the reference build
+        run: .venv/bin/python -m conformance.reference --report conformance-report.json
+      - name: The walk-through of S1-S6 (stand-in model; S6 through the gate in-process)
+        run: .venv/bin/python -m demo.walkthrough --report walkthrough.json
+      - name: Exception 3 reaches only its own hosts (the push sender's compose test)
+        run: .venv/bin/python -m pytest push/tests/test_compose_push.py -q -p no:cacheprovider
+      - name: Trivy over the push sender's image (fails at HIGH or CRITICAL with a fix)
+        run: >
+          "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed
+          --exit-code 1 --ignorefile .trivyignore pda-push:0.1-dev
+      - name: The reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-reports
+          path: |
+            conformance-report.json
+            leakscan-each.json
+            leakscan-connector.json
+            walkthrough.json
+          if-no-files-found: warn

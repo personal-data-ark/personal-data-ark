@@ -7,21 +7,54 @@ part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
-You need git, Python 3.9 or newer, and [gitleaks](https://github.com/gitleaks/gitleaks) 8.x
+You need git, Python 3.10 or newer (the hooks alone run on 3.9), and [gitleaks](https://github.com/gitleaks/gitleaks) 8.x
 (`winget install Gitleaks.Gitleaks` on Windows, `brew install gitleaks` on macOS,
 or a release binary). Then, in your clone:
 
 ```sh
 git config core.hooksPath .githooks          # turn the hooks on (once per clone)
 python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt -r requirements-dev.txt   # .venv/bin/python on Linux and macOS
-.venv/Scripts/python -m pytest tests pda/tests store/tests demo/tests sources/tests -q
+.venv/Scripts/python -m pip install -r requirements.txt -r requirements-dev.txt -r connector/requirements.txt   # .venv/bin/python on Linux and macOS
+(cd web/app && npm ci)                       # the page's packages (Node.js 24.15 or newer, or 22.22)
 ```
 
-The tests of the data store, the demo's loader and the sources need Docker: they bring up
-their own compose project (`pda-test`) and tear it down, and are skipped, saying why, when
-Docker is not running. The sources' compose test builds their image once (it downloads the
-pinned packages), and their TLS tests need `sh` and `openssl` (Git for Windows has both).
+## Running the tests
+
+```sh
+.venv/Scripts/python -m pytest tests pda/tests store/tests demo/tests sources/tests web/tests gateway/tests \
+    push/tests assistant/tests connector/tests conformance/tests action_agent redteam -q -m "not model"
+(cd web/app && npm test)
+```
+
+The whole suite takes about a quarter of an hour. Markers pick parts of it:
+
+- `-m "not docker"`: the tests that need no Docker Engine (CI's tests job). A test marked `docker`
+  starts the tests' own compose project (`pda-test`, made-up rows alone) and tears it down; without
+  Docker it is skipped, saying why. Compose tests build the images once (they download the pinned
+  packages); the sources' TLS tests need `sh` and `openssl` (Git for Windows has both).
+- `-m model`: the tests with the real model on the GPU, only under the rule in deploy/README.md.
+- `windows`: the action agent's VM scripts, run under Windows PowerShell and skipped elsewhere.
+- `-m fuzz`, `--hypothesis-profile=fuzz`: the longer fuzzing (docs/security-testing.md).
+
+And the end-to-end runs, each in the `pda-test` project, one at a time: `python -m conformance.reference`
+(the conformance suite), `python -m demo.walkthrough` (S1 to S6 with the stand-in model), `python -m
+redteam day`. A run refuses to start while `pda-test` has containers.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request: the tests above with `-m "not docker
+and not model"`, the page's tests and build, the scanners (gitleaks, the privacy check, the commit check,
+Semgrep, Bandit, pip-audit, npm audit, Trivy) and the Linux job (the demo on Docker Engine, the leak
+scans from inside every container, a question through the gateway, the conformance suite, the
+walk-through). The thresholds, and every finding kept with its reason, are in DR-73 of the
+[decision record](docs/decisions.md): a new finding is fixed, or kept with a reason there and a mark
+where it is (`# nosec BNNN  # why`, `web/app/audit-allow.json`, `.trivyignore`). **Commits need a
+GitHub no-reply email** (`<id>+<login>@users.noreply.github.com`, in GitHub's email settings) as author
+and committer. CI's commit check fails on any other in a commit a push or pull request adds (on a branch,
+every commit since it left `main`), but it runs **after** the push: the commit is on GitHub by then, and
+the check blocks a merge only where it is a required check. To have GitHub refuse such a push before it
+lands, turn on GitHub's own "Block command line pushes that expose my email" (Settings, Emails, with "Keep my email addresses private"); set
+`git config user.email` to your no-reply address before your first commit here.
 
 `core.hooksPath` makes git run `.githooks/pre-commit`, `.githooks/pre-merge-commit`
 and `.githooks/commit-msg` from the repository itself. Open a new shell after
@@ -60,12 +93,12 @@ commit with `--no-verify`.
 
 **What the hooks do not see.** `git cherry-pick` and `git rebase` run neither hook,
 and a pull request merged on GitHub (a squash's message, its title and body) never
-passes through anyone's hooks. CI will run the same checks over every push and pull
-request; it is not set up yet (it comes with the install-and-CI stage of the
-[roadmap](docs/roadmap.md)). Until then, whoever merges a pull request runs the check
-on what the hooks did not see: `python scripts/privacy_check.py --tracked` on the
-result, and `--message FILE` on a file holding the pull request's title and body (and
-the squash message, if it differs).
+passes through anyone's hooks. CI runs the same checks over every push and pull
+request: gitleaks over the whole history, the privacy check over every tracked file, and
+the privacy check on each added commit's message and on a pull request's title and body,
+by shape alone (CI never holds the private names file). Whoever merges a pull request
+with a squash on GitHub still runs `--message FILE` on the squash's message if it differs,
+and `python scripts/privacy_check.py --tracked` with the names file on the result.
 
 The privacy check looks for personal data **by shape**, without any list of real
 people:
@@ -164,7 +197,7 @@ Run the check yourself:
 
 ```sh
 python scripts/privacy_check.py --staged          # what the hook runs
-python scripts/privacy_check.py --tracked         # every tracked file (what CI will run)
+python scripts/privacy_check.py --tracked         # every tracked file (what CI runs)
 python scripts/privacy_check.py docs README.md    # given files or folders
 python scripts/privacy_check.py --message FILE    # a commit message, or a pull request's text
 ```

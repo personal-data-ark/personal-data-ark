@@ -308,6 +308,21 @@ def test_the_example_passwords_serve_the_made_up_life_alone(tmp_path):
     assert settings.demo_password_problem(mine) is None
 
 
+def test_demo_only_says_whether_the_settings_serve_the_made_up_life_alone(tmp_path, monkeypatch, capsys):
+    """scripts/demo.sh --down --wipe asks this before removing any volume (Part L's fix round)."""
+    real = DEMO_MODES + "sources:\n  calendars:\n    - {calendar: home, file: /data/home.ics}\n"
+    for text, own in (("version: 1\n", []), (DEMO_MODES, []), ("gateway:\n  mode: own\n", ["gateway.mode"]),
+                      (OWN_MODES, ["gateway.mode", "page.mode"]), (real, ["sources (your own accounts)"])):
+        path = user_file(tmp_path, text)
+        assert settings.own_data(settings.load(path)) == own, text
+        monkeypatch.setenv(settings.PATH_VARIABLE, str(path))
+        assert settings.main(["demo-only"]) == (1 if own else 0), text
+    out = capsys.readouterr()
+    assert "the made-up life alone" in out.out and "holds your own data" in out.err
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(user_file(tmp_path, "gateway:\n  mode: mine\n")))
+    assert settings.main(["demo-only"]) == 2, "settings that cannot be read are no yes"
+
+
 def test_the_example_passwords_swapped_between_roles_are_still_the_examples(tmp_path):
     swapped = ("store:\n  password: my-own-store-pass-1\n  roles:\n"
                "    sources: {password: pda-page-demo-only}\n    page: {password: pda-gateway-demo-only}\n"

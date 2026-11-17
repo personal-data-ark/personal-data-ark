@@ -1,0 +1,133 @@
+# The demo from a clean clone, in one command (stage L): Windows PowerShell 5.1 or PowerShell 7.
+# scripts/demo.sh is the same for sh. Made-up life only: nothing of yours is read.
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\demo.ps1              the data store, the made-up life,
+#                                                    the page's server, the gateway and the connector (project pda)
+#   ... -File scripts\demo.ps1 -PageLocal            and the page on http://127.0.0.1:7403
+#   ... -File scripts\demo.ps1 -Assistant            and the assistant on the Ark's own Ollama: pulls the model
+#                                                    once (about 6.6 GB); needs an NVIDIA GPU with 12 GB
+#   ... -File scripts\demo.ps1 -Standin              the assistant on the stand-in model instead (no GPU, no
+#                                                    download): scripted answers; the tests' project (pda-test)
+#   ... -File scripts\demo.ps1 -Down                 take it down (every volume stays)
+#   ... -File scripts\demo.ps1 -Down -Wipe           and remove the made-up life's own volumes (demo-life, demo-ca,
+#                                                    demo-tls) alone, never the store's data or another volume of
+#                                                    the Ark; refused when the settings say the Ark holds your own
+#                                                    data. With -Standin: the tests' project, every volume of it
+#
+# What it does: checks Docker and Compose, makes .venv with the pinned requirements, builds the page (if
+# Node.js is here), checks the settings, and starts the containers. Going online (the tunnel, the page on
+# your phone, Claude connected) is deploy/README.md's "The connector on the internet".
+[CmdletBinding()]
+param(
+    [switch]$PageLocal,
+    [switch]$Assistant,
+    [switch]$Standin,
+    [switch]$Down,
+    [switch]$Wipe
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 3
+
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $root
+
+function Invoke-Checked {
+    param([string]$Exe, [string[]]$Arguments)
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "demo: '$Exe $($Arguments -join ' ')' failed (exit $LASTEXITCODE)" }
+}
+
+if ($Assistant -and $Standin) { throw 'demo: -Assistant and -Standin are two ways to run the assistant: pick one' }
+# The made-up life's own volumes in `pda`: what -Down -Wipe removes there, and nothing else (the store's data,
+# the page's approval key, the connector's state and the rest are the Ark's, whatever it holds).
+$demoVolumes = @('demo-life', 'demo-ca', 'demo-tls')
+$project = 'pda'
+$files = @('-f', 'deploy/compose.yaml', '-f', 'deploy/compose.connector.yaml')
+if ($PageLocal) { $files += @('-f', 'deploy/compose.page-dev.yaml') }
+if ($Assistant) { $files += @('-f', 'deploy/compose.assistant.yaml') }
+if ($Standin) {
+    $project = 'pda-test'
+    $files += @('-f', 'deploy/compose.assistant.yaml', '-f', 'assistant/tests/standin.compose.yaml')
+}
+
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    throw 'demo: Docker was not found: install Docker Desktop, then run this again'
+}
+& docker info *> $null
+if ($LASTEXITCODE -ne 0) { throw 'demo: Docker is not running: start Docker Desktop, then run this again' }
+
+$py = Join-Path $root '.venv\Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $py)) {
+    $base = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $base) { throw 'demo: Python 3.10 or newer was not found (python.org, or winget install Python.Python.3.12)' }
+    & $base.Source -c 'import sys; sys.exit(sys.version_info < (3, 10))'
+    if ($LASTEXITCODE -ne 0) { throw 'demo: Python 3.10 or newer is needed' }
+    if ($Down) {
+        $py = $base.Source    # taking it down makes no .venv: this Python reads the settings (PyYAML) or the wipe is refused
+    } else {
+        Invoke-Checked $base.Source @('-m', 'venv', '.venv')
+    }
+}
+
+$envArgs = @()
+$envFile = $null
+if ($project -eq 'pda-test') {
+    # The tests' project on its own store subnet (DR-63), as the conformance suite runs it.
+    $envFile = Join-Path ([IO.Path]::GetTempPath()) ("pda-demo-" + [guid]::NewGuid().ToString('N') + '.env')
+    $lines = & $py -m pda.settings env --test | Where-Object { $_ -match '^PDA_STORE_(SUBNET|GATEWAY)=' }
+    [IO.File]::WriteAllLines($envFile, [string[]]$lines)
+    $envArgs = @('--env-file', $envFile)
+}
+
+try {
+    $compose = @('compose', '-p', $project) + $envArgs + $files + @('--profile', 'demo')
+    if ($Down) {
+        if (-not $Wipe) {
+            Invoke-Checked docker ($compose + @('down', '--remove-orphans'))
+        } elseif ($project -eq 'pda-test') {
+            Invoke-Checked docker ($compose + @('down', '-v', '--remove-orphans'))   # the tests' own volumes
+        } else {
+            # `pda` is the Ark's own project too: its volumes may hold your data, so the made-up life's alone go.
+            & $py -m pda.settings demo-only
+            if ($LASTEXITCODE -ne 0) {
+                throw ('demo: -Wipe refused: these settings say this Ark holds your own data (or could not be ' +
+                       'read), so no volume is removed; -Down alone takes it down')
+            }
+            Invoke-Checked docker ($compose + @('down', '--remove-orphans'))
+            foreach ($volume in $demoVolumes) {
+                Invoke-Checked docker @('volume', 'rm', '--force', "${project}_$volume")
+            }
+            Write-Host ("demo: removed the made-up life's own volumes ($($demoVolumes -join ' ')); the store's data " +
+                        'and every other volume stay')
+        }
+        return
+    }
+
+    Invoke-Checked $py @('-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', 'requirements.txt')
+    Invoke-Checked $py @('-m', 'pda.settings', 'check')
+
+    if (Get-Command npm -ErrorAction SilentlyContinue) {
+        Push-Location web/app
+        try {
+            Invoke-Checked npm @('ci', '--no-audit', '--no-fund')
+            Invoke-Checked npm @('run', 'build')
+        } finally { Pop-Location }
+    } else {
+        Write-Host 'demo: Node.js was not found, so the page is not built (its server answers its API and says how to build it)'
+    }
+
+    if ($Assistant) {
+        Invoke-Checked docker @('compose', '-p', $project, '-f', 'deploy/compose.yaml', '-f', 'deploy/compose.assistant.yaml',
+                                '--profile', 'model-pull', 'run', '--rm', 'ollama-pull')
+        & docker network rm "${project}_model-pull-egress" *> $null
+    }
+
+    $services = @('gateway', 'connector', 'sources', 'page')
+    if ($Assistant -or $Standin) { $services += @('assistant', 'assistant-ask') }
+    Invoke-Checked docker ($compose + @('up', '-d', '--build', '--wait', '--wait-timeout', '600') + $services)
+    Write-Host "demo: up (compose project $project): $($services -join ' ')"
+    if ($PageLocal) { Write-Host 'demo: the page is on http://127.0.0.1:7403' }
+    Write-Host 'demo: next, deploy/README.md: the page on your phone, and the connector on the internet for Claude'
+} finally {
+    if ($envFile) { Remove-Item -LiteralPath $envFile -Force -ErrorAction SilentlyContinue }
+}

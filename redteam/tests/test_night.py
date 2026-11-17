@@ -240,6 +240,7 @@ def test_the_watchdog_cleans_up_when_its_parent_dies(tmp_path, fake_docker):
     time.sleep(1)
     assert state.read_text() == "up"
     keeper.stdin.close()                       # what the parent's death does to the pipe
+    keeper.stdin = None                        # closed by hand: communicate() must not flush it (POSIX)
     out, _ = keeper.communicate(timeout=60)
     assert keeper.returncode == 0 and state.read_text() == "down" and "watchdog: cleaned up" in out
     assert any("down" in c for c in commands())

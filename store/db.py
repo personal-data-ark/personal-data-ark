@@ -20,7 +20,7 @@ LOOPBACK = "127.0.0.1"
 HOST_VARIABLE = "PDA_STORE_HOST"
 # Names and addresses that reach this machine (its loopback, or Docker Desktop's way to the host),
 # never the compose network's store: PDA_STORE_HOST may not name them.
-NOT_A_STORE_HOST = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "::", "host.docker.internal",
+NOT_A_STORE_HOST = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "::", "host.docker.internal",  # nosec B104  # a list of hosts refused, not a bind
                               "gateway.docker.internal", "host-gateway", "docker.for.win.localhost",
                               "docker.for.mac.localhost", "kubernetes.docker.internal"})
 

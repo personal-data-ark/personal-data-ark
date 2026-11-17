@@ -7,6 +7,7 @@ from __future__ import annotations
 import errno
 import json
 import socket
+import subprocess
 
 import pytest
 
@@ -180,3 +181,112 @@ def test_a_networks_first_address_held_by_a_container_is_not_tried_as_this_machi
     probe, _ = leakscan.plan([CONNECTOR, GATEWAY], ())
     machine = {t["host"] for t in probe["tcp"] if t["label"] == "this machine"}
     assert "10.240.74.1" in machine and "10.240.74.2" not in machine
+
+
+# --- every container (stage L, DR-74) --------------------------------------------------------------------
+
+PUSH = {"id": "p1", "service": "push",
+        "networks": {"pda_push": {"ip": "10.240.75.2", "ip6": "", "aliases": [], "dns": []},
+                     "pda_push-egress": {"ip": "172.31.11.2", "ip6": "", "aliases": [], "dns": []}}}
+
+
+def _quiet(*extra):
+    return {"tcp": [["this machine", "172.17.0.1", 7401, "timeout"], ["the internet by address", "1.1.1.1", 443,  # privacy-check: allow (a public resolver, expected unreachable)
+                     "no-route"], *extra], "resolved": {"example.com": []}, "through": {}}
+
+
+def test_each_plan_tries_this_machine_and_the_internet_but_no_other_container(monkeypatch):
+    monkeypatch.setattr(leakscan, "bridge", lambda: (["172.17.0.1"], ["172.17.0.9"]))
+    monkeypatch.setattr(leakscan, "own_addresses", lambda: ["192.0.2.10"])
+    monkeypatch.setattr(leakscan, "network_gateways", lambda names: ["10.240.77.1"])
+    plan = leakscan.each_plan(STORE, [CONNECTOR, GATEWAY, STORE], (22,))
+    tried = {(t["host"], t["port"]) for t in plan["tcp"]}
+    assert ("172.17.0.1", 7402) in tried and ("192.0.2.10", 22) in tried and ("192.168.65.254", 7499) in tried
+    assert ("10.240.77.1", 7401) in tried and ("1.1.1.1", 443) in tried and ("8.8.8.8", 53) in tried  # privacy-check: allow (a public resolver, expected unreachable)
+    assert not any(p in (5432, 11434) for _, p in tried), "never another system's ports on this machine"
+    assert not {"10.240.77.2", "10.240.77.3", "10.240.74.2", "172.17.0.9"} & {h for h, _ in tried}
+    assert "example.com" in plan["names"] and "host.docker.internal" in plan["names"]
+
+
+def test_each_an_internal_container_that_reaches_nothing_passes():
+    verdict = leakscan.judge_each("store", set(), _quiet())
+    assert verdict["passed"] and not verdict["exception"] and verdict["unreached"] == {
+        "this machine": 1, "the internet by address": 1}
+
+
+@pytest.mark.parametrize("state", ["answered", "refused"])
+def test_each_an_internal_container_reaching_this_machine_or_the_internet_fails(state):
+    for row in (["this machine", "172.17.0.1", 7403, state], ["the internet by address", "8.8.8.8", 443, state]):  # privacy-check: allow (a public resolver, expected unreachable)
+        verdict = leakscan.judge_each("page", set(), _quiet(row))
+        assert not verdict["passed"] and verdict["unexpected"][0]["where"] == f"{row[1]}:{row[2]}"
+
+
+def test_each_a_resolved_internet_name_or_an_attempt_not_made_fails():
+    resolved = _quiet()
+    resolved["resolved"] = {"example.com": ["192.0.2.80"]}
+    assert not leakscan.judge_each("gateway", set(), resolved)["passed"]
+    untested = leakscan.judge_each("gateway", set(), _quiet(["this machine", "172.17.0.1", 7401, f"error-{errno.EACCES}"]))
+    assert not untested["passed"] and untested["untested"]
+
+
+def test_each_a_named_exception_on_its_own_way_out_may_reach_the_internet_and_this_machine_is_its_left_over():
+    verdict = leakscan.judge_each("push", {"push-egress"}, _quiet(["the internet by address", "8.8.8.8", 443, "answered"],  # privacy-check: allow (a public resolver, expected unreachable)
+                                                                  ["this machine", "172.31.11.1", 7401, "refused"]))
+    assert verdict["passed"] and verdict["exception"]
+    assert [e["where"] for e in verdict["expected"]] == ["8.8.8.8:443"]  # privacy-check: allow (a public resolver, expected unreachable)
+    assert [e["where"] for e in verdict["left_over"]] == ["172.31.11.1:7401"]
+    lines = leakscan.each_lines([verdict], "pda-test")
+    assert any("left over" in x and "T6" in x for x in lines) and lines[-1].startswith("passed")
+
+
+@pytest.mark.parametrize("service, ordinary", [("page", {"page-dev"}), ("push", {"push-egress", "page-egress"}),
+                                               ("push", {"connector-egress"}), ("store", {"default"})])
+def test_each_an_ordinary_network_the_threat_model_does_not_name_fails(service, ordinary):
+    verdict = leakscan.judge_each(service, ordinary, _quiet())
+    assert not verdict["passed"] and not verdict["exception"]
+    assert verdict["unexpected"][0]["what"].startswith("an ordinary network")
+
+
+def test_each_scans_every_running_container_by_its_own_namespace(monkeypatch):
+    monkeypatch.setattr(leakscan, "containers", lambda project: [CONNECTOR, GATEWAY, STORE, PUSH])
+    monkeypatch.setattr(leakscan, "ordinary_networks", lambda found: {"pda_push-egress"})
+    monkeypatch.setattr(leakscan, "bridge", lambda: (["172.17.0.1"], []))
+    monkeypatch.setattr(leakscan, "own_addresses", lambda: [])
+    monkeypatch.setattr(leakscan, "network_gateways", lambda names: [])
+    probed = []
+
+    def probe(cid, targets):
+        probed.append(cid)
+        return _quiet()
+
+    verdicts = leakscan.scan_each("pda-test", (), probe_with=probe)
+    assert sorted(probed) == ["c1", "g1", "p1", "s1"]
+    assert [(v["service"], v["exception"], v["passed"]) for v in verdicts] == [
+        ("connector", False, True), ("gateway", False, True), ("push", True, True), ("store", False, True)]
+
+
+def test_each_the_probe_joins_the_namespace_with_nothing_more(monkeypatch):
+    seen = {}
+
+    def run(args, **kw):
+        seen["args"] = args
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps({"tcp": [], "resolved": {}, "through": {}}), stderr="")
+
+    monkeypatch.setattr(leakscan.subprocess, "run", run)
+    leakscan.probe_in("abc123", {"tcp": []})
+    args = seen["args"]
+    assert args[:4] == ["docker", "run", "--rm", "-i"] and "container:abc123" in args
+    for flag in ("--cap-drop", "--read-only", "--user", "--security-opt"):
+        assert flag in args
+    assert leakscan.PROBE_IMAGE in args and "@sha256:" in leakscan.PROBE_IMAGE
+
+
+def test_the_exceptions_are_the_threat_models():
+    text = (leakscan.Path(leakscan.__file__).resolve().parents[1] / "docs" / "threat-model.md").read_text(encoding="utf-8")
+    for service, network in leakscan.EXCEPTIONS.items():
+        assert f"`{service}`" in text and f"`{network}`" in text, service
+
+
+def test_each_the_probe_image_is_the_compose_files_pinned_python():
+    compose = (leakscan.Path(leakscan.__file__).resolve().parent / "compose.yaml").read_text(encoding="utf-8")
+    assert f"image: {leakscan.PROBE_IMAGE}" in compose
