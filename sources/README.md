@@ -55,7 +55,8 @@ docker compose -f deploy/compose.yaml -f deploy/compose.real-sources.yaml up -d
 ```
 
 Secrets are named in the settings, never written there: a secret is the file
-`<sources.secrets_dir>/<name>` (the compose override mounts `secrets/` there), or a key of the
+`<sources.secrets_dir>/<name>` (the compose override mounts each secret the settings name there,
+by its name, never the folder whole: run `python -m pda.settings env --write` after adding one), or a key of the
 YAML file `sources.secrets_file` (for runs on this machine; `secrets.yaml` is gitignored).
 Nothing prints or logs a secret, a subject or an address: the runner reports counts.
 

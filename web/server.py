@@ -31,7 +31,9 @@ API:
     PATCH /api/errands/<id>         {title?, notes?, due_on?, state?}: an edit, a tick, an untick
     GET   /api/cards[?state=S]      approval cards (waiting, answered, all), from the gateway
     GET   /api/cards/<card>         one card (the page opens at it from a notification)
-    POST  /api/cards/<card>/answer  {answer: send-once | not-this-time}: the owner's one answer
+    POST  /api/cards/<card>/answer  {answer: send-once | not-this-time, hash?}: the owner's one answer; on
+                                    an action card, Do it once carries the hash the card showed, and this
+                                    server signs it with the page's own key (web/approvals.py, DR-68)
     GET   /api/domains              each caller's levels per domain; the connector's switch
     PATCH /api/callers/<id>         {levels?: {domain: {level?, beyond?}}, on?}: a level change, a switch
     GET   /api/connector            the connector (stage H): its switch, a spike close, the enrolment window,
@@ -55,6 +57,7 @@ every other request, so only the owner, from the page itself, answers a card (PD
 
 from __future__ import annotations
 
+import datetime as dt
 import ipaddress
 import json
 import re
@@ -71,7 +74,7 @@ from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 
 from pda import deadlines
-from web import errands
+from web import approvals, errands
 from web.gateway_client import GatewayError
 from web.notices import Invalid as BadSubscription
 
@@ -111,7 +114,11 @@ GATEWAY_WORDS = {"no-gateway": "the page cannot reach the gateway just now", "an
                  "no-assistant": "the assistant is not set up (deploy/README.md, \"The assistant\")",
                  "assistant-unavailable": "the assistant could not answer just now",
                  "busy": "the assistant is answering something else; try again in a minute",
-                 "closed": "the connector is switched off or closed: turn it on or reopen it first"}
+                 "closed": "the connector is switched off or closed: turn it on or reopen it first",
+                 "unsigned": "an action is approved on its card alone, with the hash the card shows",
+                 "changed": "the action is not the one this page showed you: look at its card again",
+                 "no-approval-key": "this page has no key to sign an approval with (its volume is not mounted)",
+                 "lapse": "the action's lapse is past, or further ahead than the gateway gives a card: it is not signed"}
 VM_WORDS = {"no-controller": "the VM's controller is not running on the computer (python -m action_agent host)",
             "busy": "the VM is already being started, stopped or rebuilt"}
 NOT_BUILT = ("<!doctype html><meta charset='utf-8'><title>{title}</title><p>{title}: the page is not built "
@@ -134,6 +141,8 @@ class Config:
     push_key: str | None = None              # the VAPID public key a device subscribes with; None: no push
     subscriptions: object | None = None      # web.notices.Subscriptions, on the volume the push sender reads
     vm: object | None = None                 # web.vm.VmControl: the action agent's VM, through its controller
+    approver: object | None = None           # web.approvals.Signer: signs the owner's Do it once on an action card
+    clock: Callable = field(default=lambda: dt.datetime.now(dt.timezone.utc))   # what an action's lapse is checked against
 
 
 class PageServer(ThreadingHTTPServer):
@@ -480,10 +489,13 @@ class Handler(BaseHTTPRequestHandler):
             upstream = ("GET", f"/v1/page/cards/{card.group(1)}", None)
         elif card and method == "POST" and card.group(2):
             self._check_write()
-            answer = self._body().get("answer")
-            if answer not in ("send-once", "not-this-time"):
+            body = self._body()
+            answer = body.get("answer")
+            if answer not in ("send-once", "not-this-time") or not set(body) <= {"answer", "hash"}:
                 raise Refused(400, "invalid", "the answer is send-once or not-this-time", "answer")
             upstream = ("POST", f"/v1/page/cards/{card.group(1)}/answer", {"answer": answer})
+            if answer == "send-once" and "hash" in body:
+                upstream[2]["approval"] = self._approval(card.group(1), body["hash"])
         elif path == "/api/domains" and method == "GET":
             upstream = ("GET", "/v1/page/domains", None)
         elif caller and method == "PATCH":
@@ -518,7 +530,34 @@ class Handler(BaseHTTPRequestHandler):
         except GatewayError as exc:
             raise Refused(exc.status if exc.status in (400, 404, 409, 503) else 502, exc.code,
                           GATEWAY_WORDS.get(exc.code, "the gateway could not do that")) from None
+        if path == "/api/cards" or card:
+            # An action card's action and hash as computed here from its stored text (DR-68).
+            for each in (found.get("cards") or []) if path == "/api/cards" else [found]:
+                approvals.shown(each, self.server.config.approver)
         return self._json(200, found)
+
+    def _approval(self, card_id: str, shown_hash) -> str:
+        """The page's signature of the owner's Do it once on an action card: the card read from the
+        gateway again, its hash computed here from its text, which must be the one the card showed (the
+        browser sends it back, and this server must have computed and shown it for this card itself),
+        its lapse ahead and within the gateway's window (web/approvals.py)."""
+        signer, client = self.server.config.approver, self.server.config.gateway
+        if client is None:
+            raise Refused(503, "no-gateway", GATEWAY_WORDS["no-gateway"])
+        if signer is None:
+            raise Refused(503, "no-approval-key", GATEWAY_WORDS["no-approval-key"])
+        try:
+            found = client.request("GET", f"/v1/page/cards/{card_id}", None)
+        except GatewayError as exc:
+            raise Refused(exc.status if exc.status in (400, 404, 409, 503) else 502, exc.code,
+                          GATEWAY_WORDS.get(exc.code, "the gateway could not do that")) from None
+        if not isinstance(found, dict) or found.get("kind") != "action" or found.get("state") != "waiting":
+            raise Refused(409, "changed", GATEWAY_WORDS["changed"])
+        try:
+            return approvals.approve(found, shown_hash, signer, now=self.server.config.clock())
+        except approvals.Unsignable as exc:
+            code = "lapse" if str(exc) == "lapse" else "changed"
+            raise Refused(409, code, GATEWAY_WORDS[code]) from None
 
     def _push(self, method: str, path: str) -> None:
         """This device's notifications: the key to subscribe with, and its subscription kept or

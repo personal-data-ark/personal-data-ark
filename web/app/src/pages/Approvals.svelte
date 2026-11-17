@@ -66,7 +66,7 @@
     busy = true;
     problem = '';
     try {
-      const changed = await answerCard(card.card, choice);
+      const changed = await answerCard(card.card, choice, card.kind === 'action' ? card.hash : undefined);
       cards = cards.map((c) => (c.card === changed.card ? changed : c));
     } catch (error) {
       problem = error.message;

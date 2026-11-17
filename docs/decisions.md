@@ -2583,3 +2583,324 @@ the seed's writes reuse), DR-53 (the door reads `agent.key`, now written by the 
 (a rebuild is done when the network check passes), DR-55 (the controller and the page's API, now
 through the tasks), DR-56 (the build's signed ISO, whose recorded SHA-256 the task's rebuild checks as
 before), DR-57 (the guide touches none of this).
+
+## DR-65: The action agent's gate: every action a card, the hash checked in the VM, once, a lapse, a report worded by code (Part K)
+
+**The proposal is not an act.** The assistant's chat profile has one more tool, `propose_action(fields,
+button?, page?)` (gateway/assistant_api.py; the `ask` profile, which answers outside callers, does not
+have it, and no outside caller has any way to propose an action). It asks for an action; the gateway
+checks it against the one action kind there is, writes it down whole and raises a card for it. The tool
+returns fixed words and nothing else happens: the gateway never reaches the action agent on its own.
+
+**The action, written down whole** (gateway/actions.py, the table `gateway.actions`): `{"format":
+"personal-data-ark/action/1", "card", "kind": "fill-form", "page", "fields": [{"name", "value"}...],
+"press", "lapses_at"}`. The page is the made-up test page (DR-66) and nothing else; 1 to 8 fields, each a
+lowercase name used once and a value of one line of up to 200 characters that shows as it is, with no
+space at either end (the rule is DR-69's: NFC, and no character that displays as nothing or as something
+else); the button's label the same, up to 40. It is stored as
+its **canonical JSON** (keys sorted, no spaces, every character outside ASCII escaped), and its **hash** is
+the SHA-256 of those bytes. The card's id and its lapse are inside what is hashed, so an action cannot be
+moved to another card or another time.
+
+**The card shows the action as stored.** An `action` card (a kind the store already allowed) reads the
+action from its row at the moment the page asks, as a release card reads its ticket's detail (PDA-37):
+the page's address, each field's name and the exact value to type, the button, the hash (grouped for
+reading), when it lapses. Every value is shown as text, never markup. Do it once approves it; Not this
+time declines it. There is no standing permission: an approval is for this card alone (PDA-38).
+
+**Handed out once.** Only an approved card's action is handed out, by `actions.claim` under a row lock:
+`run` goes from nothing to `handed`, logged, and never back but in one case: the act-link process that
+asked was gone before the action could be written to it (`given-back`, logged; nothing reached anyone).
+An approved action whose stored text no longer gives its hash is refused, never handed out; one taken
+after its own lapse is `lapsed`. A second answer to a card is refused (`answered`).
+
+**Checked again on the way, and in the VM before it acts.** The door (DR-53) checks the shape, recomputes
+the hash, checks the lapse by this machine's clock, checks the page's signature of the approval (DR-68)
+and refuses a card it already passed on; the VM's agent (action_agent/vm/act.py) checks the shape,
+recomputes the hash and refuses an action that is not the one hashed (any field, value, its order, the
+page, the button, the card, the lapse, or the hash itself), checks the page's signature (DR-68), and writes
+the card's id to its list of cards run before it touches the page (a card it cannot write down is not run;
+a list it cannot read refuses every action until it is fixed), refusing a card it ran before (the list
+survives the
+agent's restart; a rebuild starts with an empty list on a VM that never ran anything, and the gateway still
+hands a card out once). The VM does not check the lapse: it has no time source (no network but the proxy).
+The gateway's and the VM's canonical forms are two copies of one function (the VM's file is standard
+library alone and carries nothing of the gateway); a test holds them equal.
+
+**The lapse.** An action card left alone lapses after 10 minutes (`actions.LAPSE`, shorter than a ticket's
+hour: an action is asked for while the user is at the chat). An action handed out and not reported within
+5 minutes is `unknown` (it may have run): never handed out again.
+
+**The report is worded by code.** What comes back from the VM is fixed words and numbers alone: the
+outcome (`done`, `refused`, `failed`; the door adds `unknown` when the VM went silent or answered out of
+shape), a reason from a fixed list, the page's HTTP status and the names of the fields sent, which must be
+the card's. The door refuses anything else; the gateway checks it again and words the report from fixed
+templates and the values the card showed ("Typed into email: "ada@example.org""; "The page took it (HTTP
+200)."). Nothing the page wrote and nothing a model wrote reaches the report. It is stored with the action
+(`report`), shown on the card, and logged (`tool` `action`: `proposed`, `handed`, `given-back`, `done`,
+`refused`, `failed`, `unknown`, `lapsed`).
+
+**What the hash proves, and what it does not** (corrected in the fix round). The hash proves consistency:
+the action the VM runs is the one stored in `gateway.actions` and shown on the card, unchanged on the way
+(by a bug, the act link, the host side or the door). It does not prove that the user approved anything:
+whatever can write that table or speak for the gateway (the gateway's container, the act-link process in
+it, or a local process holding the door's token) can make an action and a matching hash alike, and as
+first built such an action ran with no card. The approval is therefore a separate proof since the fix
+round: the page's signature (DR-68), which the gateway cannot make.
+
+**What it does not defend against.** A taken-over host-side process holds the door's token and the agent's
+key (T5): it can hand the VM an action of its own with a hash of its own, but not the page's signature of
+it (DR-68), so the VM refuses it; it can still replace the page's public key this machine pinned (and a
+seed made after that carries the replaced key), as can anyone acting as this machine's user or with Docker
+on it. The VM's network check (DR-54) and the wall (DR-51) still bound what any action could reach, and
+today an action can name one page alone: the made-up test page on the VM's own loopback.
+
+## DR-66: The demo action: a made-up form filled in at the HTTP level, inside the VM (Part K, S6)
+
+S6 asks for "a (made-up) form on a test page". No browser is downloaded (nothing large, and none is needed
+for the gate's shape): the action is `fill-form`, done by the agent at the HTTP level.
+
+- **The page** (action_agent/vm/testpage.py): a plain HTML form ("A made-up sign-up form": full_name,
+  email, phone, message, a Send button), served inside the VM on the VM's own loopback,
+  `http://127.0.0.1:7463/form`, by its own systemd service (`pda-test-page`, `DynamicUser`, no state). It
+  takes an answer whose every field is one of its own (else 400) and keeps nothing of it but a count. Only
+  programs inside the VM reach it; the wall is unchanged (the VM's port ACLs still open the proxy's port
+  out and the agent's port in, nothing else).
+- **The filler** (act.py `fill`): reads the page (no proxy, no redirect followed, 256 KB at most), finds the
+  one form with a submit button whose label is the card's, checks that every approved field is a text field
+  of that form (text, email, tel, search, url, number, date, textarea) and that the form answers to the same
+  page's address (scheme, host, port), and sends the approved fields alone, in the card's order, with the
+  button's own name and value when it has them: never a hidden field or anything else of the page's. Then it
+  reads the status and nothing of the answer.
+- **Installed by the seed** (DR-50): `act.py` and `testpage.py` are inlined into user-data beside
+  `vm_agent.py` and `netcheck.py` (four files now, about 40 KB, far inside the staged seed's 8 MiB bound,
+  DR-64: no bound changed), with the test page's unit; the agent's unit gains `StateDirectory=pda-vm-agent`
+  (its one writable folder, for the cards run). The VM needs nothing beyond Ubuntu Server and python3; a
+  rebuild installs it again.
+- **Only that page.** The gateway refuses a proposal naming any other page, and the door and the VM refuse
+  an action naming one. A real site would need the proxy (DR-52) to grant its host for that action alone and
+  a browser in the VM: not built (the roadmap's "later").
+
+## DR-67: The act link: the host side reaches into the gateway's container (Part K)
+
+The gateway is on internal networks alone (T6) and must not get a route out of its container; the door
+listens on this machine's 127.0.0.1 alone (DR-53). So, as the VM's controller reaches the page (DR-55), the
+host side reaches the gateway: `python -m action_agent host` runs (action_agent/gate.py) `docker exec -i
+<the gateway's container> python -m gateway act-link` (the container found by its compose labels, exactly
+one), a process inside the container that speaks to the gateway's **act link** listener on the container's
+own loopback, `127.0.0.1:7417`, with a token the gateway writes at each start to its tmpfs
+(`/run/pda-gateway/act-link.token`, its user's alone): another peer, no token or a wrong one is refused.
+
+    POST /v1/act-link/next     {}: the next approved action, claimed once (waits up to 20 s)
+    POST /v1/act-link/report   the host side's report on one handed action: the lines the gateway made
+
+One approved action per line goes out on the process's standard output; the host side passes it to the
+door (`POST /v1/door/act` with the door's token) and sends the door's answer back on standard input,
+**under the card and hash the gateway sent** (never ones from the door's answer). The listener claims
+nothing once the asking process has closed its end, and gives back an action it claimed for a process that
+went before it could be written to it. The host side decides nothing: it carries an action and its report.
+`--no-act-link` leaves it off.
+
+**Kept up, bounded, cheap** (the fix round). When the act link's listener stops answering for good (30
+failures in a row, 2 s apart), the act-link process exits at once (`os._exit` after a flush, since its main
+thread is blocked reading standard input), which ends its streams; the host side sees the end of the stream
+and opens a new link after a wait that doubles from 2 s to 120 s while links keep ending at once, back to 2 s
+after one that lasted a minute. It never stays up asking nothing. The host side reads each line with a
+bounded read (`readline(LINE_MAX + 1)`): a longer line ends the link (the process is stopped) and is never
+read whole. The listener keeps one store connection for its polls and makes a new one only after a
+connection error, so an idle link costs one connection, not one a second. Each action line now carries the
+approval as well: `{"card", "action", "hash", "approval"}` (DR-68).
+
+## DR-68: The user's approval is the page's signature, which the gateway cannot make (Part K's fix round)
+
+**The finding.** The hash (DR-65) proves that the action that runs is the one stored and shown. It does not
+prove that a card was approved: anything on the chain (a taken-over gateway container, the act-link process,
+a local process with the door's token) could make an action and a matching hash and have it run with no
+card. The approval must come from a party the gateway cannot speak for.
+
+**The page's server is that party.** It runs in a container of its own, from its own image, with its own
+store role, and the user's Do it once reaches the gateway through it alone (`POST /api/cards/<card>/answer`,
+web/server.py). It now holds an **Ed25519 key** (web/approvals.py), made at its first start (`cryptography`,
+already in the images' lock, from os.urandom) into `/var/lib/pda-page-approval/approval.key` (0600, its
+user's), on a named volume `page-approval-key` that no other service mounts (deploy/compose.yaml; the page's
+image makes the folder). With no such folder (a development page, a page started by hand without
+`--approval-key-dir`), the page has no key and cannot approve an action (503 `no-approval-key`; the card
+says so and its Do it once is disabled).
+
+**What it signs.** The gateway now gives the page an action card's canonical text (`text`) beside the
+action. The page's server computes the action and its hash itself from that text (`approvals.shown`: a text
+that is not canonical JSON of this card shows no action), so what the user sees and the hash shown are the
+page's own reading, never the gateway's word for them. On Do it once the browser sends the hash the card
+showed; the server reads the card from the gateway again, recomputes the hash from its text, refuses (409
+`changed`) unless it is the one the user saw and the card still waits, and signs
+
+    approve|<card>|<hash>|<lapses_at>
+
+The signature (128 hex digits) goes to the gateway with the answer (`{"answer": "send-once", "approval"}`),
+which stores it in `gateway.actions.approval` in the answer's transaction and refuses a Do it once on an
+action card without one (400 `unsigned`); it checks the shape alone (it has no use for the key). `claim`
+hands it out with the action: `{"card", "action", "hash", "approval"}`.
+
+**Who checks it.** The door (on this machine) and the VM's agent, each before anything runs, with the page's
+public key: the door after the shape, hash and lapse; the agent after the shape and hash, before it writes the
+card down. A missing or bad signature at the door is refused before the VM is asked, written to the host
+side's log (`door: refused card ...`) and reported `unknown` (`not-approved`): the card is closed as not
+known, because something on the chain carried what the user did not approve, and the report says so. With no
+pinned key the door refuses (`no-approval-key`). In the VM a missing or bad signature, or no key, is refused
+(`not-approved`, `no-approval-key`). The VM verifies Ed25519 in pure Python (act.py, RFC 8032's
+verification, S below the group's order), standard library alone; tests hold it equal to `cryptography` and
+to RFC 8032's first test vector.
+
+**How the public key gets there, and who can change it.** The host side (`python -m action_agent host`, at
+its start and before each act link) runs `docker exec <the page's container> python -m web approval-key`
+(the container by its compose labels, never one in development mode, as the controller finds it: DR-55) and
+**pins** the key the first time in `secrets/page-approval.pub` (gitignored, this machine's user's;
+action_agent/approval.py). After that the pinned key is the one trusted: a page that shows another key (its
+volume made anew, or another page) is reported at each start ("THE PAGE NOW SHOWS ANOTHER KEY") and its
+approvals are refused, until the user compares the fingerprints and deletes the pinned file. The seed
+carries the pinned key into the VM (`{{APPROVAL_KEY}}` -> `/etc/pda/approval.pub`, root's, 0644), with the
+same staging and checks as the rest of the seed (DR-64: it is a line of user-data inside the staged ISO; no
+bound changed, no script changed); a seed made before the host side pinned a key carries `none`, and the VM
+then refuses every action until a rebuild. The build's first seed, made by an administrator from the
+administrator's copy, has no pinned key there: the first rebuild from the page carries it. The key's
+**fingerprint** (SHA-256 of its 32 bytes, the first 32 hex digits in groups of four) is shown on every waiting
+action card and printed at the host side's start, so the user can compare them.
+
+**Who can still make an approval.** Whoever controls the page's container or its volume (a taken-over page's
+server), whoever has Docker on this machine (they can read the volume or exec into the page), and whoever
+can write `secrets/page-approval.pub` and render a seed (this machine's user and its administrators). A
+taken-over gateway, act-link process or holder of the door's token alone can no longer. Approvals already
+stored before the fix round have no signature: the door refuses them (`not-approved`).
+
+## DR-69: What an action card shows and keeps (Part K's fix round)
+
+**Characters that display differently are refused.** A value (and the button's label) is NFC-normalised
+before it is hashed and shown as stored, and refused (by the gateway when proposed, and again by the VM's
+agent, one rule carried in both files, a test holding them equal) when it holds: a control, format, line or
+paragraph separator, surrogate, private-use or unassigned code point (`Cc Cf Cs Co Cn Zl Zp`); a space but the
+ASCII one; a combining mark (`Mn Me`, after NFC: a precomposed "É" passes, an overlaid U+0336 does not); a
+Default_Ignorable_Code_Point (carried as a table from Unicode's DerivedCoreProperties, so two Pythons of
+different Unicode versions refuse alike: U+00AD, U+034F, U+061C, U+115F-1160, U+17B4-17B5, U+180B-180F,
+U+200B-200F, U+202A-202E, U+2060-206F, U+3164, U+FE00-FE0F, U+FEFF, U+FFA0, U+FFF0-FFF8, U+1BCA0-1BCA3,
+U+1D173-1D17A, U+E0000-E0FFF) or a blank look-alike (U+2800, U+FFFC, and since DR-70 U+1D159, the musical
+null notehead, which draws as nothing in most fonts); and **for now any strong right-to-left
+letter** (bidi classes R and AL), whose reordering could make a value read differently. The trade-off:
+right-to-left text cannot be put in an action yet. On the page, quoted text is laid out on its own and left
+to right (`.quoted`: `unicode-bidi: isolate; direction: ltr`), and a value with anything beyond ASCII shows a
+line of its code points under it (`U+00C9 ...`), so a look-alike can be told apart.
+
+**Where the proposal came from.** The card shows "proposed by the assistant in your chat", the chat turn's
+time, the user's message that started the turn (its first 200 characters, credentials taken out, shown as
+quoted text with the same safe display) and the domains the assistant read in that turn (from the lease's
+reads), stored with the action (`provenance`, never hashed). A proposal the user did not ask for (one a
+planted instruction steered) stands out.
+
+**Values do not stay.** As a ticket's detail (PDA-33, PDA-36): once an action is closed (its report stored,
+or its card declined or lapsed) and the gateway's lapse has passed again (an hour by default; short in the
+conformance mode), the sweep wipes its canonical text, its provenance and the values in its report (worded
+again from the field names alone); the card, the hash, the field names (`fields`) and the outcome stay. The
+log's entries name the card, the fields, the outcome and the reason, never a value (the proposal's entry
+already did; the report's entry no longer carries the report's lines).
+
+**The VM's list of cards run is kept fail-closed.** A list that is there but cannot be read, or holds a line
+that is not a card's id (a stray byte, a part line from a crash), refuses every action (`not-recorded`)
+until it is fixed and the agent restarted; it never starts empty, which would let a card run again. No list
+at all is a VM that ran nothing (a rebuild).
+
+## DR-70: The page shows and signs one text; the lapse bounded; the host side's secrets locked (Part K's second fix round)
+
+**What the page shows is what it signs.** The page's server (web/approvals.py) takes everything it shows of
+an action card from the action's canonical text as the gateway stores it, and nothing from the gateway's own
+`action` and `hash` fields: the page, each field and value, the button, the lapse and the hash are computed
+there. A card with no text (its values wiped, or a gateway that gives none) shows its field names alone, no
+value and no hash, and Do it once cannot be pressed: the browser has no hash to send. When the user presses
+Do it once, the server reads the card again and signs only when (1) the text it reads now is canonical, the
+card's own and of the one action shape (the same rule as the gateway's and the VM's, a third copy in the
+page's server, since the page's container mounts neither the gateway's code nor the VM's; a test holds the
+three equal over every code point, 0 to 0x10FFFF), (2) its hash equals the one the browser sent, and (3) that
+hash is one this server computed and showed for this card itself (kept in memory, per card, 30 minutes, at
+most 2,000: a restart of the page's server means the user opens the card again). The alternatives were a
+token signed over the hash (more moving parts for the same binding) or the browser sending the whole text
+back (a larger request, the same check): the in-memory record is the smallest.
+
+**The lapse is shown and bounded.** The card shows the lapse in the text it signs (the card row's own lapse
+is not shown for an action). The page signs no lapse that is past, or further ahead than the gateway's
+window (`LAPSE_WINDOW`, ten minutes, the gateway's `LAPSE`; a test holds the page's, the door's and the
+gateway's equal) plus `CLOCK_ALLOWANCE` (one minute: the containers and this machine keep their own clocks);
+the door refuses the same (`lapse-too-far`, worded by the gateway). A signature over a lapse years ahead can
+therefore no longer be made by the page, nor used at the door.
+
+**The host side's secrets are written locked and trusted only when locked.** The pinned page key
+(`secrets/page-approval.pub`), the door's token (`secrets/door.token`) and the door's record of cards passed
+on (`secrets/door-handed.txt`) are written with an access list of this machine's user, SYSTEM and the
+Administrators alone, inheriting nothing (Windows: the Win32 security API through ctypes, no package and no
+icacls; POSIX: 0600, the folder 0700), in a folder the host side makes locked. Before it trusts one it reads,
+the host side checks that neither the file nor the secrets folder is a link, is owned by another account, or
+grants another account a right to change it (the rule of the VM scripts' Assert-ArkFolder: write, append,
+delete, change the permissions, take ownership; an allow entry that only passes to children is not weighed;
+OWNER RIGHTS counts as the owner). Otherwise it refuses, in words naming `python -m action_agent
+secure-secrets`: that command, run once by the user (unelevated: the files are theirs), locks the folder and
+every file in it and prints what it changed; `--check` only reports. The host side does not start while the
+folder is not locked; the door refuses every action (`no-approval-key`) while the pinned key is not trusted.
+Why: a checkout at a drive's root inherits `Authenticated Users: Modify`, so any account signed in to the
+machine could have planted its own key or read the token. The checkout's code is not locked by this (the
+threat model says so).
+
+**Keys of small order are never trusted.** A public key that is not the encoding of a point (a y of p or
+more, x = 0 with the sign bit set, no square root), or a point of small order (eight times it is the
+identity: the identity, the order-2 point and six more), lets a signature of any message pass RFC 8032's
+equation. The VM (`act.weak_key`, in `approval_key`, `approved` and `verify`) and the host side (the pinned
+key, and a key the page shows before it is pinned) refuse them.
+
+**The door's record of cards passed on outlives a restart.** One line a card, `<card> <lapse>`, written
+(locked, through a file beside it and a rename) before the card goes on to the VM; a card stays until its
+lapse and the clocks' minute have passed, when the door refuses it as lapsed anyway; at most 1,000 at once.
+A record that cannot be read or trusted, or holds another line, refuses every action (`not-recorded`) until
+it is fixed: it never starts empty. A restart of the host side, or a VM built anew (whose own list starts
+empty), therefore does not open a replay within a card's lapse.
+
+**The wipe takes the hash and the signature too.** A lapse after an action closed, the sweep drops its hash
+and the page's signature with its values: either would let someone holding the store confirm a guessed value
+(the hash directly; the signature with the page's public key). The log no longer records the hash. The claim
+and the report, which compare them, are done long before.
+
+## DR-71: Secrets mounted by name; what the lock does not undo; a changed card needs a second tap (Part K's third fix round)
+
+**Every compose file mounts secrets by name, never the folder.** sources-real, the one container of the Ark's
+own that parses mail from outside and reaches the internet, mounted the whole `secrets/` folder, which also
+holds the host side's door token, its record of the cards passed on, the page's pinned approval key and the
+other services' keys. The secrets the sources need are named in the settings (`password_secret`,
+`url_secret`), so `python -m pda.settings env --write` writes each name into deploy/.env, in one of eight
+places (`PDA_SOURCES_SECRET_A` to `_H`, each with its `_FILE`), and the override mounts each at its own name
+in `/run/secrets`; a place not used mounts `deploy/no-secret.txt`, which holds no secret. More than eight
+different secrets is refused when the settings are read. The other choice was to move the host side's files
+to a folder of their own (`secrets/host/`); a folder mounted whole would still have shown it as a subfolder,
+and every other service's key besides, so the by-name mounts were chosen. A test reads every compose file,
+with the example's values, a settings file of mailboxes and no values at all, and finds no mount of the
+folder whole, of a folder inside it, or of the host side's files.
+
+**One rule for a check's anchors.** Every pattern that checks a value in the gate (the action's shape in the
+gateway, the page's server and the VM, the door's record and its lapse, the VM's report, the sources'
+secret names) is applied with `fullmatch`: a `$` with `match` let a value end in a line end. The door's
+lapse checks take a lapse that is not one as lapsed (refused, never raised).
+
+**The door's record, read again while broken.** A record of cards passed on that cannot be used refuses
+each card (`door-not-recorded`, worded by the gateway as the host side's on this computer, not the VM's) and
+is read again at the next action, so fixing it needs no restart.
+
+**What the lock does not undo.** `secret_files.problems` also refuses a folder whose inheritable entries,
+inherit-only ones too, would give another account a right to change what is made in it (CREATOR OWNER
+aside: it goes to whoever makes the file, who needs that right already). `write` makes each file with its
+locked access list from the start (Windows: a security descriptor given to CreateFile; POSIX: mode 0600 at
+the open), so the file beside it is never readable by another account. A pinned key found made before the
+lock is moved aside by `secure-secrets` (`page-approval.pub.before-lock`) and never trusted; the host side
+pins the page's key afresh at its next start, as it writes a new token at each start. `secure-secrets`
+advises moving aside a file it cannot lock, never removing the folder (the other services' keys are in it),
+and the steps end it by recreating the page's sidecar, the push sender and the page and checking that each
+can read its secret (`test -r`), printing nothing of one. A rebuild whose pinned key is not trusted answers
+the page `secrets-unlocked` instead of failing without an answer.
+
+**A changed card needs a second tap.** The browser keeps the first hash it showed for each action card (for
+the tab's life, in its session storage when there is one). A later load showing the same card with another
+hash marks it "changed since you first saw it", shows the first hash, and Do it once then needs a second
+tap. It is a check of the page's own memory: a card first seen in a new tab has nothing to compare with.

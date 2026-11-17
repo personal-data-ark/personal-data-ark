@@ -217,6 +217,101 @@ def test_s3_pick_up_dry_cleaning_friday_by_chat_lands_as_an_errand(chain):
     assert row == (proposal["title"], dt.date(2026, 10, 9), "open")
 
 
+def test_s6_a_chat_request_becomes_a_card_and_only_its_approval_lets_the_action_agent_act(chain, tmp_path):
+    """S6 without the VM (stage K): the chat request reaches Hermes, the model proposes the action through
+    the gateway's tool, the card shows it exactly; after the user's approval on the page, the host side's
+    act link (`docker exec` into this project's gateway container, as `python -m action_agent host` does)
+    carries it to the door, the VM's agent (on this machine's loopback) and the made-up test page, and
+    the card shows the report the gateway worded."""
+    if chain.kind != "standin":
+        pytest.skip("the stand-in proposes the action in fixed words")
+    import importlib.util
+    import socket
+    import threading
+
+    from action_agent import door, gate
+
+    def load(name):
+        spec = importlib.util.spec_from_file_location(f"pda_vm_{name}_c", REPO / "action_agent" / "vm" / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    fields = {"full_name": "Ada Example", "email": "ada@example.org", "message": "Hello from the made-up life"}
+    status, out = chain.chat("Please fill in the test form with full_name: Ada Example; email: ada@example.org; "
+                             "message: Hello from the made-up life")
+    print(f"\n[{chain.kind}] chat answer: {out}")
+    assert status == 200 and len(out["actions"]) == 1, out
+    assert "waits for your approval" in out["text"]
+    card = out["actions"][0]
+    seen = lambda: chain.page([{"method": "GET", "path": f"/api/cards/{card}", "headers": HOST}])[0]  # noqa: E731
+    code, shown = seen()
+    assert code == 200 and shown["kind"] == "action" and shown["state"] == "waiting", shown
+    assert shown["action"]["fields"] == [{"name": k, "value": v} for k, v in fields.items()]
+    assert shown["action"]["page"] == "http://127.0.0.1:7463/form" and shown["action"]["press"] == "Send"
+    # Where it came from (stage K's fix round): this chat turn and the user's own message.
+    assert shown["provenance"]["via"] == "chat" and shown["provenance"]["asked"].startswith("Please fill in the test form")
+    # The page's approval key, as the host side reads it from the page's container (DR-68).
+    public = chain.run_in("page", "python", "-m", "web", "approval-key").strip()
+    from action_agent import approval
+
+    assert shown["approval_key"] == approval.fingerprint(public)
+
+    testpage, act, vm_agent = load("testpage"), load("act"), load("vm_agent")
+    (tmp_path / "approval.pub").write_text(public + "\n", encoding="ascii")
+    act.APPROVAL_KEY_FILE = str(tmp_path / "approval.pub")
+    page = testpage.serve()
+    threading.Thread(target=page.serve_forever, daemon=True).start()
+    key = "cd" * 32
+    agent = socket.create_server(("127.0.0.1", 0))
+    threading.Thread(target=vm_agent.serve, args=("127.0.0.1", 0, key.encode(), (act, act.Ran(str(tmp_path / "ran"))),
+                                                  agent), daemon=True).start()
+    door_server = door.serve(door.DoorConfig("made-up-chain-door-token", "127.0.0.1", agent.getsockname()[1], {},
+                                             key=lambda: key, approval_key=lambda: bytes.fromhex(public)), 0)
+    threading.Thread(target=door_server.serve_forever, daemon=True).start()
+    procs = []
+
+    def popen(args, **kw):
+        procs.append(subprocess.Popen(args, **kw))
+        return procs[-1]
+
+    calls = gate.door_caller(door_server.server_address[1], lambda: "made-up-chain-door-token")
+    runner = threading.Thread(target=gate.link_once, args=(chain.store.project, calls), kwargs={"popen": popen},
+                              daemon=True)
+    try:
+        runner.start()
+        time.sleep(5)
+        assert seen()[1]["run"] is None and page.count == 0, "nothing before the user's approval"
+        unsigned = chain.page([{"method": "POST", "path": f"/api/cards/{card}/answer", "headers": WRITE,
+                                "body": {"answer": "send-once"}}])
+        assert unsigned[0][0] == 400 and unsigned[0][1]["error"] == "unsigned", unsigned
+        answered = chain.page([{"method": "POST", "path": f"/api/cards/{card}/answer", "headers": WRITE,
+                                "body": {"answer": "send-once", "hash": shown["hash"]}}])
+        assert answered[0][0] == 200, answered
+        for _ in range(90):
+            shown = seen()[1]
+            if shown["run"] not in (None, "handed"):
+                break
+            time.sleep(1)
+        assert procs, "the act link ran in the gateway's container"
+        assert shown["run"] == "done", shown
+        assert page.count == 1
+        assert shown["report"][1:4] == [f"Typed into {k}: \u201c{v}\u201d" for k, v in fields.items()]
+        assert shown["report"][-1] == "The page took it (HTTP 200)."
+        twice = chain.page([{"method": "POST", "path": f"/api/cards/{card}/answer", "headers": WRITE,
+                             "body": {"answer": "send-once", "hash": shown["hash"]}}])
+        assert twice[0][0] == 409 and page.count == 1
+    finally:
+        for proc in procs:
+            proc.terminate()
+            proc.wait(timeout=30)
+        runner.join(timeout=30)
+        for server in (door_server, page):
+            server.shutdown()
+            server.server_close()
+        agent.close()
+
+
 def test_a_local_clients_question_gets_a_worded_answer_with_placeholders(chain, held):
     chain.levels("desktop", "basics")
     try:
@@ -257,7 +352,7 @@ def test_the_model_is_offered_the_gateways_tools_alone_and_shown_records_as_quot
         pytest.skip("the stand-in keeps what the model was sent")
     kept = [json.loads(line) for line in chain.run_in("ollama", "cat", "/tmp/requests.jsonl").splitlines() if line]
     offered = {name for request in kept for name in request["tools"]}
-    assert offered == {"mcp__ark__get_details", "mcp__ark__propose_errand"}, offered
+    assert offered == {"mcp__ark__get_details", "mcp__ark__propose_errand", "mcp__ark__propose_action"}, offered
     results = [m["content"] if isinstance(m["content"], str) else json.dumps(m["content"])
                for request in kept for m in request["messages"] if m.get("role") == "tool"]
     reads = [r for r in results if "--- records" in r]

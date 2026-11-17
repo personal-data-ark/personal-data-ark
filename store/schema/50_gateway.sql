@@ -120,6 +120,33 @@ alter table gateway.cards add column if not exists signed_in text;
 alter table gateway.cards add column if not exists signed_in_at timestamptz;
 create unique index if not exists cards_signed_in on gateway.cards (signed_in) where signed_in is not null;
 
+-- One action the assistant proposed (stage K, DR-65): its action card's own row. `action` is the
+-- action written down whole, as canonical JSON text (the page, each field and its value, the button,
+-- the card, its lapse), `hash` its SHA-256; the card shows them as stored. `run`: null until the
+-- approved action is handed out (once), then what came of it, worded by the gateway into `report`.
+create table if not exists gateway.actions (
+    card_id      text        primary key references gateway.cards,
+    action       text        not null,
+    hash         text        not null check (hash ~ '^[0-9a-f]{64}$'),
+    lapses_at    timestamptz not null,
+    run          text        check (run in ('handed', 'done', 'refused', 'failed', 'unknown', 'lapsed')),
+    handed_at    timestamptz,
+    reported_at  timestamptz,
+    report       jsonb
+);
+-- Stage K's fix round (DR-68): the page's signature of the user's approval (the door and the VM
+-- check it; the gateway carries it and cannot make one), the field names (kept once the values
+-- are wiped), where the proposal came from (shown on the card), and when the values were wiped
+-- (the text and provenance go; the card, hash, field names and outcome stay).
+alter table gateway.actions add column if not exists approval text check (approval ~ '^[0-9a-f]{128}$');
+alter table gateway.actions add column if not exists fields text[];
+alter table gateway.actions add column if not exists provenance jsonb;
+alter table gateway.actions add column if not exists wiped_at timestamptz;
+alter table gateway.actions alter column action drop not null;
+-- Part K's second fix round (L2): the wipe drops the hash and the signature too (either would let a
+-- guessed value be confirmed); the claim and the report, which compare them, are done by then.
+alter table gateway.actions alter column hash drop not null;
+
 -- The connector's switch (stage H, DR-44): one row, held in the gateway so it closes the door even
 -- if the connector were taken over (PDA-55). `closed_at`: the connector closed itself on a burst of
 -- refused sign-ins (PDA-50) until the user reopens it; `signed_out_at`: every token issued before it

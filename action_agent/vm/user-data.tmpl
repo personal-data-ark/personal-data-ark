@@ -58,6 +58,13 @@ autoinstall:
         defer: true
         content: |
           {{AGENT_KEY}}
+      # The page's public key (stage K, DR-68): act.py checks the user's approval with it before it
+      # acts. Not secret; root's, so the agent's user cannot change it. "none": the host side had no
+      # key from the page when this seed was made, and every action is refused until a rebuild.
+      - path: /etc/pda/approval.pub
+        permissions: "0644"
+        content: |
+          {{APPROVAL_KEY}}
       - path: /opt/pda/netcheck.py
         permissions: "0755"
         content: |
@@ -66,6 +73,14 @@ autoinstall:
         permissions: "0755"
         content: |
 {{FILE:vm_agent.py}}
+      - path: /opt/pda/act.py
+        permissions: "0644"
+        content: |
+{{FILE:act.py}}
+      - path: /opt/pda/testpage.py
+        permissions: "0755"
+        content: |
+{{FILE:testpage.py}}
       - path: /etc/systemd/system/pda-vm-agent.service
         permissions: "0644"
         content: |
@@ -83,6 +98,28 @@ autoinstall:
           ProtectSystem=strict
           ProtectHome=true
           PrivateTmp=true
+          # The cards this VM ran (act.py's once-only list): the one folder it may write.
+          StateDirectory=pda-vm-agent
+          StateDirectoryMode=0700
+
+          [Install]
+          WantedBy=multi-user.target
+      # The made-up test page (stage K, S6): on the VM's own loopback, as a user of its own.
+      - path: /etc/systemd/system/pda-test-page.service
+        permissions: "0644"
+        content: |
+          [Unit]
+          Description=The made-up test page the action agent's demo action fills in
+
+          [Service]
+          DynamicUser=true
+          ExecStart=/usr/bin/python3 /opt/pda/testpage.py --port 7463
+          Restart=always
+          RestartSec=5
+          NoNewPrivileges=true
+          ProtectSystem=strict
+          ProtectHome=true
+          PrivateTmp=true
 
           [Install]
           WantedBy=multi-user.target
@@ -90,5 +127,6 @@ autoinstall:
       # The installer's copies of this seed (they hold the key): root's alone.
       - [sh, -c, "chmod 0600 /etc/cloud/cloud.cfg.d/*installer*.cfg /var/log/installer/autoinstall-user-data 2>/dev/null; chmod -R go-rwx /var/log/installer 2>/dev/null; true"]
       - [systemctl, daemon-reload]
+      - [systemctl, enable, --now, pda-test-page.service]
       - [systemctl, enable, --now, pda-vm-agent.service]
   shutdown: reboot

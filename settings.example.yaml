@@ -196,7 +196,7 @@ sources:
   calendar_days_back: 70        # the calendar's days are worked out from this many days before
   calendar_days_ahead: 35       # ... to this many days after the reference date
   secrets_file: null            # a YAML file of name: value (keep it out of git: secrets.yaml is ignored)
-  secrets_dir: /run/secrets     # where Docker puts the secrets the compose file names
+  secrets_dir: /run/secrets     # where Docker puts the secrets the compose file names (each by name, 8 at most)
   mail: []
   # - account: home             # a short name of your choosing
   #   host: imap.example.org    # IMAPS on 993, certificate checked; plaintext is refused

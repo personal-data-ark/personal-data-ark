@@ -190,6 +190,19 @@ def test_a_rebuild_stages_its_seed_first_and_a_failed_seed_asks_nothing(c):
     t, asked, _ = _tasks(c, prepare=broken)
     assert t.act("rebuild", 5) == (False, "seed-failed", None) and asked == []
 
+    # Part K's third fix round, L-c: a pinned key or a secrets folder another account may change is said
+    # in fixed words (`secrets-unlocked`), the task never asked, never an exception the page waits on.
+    from action_agent import secret_files
+
+    def unlocked(cfg, staging):
+        raise secret_files.Unsafe("made-up: the secrets folder may be changed by another account")
+
+    t, asked, _ = _tasks(c, prepare=unlocked)
+    assert t.act("rebuild", 5) == (False, "secrets-unlocked", None) and asked == []
+    from action_agent import controller
+
+    assert "secrets-unlocked" in controller.WHY
+
 
 @pytest.mark.parametrize("text", ['{"action": "start", "result": "done"}', '{"action": "format", "result": "done", '
                                   '"at": "2026-11-17T09:00:00Z"}', '{"action": "start", "result": "maybe", "at": '

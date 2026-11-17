@@ -45,6 +45,10 @@ READS_SPENT = "Enough was read for this question; nothing more is read for it. A
 PROPOSED = ("The errand was shown to the user, who decides whether to add it; nothing is added until they "
             "confirm on the page.")
 PROPOSAL_REFUSED = "The errand could not be proposed: it needs a title of one line, and a due date as YYYY-MM-DD or none."
+# The action agent's gate (stage K, gateway/actions.py): a proposal is a card, never an act.
+ACTION_PROPOSED = ("The action was shown to the user as a card, exactly as written; nothing is done unless the user "
+                   "approves that card on the page, and then the action agent does that and nothing else, once.")
+ACTION_REFUSED = "The action could not be proposed: {why}. Nothing was shown and nothing was done."
 # get_answer (contract §8): the same words for the same state, naming nothing of the detail.
 TICKET = {
     "waiting": "This ticket is waiting for the user's answer; nothing was given. Ask again later.",

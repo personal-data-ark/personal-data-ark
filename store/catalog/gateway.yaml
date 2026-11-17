@@ -231,6 +231,56 @@ datasets:
         description: When the sign-in was registered (compared with the user's last sign-out).
         null_means: No sign-in was registered for it.
 
+  - id: gateway.actions
+    kind: table
+    lifecycle: durable
+    grain: One action the assistant proposed, beside its action card.
+    description: >
+      The action agent's gate (stage K, DR-65): the action written down whole when the assistant
+      proposed it (the made-up test page's address, each field and the exact value to type, the
+      button, the card, when it lapses), its hash, whether the approved action was handed to the
+      host side (once), and the report the gateway worded from what came back.
+    refresh: Written by the gateway alone; approved only by the user, on the action's card.
+    fields:
+      - name: card_id
+        description: The action's card.
+      - name: action
+        description: The action as canonical JSON text, the very bytes its hash is taken over.
+        null_means: Wiped, the gateway's lapse after the action closed (its report stored, or its card declined).
+        personal: true
+      - name: hash
+        description: The SHA-256 of the action, carried to the VM and checked there before it acts.
+        null_means: Wiped with the action's values (it would let a guessed value be confirmed).
+      - name: lapses_at
+        description: When the action lapses if it was not handed out by then.
+      - name: run
+        description: What came of it.
+        values: [handed, done, refused, failed, unknown, lapsed]
+        null_means: Not handed out (waiting for the user, declined, or not yet taken).
+      - name: handed_at
+        description: When it was handed to the host side.
+        null_means: Never handed out.
+      - name: reported_at
+        description: When its report came back, or when it was closed without one.
+        null_means: No report yet.
+      - name: report
+        description: The report, worded by the gateway from fixed words and the card's own values (worded again from the field names alone once the values are wiped).
+        null_means: No report yet.
+        personal: true
+      - name: approval
+        description: The page's Ed25519 signature of the user's Do it once (stage K's fix round, DR-68), checked by the door and the VM's agent before anything runs; the gateway carries it and cannot make one.
+        null_means: Not approved (or approved before signatures, which the door refuses), or wiped with the action's values.
+      - name: fields
+        description: The names of the action's fields, kept once the values are wiped.
+        null_means: Proposed before the fix round.
+      - name: provenance
+        description: Where the proposal came from, shown on the card (the chat, the turn's time, the user's message that started it, at most 200 characters, and the domains read in that turn).
+        null_means: Wiped, or proposed before the fix round.
+        personal: true
+      - name: wiped_at
+        description: When the action's values were wiped (its text, its provenance, the values in its report, its hash and its signature), the gateway's lapse after it closed.
+        null_means: Not wiped yet.
+
   - id: gateway.connector
     kind: table
     lifecycle: durable

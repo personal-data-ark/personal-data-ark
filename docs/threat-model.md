@@ -398,10 +398,93 @@ the page gains no route out (T6). The page's development mode, which trusts any 
 machine, never has the VM's link: the override turns it off, the server refuses both together, and
 the controller refuses a page container in development mode (DR-55).
 
+As built (stage K, DR-65 to DR-70): **the gate**. An action exists only as a card: the assistant's chat
+proposes it through a tool that raises a card and does nothing else (no outside caller can propose
+one); the card shows the action exactly as stored (the page, each field and the exact value typed, the
+button) with its SHA-256, where the proposal came from (the chat turn, the user's message, the domains
+read) and the fingerprint of the page's approval key; nothing is handed out without the user's approval
+of that card; an approved card is handed out once (`run` under a row lock), a declined or lapsed one never
+(10 minutes). The host side carries the approved action into the door by reaching into the gateway's
+container (`docker exec`, as the controller reaches the page: the gateway gains no route out, T6); the
+door checks its shape, hash, lapse and approval and passes a card once; the VM's agent recomputes the hash
+(any field, value, order, page, button, card or the hash itself differing is refused), checks the
+approval, writes the card down before it acts and runs a card once.
+
+**What the hash proves, and what proves the approval** (Part K's fix round, DR-68). The hash proves that the
+action that runs is the one stored and shown, unchanged on the way; it does not prove that a card was
+approved: the gateway's container, the act-link process or a local process with the door's token can make
+an action and a matching hash alike. The approval is the **page's signature** of `approve|card|hash|lapse`,
+made by the page's server (its own container, its own Ed25519 key on a volume the gateway never mounts) when
+the user presses Do it once, after it recomputed the hash from the text it showed; the door and the VM check
+it with the page's public key (pinned on this machine at the host side's first start, carried into the VM by
+the seed) before anything runs. A missing or bad signature is refused, logged by the door and closed
+`unknown`. Who can still make an approval: whoever controls the page's container or its volume, Docker on
+this machine, or this machine's user account (it can replace the pinned key and render a seed).
+
+**What the page shows is what it signs** (Part K's second fix round, DR-70). The page's server derives
+everything it shows of an action, and everything it signs, from the one canonical text it read from the
+gateway, never from the gateway's own `action` or `hash` fields: a card without that text (its values wiped)
+shows field names alone, no hash, and cannot be approved; Do it once is signed only for a hash this server
+computed and showed for that card, when the text it reads again at the tap gives the same hash, when that
+text is of the one action shape (the gateway's and the VM's rule, held equal over every code point), and
+when its lapse, which the card shows, lies ahead and within the gateway's ten minutes (and a minute for the
+clocks). The door refuses a lapse further ahead (`lapse-too-far`). A key that is not a point, or a point of
+small order (for which a signature of anything can be made), is never trusted, pinned or in the VM.
+
+**Who can plant or replace the pinned key, and read the door's token** (DR-70). They live in the checkout's
+`secrets/` folder. A checkout at a drive's root (`C:\<folder>`) inherits that root's permissions, where
+every account signed in to this machine (Authenticated Users) may modify what is made in it: **before the
+lock**, any local account could replace `page-approval.pub` with a key of its own (then sign approvals the
+door and a VM built afterwards accept), read `door.token` (then hand the door actions, still refused
+without the page's signature) or empty the door's record of cards passed on. Since this fix round the host
+side writes these files locked (this machine's user, SYSTEM and the Administrators alone, inheriting
+nothing), refuses to start, and refuses to trust a pinned key, a token or the record, while the file or the
+folder may be changed by another account, and names the command that fixes it: `python -m action_agent
+secure-secrets`, run once by the user, unelevated, which locks the folder and every file in it (`--check`
+only reports). Since the third fix round (DR-71) a folder whose inheritable entries would let another account
+change the files made in it (inherit-only ones too) is refused as well, and each file is made with its
+locked access list from the start (never readable by another account, even for a moment). **What the lock
+does not undo**: a pinned key or a token made before it may already have been planted or read. The token is
+made anew at every start of the host side (restart it after the lock); a pinned key that `secure-secrets`
+finds made before the lock is moved aside (`page-approval.pub.before-lock`), never trusted, and the host
+side pins the page's key afresh at its next start (compare its fingerprint with the page's log; then rebuild
+the VM, whose seed carries the key). **After the lock**: this machine's user (any process of theirs), SYSTEM
+and the Administrators can still read the token and replace the key; no other account can. **The
+containers**: before the third fix round sources-real, which parses mail from outside and reaches the
+internet, mounted the whole `secrets/` folder read-only, and so could read the door's token, its record of
+cards passed on, the pinned key (read, never replace: the mount was read-only) and every other service's
+key. Now every compose file mounts secrets by name, never the folder (a test holds it): sources-real the
+secrets its settings name (each mailbox's `password_secret`, each calendar's `url_secret`, eight at most,
+each at its own name in `/run/secrets`), the page's sidecar `page_ts_authkey`, the connector's sidecar its
+auth key, the push sender `vapid_private.pem`, the page `vapid_public.txt`; no container mounts
+`door.token`, `door-handed.txt` or `page-approval.pub`. The checkout's code itself, at a drive's root,
+stays as changeable as the root lets it be: the lock guards the secrets, not the code that reads them (keep
+the checkout in your own profile, or lock it, if other people sign in to this machine). Values that
+display as something else (invisible, combining, right-to-left or look-alike characters) are refused in an
+action by the gateway and the VM alike (DR-69), and the page isolates quoted text and shows the code points
+of anything beyond ASCII. Today an action can name one page alone: the made-up test page on the VM's own
+loopback. The demo action (S6) is
+`fill-form` on a made-up page served inside the VM on its own loopback (DR-66): the approved fields
+alone are sent, never a field of the page's own, to the same page's address alone, no redirect
+followed. **The report is worded by code**: the VM returns fixed words and numbers (outcome, a
+reason from a list, the HTTP status, the names sent, which must be the card's); the door and the
+gateway check that shape and the gateway words the report from fixed templates and the card's own
+values; no word of the page or of a model reaches it; it is stored and logged. The action agent
+holds no database credential and has no route to the store or the gateway (the wall above; the
+tests check the port ACLs, the proxy's refusal of every store network address, and the VM's code).
+
 **Left over:** within one approved task, a compromised action agent can misuse what
-that card released, at the site the card names. The card is the limit. Until stage K, the proxy goes
-to any public web address: limiting a task to the hosts its card names is stage K's, at the proxy
-(DR-52). A VM taken over could report a clean network check while lying: the check verifies the wall,
+that card released, at the site the card names. The card is the limit. In this release an action may
+name the made-up test page alone (DR-66); the proxy still goes to any public web address for the
+installer and apt, and limiting a task to the hosts its card names (a grant at the proxy, DR-52) comes
+with the first action on a real site. A taken-over host-side process holds the door's token and the
+agent's key, so it could hand the VM an action with a hash of its own: the hash guards the approved
+action from the card to the VM, not from this machine's own account (DR-65). The VM does not check an
+action's lapse (it has no clock source); the gateway, the page and the door do. The door's record of the
+cards it passed on (kept on disk beside its token until each card's lapse) and the VM's own list stop a
+replay across a restart or a rebuild; a record that cannot be read refuses every action until it is fixed.
+Once an action is closed and a lapse has passed, its values, its hash and the page's signature are wiped
+(the hash or the signature would let a guessed value be confirmed); the log holds neither. A VM taken over could report a clean network check while lying: the check verifies the wall,
 it is not the wall (the port ACLs and the firewall are, outside the VM). A flaw in the proxy or the door
 (on this machine, in the user's account) is a flaw on this machine; both are small, standard library
 and tested in process. The ISO is checked against Ubuntu's published checksums over HTTPS, not its
@@ -733,7 +816,11 @@ where.
 | P4 | The connector stores no personal data (answers pass through it in transit only) and can reach nothing but the gateway's one internal port | contract §11 (PDA-48); threats T4 (what a taken-over connector could still do) and T6; the leak scan from inside its container (`python -m deploy.leakscan`, stage I), run by a test against the tests' project and by the user at go-live with Funnel up |
 | P5 | The connector serves only signed-in, known callers; anything else is refused; the kill switch closes it entirely | contract §4 (PDA-5, PDA-6), §11 (PDA-44 to PDA-47, PDA-49, PDA-50, PDA-55, PDA-56); threat T4 |
 | P6 | Errands are kept only on the user's machine and cross to an outside AI only as the domain's level allows (summary by default) | contract §4 (PDA-11: summary by default), §5 (PDA-12 to PDA-16: `errands` held to its level like every domain); architecture: errands are a local source in the data store, which reaches nothing |
-| P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5; the VM's wall (stage J: no NAT, Hyper-V's port ACLs, the firewall, DR-51) and its network check from inside (`python -m action_agent netcheck`, DR-54), run by the user after the build and by every rebuild from the page; the agent answers the door's key alone (DR-53); the gate's approval cards (stage K). The page's controls run as narrow SYSTEM tasks the user may run, not change (DR-64, T5); the "Hyper-V Administrators" fallback is effectively an administrator's, for every program of the user's |
+| P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5; the VM's wall (stage J: no NAT, Hyper-V's port ACLs, the firewall, DR-51) and its network check from inside (`python -m action_agent netcheck`, DR-54), run by the user after the build and by every rebuild from the page; the agent answers the door's key alone (DR-53); the gate (stage K, DR-65 to DR-70): every action a card showing it exactly, handed out once
+on approval, its hash recomputed and checked in the VM before it acts, the approval the page's own signature checked by the door and the VM (DR-68), run once, lapsing when left
+alone, its report worded by code from fixed words and the card's values; the tests: `gateway/tests/
+test_actions.py`, `action_agent/tests/test_gate.py`, the chain's S6 test (`assistant/tests/
+test_compose_assistant.py`), the page's `web/app/tests/action.test.js`. The page's controls run as narrow SYSTEM tasks the user may run, not change (DR-64, T5); the "Hyper-V Administrators" fallback is effectively an administrator's, for every program of the user's |
 | P8 | Every crossing is logged before the answer leaves | contract §10 The log (PDA-40 to PDA-43); the gateway commits the log entry (and any ticket) before it returns an answer, and a test makes the write fail and sees nothing go out |
 | P9 | Display names come from one file; code never depends on them | [names.md](names.md) |
 | P10 | A stranger can bring the demo up from the README alone | the [demo](../demo/README.md) and its walk-through, to be checked on a clean Windows setup before launch and in CI on Linux (both planned, stage L of the [roadmap](roadmap.md)) |

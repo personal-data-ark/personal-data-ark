@@ -16,12 +16,20 @@
         settings' release's newest point release it names (its name carries the release's version and
         ends with image.match): exit 0
         and a last line "ISO <sha256> <name>" from the verified bytes (the build uses that line alone), 1 not
-    python -m action_agent host [--no-controller]
+    python -m action_agent host [--no-controller] [--no-act-link]
         the host side, kept running while the VM runs: the proxy (the VM's one way out), the
-        host-side door (127.0.0.1 alone, a token made at each start in secrets/door.token) and the
-        page's controller (start, stop, rebuild from the page)
+        host-side door (127.0.0.1 alone, a token made at each start in secrets/door.token), the
+        page's controller (start, stop, rebuild from the page) and the act link (stage K: the
+        gateway's approved actions to the door, their reports back; action_agent/gate.py). Its
+        start prints the page's approval key's fingerprint (pinned the first time in
+        secrets/page-approval.pub; DR-68), to compare with the one an action card shows
     python -m action_agent netcheck             the VM's network check through the door: passes when only
                                                 the proxy answers (exit 0 passed, 1 not passed, 2 could not ask)
+    python -m action_agent secure-secrets [--check]
+        once, as you (never elevated): lock the checkout's secrets/ folder and every file in it to you,
+        SYSTEM and the Administrators, inheriting nothing, and say what changed; --check only says what is
+        not locked (exit 0 all locked, 1 not). The host side refuses to start, and refuses to trust a
+        pinned key or a token, while another account could change them (Part K's second fix round, M2)
 
 The scripts that change Hyper-V are action_agent/vm/build.ps1 (as administrator, once) and
 action_agent/vm/vm.ps1 (start, stop, rebuild, state: the controller runs it).
@@ -40,16 +48,23 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 TOKEN_FILE = REPO / "secrets" / "door.token"
+HANDED_FILE = REPO / "secrets" / "door-handed.txt"
 
 
 def _host(args) -> int:
-    from action_agent import config, controller, door, proxy, tasks
+    from action_agent import approval, config, controller, door, gate, proxy, secret_files, tasks
 
     c = config.load()
     checks = {"host": c.host_address, "proxy_port": c.proxy_port, "door_port": c.door_port}
-    token = door.new_token(TOKEN_FILE)
+    try:
+        secret_files.locked_folder(TOKEN_FILE.parent)
+        token = door.new_token(TOKEN_FILE)
+    except secret_files.Unsafe as exc:
+        print(f"host: not started: {exc}")
+        return 2
     key_file = Path(config.agent_key_file(c))
-    to_agent = door.DoorConfig(token, c.vm_address, c.agent_port, checks, key=lambda: door.read_key(key_file))
+    to_agent = door.DoorConfig(token, c.vm_address, c.agent_port, checks, key=lambda: door.read_key(key_file),
+                               approval_key=approval.pinned_bytes, handed_file=HANDED_FILE)
     server = door.serve(to_agent, c.door_port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"door: 127.0.0.1:{c.door_port} (token in secrets/door.token)", flush=True)
@@ -80,6 +95,13 @@ def _host(args) -> int:
                "as administrator)"}
         print(f"controller: the page's VM controls, for {c.vm_name} alone, {how[tasks.Tasks(c).status()]}", flush=True)
 
+    # The page's approval key (DR-68): its fingerprint, to compare with the one an action card shows.
+    print(approval.refresh(c.project), flush=True)
+    if not args.no_act_link:
+        threading.Thread(target=gate.link_forever, args=(c.project, gate.door_caller(c.door_port, lambda: token)),
+                         kwargs={"stop": stop, "before": lambda: approval.refresh(c.project)}, daemon=True).start()
+        print(f"act link: the gateway's approved actions (compose project {c.project}) to the door", flush=True)
+
     async def run_proxy() -> None:
         p = proxy.Proxy(peers=frozenset({c.vm_address}), refuse=c.refuse)
         while True:
@@ -105,12 +127,17 @@ def _host(args) -> int:
 
 
 def _netcheck(args) -> int:
-    from action_agent import config
+    from action_agent import config, secret_files
 
     c = config.load()
     try:
-        token = TOKEN_FILE.read_text(encoding="ascii").strip()
-    except OSError:
+        token = (secret_files.read(TOKEN_FILE) or "").strip()
+    except secret_files.Unsafe as exc:
+        print(f"netcheck: the door token is not trusted: {exc}")
+        return 2
+    except (OSError, UnicodeError):
+        token = ""
+    if not token:
         print("netcheck: no door token: start the host side first (python -m action_agent host)")
         return 2
     request = urllib.request.Request(f"http://127.0.0.1:{c.door_port}/v1/door/netcheck", data=b"{}", method="POST",
@@ -158,7 +185,11 @@ def main(argv: list[str] | None = None) -> int:
     sums_p.add_argument("--config", help="the prepared settings an elevated run checked (build.ps1), instead of settings.yaml")
     host_p = sub.add_parser("host")
     host_p.add_argument("--no-controller", action="store_true")
+    host_p.add_argument("--no-act-link", action="store_true")
     sub.add_parser("netcheck")
+    secure_p = sub.add_parser("secure-secrets")
+    secure_p.add_argument("--check", action="store_true", help="only say what is not locked")
+    secure_p.add_argument("--folder", help=argparse.SUPPRESS)        # the tests' own folder, never the checkout's
     args = parser.parse_args(argv)
 
     if args.command == "vm-config":
@@ -169,17 +200,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "seed":
         from action_agent import config, seed
 
+        from action_agent import secret_files
+
         c = _settings(args)
-        for path in seed.write(c, Path(args.folder), Path(args.key or config.agent_key_file(c))):
+        try:
+            written = seed.write(c, Path(args.folder), Path(args.key or config.agent_key_file(c)))
+        except secret_files.Unsafe as exc:
+            print(f"seed: not written: {exc}")
+            return 1
+        for path in written:
             print(f"seed: wrote {path.name}")
         return 0
     if args.command == "stage-seed":
-        from action_agent import config, tasks
+        from action_agent import config, secret_files, tasks
         c = config.load()
         staged = tasks.Tasks(c).staging
         try:
             found = tasks.prepare_seed(c, staged)
-        except (tasks.SeedError, OSError) as exc:
+        except (tasks.SeedError, OSError, secret_files.Unsafe) as exc:
             print(f"stage-seed: {exc}; nothing staged")
             return 1
         print(f"stage-seed: staged in {staged} (seed.iso {found['iso_bytes']} bytes, sha256 {found['iso_sha256']})")
@@ -226,6 +264,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "host":
         return _host(args)
+    if args.command == "secure-secrets":
+        from action_agent import secret_files
+
+        return secret_files.main(Path(args.folder) if args.folder else secret_files.SECRETS, args.check)
     return _netcheck(args)
 
 

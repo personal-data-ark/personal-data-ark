@@ -197,6 +197,9 @@ services:
       - ../names.example.yaml:/src/names.example.yaml:ro
       - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
       - gateway-page-token:/run/pda-gateway-page:ro
+      # The key that signs the owner's approvals of actions (stage K's fix round, DR-68): the page's
+      # alone; the gateway's container never mounts it.
+      - page-approval-key:/var/lib/pda-page-approval
     networks:
       store: {}
       page: {}
@@ -294,6 +297,8 @@ networks:
 volumes:
   # The token the gateway makes at each start for its page listener; the page's server reads it.
   gateway-page-token:
+  # The page's approval key (DR-68), made by the page's server at its first start; no other service mounts it.
+  page-approval-key:
   store-data:
   demo-life:
   demo-ca:

@@ -196,8 +196,30 @@ action_agent host`) holds the proxy, the host-side door (on 127.0.0.1 alone, wit
 sends the agent a key made with each seed, which the agent requires on every request) and the
 page's controller. The page's server, on internal networks alone, cannot reach that process: the
 controller reaches the page instead, by `docker exec` into the page's container (no network route),
-and runs only the Ark's own VM script with fixed arguments (start, stop, rebuild, state). Stage K's
-gateway side will reach the door the same way, from this machine inward.
+and runs only the Ark's own VM script with fixed arguments (start, stop, rebuild, state).
+
+As built in stage K (DR-65 to DR-70): **the gate**. The assistant's chat proposes an action through
+the gateway's `propose_action` tool, which raises an action card and does nothing else; the card shows
+the action exactly as the gateway stored it (the page, each field and the exact value typed, the
+button) with its SHA-256. After the user's approval on the page, the host process reaches the gateway
+the same way the controller reaches the page, from this machine inward: `docker exec` into the
+gateway's container runs `python -m gateway act-link`, which takes each approved action, handed out
+once, from the gateway's act link on that container's loopback; the host process passes it to the
+door, the door checks it and hands it to the agent, which recomputes the hash, refuses an action that
+is not the one hashed, runs a card once and fills in the made-up form on the test page it serves on its
+own loopback. The report comes back as fixed words and numbers, and the gateway words it from the card's
+own values, stores it on the card and logs it.
+
+The approval itself is made by the page's server, not the gateway (the fix round, DR-68): when the user
+presses Do it once, the page's server recomputes the hash from the action's stored text and signs it with
+an Ed25519 key of its own (on a volume only the page mounts); the gateway stores and carries the signature;
+the door and the VM's agent check it with the page's public key (pinned on this machine by the host side,
+and carried into the VM by the seed) before anything runs. The gateway can carry an approval but not make
+one. The page shows and signs only what it computed from that one stored text, a hash it showed for that
+card, with a lapse within the card's ten minutes; the host side keeps the pinned key, the door's token and
+the door's record of cards passed on in a `secrets/` folder locked to the user, SYSTEM and the
+Administrators (`python -m action_agent secure-secrets`; the second fix round, DR-70), which no container
+mounts: every compose file mounts secrets by name, never the folder (the third fix round, DR-71).
 
 The connector's container has one route inward: the gateway's internal port,
 with a shared secret, so no other program can pose as the connector. That makes

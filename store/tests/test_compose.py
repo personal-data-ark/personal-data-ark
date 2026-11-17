@@ -221,10 +221,82 @@ def test_the_real_sources_override_gives_one_service_a_way_out_and_nothing_else(
     assert svc["networks"] == ["store", "sources-egress"]
     assert REAL["networks"] == {"sources-egress": {}}, "the one ordinary network"
     assert "--demo" not in svc["command"]
-    binds = {v["target"]: v for v in svc["volumes"] if isinstance(v, dict)}
-    for target in ("/src/settings.yaml", "/run/secrets"):
-        assert binds[target]["read_only"] and binds[target]["bind"]["create_host_path"] is False
+    binds = [v for v in svc["volumes"] if isinstance(v, dict)]
+    assert [v["target"] for v in binds][:1] == ["/src/settings.yaml"]
+    for bind in binds:
+        assert bind["read_only"] and bind["bind"]["create_host_path"] is False, bind["target"]
     assert all(v.endswith(":ro") for v in svc["volumes"] if isinstance(v, str))
+
+
+def _interpolate(text: str, env: dict[str, str]) -> str:
+    """Compose's `${NAME:-default}`, with `env` as deploy/.env would give it."""
+    return re.sub(r"\$\{(PDA_[A-Z_]+):[-?]([^}]*)\}", lambda m: env.get(m.group(1)) or m.group(2), text)
+
+
+def _mounted_sources(env: dict[str, str]) -> dict[str, set[Path]]:
+    """Every file or folder of this machine each compose file's services mount, resolved (deploy/ is the
+    project folder): {compose file: {path}}."""
+    out: dict[str, set[Path]] = {}
+    for path in sorted(DEPLOY.glob("compose*.yaml")):
+        data = yaml.load(_interpolate(path.read_text(encoding="utf-8"), env), Loader=_Loader)
+        found = out.setdefault(path.name, set())
+        for svc in (data.get("services") or {}).values():
+            for volume in svc.get("volumes") or []:
+                source = volume.get("source") if isinstance(volume, dict) else volume.split(":")[0]
+                if isinstance(volume, dict) and volume.get("type") not in (None, "bind"):
+                    continue
+                if source and source.startswith("."):
+                    found.add((DEPLOY / source).resolve())
+    return out
+
+
+HOST_SECRETS = ("door.token", "door-handed.txt", "page-approval.pub")
+
+
+def test_no_service_mounts_the_secrets_folder_whole_nor_the_host_sides_files(tmp_path):
+    """Part K's third fix round, M-a: the secrets folder holds the host side's door token, its record of
+    the cards passed on and the page's pinned approval key besides each service's own key; a service
+    mounts its own files, each by name, never the folder, and never one of the host side's."""
+    secrets = DEPLOY.parent / "secrets"
+    mine = tmp_path / "settings.yaml"
+    mine.write_text(yaml.safe_dump({"sources": {
+        "mail": [{"account": "home", "host": "imap.example.org", "username": "you@example.org",
+                  "password_secret": "home_mail"}],
+        "calendars": [{"calendar": "family", "url_secret": "family_calendar"}]}}), encoding="utf-8")
+    for env in (settings.load(settings.EXAMPLE_FILE).compose_env(), settings.load(mine).compose_env(), {}):
+        for name, sources in _mounted_sources(env).items():
+            for source in sources:
+                assert source != secrets.resolve(), f"{name} mounts the secrets folder whole"
+                assert not (source.is_relative_to(secrets.resolve()) and source != secrets.resolve()
+                            and source.parent != secrets.resolve()), f"{name} mounts a folder inside it"
+                assert source.name not in HOST_SECRETS, f"{name} mounts the host side's {source.name}"
+    for path in DEPLOY.glob("compose*.yaml"):
+        assert not any(h in path.read_text(encoding="utf-8") for h in HOST_SECRETS), path.name
+    # sources-real mounts the secrets the settings name, each by name, at its name in /run/secrets.
+    env = settings.load(mine).compose_env()
+    real = yaml.load(_interpolate((DEPLOY / "compose.real-sources.yaml").read_text(encoding="utf-8"), env),
+                     Loader=_Loader)["services"]["sources-real"]
+    named = {v["target"]: v["source"] for v in real["volumes"] if isinstance(v, dict) and v["target"] != "/src/settings.yaml"}
+    assert named["/run/secrets/home_mail"] == "../secrets/home_mail"
+    assert named["/run/secrets/family_calendar"] == "../secrets/family_calendar"
+    unused = {t: s for t, s in named.items() if s == settings.NO_SECRET_FILE}
+    assert len(named) == len(settings.SOURCE_SECRET_SLOTS) and len(unused) == len(settings.SOURCE_SECRET_SLOTS) - 2
+    assert all(t.startswith("/run/secrets/.unused-") for t in unused)
+    assert (DEPLOY / "no-secret.txt").read_text(encoding="utf-8").startswith("No secret: ")
+    # More secrets than places: refused when the settings are read, never mounted in part.
+    many = tmp_path / "many.yaml"
+    many.write_text(yaml.safe_dump({"sources": {"mail": [
+        {"account": f"box{i}", "host": "imap.example.org", "username": "you@example.org", "password_secret": f"box{i}"}
+        for i in range(len(settings.SOURCE_SECRET_SLOTS) + 1)]}}), encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="more than 8 different secrets"):
+        settings.load(many)
+    # A name with a line end after it is not a secret's name (fullmatch, not a `$` that lets a line end by).
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(yaml.safe_dump({"sources": {"mail": [{"account": "home", "host": "imap.example.org",
+                                                         "username": "you@example.org", "password_secret": "home\n"}]}}),
+                   encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="password_secret"):
+        settings.load(bad)
 
 
 def test_the_demos_sources_stay_internal_and_write_the_demo_database():
@@ -271,7 +343,12 @@ def test_the_page_server_is_internal_and_believes_its_sidecar_alone():
     assert page["environment"]["PDA_PAGE_TRUSTED_PEERS"] == "page-sidecar"
     assert page["environment"]["PDA_PAGE_GATEWAY"] == "http://gateway-for-page:7411"
     assert "PDA_PAGE_DEV" not in page["environment"]
-    assert all(v.endswith(":ro") for v in page["volumes"]), "the gateway's token too: read, never written"
+    # Every mount read-only (the gateway's token too: read, never written) but the page's own approval key's
+    # volume (Part K's fix round, DR-68), which it writes once at its first start and no other service mounts.
+    own = "page-approval-key:/var/lib/pda-page-approval"
+    assert all(v.endswith(":ro") for v in page["volumes"] if v != own) and own in page["volumes"]
+    assert not any(v.startswith("page-approval-key:") for name, service in BASE["services"].items() if name != "page"
+                   for v in service.get("volumes") or []), "the gateway never mounts the page's key"
     assert "gateway-page-token:/run/pda-gateway-page:ro" in page["volumes"]
     command = page["command"]
     assert command[command.index("--mode") + 1] == "${PDA_PAGE_MODE:-demo}"   # a fresh clone: the made-up life

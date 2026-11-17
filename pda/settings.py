@@ -69,6 +69,10 @@ _TAILNET = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$")
 MAIL_KEYS = ("account", "host", "port", "username", "password_secret", "folders", "sent_folders",
              "addresses", "ca_file")
 CALENDAR_KEYS = ("calendar", "url_secret", "file")
+# The places in deploy/compose.real-sources.yaml for the sources' secrets, each mounted by its own name
+# (PDA_SOURCES_SECRET_A to _H and their _FILE), never the secrets folder whole (Part K's third fix round).
+SOURCE_SECRET_SLOTS = "ABCDEFGH"
+NO_SECRET_FILE = "./no-secret.txt"     # deploy/no-secret.txt: what a place not used mounts
 
 
 def _funnel_subnet(text: str):
@@ -564,7 +568,7 @@ def _validate_sources(src: dict) -> None:
         _need(not unknown, key, f"has unknown keys {unknown} (a password goes in a secret, named by password_secret)")
         for need in ("account", "host", "username", "password_secret"):
             _need(need in box, key, f"needs {need}")
-        _need(isinstance(box["account"], str) and bool(_NAME.match(box["account"])), f"{key}.account",
+        _need(isinstance(box["account"], str) and bool(_NAME.fullmatch(box["account"])), f"{key}.account",
               "must be a short lower-case name")
         _need(box["account"] not in seen, f"{key}.account", "is used twice")
         seen.add(box["account"])
@@ -574,7 +578,7 @@ def _validate_sources(src: dict) -> None:
         _need(isinstance(box["username"], str) and 0 < len(box["username"]) <= 320
               and not any(ch in box["username"] for ch in "\r\n\x00"), f"{key}.username",
               "must be a user name on one line (no line break or NUL)")
-        _need(isinstance(box["password_secret"], str) and bool(_NAME.match(box["password_secret"])),
+        _need(isinstance(box["password_secret"], str) and bool(_NAME.fullmatch(box["password_secret"])),
               f"{key}.password_secret", "must name a secret (a short lower-case name)")
         folders = box.get("folders", ["INBOX"])
         _need(_strings(folders, _FOLDER) and folders != [] and len(set(folders)) == len(folders),
@@ -589,17 +593,26 @@ def _validate_sources(src: dict) -> None:
         _need(isinstance(cal, dict), key, "must be a mapping")
         unknown = sorted(set(cal) - set(CALENDAR_KEYS))
         _need(not unknown, key, f"has unknown keys {unknown} (an address goes in a secret, named by url_secret)")
-        _need(isinstance(cal.get("calendar"), str) and bool(_NAME.match(cal["calendar"])), f"{key}.calendar",
+        _need(isinstance(cal.get("calendar"), str) and bool(_NAME.fullmatch(cal["calendar"])), f"{key}.calendar",
               "must be a short lower-case name")
         _need(cal["calendar"] not in seen, f"{key}.calendar", "is used twice (mailboxes and calendars share names)")
         seen.add(cal["calendar"])
         has_url, has_file = cal.get("url_secret") is not None, cal.get("file") is not None
         _need(has_url != has_file, key, "needs one of url_secret or file")
         if has_url:
-            _need(isinstance(cal["url_secret"], str) and bool(_NAME.match(cal["url_secret"])),
+            _need(isinstance(cal["url_secret"], str) and bool(_NAME.fullmatch(cal["url_secret"])),
                   f"{key}.url_secret", "must name a secret (a short lower-case name)")
         else:
             _need(isinstance(cal["file"], str) and cal["file"].strip() != "", f"{key}.file", "must be a path")
+    _need(len(source_secrets(src)) <= len(SOURCE_SECRET_SLOTS), "sources",
+          f"names more than {len(SOURCE_SECRET_SLOTS)} different secrets (password_secret, url_secret): "
+          "deploy/compose.real-sources.yaml mounts that many, each by its name")
+
+
+def source_secrets(src: dict) -> list[str]:
+    """The secrets the sources name, each once, in a fixed order: what sources-real mounts, by name."""
+    names = [b.get("password_secret") for b in src["mail"]] + [c.get("url_secret") for c in src["calendars"]]
+    return sorted({n for n in names if isinstance(n, str)})
 
 
 def _names():
@@ -692,7 +705,19 @@ class Settings:
             "PDA_CONNECTOR_CALLER": self.data["connector"]["caller"],
             "PDA_CONNECTOR_TRUSTED_PROXIES": ",".join(self.data["connector"]["trusted_proxies"]),
             "PDA_CONNECTOR_DEV_PORT": str(self.data["ports"]["connector_dev"]),
+            **self._source_secret_env(),
         }
+
+    def _source_secret_env(self) -> dict[str, str]:
+        """Each of the sources' secrets in a place of its own (deploy/compose.real-sources.yaml mounts each
+        by its name, never the secrets folder); a place not used mounts deploy/no-secret.txt."""
+        names = source_secrets(self.data["sources"])
+        env = {}
+        for i, slot in enumerate(SOURCE_SECRET_SLOTS):
+            name = names[i] if i < len(names) else None
+            env[f"PDA_SOURCES_SECRET_{slot}"] = name or f".unused-{slot.lower()}"
+            env[f"PDA_SOURCES_SECRET_{slot}_FILE"] = f"../secrets/{name}" if name else NO_SECRET_FILE
+        return env
 
     def file_for_compose(self) -> str:
         """The settings file a container mounts (the gateway, for the callers' starting values;

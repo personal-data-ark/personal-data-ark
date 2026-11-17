@@ -13,6 +13,9 @@
         and the suite's controls on the container's loopback; refused unless it serves the made-up life
     python -m gateway conformance ACTION [ARGS]
         one of those controls, run inside the gateway's container by the conformance suite
+    python -m gateway act-link
+        the act link (stage K, gateway/act_link.py), run inside the gateway's container by the host
+        side (`python -m action_agent host`): approved actions out, their reports back
 
 Values come from the flags, then the environment the compose file sets (PDA_GATEWAY_*), then the
 settings file. The gateway serves one database: the user's own (`own`, which must carry the
@@ -204,6 +207,10 @@ def serve(args) -> int:
             # Closed until Hermes says it runs nothing: a run from before this start reads as no one.
             gateway.leases.hold(identity)
             assistant_api.serve(gateway, identity, bind, key_dir=args.assistant_keys)
+    from gateway import act_link
+
+    # The act link (stage K): approved actions for the host side, on this container's loopback alone.
+    act_link.start(gateway, api.make_token(args.act_link_token_file), args.act_link_port)
     stop = threading.Event()
     threading.Thread(target=_sweeper, args=(gateway, stop), name="ticket-sweep", daemon=True).start()
     token = api.make_token(args.token_file)
@@ -276,6 +283,8 @@ def main(argv: list[str] | None = None) -> int:
                    "connector-for-gateway)")
     s.add_argument("--conformance", type=Path, help="the conformance mode, with the suite's fixture file (stage H2; "
                    "the made-up life alone; default: PDA_GATEWAY_CONFORMANCE)")
+    s.add_argument("--act-link-port", type=int, default=7417)
+    s.add_argument("--act-link-token-file", type=Path, default=Path("/run/pda-gateway/act-link.token"))
     s.add_argument("--assistant-chat-host", default="assistant")
     s.add_argument("--assistant-ask-host", default="assistant-ask")
     t = sub.add_parser("stdio", help="the local MCP entry, for a client on this machine")
@@ -288,7 +297,11 @@ def main(argv: list[str] | None = None) -> int:
                    "caller ID on|off; switch on|off")
     c.add_argument("--api", default="http://127.0.0.1:7415")
     c.add_argument("--token-file", type=Path, default=Path("/run/pda-gateway/conformance.token"))
+    sub.add_parser("act-link", help="the act link, run inside the gateway's container by the host side (stage K)")
     args = parser.parse_args(argv)
+    if args.command == "act-link":
+        from gateway import act_link
+        return act_link.link_main()
     if args.command == "serve":
         return serve(args)
     if args.command == "conformance":

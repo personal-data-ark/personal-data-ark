@@ -2,7 +2,7 @@
 
 The part that acts in the world (fills a form, books a slot), in its own virtual machine, opening no route to the data store or the gateway (the gateway's side reaches it through a door on the host side), acting only after the user approves a card that shows exactly what it will do. Its gate and its VM build live here.
 
-**Status:** stage J built (the VM, its wall, its proxy, the host-side door, the network check, and start, stop and rebuild from the page); stage K (the gate: an approval card for every action, reports worded by code) to come ([roadmap](../docs/roadmap.md)). Building and starting the VM needs you once, as administrator: [your checklist](#your-checklist) below. The decisions are DR-50 to DR-55 in [decisions.md](../docs/decisions.md).
+**Status:** stage J built (the VM, its wall, its proxy, the host-side door, the network check, and start, stop and rebuild from the page); stage K built (the gate: every action an approval card showing exactly what will happen, handed out once on approval, its hash checked in the VM, a report worded by code; the demo action fills in a made-up form inside the VM) ([roadmap](../docs/roadmap.md)). Building and starting the VM needs you once, as administrator: [your checklist](#your-checklist) below; S6 through the real VM is [yours too](#s6-through-the-real-vm). The decisions are DR-50 to DR-57, DR-64 and DR-65 to DR-70 in [decisions.md](../docs/decisions.md).
 
 ## What is here
 
@@ -15,6 +15,21 @@ The part that acts in the world (fills a form, books a slot), in its own virtual
                                                   | the VM's one way out             | this machine's one way in
                                                   |                                  v
  the VM (internal switch, no NAT, port ACLs):  apt, later the agent's browser    agent's listener (agent_port)
+                                                                                    |  act.py: the gate here, then
+                                                                                    v  the approved form, once
+                                                                    made-up test page (the VM's 127.0.0.1:7463)
+```
+
+The gate (stage K, DR-65 to DR-70), one approved action end to end:
+
+```
+ the chat --propose_action--> gateway: action card (the action as stored + its SHA-256), nothing else
+ the page (Approvals): Do it once --> page's server: hash from the text it showed, signed with ITS key
+                                        --> gateway: card approved, the signature stored (DR-68)
+ host side (action_agent/gate.py) ==docker exec: python -m gateway act-link==> gateway: the action, handed out once
+ host side --POST /v1/door/act--> door: shape, hash, lapse, the page's signature, once
+                                  --> VM's agent: shape, hash, the page's signature again, once --> the form
+ report (fixed words and numbers) --> door (shape) --> host side --> gateway: worded from the card's values, stored, logged
 ```
 
 | File | What it is |
@@ -27,18 +42,24 @@ The part that acts in the world (fills a form, books a slot), in its own virtual
 | `vm/common.ps1` | what they share: every change through `Invoke-Change`, every read through `Read-State` (a dry run runs and reads nothing); every delete through `Remove-ArkPath`; a task's settings, its result file, the staged seed's check |
 | `vm/user-data.tmpl` | the unattended install: a static address, no gateway, no DNS, the proxy for the installer and apt, one locked system account, no SSH server |
 | `vm/netcheck.py` | the network check, inside the VM (DR-54): passes when only the proxy answers |
-| `vm/vm_agent.py` | the agent's listener inside the VM: where the host-side door hands it work (stage J: `hello`, `netcheck`), for a request carrying the door's key alone |
+| `vm/vm_agent.py` | the agent's listener inside the VM: where the host-side door hands it work (`hello`, `netcheck`, and stage K's `act`), for a request carrying the door's key alone |
+| `vm/act.py` | the gate inside the VM (stage K, DR-65, DR-66, DR-68, DR-69): the action's shape (values that show as they are), its hash recomputed and compared, the page's signature of the approval checked with the key the seed put in `/etc/pda/approval.pub` (Ed25519 in pure Python), a card run once (written to `/var/lib/pda-vm-agent/ran` first; a list it cannot read refuses every action), then the approved form filled in at the HTTP level; it returns fixed words and numbers alone |
+| `vm/testpage.py` | the made-up test page the demo action fills in, served inside the VM on its own loopback (127.0.0.1:7463) by its own service; it keeps nothing of an answer but a count |
+| `gate.py` | the host side's act link (DR-67): `docker exec` into the gateway's container (`python -m gateway act-link`), each approved action (with the page's signature) to the door, its report back under the gateway's own card and hash; lines read bounded; a link that ends is opened again after a growing wait |
+| `approval.py` | the page's approval key on this machine (DR-68): fetched from the page's container (`python -m web approval-key`), pinned the first time in `secrets/page-approval.pub` (written locked), its fingerprint printed at the host side's start; the door and the seed read the pinned key, and trust it only while no other account could change it and it is not a key of small order (DR-70) |
+| `secret_files.py` | the host side's secrets kept locked (DR-70): the pinned key, the door's token and its record written to you, SYSTEM and the Administrators alone (the Win32 security API through ctypes; POSIX 0600/0700), trusted only while neither the file nor `secrets/` may be changed by another account, nor would the folder hand another account write on a new file; each file made locked from the start; a pin made before the lock moved aside and pinned afresh (DR-71); `python -m action_agent secure-secrets [--check]` |
 | `config.py` | the settings as the scripts read them (`python -m action_agent vm-config`), and the wall's rules as data (DR-51) |
 | `seed.py`, `bootiso.py` | the seed's user-data (with a new door-to-agent key each time, also kept in the VM's folder as `agent.key`), and the copy of the Ubuntu ISO that installs with nobody at the keyboard |
 | `proxy.py` | the VM's one way out: the public web on 80 and 443, names looked up here, every address vetted (DR-52) |
-| `door.py` | the host-side door: 127.0.0.1 alone, a token made at each start in `secrets/door.token`; it sends the VM's folder's key with every request to the agent (DR-53) |
+| `door.py` | the host-side door: 127.0.0.1 alone, a token made at each start in `secrets/door.token` (written locked); it sends the VM's folder's key with every request to the agent (DR-53); `POST /v1/door/act` checks an approved action (shape, hash, lapse, a lapse no further ahead than a card is given, the page's signature, once: the cards passed on kept in `secrets/door-handed.txt` until each lapse) before the agent sees it and passes back a report of the one shape alone (DR-65, DR-70) |
 | `controller.py` | start, stop and rebuild from the page, for the settings' VM alone (DR-55): through the SYSTEM tasks where registered, else `vm.ps1` with fixed command lines |
 | `tasks.py` | the controller's side of the tasks (DR-64): `register-prepare` (as the daily account, never elevated: the registration register.ps1 reads, with the checkout's git state); asks a task by name and reads its result; stages a rebuild's seed (user-data with a new key, the ISO, `seed.json` with their SHA-256) in your own staging folder, `<LocalAppData>\pda-action-agent\<vm_name>\seed-staging`; says "register again" when the repository's scripts or settings differ from the copy's |
 
 ```
 python -m action_agent vm-config            # the settings, the port ACLs and the firewall rules, as JSON
 python -m action_agent register-prepare     # as your daily account: what register.ps1 registers (step 8)
-python -m action_agent host                 # the host side; keep it running while the VM runs
+python -m action_agent secure-secrets      # once, as you: lock secrets/ to you, SYSTEM and the Administrators (--check: only say)
+python -m action_agent host                 # the host side (proxy, door, controller, act link); keep it running
 python -m action_agent netcheck             # through the door: passes when only the proxy answers
 ```
 
@@ -68,7 +89,12 @@ its firewall rules, folder and marker follow `vm_name`.
    says, signed in as the administrator, without a profile),
    `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All`, then restart.
 4. **Start the host side** (an ordinary PowerShell window, in the repository's folder, left open):
-   `.venv\Scripts\python -m action_agent host`. It waits for the switch's address, then serves the
+   once first, `.venv\Scripts\python -m action_agent secure-secrets` (as you, not as administrator: it
+   locks the checkout's `secrets/` folder and every file in it to you, SYSTEM and the Administrators, and
+   says what it changed; a checkout at a drive's root otherwise lets every account signed in to this
+   machine change them, DR-70; then check the containers as "S6 through the real VM" step 2 says), then
+   `.venv\Scripts\python -m action_agent host`. It refuses to start while `secrets/` is not locked, and
+   says so. It waits for the switch's address, then serves the
    proxy (the installer reaches the web only through it), the door and the page's controller.
 5. **The administrator's copy, then the build** (DR-64, J3's third and fourth reviews). Whatever runs elevated
    (`build.ps1`, `register.ps1`, `vm.ps1` by hand, and the Python `build.ps1` runs) runs only from a copy
@@ -309,6 +335,64 @@ egister.ps1" -User <daily account> -Remove
 and, in the same window, take the daily account out of "Hyper-V Administrators" if you added it:
 `Remove-LocalGroupMember -SID S-1-5-32-578 -Member <daily account>`.
 
+## S6 through the real VM
+
+Stage K's own steps (the gate and the demo action), after the checklist above has a VM that passes its
+network check. Each needs the stack up with the assistant (deploy/README.md, "The assistant"; the
+stand-in model is not for this), on the demo life first (`gateway.mode: demo`, `page.mode: demo`,
+`--profile demo`).
+
+1. After pulling this part: `.venv\Scripts\python -m store migrate` (the table `gateway.actions` and the
+   fix round's columns), then the stack up again with the gateway and the page rebuilt (`docker compose ...
+   up -d --build gateway page`). The page's log must print `page: approvals are signed with the page's
+   key, fingerprint xxxx xxxx ...` (eight groups of four): write the fingerprint down.
+2. Once, as you (not as administrator): `.venv\Scripts\python -m action_agent secure-secrets`. It must
+   end with each file of `secrets/` "locked to you, SYSTEM and the Administrators" or "locked already"
+   (a `page-approval.pub` made before the lock is "moved aside to page-approval.pub.before-lock": the
+   host side pins the page's key afresh below; delete the moved file once the fingerprints match). If a
+   line says a file could not be locked, move that file out of `secrets/` (never remove the folder: the
+   other services' keys are in it) and make it again. `.venv\Scripts\python -m action_agent
+   secure-secrets --check` then says "locked already" for each. **Then check that the containers still
+   read their secrets** (Docker Desktop reads them as you): `docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml -f deploy/compose.push.yaml up -d --force-recreate page-sidecar push page`, then `docker compose -f deploy/compose.yaml
+   -f deploy/compose.page-tailnet.yaml -f deploy/compose.push.yaml ps page-sidecar push page` shows each
+   `running` (not `restarting`), and `docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml
+   -f deploy/compose.push.yaml exec page-sidecar sh -c 'test -r /run/secrets/page_ts_authkey && echo readable'`
+   prints `readable`, as do the same for `push` with `/run/secrets/vapid_private.pem` and for `page` with
+   `/run/secrets/vapid_public.txt` (leave out the push file and its two checks if you have not set up
+   notifications; with the connector's Funnel, check `connector-sidecar` and
+   `/run/secrets/connector_ts_authkey` the same way, with `-f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml`). Nothing of a
+   secret is printed. If one says nothing, tell the next session which.
+   Then restart the host side (`.venv\Scripts\python -m action_agent host`): it must print `page approval key:
+   fingerprint ...; pinned in secrets/page-approval.pub` the first time (later starts print the fingerprint
+   alone), **the same fingerprint as the page's**, and `act link: the gateway's approved actions (compose
+   project pda) to the door`. If it says `THE PAGE NOW SHOWS ANOTHER KEY`, stop and tell the next session.
+3. **Rebuild the VM once, after step 2**, so its seed carries the gate, the test page and the page's public
+   key: from the page (Domains, the action agent, Rebuild..., Rebuild now) or by hand as step 9 says; it
+   must end with the network check passing (`passed: only the proxy answered`). A VM built or rebuilt
+   before the host side pinned the key refuses every action (`the action agent has no key to check your
+   page's approval with`).
+4. On the page's chat, ask: `Please fill in the test form with full_name: Ada Example; email:
+   ada@example.org; message: Hello from the made-up life`. The answer must say the card waits for your
+   approval, with a link to it; nothing has happened yet.
+5. On Approvals, the card: "Proposed by the assistant in your chat at <time>", your message quoted, what
+   it read in that turn; the page `http://127.0.0.1:7463/form`, "Type into full_name: Ada Example", the
+   email and the message exactly as you asked (no code-point line under them: they are plain ASCII), "Then
+   press: Send", a hash, "Signed with your page's key" followed by **the fingerprint from steps 1
+   and 2**, and "Lapses" at a time within the next ten minutes. If any value, the fingerprint or the lapse
+   differs, press **Not this time** and tell the next session.
+6. Press **Do it once**. Within a minute the card must say `Done. The report:` with the lines "Done: the
+   action agent opened http://127.0.0.1:7463/form in its VM and filled in the form.", one "Typed into
+   ..." line per field with your values, "Pressed "Send".", "The page took it (HTTP 200)."; the Log
+   shows `an action for the action agent` proposed, handed, done.
+7. Ask once more and press **Not this time**: the card says `Not done`, and nothing more appears in the
+   Log for it but your answer. Ask once more and leave the card alone for ten minutes: it lapses. An hour
+   after each card closed, its values are gone: the card shows the field names with "(the value is
+   wiped)" and no hash, and the Log never showed a value or a hash.
+8. (Optional) The wall still holds: `.venv\Scripts\python -m action_agent netcheck` passes as before.
+
+If step 6 says `No clear report` or `the action agent in its VM did not answer`, tell the next session
+the card's report lines and what `python -m action_agent host` printed.
+
 ## Tests
 
 `action_agent/tests/`: the settings and the wall's rules as data (`test_config.py`); the seed against
@@ -332,3 +416,14 @@ no test's PowerShell naming this machine's ProgramData (`test_admin_copy.py`); t
 network and firewall command, and their dry runs under guards that stop the run if any such command
 were called (`test_scripts.py`, `guard.ps1`; skipped without Windows PowerShell). The page's side is in
 `web/tests/test_vm_api.py` and `web/app/tests/vm.test.js`. No test starts Hyper-V or a VM.
+
+The gate (stage K): `test_gate.py` (the gateway's and the VM's canonical form and shape check alike; the
+approved action run once against the real test page on 127.0.0.1:7463, a restart remembering it; every
+tampered field, value, order, page, button, card, lapse and hash refused before the page is touched; a
+field the form lacks, a button it lacks, a form sending elsewhere refused; only the approved fields
+leave, never a hidden one; the report carrying no word of the page; the door refusing tampered, lapsed
+and unshaped actions without asking the VM, and any VM report of another shape as `unknown`; the
+agent's key; the host side's lines and reports; and the wall as data: nothing of the VM reaches the
+store). The gateway's half and S6 end to end without the VM are in `gateway/tests/test_actions.py`; the
+chain through Hermes and the gateway's own container in `assistant/tests/test_compose_assistant.py`; the
+card on the page in `web/app/tests/action.test.js`.

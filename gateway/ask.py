@@ -151,6 +151,9 @@ class Lease:
     shown: list = field(default_factory=list)
     tickets: list = field(default_factory=list)     # tickets the reads raised (a card each)
     proposals: list = field(default_factory=list)   # chat alone: errands the assistant proposed
+    actions: list = field(default_factory=list)     # chat alone: the action cards it raised (stage K)
+    asked: str | None = None       # chat alone: the user's message that started this turn (an action card shows it)
+    turn_at: object = None         # chat alone: when this turn began (datetime; an action card shows it)
     serving: bool = True           # False once its question is answered or given up on: reads get fixed words
     opened: float = field(default_factory=time.monotonic)
     last_seen: float = field(default_factory=time.monotonic)   # the last read of this profile, served or not
@@ -736,6 +739,7 @@ def converse(gateway, messages) -> dict:
     try:
         with gateway.leases.open("chat", ASSISTANT, CHAT_SESSION, CHAT_PURPOSE, wait=config.ask_wait,
                                  probe=functools.partial(idle_of, config.chat)) as lease:
+            lease.asked, lease.turn_at = without_credentials(turns[-1]["text"])[0], config.clock()
             text = config.chat.chat(turns, config.today)
     except LeaseBusy:
         raise ChatUnavailable("busy") from None
@@ -745,4 +749,4 @@ def converse(gateway, messages) -> dict:
     text, _ = without_credentials(plain_lines(normalise(text or "")).strip()[:MAX_ANSWER])
     if not (text or "").strip():
         raise ChatUnavailable("assistant-unavailable")
-    return {"text": text, "proposals": lease.proposals, "reads": len(lease.reads)}
+    return {"text": text, "proposals": lease.proposals, "actions": lease.actions, "reads": len(lease.reads)}

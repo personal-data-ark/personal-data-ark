@@ -24,7 +24,7 @@ data store with its made-up life, the sources (mail and calendars, read-only), y
 errands on the web page (tailnet only), the gateway's core with its local entry for a
 client on this machine, and tickets with their approval cards, the Domains and Log
 pages and notifications on your phone, the assistant, the internet-facing connector with
-its public address, and the action agent's walled VM (its gate comes with stage K) are built. The
+its public address, the action agent's walled VM and its gate (every action a card you approve) are built. The
 [demo](demo/README.md)
 comes with the later stages.
 

@@ -180,7 +180,8 @@ MCP door (streamable HTTP, the SDK below 2) per profile: **7412** for the chat p
 (`assistant`) and **7413** for the ask profile's (`assistant-ask`), each answering only its own
 container's address and only with its own token, which the gateway makes once in a volume it and
 that container alone mount, beside the profile's API key. The doors offer `get_details(domain,
-period, person, page)` and, at the chat's alone, `propose_errand(title, due)`; outside an open
+period, person, page)` and, at the chat's alone, `propose_errand(title, due)` and (stage K)
+`propose_action(fields, button?, page?)`, which raises an action card and nothing else; outside an open
 lease they read nothing. The page reaches the chat through the page listener:
 
 | Method and path | What it does |
@@ -233,14 +234,43 @@ published): `python -m gateway conformance status | window-open | consent CODE a
 ID send-once|not-this-time | caller ID on|off | switch on|off`, run by `docker compose exec`. They
 act on the fixture's callers and their cards alone; each use is logged (`tool: conformance`).
 
-### The action agent (stage J; the gate is stage K)
+### The action agent's gate (stage K, DR-65 to DR-70)
 
-The gateway does not reach the action agent's VM yet. Stage J built the **host-side door**
+The gateway never reaches the action agent's VM itself. Stage J built the **host-side door**
 (`action_agent/door.py`): on this machine's 127.0.0.1, with a token made at each start, into the
-agent's listener in the VM, which the VM's port ACLs open to this machine alone. The gateway is on
-internal networks alone and cannot reach this machine, so stage K's gateway side reaches the door the
-way the page's VM controls do (DR-55): a process on this machine reaches into the gateway's container
-(`docker exec`), never a container's route out (DR-53).
+agent's listener in the VM, which the VM's port ACLs open to this machine alone. Stage K adds the gate
+(`actions.py`, `act_link.py`):
+
+- **The proposal** (`assistant_api.propose_action`, the chat's door alone): `propose_action(fields,
+  button?, page?)` checks the action against its one kind (`fill-form` on the made-up test page, 1 to 8
+  fields of one printable line each, the button), writes it down whole as canonical JSON in
+  `gateway.actions` with its SHA-256 and raises an `action` card in the same transaction (lapsing in 10
+  minutes), logged (`tool` `action`, `proposed`). It returns fixed words (`words.ACTION_PROPOSED`); one
+  per chat turn; the chat's answer lists the card (`actions`).
+- **The card** (`cards._view`): the action as stored (`action`: page, fields, press, lapses_at) and its
+  canonical `text` (the page's server computes the hash itself from it), its `hash`, its `run`, the
+  `report`, and where it came from (`provenance`: the chat turn's time, the user's message, the domains
+  read; DR-69). Do it once (`send-once`) approves it (logged `do it once`) only with the page's signature
+  (`approval`, 128 hex digits, stored with the action; 400 `unsigned` without): the page's server makes it
+  with a key the gateway never sees, and the door and the VM check it (DR-68). The hash proves the action
+  is the one stored and shown; the signature proves the user approved it. A value must show as itself
+  (NFC; nothing invisible, combining, look-alike or right-to-left: DR-69).
+- **Handed out once** (`actions.claim`): an approved card's action, under a row lock, `run` `handed`;
+  never one declined, lapsed, past its own lapse (`lapsed`) or whose stored text no longer gives its hash
+  (`refused`). `give_back` only for an act-link process gone before it could be written to.
+- **The report** (`actions.report`): the host side's answer of one shape (outcome, a reason from
+  `actions.WHY`, the HTTP status, the names sent, which must be the card's), else `unknown`; worded here
+  by `report_words` from fixed words and the card's values; stored once and logged (the field names and
+  the outcome, never a value). The sweep closes an action handed out and not reported within 5 minutes as
+  `unknown`, and wipes an action's values (its text, provenance, the values in its report, its hash and
+  the page's signature: DR-70) the
+  gateway's lapse after it closed (DR-69).
+- **The act link** (`act_link.py`): a listener on the container's 127.0.0.1:7417 (`--act-link-port`),
+  the token in `/run/pda-gateway/act-link.token` (`--act-link-token-file`), for `python -m gateway
+  act-link`, which the host side runs by `docker exec` (DR-67): `POST /v1/act-link/next` (the next
+  approved action, or none within 20 s) and `POST /v1/act-link/report`. Never a container's route out
+  (DR-53). It keeps one store connection for its polls; the act-link process exits when the listener has
+  not answered 30 times in a row, so the host side opens a new link.
 
 ## Modules
 

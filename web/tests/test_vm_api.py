@@ -318,5 +318,5 @@ def test_the_tasks_word_and_their_last_result_reach_the_page_in_fixed_words_alon
     assert control.report({"event": "tasks", "tasks": "registered", "ran": None, "changed": []})
     assert control.view()["ran"] is None and control.view()["changed"] == []
     assert control.report({"event": "tasks", "tasks": "registered", "ran": {**ran, "why": "busy"}, "changed": []})
-    for why in ("task-failed", "task-silent", "seed-failed", "seed-refused"):
+    for why in ("task-failed", "task-silent", "seed-failed", "seed-refused", "secrets-unlocked"):
         assert why in vm.WHY

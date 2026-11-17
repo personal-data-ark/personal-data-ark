@@ -14,7 +14,8 @@ Only the page's server may use it, and two things say so, both required on every
     GET   /v1/health                                    {"ok": true, "mode": "own" | "demo"}
     GET   /v1/page/cards[?state=waiting|answered|all]   cards, newest first, each read from its ticket
     GET   /v1/page/cards/<card>                        one card
-    POST  /v1/page/cards/<card>/answer {"answer": "send-once" | "not-this-time"}
+    POST  /v1/page/cards/<card>/answer {"answer": "send-once" | "not-this-time", "approval"?: <the page's
+                                       signature, on an action card's send-once alone (DR-68)>}
     POST  /v1/page/cards/claim                         ids of waiting cards no notice was sent for
     GET   /v1/page/domains                             each caller: kind, on/off, contract, levels;
                                                        the assistant's ask profile ({"state": free |
@@ -22,7 +23,7 @@ Only the page's server may use it, and two things say so, both required on every
     PATCH /v1/page/callers/<id> {"levels"?: {domain: {level?, beyond?}}, "on"?: bool}
     GET   /v1/page/log[?before=N][&most=N]             log entries, newest first
     POST  /v1/page/chat {"messages": [{role, text}]}   one turn of the user's chat with the assistant
-                                                       (ask.converse): {"text", "proposals", "reads"}
+                                                       (ask.converse): {"text", "proposals", "actions", "reads"}
     GET   /v1/page/connector                           the connector (stage H): set up, its switch, a
                                                        spike close, the enrolment window's seconds left
                                                        and its pairing code (stage I's step 0), why
@@ -249,14 +250,18 @@ class _Handler(BaseHTTPRequestHandler):
                 raise _Refused(404, "not-found")
             return self._reply(200, found)
         if match and method == "POST" and match.group(2):
-            choice = self._body().get("answer")
-            if choice not in ANSWERS:
+            body = self._body()
+            choice = body.get("answer")
+            # Do it once on an action card carries the page's signature of it (DR-68); nothing else does.
+            if choice not in ANSWERS or not set(body) <= {"answer", "approval"} \
+                    or ("approval" in body and choice != "send-once"):
                 raise _Refused(400, "bad-request")
             try:
                 with gateway.config.connect() as conn:
-                    found = cards.answer(conn, match.group(1), ANSWERS[choice], now, log)
+                    found = cards.answer(conn, match.group(1), ANSWERS[choice], now, log, approval=body.get("approval"))
             except cards.CardError as exc:
-                raise _Refused(404 if exc.code == "not-found" else 409, exc.code) from None
+                status = {"not-found": 404, "unsigned": 400}.get(exc.code, 409)
+                raise _Refused(status, exc.code) from None
             if found.get("kind") == "consent" and hasattr(gateway, "window"):
                 gateway.window.close()     # a sign-in allowed or not: the window it came through closes
             return self._reply(200, found)

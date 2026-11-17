@@ -2,8 +2,8 @@
 # nothing else. The code and the built page (web/app/dist, made by `npm ci && npm run build` in
 # web/app) are mounted read-only by the compose file, never copied in. The running container is
 # on internal networks alone; the page reaches the user's tailnet through its sidecar.
-# The two folders are mount points of shared volumes (the gateway's token for the page; the push
-# subscriptions), made here owned by its user so a fresh volume starts owned by it too.
+# The folders are mount points of volumes (the gateway's token for the page; the push subscriptions;
+# the page's own approval key, DR-68), made here owned by its user so a fresh volume starts owned by it too.
 FROM python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -15,7 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.lock /opt/pda/requirements.lock
 RUN python -m pip install --no-compile --require-hashes --no-deps -r /opt/pda/requirements.lock \
     && useradd --system --uid 10001 --no-create-home pda \
-    && install -d -o pda -g pda -m 0700 /run/pda-gateway-page /var/lib/pda-push
+    && install -d -o pda -g pda -m 0700 /run/pda-gateway-page /var/lib/pda-push /var/lib/pda-page-approval
 
 USER pda
 WORKDIR /src

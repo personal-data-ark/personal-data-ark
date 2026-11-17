@@ -45,7 +45,7 @@ ACTIONS = ("start", "stop", "rebuild")
 STATES = ("running", "off", "starting", "stopping", "saved", "paused", "missing", "other")
 OUTCOMES = ("started", "done", "failed", "refused")
 WHY = ("not-this-vm", "not-an-action", "busy", "bad-request", "script-failed", "agent-silent", "wall-failed",
-       "task-failed", "task-silent", "seed-failed", "seed-refused")
+       "task-failed", "task-silent", "seed-failed", "seed-refused", "secrets-unlocked")
 # The VM's SYSTEM tasks (Part J3, DR-64): registered (running what the repository holds), stale (register
 # again), none; and the last result a task wrote, in these words alone.
 TASKS = ("registered", "stale", "none")

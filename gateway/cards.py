@@ -8,6 +8,12 @@ the caller and its contract, the domain and the levels (given, asked), the purpo
 wrote it (shown as quoted data), and the ticket's id. The page words all of it from its own fixed
 templates (PDA-39); this module gives fields, not sentences.
 
+Stage K adds the **action** card (gateway/actions.py): an action the assistant proposed for the
+action agent, shown as it is stored with its hash; Do it once (send) hands it to the action agent
+once, and the report worded from what came back is shown on the card. Do it once on an action card
+carries the page's signature of it (`approval`, made by the page's server, DR-68), stored with the
+action in the same transaction; an answer without one is refused (`unsigned`).
+
 Stage H adds two cards with no ticket (gateway/outside.py): a **consent** card for a sign-in
 through the connector (the client, its callback and the short code its sign-in page shows: Allow
 is Send once), and a **spike** card telling the user the connector closed itself (Reopen is Send
@@ -25,6 +31,7 @@ import datetime as dt
 import json
 import secrets
 
+from gateway import actions
 from gateway.placeholders import MARK
 
 KIND_WORDS = {"person": "[a person]", "place": "[a place]", "organisation": "[an organisation]"}
@@ -77,12 +84,14 @@ def value(detail: str | None) -> list[dict]:
 
 
 _SELECT = ("select c.card_id, c.kind, c.state, c.caller_id, c.purpose, c.shown, c.created_at, c.lapses_at, "
-           "c.answered_at, c.ticket_id, t.state, t.detail from gateway.cards c "
-           "left join gateway.tickets t on t.ticket_id = c.ticket_id")
+           "c.answered_at, c.ticket_id, t.state, t.detail, a.action, a.hash, a.run, a.report, a.fields, a.provenance, "
+           "a.wiped_at from gateway.cards c "
+           "left join gateway.tickets t on t.ticket_id = c.ticket_id "
+           "left join gateway.actions a on a.card_id = c.card_id")
 
 
 def _view(row) -> dict:
-    card, kind, state, caller, purpose, shown, created, lapses, answered, ticket, ticket_state, detail = row
+    card, kind, state, caller, purpose, shown, created, lapses, answered, ticket, ticket_state, detail, *act = row
     shown = shown if isinstance(shown, dict) else json.loads(shown or "{}")
     stamp = lambda t: t.astimezone(dt.timezone.utc).isoformat() if t else None  # noqa: E731
     return {"card": card, "kind": kind, "state": state, "caller": caller, "contract": shown.get("contract"),
@@ -91,7 +100,8 @@ def _view(row) -> dict:
             "client": shown.get("client"), "redirect": shown.get("redirect"), "code": shown.get("code"),
             "pairing": shown.get("pairing"), "refused": shown.get("refused"),
             "value": value(detail), "wiped": detail is None, "created_at": stamp(created),
-            "lapses_at": stamp(lapses), "answered_at": stamp(answered)}
+            "lapses_at": stamp(lapses), "answered_at": stamp(answered),
+            **(actions.view(*act) if kind == "action" else {})}
 
 
 def view(conn, card: str) -> dict | None:
@@ -108,7 +118,7 @@ def listing(conn, *, waiting: bool | None = None, most: int = 50) -> list[dict]:
     return [_view(r) for r in rows]
 
 
-def answer(conn, card: str, send: bool, now: dt.datetime, log) -> dict:
+def answer(conn, card: str, send: bool, now: dt.datetime, log, approval: str | None = None) -> dict:
     """The user's answer to a waiting card: Send once (`send`) or Not this time. The ticket and
     the card change together, under a lock on both, and the answer is logged in the same
     transaction (PDA-41). Raises CardError when the card is unknown, answered or lapsed.
@@ -130,7 +140,7 @@ def answer(conn, card: str, send: bool, now: dt.datetime, log) -> dict:
                            "where card_id = %s for update", (card,)).fetchone()
         state, caller, purpose, shown, lapses_at = row
         if ticket is None:
-            return _answer_ticketless(conn, card, send, now, log, state, caller, shown, lapses_at)
+            return _answer_ticketless(conn, card, send, now, log, state, caller, shown, lapses_at, approval)
         ticket_state, ticket_lapses = ticket_row if ticket_row else (None, None)
         due = [t for t in (lapses_at, ticket_lapses) if t is not None]
         if state == "lapsed" or (state == "waiting" and (ticket_state == "lapsed" or any(t <= now for t in due))):
@@ -156,7 +166,7 @@ def answer(conn, card: str, send: bool, now: dt.datetime, log) -> dict:
     return view(conn, card)
 
 
-def _answer_ticketless(conn, card, send, now, log, state, caller, shown, lapses_at) -> dict:
+def _answer_ticketless(conn, card, send, now, log, state, caller, shown, lapses_at, approval=None) -> dict:
     """A consent or spike card (stage H): the card alone changes, under its lock; a spike card's
     Send once reopens the connector in the same transaction."""
     if state == "lapsed" or (state == "waiting" and lapses_at is not None and lapses_at <= now):
@@ -165,10 +175,16 @@ def _answer_ticketless(conn, card, send, now, log, state, caller, shown, lapses_
         raise CardError("answered")
     shown = shown if isinstance(shown, dict) else json.loads(shown or "{}")
     kind = conn.execute("select kind from gateway.cards where card_id = %s", (card,)).fetchone()[0]
+    if kind == "action" and send:
+        # The page's signature of this approval: the door and the VM check it (DR-68); here, its shape.
+        if not (isinstance(approval, str) and actions.signature_shaped(approval)):
+            raise CardError("unsigned")
+        conn.execute("update gateway.actions set approval = %s where card_id = %s", (approval, card))
     new_state = "approved" if send else "declined"
     conn.execute("update gateway.cards set state = %s, answered_at = %s where card_id = %s and state = 'waiting'",
                  (new_state, now, card))
-    words = {"consent": ("allow", "not this time"), "spike": ("reopen", "keep closed")}.get(kind, ("send once",
+    words = {"consent": ("allow", "not this time"), "spike": ("reopen", "keep closed"),
+             "action": ("do it once", "not this time")}.get(kind, ("send once",
                                                                                                 "not this time"))
     log(conn, {"at": now, "caller_id": caller, "contract": None, "session_id": None, "tool": "card", "domain": None,
                "purpose": None, "question": None, "status": new_state, "reason": None, "rule": None, "level": None,

@@ -60,7 +60,7 @@ def test_each_door_offers_the_gateways_read_tool_and_the_chat_its_proposal_alone
 
     chat = run(doors["chat"][0], doors["chat"][1], tools)
     ask = run(doors["ask"][0], doors["ask"][1], tools)
-    assert set(chat) == {"get_details", "propose_errand"} and set(ask) == {"get_details"}
+    assert set(chat) == {"get_details", "propose_errand", "propose_action"} and set(ask) == {"get_details"}
     assert set(chat["get_details"].inputSchema["properties"]) == {"domain", "period", "person", "page"}, \
         "no level, no purpose: the model asks neither"
 

@@ -33,7 +33,8 @@
       while (messages.length && messages[0].role !== 'user') messages.shift();
       const answer = await api('POST', '/api/chat', { messages });
       const proposals = (answer.proposals || []).map((p) => ({ ...p, state: 'shown' }));
-      turns = [...turns, { role: 'assistant', text: answer.text, proposals }];
+      const cardsRaised = (answer.actions || []).filter((c) => /^c-[A-Za-z0-9_-]{16,40}$/.test(c));
+      turns = [...turns, { role: 'assistant', text: answer.text, proposals, cards: cardsRaised }];
     } catch (error) {
       problem = error.message;
       turns = turns.slice(0, -1);
@@ -72,6 +73,12 @@
       <li class="turn {turn.role}" data-turn={i}>
         <span class="who">{turn.role === 'user' ? 'You' : names['assistant.name']}</span>
         <p class="said">{turn.text}</p>
+        {#each turn.cards || [] as card (card)}
+          <p class="proposal action" data-action-card={card}>
+            {names['assistant.name']} proposes an action: <a href="#/approvals/{card}">see its card on {names['pages.approvals']}</a>
+            and approve it there or not. Nothing is done until you do.
+          </p>
+        {/each}
         {#each turn.proposals || [] as proposal, j (j)}
           <div class="proposal" data-proposal={proposal.state}>
             <p>

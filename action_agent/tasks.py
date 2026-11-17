@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Callable
 
 from action_agent import config as config_module
+from action_agent import secret_files
 from action_agent import seed as seed_module
 
 VM = Path(__file__).resolve().parent / "vm"
@@ -167,7 +168,13 @@ def prepare_seed(c, staging: Path, *, run=subprocess.run, now: Callable[[], dt.d
     staging.mkdir(parents=True, exist_ok=True)
     _clear(staging)
     files, key_file, iso_file = staging / "files", staging / "agent.key", staging / "seed.iso"
-    seed_module.write(c, files, key_file)
+    try:
+        seed_module.write(c, files, key_file)
+    except secret_files.Unsafe:
+        # The pinned page key, or the secrets folder, may be changed by another account: no seed carries
+        # it (the caller says `secrets-unlocked`; Part K's third fix round, L-c).
+        shutil.rmtree(files, ignore_errors=True)
+        raise
     try:
         done = run([*POWERSHELL, str(SEED_SCRIPT), "-Folder", str(files), "-Iso", str(iso_file)],
                    capture_output=True, text=True, timeout=180)
@@ -289,6 +296,8 @@ class Tasks:
         if action == "rebuild":
             try:
                 self.prepare(self.c, self.staging)
+            except secret_files.Unsafe:
+                return False, "secrets-unlocked", None     # secure-secrets first (Part K's third fix round, L-c)
             except (SeedError, OSError, ValueError):
                 return False, "seed-failed", None
         before = self.last(action)

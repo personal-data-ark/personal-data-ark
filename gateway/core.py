@@ -212,8 +212,13 @@ class Gateway:
 
     def sweep(self) -> None:
         """The lapse and wipe on its own (serve runs it every minute)."""
+        from gateway import actions
+
         with self.config.connect() as conn:
-            sweep(conn, self.config.clock(), self.config.lapse)
+            now = self.config.clock()
+            sweep(conn, now, self.config.lapse)
+            # stage K: lapsed and unreported actions closed; values wiped a lapse after they close
+            actions.sweep(conn, now, self.config.log, self.config.lapse)
             conn.commit()
 
     def call(self, caller: str, session_id: str, tool: str, arguments: dict | None, *, via: str | None = None,

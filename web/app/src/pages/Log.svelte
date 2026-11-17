@@ -28,7 +28,8 @@
   onMount(() => load());
 
   const TOOL_WORDS = { get_details: 'records', ask: 'a question', get_answer: 'a ticket collected',
-    card: 'your answer to a card', levels: 'levels changed', switch: 'caller switched', connector: 'its door' };
+    card: 'your answer to a card', levels: 'levels changed', switch: 'caller switched', connector: 'its door',
+    action: 'an action for the action agent' };
   // Stage G: a read by the assistant, for a caller's question or for your chat (it crosses nothing itself).
   const VIA_WORDS = { ask: 'for its question', chat: 'for your chat' };
 </script>

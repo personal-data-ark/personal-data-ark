@@ -39,6 +39,8 @@
       + 'again as administrator; Task Scheduler\'s history says which)',
     'seed-failed': 'the new seed could not be made on the computer',
     'seed-refused': 'the task refused the new seed (it was not the one made for it)',
+    'secrets-unlocked': 'the secrets folder on the computer may be changed by another account, so no seed was made: '
+      + 'run python -m action_agent secure-secrets there once (as you), then rebuild again',
   };
   // The VM's SYSTEM tasks (Part J3): whether they are registered, and the last result one wrote.
   const RAN = { running: 'under way', done: 'done', failed: 'failed' };

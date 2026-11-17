@@ -11,10 +11,12 @@ Each test runs under both themes (the P9 hook)."""
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import secrets
 import threading
 from functools import partial
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -32,6 +34,7 @@ from web.gateway_client import GatewayClient, GatewayError
 from web.tests.conftest import OTHER, TODAY
 
 NOW = dt.datetime(2026, 10, 5, 16, 0, tzinfo=dt.timezone.utc)
+REPO = Path(__file__).resolve().parents[2]
 TOKEN = "made-up-page-token-" + "x" * 12
 PHONE = "555-0" + "166"
 
@@ -340,3 +343,58 @@ def test_s5_the_connectors_switch_on_the_page_both_ways_logged_and_a_consent_car
         with gateway.config.connect() as conn:
             conn.execute("update gateway.connector set is_on = true where one")
             conn.commit()
+
+
+def test_an_action_card_is_approved_with_the_pages_own_signature_of_the_hash_it_showed(make_page, theme, client,
+                                                                                       gateway, tmp_path):
+    """Stage K's fix round (DR-68): the page computes the action's hash itself from the stored text it
+    shows, and signs Do it once with its own key only when the card's hash is the one it showed; the
+    gateway stores the signature, which the page's public key verifies (as the door and the VM do)."""
+    import importlib.util
+
+    from gateway import assistant_api
+    from web import approvals
+
+    spec = importlib.util.spec_from_file_location("pda_vm_act_w", REPO / "action_agent" / "vm" / "act.py")
+    act = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(act)
+    with gateway.config.connect() as conn:
+        rules.seed_assistant(conn)
+    with gateway.leases.open("chat", rules.ASSISTANT, "chat", "p") as lease:
+        assistant_api.propose_action_(gateway, {"full_name": "Élodie Example"}, "Send", None)
+    (card,) = lease.actions
+    path = f"/api/cards/{card}/answer"
+    keyless = make_page(theme, gateway=client)
+    shown = keyless.get(f"/api/cards/{card}").json
+    assert shown["approval_key"] is None and "text" not in shown
+    assert keyless.post(path, {"answer": "send-once", "hash": shown["hash"]}).status == 503
+    (tmp_path / "volume").mkdir()
+    signer = approvals.load_or_make(tmp_path / "volume")
+    with gateway.config.connect() as conn:
+        stored = conn.execute("select hash from gateway.actions where card_id = %s", (card,)).fetchone()[0]
+    # Part K's second fix round, H1: a hash this page's server never showed for the card is not signed,
+    # even when it is the stored one (a browser cannot be made to send what the page did not show).
+    unseen = make_page(theme, gateway=client, approver=approvals.load_or_make(tmp_path / "volume"), clock=lambda: NOW)
+    refused = unseen.post(path, {"answer": "send-once", "hash": stored})
+    assert refused.status == 409 and refused.json["error"] == "changed"
+    page = make_page(theme, gateway=client, approver=signer, clock=lambda: NOW)
+    shown = page.get(f"/api/cards/{card}").json
+    with gateway.config.connect() as conn:
+        text, stored = conn.execute("select action, hash from gateway.actions where card_id = %s", (card,)).fetchone()
+    assert shown["hash"] == stored == hashlib.sha256(text.encode("ascii")).hexdigest()
+    assert shown["approval_key"] == signer.fingerprint and shown["action"]["fields"][0]["value"] == "Élodie Example"
+    listed = next(c for c in page.get("/api/cards?state=waiting").json["cards"] if c["card"] == card)
+    assert listed["hash"] == stored and "text" not in listed
+    refused = page.post(path, {"answer": "send-once"})
+    assert refused.status == 400 and refused.json["error"] == "unsigned", "the gateway wants a signature"
+    changed = page.post(path, {"answer": "send-once", "hash": "0" * 64})
+    assert changed.status == 409 and changed.json["error"] == "changed"
+    assert page.post(path, {"answer": "send-once", "hash": stored, "approval": "ab" * 64}).status == 400
+    assert page.get(f"/api/cards/{card}").json["state"] == "waiting"
+    answered = page.post(path, {"answer": "send-once", "hash": stored})
+    assert answered.status == 200 and answered.json["state"] == "approved"
+    with gateway.config.connect() as conn:
+        signature = conn.execute("select approval from gateway.actions where card_id = %s", (card,)).fetchone()[0]
+    action = json.loads(text)
+    assert act.approved(action, stored, signature, bytes.fromhex(signer.public_hex)) is None
+    assert act.approved(action, "f" * 64, signature, bytes.fromhex(signer.public_hex)) == "not-approved"

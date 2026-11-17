@@ -51,7 +51,7 @@ ACTIONS = {"state": "State", "start": "Start", "stop": "Stop", "rebuild": "Rebui
 TIMEOUTS = {"state": 60, "start": 300, "stop": 300, "rebuild": 1800}
 STATES = ("running", "off", "starting", "stopping", "saved", "paused", "missing", "other")
 WHY = ("not-this-vm", "not-an-action", "busy", "bad-request", "script-failed", "agent-silent", "wall-failed",
-       "task-failed", "task-silent", "seed-failed", "seed-refused")
+       "task-failed", "task-silent", "seed-failed", "seed-refused", "secrets-unlocked")
 REBUILT_WAIT_S = 45 * 60      # the install, from the ISO, through the proxy
 _ID = re.compile(r"^r-[A-Za-z0-9_-]{8,40}$")
 

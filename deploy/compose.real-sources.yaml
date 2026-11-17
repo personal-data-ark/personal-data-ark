@@ -10,9 +10,15 @@
 #
 # It reads settings.yaml, as `python -m pda.settings env --write` copies it without a password into
 # deploy/services.local.yaml (which must exist: it is never created for you), and the secrets it names
-# from the folder secrets/ at the repository's root (gitignored), one file per secret, mounted
-# where Docker puts secrets (/run/secrets). Mail is read over IMAPS with the certificate checked;
-# calendars over https. Nothing is ever written to a mailbox or a calendar.
+# (each mailbox's password_secret, each calendar's url_secret) from the folder secrets/ at the
+# repository's root (gitignored), one file per secret, each mounted by its own name where Docker puts
+# secrets (/run/secrets). Never the folder whole: it also holds the host side's door token, its record
+# of the cards passed on, the page's pinned approval key and the other services' keys, none of which
+# this container, which parses mail from outside and reaches the internet, may read. The same command
+# writes the names into deploy/.env, eight places at most (PDA_SOURCES_SECRET_A to _H, each with its
+# file); a place not used mounts deploy/no-secret.txt, which holds no secret. Run it again after you
+# add a mailbox or a calendar. Mail is read over IMAPS with the certificate checked; calendars over
+# https. Nothing is ever written to a mailbox or a calendar.
 
 services:
   sources-real:
@@ -43,11 +49,15 @@ services:
         target: /src/settings.yaml
         read_only: true
         bind: {create_host_path: false}
-      - type: bind
-        source: ../secrets
-        target: /run/secrets
-        read_only: true
-        bind: {create_host_path: false}
+      # The sources' own secrets, each by name (Part K's third fix round): never ../secrets whole.
+      - {type: bind, source: "${PDA_SOURCES_SECRET_A_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_A:-.unused-a}", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${PDA_SOURCES_SECRET_B_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_B:-.unused-b}", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${PDA_SOURCES_SECRET_C_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_C:-.unused-c}", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${PDA_SOURCES_SECRET_D_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_D:-.unused-d}", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${PDA_SOURCES_SECRET_E_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_E:-.unused-e}", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${PDA_SOURCES_SECRET_F_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_F:-.unused-f}", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${PDA_SOURCES_SECRET_G_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_G:-.unused-g}", read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${PDA_SOURCES_SECRET_H_FILE:-./no-secret.txt}", target: "/run/secrets/${PDA_SOURCES_SECRET_H:-.unused-h}", read_only: true, bind: {create_host_path: false}}
     networks: [store, sources-egress]
     restart: unless-stopped
 

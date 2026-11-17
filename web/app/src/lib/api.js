@@ -46,7 +46,9 @@ export const updateErrand = (id, fields) => api('PATCH', `/api/errands/${id}`, f
 // server), and this device's notifications.
 export const listCards = (state = 'all') => api('GET', `/api/cards?state=${state}`).then((data) => data.cards);
 export const getCard = (id) => api('GET', `/api/cards/${encodeURIComponent(id)}`);
-export const answerCard = (id, answer) => api('POST', `/api/cards/${encodeURIComponent(id)}/answer`, { answer });
+// An action card's Do it once carries the hash the card showed; the page's server signs it (DR-68).
+export const answerCard = (id, answer, hash) => api('POST', `/api/cards/${encodeURIComponent(id)}/answer`,
+  hash && answer === 'send-once' ? { answer, hash } : { answer });
 export const loadDomains = () => api('GET', '/api/domains');
 export const changeCaller = (id, change) => api('PATCH', `/api/callers/${encodeURIComponent(id)}`, change);
 export const changeConnector = (change) => api('PATCH', '/api/connector', change);

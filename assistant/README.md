@@ -13,7 +13,7 @@ two doors and its Ollama, and nothing else (PDA-51, DR-34).
 
 | Profile | Container | Reads as | Tools | Used for |
 |---|---|---|---|---|
-| `chat` | `assistant` | the caller `assistant` (full everywhere, beyond never: DR-35) | `get_details`, `propose_errand` | the user's chat on the page |
+| `chat` | `assistant` | the caller `assistant` (full everywhere, beyond never: DR-35) | `get_details`, `propose_errand`, `propose_action` (stage K: an action card for the user, DR-65) | the user's chat on the page |
 | `ask` | `assistant-ask` | **the caller who asked**, in its session, at its levels (DR-36) | `get_details` | an outside caller's `ask` |
 
 Each is a `config.yaml` and a `SOUL.md` written from the settings and the names file by
@@ -68,7 +68,7 @@ then add `deploy/compose.assistant.yaml` to the compose command. A 10-12 GB GPU 
 
 `standin.py` is a stand-in for the model server: a small OpenAI-compatible server that answers in
 Ollama's place with scripted tool calls and answers (an errand to add becomes `propose_errand`
-with its date; mail, calendar and errand words a `get_details` call; tool results an answer from
+with its date; "fill in the test form with name: value; ..." becomes `propose_action`; mail, calendar and errand words a `get_details` call; tool results an answer from
 the records' lines), keeping every request for the tests to read. `test_compose_assistant.py`
 brings up the real chain (Hermes in both profiles, the gateway's doors, the page) with the
 stand-in, or with the real model under `-m model`: the assistant answers a made-up question from

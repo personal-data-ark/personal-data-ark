@@ -8,6 +8,9 @@
     python -m web vm-link
         run inside the page's container by the action agent's VM controller (`docker exec -i`): it
         carries the page's start, stop and rebuild to the controller and its answers back (web/vm.py)
+    python -m web approval-key
+        run inside the page's container by the host side (`docker exec`): the public half of the key
+        this page signs the owner's approvals of actions with (web/approvals.py, DR-68), as hex
 
 With --gateway (compose: `http://gateway-for-page:7411`) the page's Approvals, Domains and Log
 pages reach the gateway's page listener with the token the gateway left on their shared volume;
@@ -181,6 +184,15 @@ def serve(args) -> int:
         subscriptions = notices.Subscriptions(args.push_dir or Path(_env("PDA_PAGE_PUSH_DIR") or PUSH_DIR))
         notifier = notices.Notifier(client, push_url, subscriptions)
         threading.Thread(target=notifier.run, name="notifier", daemon=True).start()
+    from web import approvals
+
+    try:
+        # The key that signs the owner's Do it once on an action card (DR-68), on the page's own volume.
+        approver = approvals.load_or_make(args.approval_key_dir or Path(_env("PDA_PAGE_APPROVAL_DIR") or approvals.KEY_DIR))
+        print(f"page: approvals are signed with the page's key, fingerprint {approver.fingerprint}", flush=True)
+    except approvals.NoKey as exc:
+        approver = None
+        print(f"page: {exc}: an action card cannot be approved from this page", flush=True)
     vm_control = None
     if vm_link:
         from web import vm
@@ -190,7 +202,7 @@ def serve(args) -> int:
     config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
                            dist=args.dist or server.DIST, hosts=hosts, gateway=client, push_key=push_key,
-                           subscriptions=subscriptions, vm=vm_control)
+                           subscriptions=subscriptions, vm=vm_control, approver=approver)
     httpd = server.PageServer((args.listen, port), config)
     print(f"page: serving the {mode} page on {args.listen}:{port}"
           f"{' (DEV: any peer is trusted; send the identity header yourself)' if dev else ''}"
@@ -239,16 +251,30 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--push", help="the push sender, http://name:port (default: PDA_PAGE_PUSH; none: no notifications)")
     s.add_argument("--push-key", type=Path, help="the VAPID public key file (default: PDA_PAGE_PUSH_KEY)")
     s.add_argument("--push-dir", type=Path, help=f"where subscriptions are kept (default: {PUSH_DIR})")
+    s.add_argument("--approval-key-dir", type=Path,
+                   help="where the key that signs approvals of actions is kept (default: PDA_PAGE_APPROVAL_DIR, "
+                        "else the page's volume)")
     s.add_argument("--vm-link", action="store_true",
                    help="listen for the action agent's VM controller on this container's loopback (PDA_PAGE_VM_LINK=1)")
     n = sub.add_parser("names", help="the display names the page is given, as JSON")
     n.add_argument("--names", type=Path)
     sub.add_parser("vm-link", help="run by the VM's controller inside this container (docker exec -i): carries its lines")
+    sub.add_parser("approval-key", help="run by the host side inside this container (docker exec): the public key "
+                                        "that checks the page's approvals, as hex")
     args = parser.parse_args(argv)
     if args.command == "vm-link":
         from web import vm
 
         return vm.link_main()
+    if args.command == "approval-key":
+        from web import approvals
+
+        found = approvals.public_key(Path(_env("PDA_PAGE_APPROVAL_DIR") or approvals.KEY_DIR))
+        if found is None:
+            print("page: no approval key yet (the page's server makes it at its start)", file=sys.stderr)
+            return 1
+        print(found)
+        return 0
     return serve(args) if args.command == "serve" else show_names(args)
 
 

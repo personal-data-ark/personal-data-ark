@@ -181,8 +181,10 @@ It adds that one service, on the internal `store` network and a second, ordinary
 (`sources-egress`) to reach your IMAP and calendar hosts; it publishes no port and changes no
 other service. It reads your settings as `python -m pda.settings env --write` copies them
 without a password (`deploy/services.local.yaml`, which must exist; the override never creates
-it), connects to the store as the sources' own role, and reads the secrets your settings name from the gitignored `secrets/` folder, one file per secret, mounted
-read-only at `/run/secrets`. Mail is read over IMAPS with the certificate checked, calendars
+it), connects to the store as the sources' own role, and reads the secrets your settings name from the gitignored `secrets/` folder, one file per secret, each
+mounted read-only by its own name at `/run/secrets/<name>` (never the folder whole: it also holds the host
+side's door token and pinned key; eight secrets at most; `python -m pda.settings env --write` writes their
+names into `deploy/.env`, so run it again after you add a mailbox or a calendar; DR-71). Mail is read over IMAPS with the certificate checked, calendars
 over https; nothing is ever written to them ([sources/README.md](../sources/README.md)). A
 calendar given as a `file` is for runs on this machine; in the container, give its address.
 
@@ -558,6 +560,26 @@ network route. Without the host side running, the Domains page says the VM's con
 The development override (`compose.page-dev.yaml`) sets `PDA_PAGE_VM_LINK` to `""`: a page that trusts
 any peer on this machine never has the VM's link (the server refuses both together, and the
 controller refuses a page container in development mode: DR-55).
+
+**The page's approval key** (Part K's fix round, DR-68): the page's server signs your Do it once on an
+action card with an Ed25519 key it makes at its first start on the `page-approval-key` volume, which no
+other service mounts (not the gateway's). Removing that volume makes a new key: the host side then reports
+`THE PAGE NOW SHOWS ANOTHER KEY` and refuses its approvals until you compare the fingerprints (the page's
+log and any waiting action card show it), delete `secrets/page-approval.pub` and start the host side
+again, then rebuild the VM. `python -m web approval-key` (run in the page's container) prints the public
+key.
+
+**The gate** (stage K, DR-65 to DR-70): the gateway always runs its **act link** on its own container's
+loopback (127.0.0.1:7417, a token in its tmpfs, new at each start); the host side reaches it the same
+way, `docker exec -i <the gateway's container> python -m gateway act-link`, and carries each action you
+approved on its card to the host-side door, and the report back (`--no-act-link` leaves it off). The
+gateway gains no network route. After pulling stage K (and its fix round): `python -m store migrate`
+once (the table `gateway.actions` and its new columns), rebuild the gateway's and the page's images, run
+`python -m action_agent secure-secrets` once as you (it locks `secrets/`; the host side refuses to start
+until it is locked: DR-70; then check that the containers still read their secrets, as
+[action_agent/README.md](../action_agent/README.md#s6-through-the-real-vm) step 2 says: DR-71), start the host side once (it pins the page's approval key), then rebuild the VM once (its seed carries the
+agent's gate, the made-up test page and the page's public key); S6 is in
+[action_agent/README.md](../action_agent/README.md#s6-through-the-real-vm).
 
 ## The conformance suite
 

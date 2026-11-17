@@ -55,7 +55,7 @@ the method, the path and the refusal's kind, never a login, a header or a body.
 | `PATCH /api/errands/<id>` | any of `{title, notes, due_on, state}`: an edit, a tick (`done`, which sets `done_at`), an untick (`open`, which clears it), or a drop (`dropped`) |
 | `GET /api/cards[?state=waiting\|answered\|all]` | approval cards, newest first, each read from its ticket's stored detail (the gateway's) |
 | `GET /api/cards/<card>` | one card (the page opens at it from a notification) |
-| `POST /api/cards/<card>/answer` | `{answer: send-once \| not-this-time}`: the owner's one answer; 409 `answered` or `lapsed` after that |
+| `POST /api/cards/<card>/answer` | `{answer: send-once \| not-this-time, hash?}`: the owner's one answer; 409 `answered` or `lapsed` after that. On an action card, Do it once carries the hash the card showed: the server reads the card again, computes the hash from its stored text, signs `approve\|card\|hash\|lapse` with the page's own Ed25519 key (`web/approvals.py`, kept on the `page-approval-key` volume, made at the first start) and passes the signature to the gateway (DR-68); it signs only a hash this server computed and showed for the card itself, from a text of the one action shape, with a lapse ahead and within ten minutes (DR-70); 409 `changed` when the hash is not one it showed or the text changed, 409 `lapse` when the lapse is past or too far ahead, 503 `no-approval-key` when the page has no key, 400 `unsigned` from the gateway without a hash |
 | `GET /api/domains` | each caller: kind, on or off, the contract in force, and per domain its level and what happens beyond it; the connector (stage H): `set_up`, its switch, a spike close, the window's seconds left, its pairing code, its public address (`public_url`, null while it has none; Part J2); the assistant's profile for outside questions (`ask`) |
 | `GET /api/connector` | the connector alone, as above |
 | `PATCH /api/connector` | `{on?, window?: "open" \| "close", reopen?: true, sign_out?: true}`: the owner's controls, passed to the gateway (409 `closed`: no window while it is off or closed) |
@@ -124,7 +124,15 @@ Approvals at one card, marked.
   that ticket alone and changes no level. A stage H card about the connector shows its own facts:
   **a new sign-in** (the caller, the client, where answers go and the code its sign-in page shows:
   **Allow** or **Not this time**), or **outside access closed itself** (**Reopen** or **Keep
-  closed**). Below them, this device's notifications: on or off.
+  closed**). A stage K **action** card (DR-65) shows what the action agent would do in its VM: the
+  page's address, each field and the exact value to type (quoted text isolated and left to right; a value
+  with anything beyond ASCII has a line of its code points under it), the button, the action's hash as
+  this page's server computed it from the stored text, where the proposal came from (the chat turn, your
+  message, the domains read) and the fingerprint of the page's approval key; **Do it once** (sent with the
+  hash shown, signed by the page's server: DR-68) or **Not this time**. All of it, the lapse too, is what
+  the page's server computed from the action's one stored text, the text it signs (DR-70): a card without
+  that text shows field names alone, no hash, and Do it once cannot be pressed; once it ran, the report the
+  gateway worded, line by line. The chat links to an action card the assistant raised. Below them, this device's notifications: on or off.
 - **Domains**: each caller, its contract version and its switch; for Email, Calendar and Errands
   what it may see (summary, basics, full) and what happens beyond (ask: a card for you; never).
   A change is saved at once and in force from the caller's next call. **Outside access** (stage H,
@@ -259,6 +267,8 @@ the log, and the service worker's push and tap. `app/tests/connect.test.js` (Par
 steps, the calls it makes and no other, the countdown from the real window, the card answered,
 docked only on the gateway's entry, each failure backing off with its reason, reduced motion;
 `app/tests/dock.test.js`: the picture's moments, play, spins, numbers and words as plain functions.
+`app/tests/action.test.js` (stage K): the action card shows the page, each field and value (as text,
+never markup), the button and the hash; Do it once and Not this time; the report; the chat's link.
 `test_page.py` also checks the guide's list of AIs that sign in against the connector's.
 `app/tests/chat.test.js`: a chat turn sent with the
 page's header, the assistant's words and a proposal's title as text, S3 by chat (the proposal

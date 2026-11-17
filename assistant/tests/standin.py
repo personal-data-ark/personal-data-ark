@@ -6,7 +6,8 @@ wiring (Hermes, the gateway's doors, the chat page, `ask`) is tested without a G
 
 It plans one tool call from the user's last words: an errand to add ("pick up dry cleaning,
 Friday") becomes `propose_errand` with the date worked out from the system's "Today is ..."; mail,
-calendar or errand words become `get_details` for that domain. Given the tool's result it answers
+calendar or errand words become `get_details` for that domain; "fill in the test form with name:
+value; ..." becomes `propose_action` with those fields (stage K). Given the tool's result it answers
 with the records' lines (up to six); a user's last words holding "take your time" make that call
 take ten seconds. Every request is kept, one JSON line each, in RECORD_FILE, so
 a test can check what the model was shown: the tools offered, and the records as quoted data.
@@ -27,6 +28,8 @@ MODEL = "qwen3.5:9b"
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 ERRAND = re.compile(r"(?i)^(?:please\s+)?(?:add\s+(?:an\s+errand:?\s*)?|remind me to\s+)?(?P<title>[^,\n]{3,80}?),\s*"
                     r"(?P<day>" + "|".join(DAYS) + r"|today|tomorrow)\b")
+FORM = re.compile(r"(?i)\bfill in (?:the )?(?:made-up |test )*form\b.*?\bwith\b(?P<pairs>.+)$", re.S)
+PAIR = re.compile(r"(?P<name>[a-z][a-z0-9_]{0,31})\s*[:=]\s*(?P<value>[^;\n]+)")
 DOMAIN_WORDS = [("mail", r"mail|message|wrote|inbox|answer|repl"), ("calendar", r"calendar|meeting|event|schedule|thursday"),
                 ("errands", r"errand|plate|to-?do|list|due")]
 _lock = threading.Lock()
@@ -97,6 +100,11 @@ def decide(messages: list[dict], names: list[str]) -> dict:
     asked = text_of(messages[last_user].get("content"))
     results = [text_of(m.get("content")) for m in messages[last_user + 1:] if m.get("role") == "tool"]
     if results:
+        if any("shown to the user as a card" in r for r in results):
+            return {"text": "I proposed it as a card: it waits for your approval on the page, and nothing is done "
+                            "until you approve it."}
+        if any("could not be proposed" in r for r in results):
+            return {"text": "I could not propose that action."}
         if any("shown to the user" in r for r in results):
             return {"text": "I proposed that errand: add it on the page if you want it."}
         lines = [line for r in results for line in records_in(r)][:6]
@@ -104,6 +112,10 @@ def decide(messages: list[dict], names: list[str]) -> dict:
             return {"text": "I could not find that in the records."}
         return {"text": "From the records:\n" + "\n".join(lines)}
     question = asked.split("--- question (quoted) ---")[-1].split("--- end of question ---")[0].strip()
+    form, act = FORM.search(question), tool_named(names, "propose_action")
+    if form and act:
+        fields = {m.group("name"): m.group("value").strip() for m in PAIR.finditer(form.group("pairs"))}
+        return {"tool": act, "arguments": {"fields": fields, "button": "Send"}}
     errand = ERRAND.match(question)
     propose = tool_named(names, "propose_errand")
     if errand and propose:

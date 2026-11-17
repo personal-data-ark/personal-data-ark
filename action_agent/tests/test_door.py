@@ -115,7 +115,7 @@ def test_only_its_paths_methods_and_an_empty_body(start):
     assert call(port, "POST", "/v1/door/task", {})[0] == 404
     assert call(port, "DELETE", "/v1/door/health")[0] == 405
     assert call(port, "POST", "/v1/door/netcheck", {"targets": ["10.0.0.1"]})[0] == 400
-    big = call(port, "POST", "/v1/door/netcheck", {"x": "y" * 5000})
+    big = call(port, "POST", "/v1/door/netcheck", {"x": "y" * (door.BODY_MAX + 10)})
     assert big[0] == 413
 
 
@@ -155,9 +155,9 @@ def test_the_vm_cannot_rename_add_or_drop_a_target():
     assert not verdict["passed"] and not verdict["proxy"]
 
 
-def test_the_agents_listener_knows_two_requests():
+def test_the_agents_listener_knows_its_requests():
     run = lambda *a, **k: type("Done", (), {"stdout": json.dumps({"outcomes": []})})()  # noqa: E731
-    assert vm_agent.answer({"kind": "hello"}) == {"kind": "hello", "agent": "pda-vm-agent", "version": 1}
+    assert vm_agent.answer({"kind": "hello"}) == {"kind": "hello", "agent": "pda-vm-agent", "version": 3}
     assert vm_agent.answer({"kind": "netcheck"}, run) == {"kind": "netcheck", "outcomes": []}
     for bad in ({"kind": "act", "url": "https://example.com"}, {"kind": "hello", "extra": 1}, None, ["hello"]):
         assert vm_agent.answer(bad)["kind"] == "refused"

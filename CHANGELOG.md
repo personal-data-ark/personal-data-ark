@@ -10,6 +10,74 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Added (Part K: the action agent's gate)
+
+- **Every action is a card first** (DR-65): the assistant's chat has a new tool, `propose_action`, which
+  only raises an **action card** (Approvals): the page's address, each field and the exact value to type,
+  the button, and the action's SHA-256. **Do it once** hands that action to the action agent, once;
+  **Not this time**, or ten minutes left alone, and nothing is done. The VM's agent recomputes the hash
+  and refuses an action that is not the one stored and shown on the card, and runs a card once. The card then shows the
+  report, worded by the gateway from fixed words and the card's own values (never the page's text), and
+  the Log lists each step (`an action for the action agent`). The chat links to the card.
+- **The demo action** (DR-66, S6): "fill in the test form with full_name: ...; email: ..." fills in a
+  made-up form on a test page the VM serves on its own loopback (installed by the seed; no browser).
+- **The act link** (DR-67): `python -m action_agent host` now also carries approved actions from the
+  gateway (`docker exec ... python -m gateway act-link`) to the host-side door, and the reports back
+  (`--no-act-link` leaves it off). New table `gateway.actions` (catalog entry): run `python -m store
+  migrate` once after pulling.
+- **Your steps**: rebuild the VM once (its seed now carries the agent's gate and the test page), then
+  walk S6 (action_agent/README.md, "S6 through the real VM").
+
+### Changed (Part K's fix round)
+
+- **Do it once is signed by your page** (DR-68): the page's server keeps an Ed25519 key of its own (a new
+  volume, `page-approval-key`, only the page mounts it), recomputes an action's hash from the text it shows
+  you and signs your approval; the door and the VM check the signature before anything runs, so the
+  gateway can carry an approval but not make one. The host side pins the page's public key the first time
+  (`secrets/page-approval.pub`) and prints its fingerprint at its start; the action card shows the same
+  fingerprint. **Rebuild the VM once more after the host side has pinned the key** (its seed carries it).
+- **What a card shows** (DR-69): values that display as something else (invisible, combining,
+  right-to-left or look-alike characters) are refused in an action; quoted text is isolated on the page
+  and anything beyond ASCII shows its code points; the card says where the proposal came from (the chat
+  turn, your message, the domains read). An action's values are wiped an hour after it closes, as a
+  ticket's detail; the log never holds one.
+- **The act link** (DR-67): the act-link process exits when the gateway stops answering, and the host side
+  opens a new link after a growing wait; a line too long ends the link; the listener keeps one store
+  connection. The VM refuses every action while its list of cards run cannot be read. Run `python -m
+  store migrate` once after pulling (new columns on `gateway.actions`).
+
+### Changed (Part K's second fix round, DR-70)
+
+- **What a card shows is what your page signs**: everything an action card shows, its lapse too, is computed
+  by the page's server from the action's one stored text; a card without it (its values wiped) shows field
+  names alone and no hash, and cannot be approved. Do it once is signed only for a hash this page showed you
+  for that card, only when the action is of its one shape (the same rule as the gateway's and the VM's), and
+  only when its lapse is ahead and within the card's ten minutes; the door refuses a lapse further ahead.
+- **Lock your secrets folder once**: run `.venv\Scripts\python -m action_agent secure-secrets` (as you, not
+  as administrator; `--check` only says). It locks `secrets/` to you, SYSTEM and the Administrators (a
+  checkout at a drive's root otherwise lets every account signed in to this machine change it). The host
+  side writes its files there locked, refuses to start while the folder is not, and trusts no pinned key or
+  token another account could change. The door now keeps the cards it passed on in `secrets/door-handed.txt`
+  until each lapse, so a restart does not let one through twice.
+- A public key of small order (or not a point) is never trusted; U+1D159 is refused in a value; an action's
+  hash and its signature are wiped with its values, and the Log no longer holds the hash. Run `python -m
+  store migrate` once after pulling (the hash column may now be empty); rebuild the VM once (its seed
+  carries the agent's gate as changed here).
+
+### Changed (Part K's third fix round, DR-71)
+
+- **Secrets mounted by name**: the real sources' container no longer mounts the whole `secrets/` folder,
+  only the secrets your settings name (eight at most), each by name: run `python -m pda.settings env
+  --write` again before you start it. No container mounts the door's token, its record or the pinned key.
+- **The lock, completed**: `secure-secrets` also refuses a folder that would hand another account write on
+  the files made in it; each secret is made locked from the start; a pinned key made before the lock is
+  moved aside and pinned afresh at the host side's next start (rebuild the VM after). A file it cannot
+  lock: move it aside, never remove the folder. After it, recreate the page's sidecar, the push sender and
+  the page and check that each still reads its secret (the steps say how).
+- A value with a line end after it is refused in an action; the door's record of cards passed on is read
+  again while broken and its refusal names the host side; a rebuild with an untrusted key says
+  `secrets-unlocked`; a card shown again with another hash is marked changed and needs a second tap.
+
 ### Added (Part J3: the VM's actions through narrow SYSTEM tasks)
 
 - **`action_agent/vm/register.ps1`** (DR-64), run once as administrator (`-WhatIf`, `-Remove`): copies
