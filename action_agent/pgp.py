@@ -99,9 +99,15 @@ def _slice(data: bytes, i: int, n: int) -> bytes:
 
 
 def _mpi(data: bytes, i: int) -> tuple[int, int]:
+    """A multiprecision integer in its one written form (RFC 4880 3.2: the bit count is the number's
+    own): a count that says otherwise is refused, so no unsigned byte of a signature can change and
+    leave it whole (R1's property test found a bit count's low bit flipped and still accepted)."""
     bits = int.from_bytes(_slice(data, i, 2), "big")
     size = (bits + 7) // 8
-    return int.from_bytes(_slice(data, i + 2, size), "big"), i + 2 + size
+    value = int.from_bytes(_slice(data, i + 2, size), "big")
+    if value.bit_length() != bits:
+        raise SignatureError("a number is not in its written form")
+    return value, i + 2 + size
 
 
 def primary_key(block: bytes) -> tuple[str, int, int]:

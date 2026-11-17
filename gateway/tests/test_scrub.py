@@ -48,8 +48,8 @@ def _seen(text: str) -> str:
     ("CORISANDE WREXHAM called", "Person A called"),
     ("Corisande wrexham called", "Person A called"),
     ("Corisande\nWrexham", "Person A"),
-    ("Cori​sande here", "Person A here"),                   # a zero-width space inside
-    ("Cori­sande here", "Person A here"),                   # a soft hyphen
+    ("Cori\u200bsande here", "Person A here"),                   # a zero-width space inside
+    ("Cori\u00adsande here", "Person A here"),                   # a soft hyphen
     ("Corіsande here", "Person A here"),                    # a Cyrillic i
     ("Сorisande here", "Person A here"),                    # a Cyrillic C
     ("Ｃorisande here", "Person A here"),                    # a fullwidth C (NFKC)
@@ -76,7 +76,7 @@ def test_a_known_name_in_any_case_join_or_spelling_is_its_placeholder(scrub, tex
 
 @pytest.mark.parametrize("text", [
     "lunch with aoife o'brennagh", "Aoife O'Brennagh called", "O'Brennagh", "OBrennagh", "O Brennagh",
-    "O’Brennagh", "Obrennagh family", "BRENNAGH", "Renée Dulac", "Renee Dulac", "RENÉE", "Renée Dulac",
+    "O’Brennagh", "Obrennagh family", "BRENNAGH", "Renée Dulac", "Renee Dulac", "RENÉE", "Rene\u0301e Dulac",
     "Łukaszewski", "Lukaszewski", "zbigniew",
 ])
 def test_names_the_data_writes_in_lower_case_with_apostrophes_or_accents_are_found_whole(scrub, text):
@@ -246,12 +246,12 @@ def test_the_rest_of_the_clause_goes_a_deliberate_over_removal():
 
 
 def test_credentials_go_at_full_and_in_hidden_spellings_too(scrub):
-    assert full_text("Your c​ode: 48 29 13")[0] == "Your code: [removed]"
-    assert scrub.text("pass​word: hunter") == "password: [removed]"
+    assert full_text("Your c\u200bode: 48 29 13")[0] == "Your code: [removed]"
+    assert scrub.text("pass\u200bword: hunter") == "password: [removed]"
 
 
 def test_normalising_drops_format_characters_and_folds_compatibility_forms():
-    assert normalise("A​B‎C⁦D﻿E­FㅤG") == "ABCDEFG"
+    assert normalise("A\u200bB\u200eC\u2066D\ufeffE\u00adF\u3164G") == "ABCDEFG"
     assert normalise("Ａ①") == "A1"
     assert fold("Łukaszewski Corísande ٤٨٢١") == "Lukaszewski Corisande 4821"
 
@@ -273,3 +273,91 @@ def test_every_line_break_is_one():
               chr(0x2028), chr(0x2029)]
     text = "a" + "b".join(breaks) + "c"
     assert plain_lines(text).split(chr(10)) == text.splitlines() == ["a", *["b"] * (len(breaks) - 1), "c"]
+
+
+# --- a street named without a house number (R1, DR-62) -------------------------------------------------
+
+@pytest.mark.parametrize("text, expected", [
+    ("Walk on Saltmarsh Lane", "Walk on Place A"),
+    ("Élise's house, Saltmarsh Lane", "Élise's house, Place A"),           # not a known name here
+    ("meet at saltmarsh lane", "meet at Place A"),                           # lowercase, a type word seldom
+    ("meet at brackenwood row", "meet at brackenwood row"),                  # everyday ("row"): not caught
+    ("the main road and a country lane", "the main road and a country lane"),
+    ("meet at Saltmarsh lane", "meet at Place A"),                           # the type word in any case
+    ("meet at SALTMARSH LANE", "meet at Place A"),
+    ("Old Quarry Rd at noon", "Place A at noon"),
+    ("by Upper Kestrel Wood Close", "by Place A"),                           # three words before it
+    ("The Close is shut", "The Close is shut"),                              # a joining word alone
+    ("Lunch at Person A Place", "Lunch at Person A Place"),                  # one-letter words never
+    ("down the lane", "down the lane"),
+])
+def test_a_street_named_without_a_number_is_a_place(scrub, text, expected):
+    assert scrub.text(text) == expected
+
+
+def test_percent_bytes_that_are_no_utf8_neither_split_a_name_nor_leave_a_mark(scrub):
+    """(second review) An invalid percent sequence decodes to U+FFFD: it is taken out like a private
+    mark, so the name joins and is caught."""
+    scrub.session.placeholder("person", "corisande.wrexham@example.org")
+    assert scrub.text("Cori%ED%A0%80sande wrote") == "Person A wrote"
+    assert scrub.text("Cori%FF%FEsande wrote") == "Person A wrote"
+
+
+# (M1) The ordinary forms of a street: possessive, hyphened, broken by a line break, spaces or a tab.
+@pytest.mark.parametrize("text, expected", [
+    ("Bins out at Saltmarsh Lane's end", "Bins out at Place A's end"),
+    ("Bins out at Saltmarsh Lane’s end", "Bins out at Place A’s end"),
+    ("Dinner at Saltmarsh-Lane", "Dinner at Place A"),
+    ("Dinner at Upper-Fennick-Street", "Dinner at Place A"),
+    ("a Saltmarsh Lane-side walk", "a Place A-side walk"),
+    ("Dinner at Saltmarsh\nLane tonight", "Dinner at Place A tonight"),
+    ("Dinner at Upper Fennick\r\n  Street tonight", "Dinner at Place A tonight"),
+    ("Dinner at Saltmarsh    Lane", "Dinner at Place A"),
+    ("Dinner at Saltmarsh\tLane", "Dinner at Place A"),
+    ("dinner at saltmarsh\nroad", "dinner at Place A"),
+    ("dinner at old quarry gardens", "dinner at old Place A"),             # "old": an everyday adjective
+    ("on de Vere Gardens", "on Place A"),
+    ("on o'Hara Close", "on Place A"),
+    ("Back up to Google Drive", "Back up to Place A"),                     # no phrase kept out (DR-62)
+    ("Meet at Saltmarsh Close of business", "Meet at Place A of business"),
+    ("the Wall Street Journal", "the Place A Journal"),
+    ("SALTMARSH CLOSE of business", "Place A of business"),
+    ("a flat on Wall Street", "a flat on Place A"),
+    ("Tennis Court at 10:00", "Place A at 10:00"),                         # over-masked, as recorded
+])
+def test_the_ordinary_forms_of_a_bare_street(scrub, text, expected):
+    assert scrub.text(text) == expected
+
+
+def test_the_letters_stay_put_whether_the_store_names_the_street_or_not():
+    """DR-39 across a session: a form the bare rule did not take before (a possessive) shifted the
+    letters of every place after it when the store named the street."""
+    texts = ["Bins out on Saltmarsh Lane's corner", "Walk on Kestrel Lane", "dinner at saltmarsh\nlane"]
+    none = Scrubber(Directory({}), Session())
+    known = Scrubber(Directory({}, streets={"Saltmarsh Lane"}), Session())
+    assert [none.text(t) for t in texts] == [known.text(t) for t in texts] == \
+        ["Bins out on Place A's corner", "Walk on Place B", "dinner at Place A"]
+
+
+def test_in_a_persons_record_a_bare_street_is_their_address(scrub):
+    scrub.session.placeholder("person", "corisande.wrexham@example.org")
+    assert scrub.text("Saltmarsh Lane", owner="corisande.wrexham@example.org") == "[address of Person A]"
+
+
+def test_a_bare_street_reads_the_same_whether_the_store_names_it_or_not():
+    """DR-39's invariant: the rule needs no store (the known-streets rule only adds to it)."""
+    none = Scrubber(Directory({}), Session()).text("A walk on Kestrel Lane and Saltmarsh Row")
+    held = Scrubber(_directory(), Session()).text("A walk on Kestrel Lane and Saltmarsh Row")
+    assert none == held == "A walk on Place A and Place B"
+
+
+# --- characters that show nothing (R1, M1) -------------------------------------------------------------
+
+@pytest.mark.parametrize("inside", ["\ue000", "\uf8ff", "\U000f0000", "\U00100000", "\U0010fffd", "\ufdd0", "\uffff",
+                                    "\U000ffffe", "\u0378", "\ufe00", "\U000e0100", "%F3%B0%80%80", "%F4%80%80%80",
+                                    "%EE%80%80"])
+def test_a_private_character_or_a_form_that_decodes_to_one_neither_splits_nor_stands_for_a_mark(scrub, inside):
+    scrub.session.placeholder("person", "corisande.wrexham@example.org")
+    assert scrub.text(f"Cori{inside}sande at 12 Lark{inside}field Close, call 555{inside}0142") == \
+        "Person A at Place A, call [phone]"
+    assert scrub.text(f"see {inside} tomorrow, {inside} 2026-11-20") == "see  tomorrow,  2026-11-20"

@@ -94,6 +94,7 @@ version, is in [docs/architecture.md](docs/architecture.md).
 | **Web page** | Your page, tailnet only and installable on your phone: approval cards, the Domains page, Errands, chat, the log, the connector's switch; notifications by web push | [`web/`](web/README.md) |
 | **Deployment** | One compose file: the parts above, the two Tailscale sidecars (Funnel for the connector, `serve` for the page) and the push sender; every container on an internal network except a few named ones; Windows 11 with Docker Desktop is the tested platform | [`deploy/`](deploy/README.md) |
 | **Conformance suite** | Tests any build against the contract from outside, over MCP, on a made-up fixture life | [`conformance/`](conformance/README.md) |
+| **Red team** | Attack questions through the real worded path, judged by invariants; a night runner for the real model; a black-box attack suite against a running connector | [`docs/security-testing.md`](docs/security-testing.md) |
 | **Demo** | The Ark on a made-up life, with a walk-through | [`demo/`](demo/README.md) |
 
 Three **domains** in v0.1: **Email** and **Calendar** (read from your accounts,
@@ -131,6 +132,27 @@ your own in `settings.yaml` ([deploy/README.md, Settings](deploy/README.md#setti
 the example's passwords left (in any role), `python -m pda.settings check`, `env --write` and
 `python -m store migrate` refuse, and so do the gateway and the page themselves.
 
+## Testing
+
+Each part has its tests beside it (`<part>/tests`, run with pytest from the repository's `.venv`; the
+ones that need a database start the tests' own store in Docker, project `pda-test`, made-up rows
+alone), and the page has its own (`npm test` in `web/app`). Beyond those:
+
+- `python -m conformance.reference`: the conformance suite against the reference build in compose.
+- `python -m redteam day`: the red team's corpus through the real `ask` path, with a model that does
+  its worst, every answer checked against the invariants (no name or credential below the caller's
+  level, the same answer whether the store holds a person or not, no forged footer, every crossing
+  logged).
+- `pytest tests/property`: property tests and fuzzing (Hypothesis); `--hypothesis-profile=fuzz` for
+  longer runs.
+- `python -m redteam.attacks --reference`: the black-box attack suite against the reference build's
+  connector (OAuth, the enrolment window, malformed MCP, slow bodies, a flood).
+- `python -m redteam night --until 02:10`: the red team with the real model, at night alone (started
+  at 23:00 or later, the stop by 02:15, never on Saturday night), with a hard stop that unloads the
+  model and takes everything down.
+
+What each proves and does not: [docs/security-testing.md](docs/security-testing.md).
+
 ## Documents
 
 - [Architecture](docs/architecture.md): the components, the networks, the paths
@@ -139,6 +161,7 @@ the example's passwords left (in any role), `python -m pda.settings check`, `env
   numbered requirements (`PDA-n`), with [its own changelog](docs/contract/CHANGELOG.md)
 - [The connector](docs/connector.md): its MCP tools, sign-in, guards, kill switch
 - [Display names](docs/names.md): renaming what you see, in one file
+- [Security testing](docs/security-testing.md): the red team, property tests, the attack suite
 - [Decision record](docs/decisions.md): choices made while building
 
 ## Not in v0.1

@@ -42,3 +42,4 @@ Thumbs.db
 secrets.yaml
 *.secret
 secrets/
+.hypothesis/

@@ -103,7 +103,7 @@ class SettingsError(ValueError):
 def _read(path: Path) -> dict:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:     # a file that is not UTF-8 is refused like any other (R1)
         raise SettingsError(f"settings: cannot read {path.name} ({type(exc).__name__})") from None
     except yaml.YAMLError as exc:
         raise SettingsError(f"settings: {path.name} is not valid YAML ({exc.__class__.__name__})") from None

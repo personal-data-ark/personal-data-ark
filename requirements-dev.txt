@@ -1,5 +1,7 @@
 # Test dependencies for the repository's own tooling (pinned). Install into .venv:
 #   python -m venv .venv && .venv/Scripts/python -m pip install -r requirements-dev.txt
 pytest==8.3.5
+# Stage R1: property tests and fuzzing (tests/property, the packages' test_fuzz*.py; DR-59).
+hypothesis==6.168.5
 # Stage F: the push sender's packages, for its tests and `python -m push keys` on this machine.
 -r push/requirements.txt

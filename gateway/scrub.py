@@ -29,8 +29,9 @@ cannot tell a secret from an ordinary word, it removes (DR-28 lists what that ta
   `name at example.org`, `name(at)example(dot)org`, percent-encoded) `[email of Person A]`,
   labelled by the address's own owner (`[email of someone]` for an address the store does not
   know); a street address (number before or after the street, any case, `Rue des Lilas` whole), a
-  flat, a known street or a postcode `[address of Person A]` in a person's record, else a place
-  placeholder (`Place A`); a phone number `[phone of Person A]` (a second one in the same answer
+  flat, a known street, a street named without a number (capitalised words before a street-type
+  word: `Saltmarsh Lane`, DR-62) or a postcode `[address of Person A]` in a person's record, else a
+  place placeholder (`Place A`); a phone number `[phone of Person A]` (a second one in the same answer
   `[phone 2 of Person A]`); any other run of four digits or more, or digit groups of seven or more
   in all, `[number]` (a year standing alone, a time and a date stay); a person's name its person
   placeholder, the user's "the user", and a name several people share (or an organisation's)
@@ -63,7 +64,7 @@ SOMEONE = "someone"
 
 # Invisible letters that are not format characters (Unicode Cf) but show nothing: fillers, the
 # braille blank, the combining grapheme joiner.
-_INVISIBLE = frozenset("ᅟᅠㅤﾠ⠀͏")
+_INVISIBLE = frozenset("\u115f\u1160\u3164\uffa0\u2800\u034f")
 
 
 # Every character str.splitlines() breaks a line at, "\r\n" first: a reader may split on any of them.
@@ -74,6 +75,26 @@ def plain_lines(text: str | None) -> str:
     """The text with every line break one "\\n", so a line is a line to every reader (a marker or
     footer line is found however the lines were broken)."""
     return _LINE_BREAKS.sub("\n", text or "")
+
+
+# Private use (the scrubber's own plane-15 marks, the worded path's plane-16 ones, the BMP's U+E000 to
+# U+F8FF), noncharacters and unassigned code points, lone surrogates: nothing a reader needs, and a
+# record or an answer holding one must neither split a name ("Otti\ue000lie") nor stand for a mark.
+_PRIVATE_CATEGORIES = frozenset(("Co", "Cn", "Cs"))
+# Variation selectors choose a glyph and nothing else: one inside a name splits it as well.
+_SELECTORS = frozenset([chr(c) for c in range(0xFE00, 0xFE10)] + [chr(c) for c in range(0xE0100, 0xE01F0)])
+
+
+def without_private(text: str | None, keep_marks: bool = False) -> str:
+    """The text without private-use characters, noncharacters, unassigned code points or surrogates:
+    a word they split is joined again (R1, M1). `keep_marks`: the worded path's own marks (plane 16,
+    set by gateway.ask on an answer it has already cleaned) stay."""
+    text = text or ""
+    if text.isascii():
+        return text
+    return "".join(ch for ch in text
+                   if (unicodedata.category(ch) not in _PRIVATE_CATEGORIES and ch not in _SELECTORS)
+                   or (keep_marks and "\U00100000" <= ch <= "\U0010fffd"))
 
 
 def normalise(text: str | None) -> str:
@@ -432,6 +453,58 @@ FLAT = re.compile(r"\b(?i:flat|apartment|apt|unit|suite|lot)\b\.?[ \t]*#?\d{1,4}
                   r"(?:,?[ \t]+(?:(?i:the)[ \t]+)?(?-i:[A-Z])[\w'-]*(?:[ \t]+(?-i:[A-Z])[\w'-]*){0,3}" + rf"{_TOWN}?)?"
                   r"|\b(?i:p\.?[ \t]?o\.?[ \t]*box)[ \t]*\d{1,6}\b")
 POSTCODE = re.compile(rf"(?<![\w-]){_POSTCODE}(?![\w-])")
+# A street named without a house number (R1, DR-62): one to three capitalised words of two letters
+# or more (none of them a joining word; "o'Hara" counts; a particle such as "de" or "van" may come
+# first) before a street-type word or its abbreviation, the type word in any case: "Saltmarsh Lane",
+# "Élise's house, Saltmarsh lane". Its words may be parted by spaces, a tab, a line break (a mail body
+# wraps) or a hyphen ("Saltmarsh-Lane"), and a possessive or a hyphened word may follow it
+# ("Saltmarsh Lane's end", "Saltmarsh Lane-side"). Matched over the folded text, so an accented
+# capital counts. Below full it is a place like a numbered address; a public street ("High Street",
+# "Hyde Park") is hidden too: code cannot tell a person's street from a public one.
+_STREET_STOP = r"(?i:the|a|an|and|or|to|of|on|in|at|by|with|from|for|near|via|is|are|my|our|your|their|his|her)"
+# The type words that come after a street's name (not those that come first: "via", "rue", "calle"...,
+# which read as everyday words after a capitalised one: "Friday via PayPal").
+_STREET_AFTER = (f"(?:(?i:{'|'.join(w for w in _STREET_LONG.split('|') if w not in _STREET_FIRST)})"
+                 f"|(?-i:{_STREET_SHORT}|{_STREET_SHORT.upper()}))")
+_STREET_SEP = r"(?:[ \t]*\r?\n[ \t]*|[ \t]+|[ \t]*[-‐‑][ \t]*)"
+_STREET_NAME = r"(?:(?-i:[a-z])['’])?(?-i:[A-Z])[\w'’]*[^\W\d_]"
+_STREET_PARTICLE = r"(?-i:de|van|von|der|den|du|da|di|la|le|del|della|des|dos|das|ter|ten)"
+_STREET_END = r"(?=['’]s(?![\w'’])|[-‐‑][^\W\d_]|(?![\w'’-]))"
+BARE_STREET = re.compile(
+    rf"(?<![\w'’-])(?:{_STREET_PARTICLE}{_STREET_SEP}){{0,2}}"
+    rf"(?:(?!{_STREET_STOP}{_STREET_SEP}){_STREET_NAME}{_STREET_SEP}){{1,3}}{_STREET_AFTER}{_STREET_END}\.?{_TOWN}?")
+# In lowercase, the type words that are seldom an everyday word in running text, after one or two
+# words that are neither a joining word nor one of a few everyday adjectives ("dinner at saltmarsh
+# lane", not "the main road", "a country lane"). "way", "close", "place", "court", "drive", "walk",
+# "row", "green" and the like are everyday words: a street written with them in lowercase is not
+# caught (DR-62 records the trade-off).
+_LOWER_STOP = (r"(?i:the|a|an|and|or|to|of|on|in|at|by|with|from|for|near|via|is|are|was|be|my|our|your|their|"
+               r"his|her|its|this|that|these|those|next|same|other|another|any|each|every|no|one|down|up|along|"
+               r"across|over|off|into|onto|past|toward|towards|main|high|back|side|busy|quiet|country|dirt|long|"
+               r"short|narrow|wide|private|public|little|big|small|major|minor|old|new|wrong|right|open|toll|"
+               r"ring|slip|first|last|second|third|dead|end)")
+_LOWER_TYPE = r"(?i:lane|road|street|avenue|crescent|terrace|gardens|boulevard|ln|rd|st|ave|blvd)"
+_LOWER_SEP = r"(?:[ \t]*\r?\n[ \t]*|[ \t]+)"
+BARE_STREET_LOWER = re.compile(
+    rf"(?<![\w'’-])(?:(?!{_LOWER_STOP}{_LOWER_SEP})(?-i:[a-z])[\w'’]*[^\W\d_]{_LOWER_SEP}){{1,2}}"
+    rf"{_LOWER_TYPE}{_STREET_END}\.?{_TOWN}?")
+
+
+def join_wrapped_streets(text: str) -> str:
+    """A street the text's line breaks part ("Saltmarsh\nLane": a wrapped mail body) on one line, for
+    a path that reads line by line (gateway.ask): the scrubber then finds it as it does on one line."""
+    def joined(m, t: str) -> str:
+        found = m.group()
+        return re.sub(r"[ \t]*\r?\n[ \t]*", " ", found) if "\n" in found else found
+    for pattern in (BARE_STREET, BARE_STREET_LOWER):
+        text = _sub(pattern, text, joined)
+    return text
+
+
+def place_key(value: str) -> str:
+    """A place's key for its placeholder: folded, lowercase, its words parted by single spaces (a
+    comma, a hyphen or a line break as a space), so one street written two ways is one place."""
+    return " ".join(re.sub(r"[,\-‐‑]", " ", fold(value).lower()).split())
 
 
 def _closing(value: str) -> str:
@@ -616,8 +689,12 @@ class Directory:
         self.pattern = (re.compile(rf"{_BEFORE}(?P<name>{'|'.join(alternatives)})[sS]?\d*{_AFTER}")
                         if alternatives else None)
         self.streets = frozenset(" ".join(s.split()) for s in streets if len(s.split()) >= 2)
+        # The streets the store's words name, as the store wrote them (capitals as written, accents
+        # folded; words parted as the bare rule allows). It runs after the bare rule, which takes every
+        # form of a capitalised street first; a street this one alone took would differ with what the
+        # store holds (DR-39), so it takes none in lowercase either (DR-62).
         self.street_pattern = (re.compile(
-            rf"{_BEFORE}(?i:{'|'.join(re.escape(fold(s)).replace(r'\ ', r'\s+') for s in sorted(self.streets, key=len, reverse=True))})"
+            rf"{_BEFORE}(?:{'|'.join(_STREET_SEP.join(re.escape(w) for w in fold(s).split()) for s in sorted(self.streets, key=len, reverse=True))})"
             rf"{_AFTER}{_TOWN}?") if self.streets else None)
 
     @classmethod
@@ -776,15 +853,22 @@ class Scrubber:
             return SOMEONE
         return self.who(person.key)
 
-    def text(self, value: str | None, owner: str | None = None) -> str:
+    def text(self, value: str | None, owner: str | None = None, marks: bool = False) -> str:
         """Record text below full: credentials removed, contact details and places as placeholders
         (phones and addresses owned by `owner`'s person, when there is one), other numbers
         `[number]`, names as placeholders."""
         if not value:
             return ""
-        text, n = without_credentials(normalise(value))
+        # The marks this method sets dates aside with (plane 15, private use), any other private-use
+        # character, noncharacter or unassigned code point are taken out of the record first, and
+        # again after percent-decoding (any form that decodes to one): a record holding one must
+        # neither break the layout, nor stand for a date, nor split a name or a number (R1). `marks`:
+        # the worded path's own marks (gateway.ask, which cleaned the answer before setting them)
+        # stay; one that percent-decoding would make never does.
+        text, n = without_credentials(without_private(normalise(value), keep_marks=marks))
         self.removed += n
-        text = PERCENT.sub(lambda m: unquote(m.group()), text)
+        # A byte that is no UTF-8 decodes to U+FFFD: taken out as a private mark is ("Otti%ED%A0%80lie").
+        text = PERCENT.sub(lambda m: without_private(unquote(m.group())).replace(chr(0xFFFD), ""), text)
         whose = (lambda: self.owner(owner)) if owner else (lambda: None)
 
         # Dates and times stand aside while numbers are read.
@@ -828,7 +912,7 @@ class Scrubber:
             value, mine = m.group(), whose()
             if mine is not None:
                 return self._contact("address", mine, value)
-            return self.session.placeholder("place", " ".join(m.folded().lower().replace(",", " ").split()))
+            return self.session.placeholder("place", place_key(m.folded()))
 
         text = _sub(DATE, text, aside)
         text = _sub(TIME, text, aside)
@@ -837,6 +921,10 @@ class Scrubber:
         text = _sub(EMAIL, text, email)
         text = _sub(FLAT, text, address)
         text = _sub(ADDRESS, text, address)
+        # A street named without a number before the store's known streets: its placeholder's letter
+        # never depends on whether the store names it (DR-39).
+        text = _sub(BARE_STREET, text, address)
+        text = _sub(BARE_STREET_LOWER, text, address)
         if self.directory.street_pattern is not None:
             text = _sub(self.directory.street_pattern, text, address)
         text = _sub(POSTCODE, text, address)

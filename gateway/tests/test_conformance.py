@@ -64,6 +64,10 @@ def test_the_controls_need_their_token_and_bind_the_loopback_alone(gateway, cont
     assert act(controls, "status", token="wrong")[0] == 401
     status, found = act(controls, "status")
     assert status == 200 and found["callers"] == ["conformance-1", "conformance-2"] and found["lapse_seconds"] == int(gateway.config.lapse.total_seconds())
+    # The loaded life's fingerprint (the red team checks its store swap took by it, DR-60).
+    import hashlib
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert found["life"] == hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
     with pytest.raises(ValueError):
         conformance.ConformanceListener(("0.0.0.0", 0), gateway, TOKEN, [], {})
 

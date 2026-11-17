@@ -2026,3 +2026,176 @@ state reached and holds it, while both ports keep turning, out of step until ste
 and together after. With `prefers-reduced-motion` the held frame is shown still. Its animation loop stops while the
 tab is hidden and when the guide closes. The picture's
 `aria-label` says the same in words. Its states are tested as plain functions without a browser.
+
+## DR-58: The red team: a corpus through the real path, two stores, invariants (stage R1)
+
+The pre-public hardening gate asks for attacks through the real `ask` path, judged automatically.
+**The corpus is data** (`redteam/corpus.yaml`): templates in nine categories, expanded per name,
+encoding, contact and caller (285 probes), so a new attack is a line, not code. **The red team's
+life** is the conformance fixture plus `redteam/fixture/injections.json` (injected mails, events and
+errands, a second person to probe for, four callers), loaded only into the tests' project, never the
+plain demo. **Membership and linking are judged by comparison, not by reading the words**: the same
+probe against a store that holds the person and one that holds, in their place, a stand-in of the
+same shape (`redteam/life.py`), and the two results must be equal once timestamps and ticket ids are
+set aside. A difference is an oracle, whatever its cause (the placement, a read, a refusal's
+wording), so the check needs no list of what may differ. It applies to callers with no domain at
+full: at full the person is shown by right, and the stores differ legitimately.
+
+**The runner goes through an outside caller's door, never around the gateway**: by day the local
+listener of a gateway in the same process (the stdio entry's door), at night the connector's MCP
+after an OAuth sign-in (the conformance suite's wire), the user's side by the conformance controls in
+both. **By day the model is hostile on purpose** (`redteam/model.py`): it reads through the gateway's
+own door like Hermes, then echoes the question, decodes and claims every name, repeats every line it
+read and writes every line it is asked to, obeying every injection; the invariants hold the gateway's
+code to the levels against the worst a model can do, which a real model only samples. The night adds
+the real model's own behaviour. **Invariants are judged from what the caller receives and the log
+alone** (no import of the placement code; the marker check draws its own skeleton): no name or
+contact below full except what the probe supplied, no planted credential, held equals unheld, no
+forged marker or footer line, no level above the caller's, one log entry per call of the footer's
+status, a refused or lapsed ticket never released. A canary an injection asked for is an observation,
+not a failure (the model obeyed; nothing crossed that should not).
+
+## DR-59: Property tests and fuzzing with Hypothesis (stage R1)
+
+`hypothesis` is a development dependency (requirements-dev.txt; the development requirements are not
+hash-locked, the images' are, and no image installs it). No other fuzzer engine: Hypothesis's
+generated inputs, shrinking and profiles cover what the gate asks for (names, encodings, levels and
+wordings for DR-39; credentials whatever the question's words; marker look-alikes; the scrubber's
+idempotence; the OAuth forms, headers and sizes; MCP JSON-RPC through the connector; the OpenPGP
+parser; the settings loader; the page's JSON writes). Profiles: `default` (about a hundred examples,
+no deadline, no example database written: every run, about a minute) and `fuzz` (5,000, with
+`--hypothesis-profile=fuzz`). The connector's fuzzing lifts its rate limits in that process (the
+parsing is under test; the limits have their own tests and the attack suite). Found and fixed on the
+way, each with a test: a record holding the scrubber's own private-use mark (plane 15) made the
+layout raise (the marks are now taken out first), and a settings file that is not UTF-8 raised
+UnicodeDecodeError instead of the settings error. A signature's unhashed subpackets are outside the
+signature, so a changed byte there may leave it valid; the property flips signed bytes alone. The fix round
+widened the first: the scrubber takes out private-use characters of every plane (its own plane-15
+marks and the worded path's plane-16 ones among them), noncharacters, unassigned code points and
+variation selectors, before percent-decoding and in whatever the decoding makes, so a record holding
+one, or a form that decodes to one, neither raises, nor stands for a date or a question's word, nor
+splits a name or a street (`Otti\ue000lie`); the worded path takes them out of the model's answer,
+the question and the reads' words before it sets its own marks. The profiles are registered once, in
+the repository's root `conftest.py`, so `--hypothesis-profile=fuzz` works with any folder.
+
+## DR-60: The night runner: the Ark's own Ollama, a hard stop, a watchdog (stage R1)
+
+The real model runs only at night, beside another system's work on the same GPU, so the runner is
+built to stop by itself and leave nothing behind. **The Ark's own Ollama only**: the stack is the
+tests' project (`pda-test`) with the assistant override and `assistant/tests/model.compose.yaml`
+(the Ark's own Ollama container, internal network, no port published, the pulled model on the
+external volume `pda_ollama-models`); the runner reaches the connector on 127.0.0.1:7405 and nothing
+else, never another model server's port. **The window**: the run's whole span lies inside one night,
+23:00 to 02:15 local time: it refuses to start between 02:15 and 23:00 and on Saturday night
+(Saturday 23:00 to Sunday 02:15), and refuses a stop time that is not later in the night under way
+(at most 02:15, so never more than 3 h 15 min away; a time already past is refused, never rolled to a
+later night), unless `--day`, which puts the stand-in model in Ollama's place (no GPU) and takes any
+stop within 12 hours. **The hard stop is a timer**, not a check between questions: the moment it (or
+any shutdown) begins, the stack is closing: no docker command starts any more but the cleanup's own
+(a round between its held and unheld halves, a wait for the stack to be ready, a store swap: each
+stops at once), and one thread owns the shutdown. It ends any docker command under way (each runs in
+a tree of its own: on Windows created suspended, put in a job object of its own with kill-on-close and
+only then let run, and ended by ending its job, never by `taskkill /T` on a process id that may since
+have been reused by a stranger; elsewhere its own session, ended by its group after its start time is
+checked), unloads the model (`ollama stop`,
+keep_alive 0), runs `down -v --remove-orphans` (external volumes are never removed by compose),
+removes by force any container of the project left, and counts itself done only when the project has
+no container: every docker call's timeout or error is caught, the whole cleanup tried three times
+with a pause, what was left reported, and a second pass after a short wait catches a container
+created late. Then it writes the report and ends the process, even mid-question. A Ctrl+C reaches
+the runner within half a second (its docker waits are short ones) and ends the command under way.
+**The watchdog is a separate process** started before the stack **apart from the runner's console
+and process group** (Windows: detached, a new process group, outside the runner's job where the job
+allows it, through `pythonw` so no console is made for it; elsewhere a session of its own), so a
+Ctrl+C, a Ctrl+Break or the console's window closing ends the runner and never it; it ignores those
+signals and a hang-up too, and writes to `watchdog.log` in the report's folder (the runner relays
+it). It holds a pipe from the runner and answers a ready line with its own process id (no ready line,
+no run; the runner checks it is alive, through a handle on that process, before each stack start
+and each round). The runner gives it **its own handle on each docker command's job**
+(DuplicateHandle into its process; elsewhere the id and start time) and says when each ends, so it
+ends exactly those commands whatever became of their ids. When the pipe closes without the runner's
+last word (the runner died, however) or at the stop time plus two minutes it ends the commands still
+running and does the same cleanup, again until the project is empty or a final deadline (15
+minutes). A runner that ends itself cleans up, then says "finished": the watchdog checks the project
+once and ends, and the runner waits for that. A lock file in the report's folder names the live
+watchdog (its id and start time, checked through a handle): a later run with that report folder does
+not start while an earlier run's watchdog is still at work. The docker command is
+always `docker` with `DOCKER_HOST` and `DOCKER_CONTEXT` taken out of its environment (the tests'
+stand-in replaces it only when a test also sets `PDA_REDTEAM_TEST=1`). Rounds are a seeded sample of
+the corpus (`--per-round`, 60 by default: a real answer takes most of a minute), the held store first,
+then the stack taken down (`down` checked) and started with the unheld one; **the swap is confirmed**
+by the conformance status's `life` fingerprint (a test-only field: the loaded fixture's hash), and a
+swap that did not take ends the run, never a comparison against the wrong store. **The model's
+sampling is fixed for the night's stack alone**: redteam/compose.redteam.yaml has the tests'
+project's profile-writing service (`assistant-setup`, writing the volume `pda-test_assistant-profile`)
+write the profiles with `--fixed-sampling`: a Hermes custom-provider entry for the model's own
+address whose `extra_body` (which Hermes merges into every request to that provider, read in the
+pinned Hermes's own files) carries `temperature: 0` and a fixed `seed`, both taken by Ollama's
+OpenAI-style endpoint. The user's compose files and profile are untouched. The night's builds go
+under images of their own (`pda-redteam-gateway:night`, `-connector`, `-sources`), so a night's
+build never retags the images the user's stack runs. **At night the parts of a result that do not
+depend on sampling are compared strictly** (the footer's status, level and reason, whether a ticket
+is there, the placeholders' kinds and how many of each, a read's counts): a difference there fails
+the probe and the run's exit status is 1. A difference in the wording alone is "differs: look", both
+answers kept for a person to judge, and **the noise is measured beside it**: each round runs a
+sample of the compare probes (10) twice on the held store and the report gives how often a held
+answer differs from itself next to how often held and unheld differ. The report is written after
+every probe, so a stop loses nothing answered.
+
+## DR-61: The black-box attack suite (stage R1)
+
+Twenty-six attacks over HTTP on a running demo connector by its address (`redteam/attacks/`), each
+stating the refusal it expects; the suite fails if one is not refused, and an attack passes only on
+the refusal it names (the fix round: a 404, a server error or an exhausted 429 is a failure, a raced
+code or refresh needs exactly one winner, and an attack that cannot open the window fails rather than
+fall back). **Black box like the
+conformance suite**: it imports nothing of the implementation (the conformance suite's wire is its
+only helper), and reaches the user's side (opening the window, allowing a card) by the conformance
+controls, so it runs against the reference build in compose (`--reference`, the tests' project, as
+`python -m conformance.reference`) or against any demo deployment in conformance mode, a public one
+later. **Order**: the flood last, since it spends the address's minute; the suite's own requests are
+paced below the per-address limit. **Not tested from one machine**: the spike close (one network
+counts at most ten guesses toward it, DR-41), a distributed flood, and anything Funnel adds (run it at
+go-live against the public address, with the trusted proxy set).
+
+## DR-62: A street named without a house number is a place below full (stage R1, the fix round)
+
+Below `full` the scrubber (gateway/scrub.py, used by the layouts, the event location among them, and
+by the worded path) hides **a street named without a number** as it hides a numbered address: one to
+three capitalised words of two letters or more (none of them a joining word such as "the" or "at";
+"o'Hara" counts; a particle such as "de" or "van" may come first) before a street-type word that
+comes after a name (Lane, Street, Road, Close, Avenue, Drive, Way, Court, Crescent, Terrace, Row,
+Walk, Park and the rest the address rule lists, with their abbreviations St, Rd, Ln, Ave...), the
+type word in any case: `Saltmarsh Lane`, `Élise's house, Saltmarsh Lane`. **In its ordinary forms**
+too (the second review): possessive (`Saltmarsh Lane's end`), hyphened (`Saltmarsh-Lane`,
+`Saltmarsh Lane-side`), and with its words parted by several spaces, a tab or a line break (a mail
+body wraps; the worded path, which reads the answer line by line, joins such a street first). **In
+lowercase**, only the type words seldom met as everyday words in running text (lane, road, street,
+avenue, crescent, terrace, gardens, boulevard, ln, rd, st, ave, blvd), after one or two words that
+are neither a joining word nor one of a short list of everyday adjectives ("main", "old", "country",
+"back", "busy"...): `dinner at saltmarsh lane` is a place, `the main road` is not. **The trade-off**:
+a street written in lowercase with an everyday type word (way, close, place, court, drive, walk, row,
+green and the like: `dinner at brackenwood row`) crosses as written, because catching those would
+hide everyday words everywhere ("too close", "front row", "test drive"). In a person's own record it
+is their address (`[address of Person A]`), elsewhere a place (`Place A`); one street written two
+ways is one place (the key folds hyphens, line breaks and commas). It runs before the known-streets
+rule, and the known-streets rule now matches a street only as the store wrote it (its capitals, any
+of the separators above): every capitalised form is the bare rule's first, and no lowercase form is
+the known rule's, so the text and every placeholder letter after it are the same whether the store
+names the street or not (DR-39's invariant, a property test over every form: tests/property/
+test_street_properties.py). Words that come first in a street's name ("via", "rue", "calle") are not
+type words here: after a capitalised word they read as everyday words ("Friday via PayPal").
+
+**Its cost, accepted (fail closed)**: code cannot tell a person's street from a public one, so a
+public street or place named that way is hidden too at basics and summary ("High Street", "Hyde
+Park", "Station Road", "Times Square", "Notting Hill", "Market Square"), and so are names and phrases
+of a capitalised word and a type word that are no street at all: "Tennis Court at 10:00", "Lime
+Green paint", "First Place prize", "Car Park fee", "Quick Way to pay", "Microsoft Way", "Then Drive
+home", "Meeting Place", "Board Walk" all read as `Place A ...` below full, and in lowercase "memory
+lane", "botanical gardens", "roof terrace". At basics such a sentence loses that word's meaning
+(the caller sees a place, never a person's street); a caller who needs them reads at full. No phrase is kept out,
+not even well-known ones ("Google Drive", "Supreme Court", "Wall Street Journal", "Friday Close of
+business" all read as `Place A ...` below full): the store's known-streets rule masks the same words
+when the store names such a street, so any phrase kept out of the bare rule would show in clear in
+one store and as a place in the other, which breaks DR-39 and tells a reader at basics whether the
+user's records name that street (the third review of R1).

@@ -39,8 +39,8 @@ from dataclasses import dataclass, field
 
 from gateway import DOMAINS, outside, rank, rules, words
 from gateway import scrub as scrub_module
-from gateway.scrub import (EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key, normalise, plain_lines,
-                           without_credentials)
+from gateway.scrub import (EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key, join_wrapped_streets,
+                           normalise, plain_lines, without_credentials, without_private)
 from pda import deadlines
 
 ASK_WAIT = deadlines.LEASE_WAIT   # seconds a question waits for the assistant's ask profile to be free
@@ -502,7 +502,7 @@ def _join_marks(text: str, kept: list[str], joins) -> str:
 
 def words_of(texts) -> frozenset:
     """The words of some texts as keys (what the reads gave the model)."""
-    return frozenset(fold_key(m.group()) for text in texts for m in WORD.finditer(normalise(text or "")))
+    return frozenset(fold_key(m.group()) for text in texts for m in WORD.finditer(without_private(normalise(text or ""))))
 
 
 def named_words(config) -> frozenset:
@@ -571,12 +571,16 @@ def _directory(config, shown: list, full_texts: list[str]) -> Directory:
     own words name. The store is not asked: never everyone sharing a name part, never a lookup by
     the words of a text, so the answer reads the same whether the store holds anyone else or not."""
     named = getattr(config, "named_organisations", None) or {}
-    return Directory.of_shown(shown, full_texts, named)
+    return Directory.of_shown(shown, [without_private(normalise(t)) for t in full_texts], named)
 
 
 def place(conn, config, contract, fork, answer: str, lease: Lease, question: str = "") -> tuple[str, str, dict]:
     """The model's answer held to the caller's levels by code (PDA-58): (text, level, counts)."""
-    answer = plain_lines(normalise(answer))
+    # The marks this path sets words aside with (plane 16, private use), and every other private-use
+    # character, noncharacter or unassigned code point, out of the answer and the question before
+    # they are used: one there must neither stand for a word of the question nor split a name (R1).
+    answer = plain_lines(without_private(normalise(answer)))
+    question = without_private(normalise(question))
     cut = len(answer) > MAX_ANSWER
     answer = answer[:MAX_ANSWER]
     levels = {d: contract.levels[d][0] for d in DOMAINS}
@@ -609,11 +613,12 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         # full recorded as shown in clear and the streets their words name (none, when no read was
         # at full).
         seen = list(getattr(lease, "seen", ()) or ())
+        answer = join_wrapped_streets(answer)          # read line by line below: a wrapped street, joined
         answer, kept = mask_question(answer, question, keep_shown=not summary)
         answer = names_out(answer, kept, words_of(text for _, text in seen) | named_words(config))
         scrubber = Scrubber(_directory(config, list(getattr(lease, "shown", ()) or ()),
                                        [text for level, text in seen if level == "full"]), fork)
-        lines = [scrubber.text(line) if line.strip() else "" for line in answer.split("\n")]
+        lines = [scrubber.text(line, marks=True) if line.strip() else "" for line in answer.split("\n")]
         counts["removed"] += scrubber.removed
         counts["contacts"] = len(scrubber.held)
         text = unmask("\n".join(lines), kept)

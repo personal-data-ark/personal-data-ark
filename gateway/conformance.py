@@ -18,7 +18,10 @@ mode gives those to a test run on this machine, and nothing more:
   `docker compose ... exec -T gateway python -m gateway conformance ACTION`, so only someone who
   runs Docker on this machine can. They act on the fixture's callers and their cards alone:
 
-    POST /v1/conformance/status                    {"conformance", "lapse_seconds", "callers", "ready"}
+    POST /v1/conformance/status                    {"conformance", "lapse_seconds", "callers", "ready",
+                                                   "life"}: "life" is the loaded fixture's fingerprint
+                                                   (fingerprint(): the red team checks that its store swap
+                                                   took, DR-60; a test-only field of this mode)
     POST /v1/conformance/window-open               the enrolment window, as the page's "Open sign-ins":
                                                    {"window", "pairing"}: the pairing code the sign-in
                                                    carries (the suite sends it as `pairing`)
@@ -35,6 +38,7 @@ Every use is logged (tool `conformance`, its action as the status), before the a
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import hmac
 import json
 import sys
@@ -98,6 +102,11 @@ def seed(conn, callers: list[dict], reserved=()) -> list[str]:
     return added
 
 
+def fingerprint(data: dict) -> str:
+    """The loaded fixture's fingerprint: SHA-256 of its JSON with sorted keys, the first 16 hex digits."""
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
 def _first_levels(conn, caller: str) -> dict:
     rows = conn.execute("select domain, level, beyond from gateway.levels where caller_id = %s and version = 1",
                         (caller,)).fetchall()
@@ -141,7 +150,8 @@ class ConformanceListener(ThreadingHTTPServer):
                 log(conn, _entry(now, action, {}))
                 conn.commit()
                 return {"conformance": True, "lapse_seconds": int(gateway.config.lapse.total_seconds()),
-                        "callers": sorted(self.callers), "ready": ready(conn, self.fixture)}
+                        "callers": sorted(self.callers), "ready": ready(conn, self.fixture),
+                        "life": fingerprint(self.fixture)}
             if action == "window-open":
                 if body:
                     raise Refused(400, "bad-request")

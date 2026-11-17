@@ -149,6 +149,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "bad json"})
         if self.path.startswith("/api/show"):
             return self._json(200, {"model_info": {"general.context_length": 262144}, "capabilities": ["tools"]})
+        if self.path.startswith("/api/generate"):      # the night runner's unload (keep_alive 0): nothing is loaded
+            with _lock:
+                with open(self.server.record, "a", encoding="utf-8") as out:
+                    out.write(json.dumps({"generate": body.get("model"), "keep_alive": body.get("keep_alive")}) + "\n")
+            return self._json(200, {"model": body.get("model"), "done": True, "done_reason": "unload"})
         if not self.path.rstrip("/").endswith("/chat/completions"):
             return self._json(404, {"error": "not here"})
         messages = body.get("messages") or []

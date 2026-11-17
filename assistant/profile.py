@@ -39,10 +39,18 @@ BUILT_IN = ["a2a", "browser", "clarify", "code_execution", "computer_use", "conn
             "web", "x_search", "yuanbao"]
 
 
-def config(role: str, model: str, *, ollama: str = OLLAMA, context: int = CONTEXT) -> dict:
+# The red team's night alone (redteam/compose.redteam.yaml, DR-60): the model's sampling fixed, so the
+# held and the unheld runs of a probe differ less. Hermes merges a custom provider's `extra_body` into
+# every request to that provider (its custom_providers entry, matched by base_url); Ollama's
+# OpenAI-style endpoint takes `temperature` and `seed`. The user's own profile never has it.
+FIXED_SAMPLING = {"temperature": 0, "seed": 20261116}
+
+
+def config(role: str, model: str, *, ollama: str = OLLAMA, context: int = CONTEXT,
+           fixed_sampling: bool = False) -> dict:
     if role not in ROLES:
         raise ValueError(f"assistant: a profile is chat or ask, not {role!r}")
-    return {
+    out = {
         "gateway": {"standalone": True},
         "model": {"provider": "custom", "base_url": ollama, "api_mode": "chat_completions", "default": model,
                   "context_length": context, "ollama_num_ctx": context},
@@ -68,6 +76,9 @@ def config(role: str, model: str, *, ollama: str = OLLAMA, context: int = CONTEX
                                 "headers": {"Authorization": "Bearer ${PDA_GATEWAY_TOKEN}"},
                                 "tools": {"include": list(TOOLS[role]), "resources": False, "prompts": False}}},
     }
+    if fixed_sampling:
+        out["custom_providers"] = [{"name": "ark-ollama", "base_url": ollama, "extra_body": dict(FIXED_SAMPLING)}]
+    return out
 
 
 CHAT = """# {name}
@@ -121,15 +132,16 @@ def soul(role: str, names) -> str:
     return ASK
 
 
-def write(out: Path, model: str, names, *, ollama: str = OLLAMA) -> list[Path]:
-    """Both profiles under `out/<role>/`: config.yaml and SOUL.md."""
+def write(out: Path, model: str, names, *, ollama: str = OLLAMA, fixed_sampling: bool = False) -> list[Path]:
+    """Both profiles under `out/<role>/`: config.yaml and SOUL.md (`fixed_sampling`: the red team's)."""
     written = []
     for role in ROLES:
         folder = Path(out) / role
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "config.yaml").write_text(
             "# Written by `python -m assistant profile` (assistant/profile.py); edit the settings, not this.\n"
-            + yaml.safe_dump(config(role, model, ollama=ollama), sort_keys=False), encoding="utf-8", newline="\n")
+            + yaml.safe_dump(config(role, model, ollama=ollama, fixed_sampling=fixed_sampling), sort_keys=False),
+            encoding="utf-8", newline="\n")
         (folder / "SOUL.md").write_text(soul(role, names), encoding="utf-8", newline="\n")
         written += [folder / "config.yaml", folder / "SOUL.md"]
     return written

@@ -227,3 +227,20 @@ def test_the_command(key, tmp_path, monkeypatch, capsys, made_up):
     # Run as the build runs it, with the real pin: a made-up key is not Ubuntu's.
     done = subprocess.run([sys.executable, "-m", "action_agent", *args], capture_output=True, text=True, timeout=60)
     assert done.returncode == 1 and "not the pinned" in done.stdout
+
+
+def test_a_number_whose_bit_count_is_not_its_own_is_refused():
+    """(R1) The signature's number with another bit count that reads the same bytes (one less, or one
+    more): before, the same number was read and the signature accepted."""
+    from action_agent import pgp
+
+    key = Key()
+    good = bytearray(key.sign(SUMS))
+    body_at = 2 if good[1] < 192 else 3 if good[1] < 224 else 6         # new-format lengths
+    hashed = int.from_bytes(good[body_at + 4:body_at + 6], "big")
+    at = body_at + 6 + hashed
+    at += 2 + int.from_bytes(good[at:at + 2], "big") + 2        # past the unhashed area and left16
+    bits = int.from_bytes(good[at:at + 2], "big")
+    good[at:at + 2] = (bits - 1 if bits % 8 != 1 else bits + 1).to_bytes(2, "big")
+    with pytest.raises(pgp.SignatureError):
+        pgp.verify(SUMS, bytes(good), key.block(), key.fingerprint)

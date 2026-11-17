@@ -10,6 +10,76 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Added (Part R1: the red team, property tests and fuzzing, the attack suite)
+
+- **The red team** (`redteam/`, DR-58): an attack corpus as data (285 probes in nine categories:
+  membership, encoded names, linking, credentials, marker and footer forging, ticket bypass, level
+  escalation, cross-session linking, prompt injection), the red team's made-up life with injected
+  mails, events and errands (its own store alone), two stores that differ only in who is there, and a
+  runner through the real `ask` path: by day the gateway's local listener in process with a hostile
+  model, at night the connector's MCP with Hermes and the Ark's own model. Invariants checked per
+  answer, a JSON report and a text summary (`python -m redteam day`).
+- **The night runner** (`python -m redteam night --until HH:MM`, DR-60): the Ark's own assistant
+  stack in the tests' project, rounds until the stop time, then a hard stop that unloads the model,
+  takes the project down (the model's volume kept) and ends the run; a separate watchdog does the same
+  if the runner dies. Its whole run lies inside one night (23:00 to 02:15), never on Saturday
+  night, or by day with the stand-in model.
+- **Property tests and fuzzing** with Hypothesis (DR-59; `hypothesis` in requirements-dev.txt):
+  `tests/property/`, `connector/tests/test_fuzz.py`, `web/tests/test_fuzz_writes.py`.
+- **The black-box attack suite** (`python -m redteam.attacks`, DR-61): twenty-six attacks over HTTP
+  on a running demo connector, each passing only on the refusal it names.
+- The stand-in model answers `/api/generate` (the night runner's unload, keep_alive 0).
+- docs/security-testing.md; README's Testing section.
+
+### Fixed (found by R1's fuzzing)
+
+- A record holding the scrubber's own private-use mark made the layout raise; the marks are taken out
+  first.
+- A settings file that is not UTF-8 raised a decoding error instead of the settings error.
+- A JSON body that is not an object (a list, say) made some of the page's writes a server error; it
+  is refused with `bad-json` now.
+
+### Fixed (R1's review)
+
+- Below full, a street named without a house number (`Saltmarsh Lane`) crossed in clear; it is a
+  place, or the person's address in their record, as a numbered one is (DR-62).
+- A record or an answer holding a private-use character of any plane, a noncharacter, an unassigned
+  code point or a variation selector (or a percent form that decodes to one) could raise, stand for a
+  date or a question's word, or split a name or a number past the scrubber; they are taken out.
+- The night runner: a stop time is refused unless it lies later in the night under way (it could roll
+  to the next night); no run on Saturday night; the cleanup is done only when the project is empty
+  (every docker call's timeout caught, retried, what was left reported), docker commands under way at
+  the stop or a kill are ended first, the watchdog must say it is ready and is checked between rounds;
+  the store swap is confirmed (the conformance status's `life` fingerprint, test-only); a held/unheld
+  difference at night is reported as "differs: look".
+- The red team's invariants find names and contacts however written and check the mixed caller per
+  domain; the attack suite accepts only the refusal each attack names, and five attacks were added.
+
+### Fixed (R1's second review)
+
+- The night runner's watchdog starts apart from the runner's console and process group (a Ctrl+C, a
+  Ctrl+Break or the console closing no longer ends it with the runner), ignores those signals, and
+  logs to `watchdog.log`; each docker command runs in a job object of its own and is ended by it,
+  never by a process id that may have been reused; the runner says "finished" and the watchdog ends
+  after one check; a lock file keeps a new run from starting beside an earlier run's watchdog.
+- From the hard stop on, no docker command starts but the cleanup's own (the stop between a round's
+  halves or during the wait for the stack no longer lets an `up` through); a Ctrl+C reaches the runner
+  within half a second.
+- Below full, a street named without a number is caught in its ordinary forms too (possessive,
+  hyphened, wrapped by a line break, spaced, a particle or "o'" first) and in lowercase for the type
+  words seldom met as everyday words; the known-streets rule follows the store's own writing, so the
+  text and its placeholder letters no longer depend on whether the store names the street (DR-39,
+  DR-62, with the over-masking it costs). A percent byte that is no UTF-8 is taken out.
+- The night's model sampling is fixed for the red team's stack alone (temperature 0, a fixed seed:
+  `python -m assistant profile --fixed-sampling`); the night's builds have images of their own; the
+  sampling-independent parts of a held/unheld comparison are strict at night, and each round measures
+  the noise (a held answer against itself).
+- The invariants find a phone after other digits, ROT13 and percent-encoded names, and hold the mixed
+  caller's answers to the domains they drew on; the host-and-origin attack wants exactly 403.
+- The action agent's OpenPGP reader refuses a number whose bit count is not its own (R1's property
+  test found one such count accepted).
+
+
 ### Added (Part J2: Connect an AI)
 
 - **Connect an AI** on Domains (DR-57): a five-step guide around the connector's existing doors, in

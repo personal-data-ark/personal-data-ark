@@ -320,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin is not None and not host_allowed(urlsplit(origin).netloc, self.server.config.hosts):
             raise Refused(403, "not-from-the-page", "a change must come from the page itself")
 
-    def _body(self, most: int = MAX_BODY) -> dict:
+    def _body(self, most: int = MAX_BODY, field: str | None = None) -> dict:
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
@@ -329,9 +329,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(413, "too-large", f"a body of at most {most} bytes")
         raw = self.rfile.read(length) if length > 0 else b""
         try:
-            return json.loads(raw.decode("utf-8")) if raw else {}
+            body = json.loads(raw.decode("utf-8")) if raw else {}
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise Refused(400, "bad-json", "the body is not JSON") from None
+        if not isinstance(body, dict):      # every write takes an object (R1: a list here was a 500)
+            raise Refused(400, "bad-json", "the body is not a JSON object", field)
+        return body
 
     # --- answers ---------------------------------------------------------------------------------
 
@@ -453,7 +456,7 @@ class Handler(BaseHTTPRequestHandler):
         if method != "POST":
             raise Refused(405, "not-allowed", "not with this method")
         self._check_write()
-        body = self._body()
+        body = self._body(field="action")
         if not isinstance(body, dict) or set(body) != {"action"} or body["action"] not in vm.ACTIONS:
             raise Refused(400, "invalid", "the action must be start, stop or rebuild, and nothing else", "action")
         if control is None:
