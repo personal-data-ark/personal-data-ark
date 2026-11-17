@@ -35,6 +35,17 @@ def clean_env() -> dict:
     return {k: v for k, v in os.environ.items() if not k.upper().startswith(("PDA_", "COMPOSE_"))}
 
 
+def network_lines() -> str:
+    """The tests' `store` subnet lines of `python -m pda.settings env --test` (DR-63): never the live
+    project's, which the compose file's defaults name."""
+    out = subprocess.run([sys.executable, "-m", "pda.settings", "env", "--test"], cwd=REPO, capture_output=True,
+                         text=True, check=True, timeout=60, env=clean_env()).stdout
+    lines = [line for line in out.splitlines() if line.startswith(("PDA_STORE_SUBNET=", "PDA_STORE_GATEWAY="))]
+    if len(lines) != 2:
+        raise SystemExit("conformance.reference: the settings gave no tests' store subnet")
+    return "\n".join(lines) + "\n"
+
+
 def compose_prefix(env_file: Path) -> list[str]:
     cmd = ["docker", "compose", "-p", PROJECT, "--env-file", env_file.as_posix()]
     for name in FILES:
@@ -51,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory() as tmp:
         env_file = Path(tmp) / "empty.env"
-        env_file.write_text("", encoding="ascii")
+        env_file.write_text(network_lines(), encoding="ascii")
         prefix = compose_prefix(env_file)
 
         env = clean_env()

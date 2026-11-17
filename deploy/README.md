@@ -148,13 +148,26 @@ that need them: stage C brought the fourth (your own sources), stage D the secon
 sidecar, below), stage F the third (the push sender, below), stage G the fifth (the model pull,
 [below](#the-assistant)), stage I the first (the Funnel sidecar beside the connector,
 [below](#the-connector-on-the-internet)). The leak scan (`python -m deploy.leakscan`) checks the
-connector's side from inside its container. No internal network but `store` carries an address of
-this machine (`com.docker.network.bridge.inhibit_ipv4`, the security review, DR-49): an internal
-network's bridge otherwise holds its gateway address, where this machine's own kernel answers the
-containers on it. `store` keeps it (every service refuses a network's first address as the
-store's, which Docker could otherwise give to the store), and so do the ordinary networks (the
-exceptions' ways out, the dev overrides'). An install from
-before this takes its project down once (`docker compose ... down`, which keeps the volumes), since
+connector's side from inside its container. No internal network carries an address of this
+machine (`com.docker.network.bridge.inhibit_ipv4`, the security review, DR-49; `store` since
+DR-63): an internal network's bridge otherwise holds its gateway address, where this machine's own
+kernel answers the containers on it. The ordinary networks (the exceptions' ways out, the dev
+overrides') keep theirs. `store` is on a fixed subnet, the settings' `store.subnet` (10.240.77.0/28
+by default; the tests' project uses `store.test_subnet`, 10.240.77.16/28), whose first address is
+named as the network's gateway: Docker gives it to no container, so every service's store-address
+check (which refuses a network's first address) passes the store, and nothing of this machine is
+there. If the subnet collides with a network of yours, change it in your settings file (the check
+refuses one overlapping the action agent's VM switch, the connector's network or the usual home and
+Docker ranges).
+
+**Upgrading an install from before Part J3** (the user runs it once; the volumes are kept):
+
+    docker compose -p pda down
+    python -m pda.settings env --write
+    docker compose -f deploy/compose.yaml up -d      # with the overrides you use, as before
+
+An install from before an earlier change of a network's options takes its project down once the
+same way (`docker compose ... down`, which keeps the volumes), since
 compose makes a network again when its options change.
 
 **Your own mail and calendars** (the threat model's exception 4) are read by the
@@ -531,8 +544,11 @@ process you keep running beside it, `python -m action_agent host` (the VM's prox
 on 127.0.0.1, and the page's controller). Every name, address, port and size is `action_agent:` in
 the settings. Your steps, in order, are in [action_agent/README.md](../action_agent/README.md#your-checklist):
 free memory and disk, this home's public address, Hyper-V on, the host side, the build as
-administrator, the network check, a look at Hyper-V sockets, then the "Hyper-V Administrators" group
-for the page's controls (effectively administrator on this machine: the README says the trade-off).
+administrator (from the administrator's copy of the repository, an admin-only folder it makes once at
+the commit you pulled: the elevated scripts run from nowhere else), the network check, a look at Hyper-V sockets, then `register-prepare` as your daily account and `register.ps1` once as
+administrator for the page's controls (Part J3, DR-64: four SYSTEM tasks you may run, not change; the
+"Hyper-V Administrators" group is the fallback, effectively administrator on this machine: the README
+says the trade-off).
 
 The page's service carries `PDA_PAGE_VM_LINK=1`: its server listens for the controller on its own
 loopback (127.0.0.1:7416 inside the container), with a token it writes at each start to a folder only

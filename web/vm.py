@@ -44,7 +44,17 @@ STATE_ASK_S = WAIT_S + 15   # a state asked and not answered within this is aske
 ACTIONS = ("start", "stop", "rebuild")
 STATES = ("running", "off", "starting", "stopping", "saved", "paused", "missing", "other")
 OUTCOMES = ("started", "done", "failed", "refused")
-WHY = ("not-this-vm", "not-an-action", "busy", "bad-request", "script-failed", "agent-silent", "wall-failed")
+WHY = ("not-this-vm", "not-an-action", "busy", "bad-request", "script-failed", "agent-silent", "wall-failed",
+       "task-failed", "task-silent", "seed-failed", "seed-refused")
+# The VM's SYSTEM tasks (Part J3, DR-64): registered (running what the repository holds), stale (register
+# again), none; and the last result a task wrote, in these words alone.
+TASKS = ("registered", "stale", "none")
+TASK_ACTIONS = ("state", "start", "stop", "rebuild")
+TASK_RESULTS = ("running", "done", "failed")
+TASK_WHY = ("seed-refused", "not-ours", "not-built", "boot-iso-changed", "busy", "error")
+# When stale, which files differ from the copy registered (the review of J3, M1: the page says which).
+TASK_FILES = ("vm.ps1", "common.ps1", "config.json")
+_AT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _VM = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 _ID = re.compile(r"^r-[A-Za-z0-9_-]{8,40}$")
 _PROCESS = re.compile(r"^p-[A-Za-z0-9_-]{8,40}$")
@@ -72,6 +82,9 @@ class VmControl:
         self._busy: dict | None = None            # {"id", "action", "at"}
         self.last: dict | None = None             # {"action", "outcome", "why"?}
         self._state_asked: float | None = None   # when a state was asked and not yet answered
+        self.tasks: str | None = None             # the VM's SYSTEM tasks, as the controller last said
+        self.ran: dict | None = None              # the last result a task wrote
+        self.changed: list | None = None          # when stale, the files that differ from the copy registered
 
     # --- the page's side ---------------------------------------------------------------------
     def linked(self) -> bool:
@@ -87,7 +100,9 @@ class VmControl:
                 self._cond.notify_all()
             return {"set_up": self.linked(), "vm": self.vm if self.linked() else None,
                     "state": self.state if self.linked() else None,
-                    "busy": self._busy["action"] if self._busy else None, "last": self.last}
+                    "busy": self._busy["action"] if self._busy else None, "last": self.last,
+                    "tasks": self.tasks if self.linked() else None, "ran": self.ran if self.linked() else None,
+                    "changed": self.changed if self.linked() else None}
 
     def request(self, action: str) -> dict:
         if action not in ACTIONS:
@@ -161,6 +176,16 @@ class VmControl:
                 return True
             if message.get("event") == "state" and set(message) == {"event", "state"}:
                 return self._set_state(message["state"])
+            if message.get("event") == "tasks" and set(message) == {"event", "tasks", "ran", "changed"}:
+                ran, changed = message["ran"], message["changed"]
+                if message["tasks"] not in TASKS or not (ran is None or _task_result(ran)):
+                    return False
+                if not _task_files(changed) or (changed and message["tasks"] != "stale"):
+                    return False
+                self.tasks, self.ran, self.changed = message["tasks"], ran, list(changed)
+                return True
+            if "event" in message:
+                return False
             rid = message.get("id")
             if set(message) - {"id", "outcome", "why", "state"} or message.get("outcome") not in OUTCOMES:
                 return False
@@ -183,6 +208,20 @@ class VmControl:
             return False
         self.state, self._state_at, self._state_asked = state, self.clock(), None
         return True
+
+
+def _task_files(changed) -> bool:
+    """The files a stale registration differs in: distinct names of TASK_FILES, in a list."""
+    return (isinstance(changed, list) and len(set(changed)) == len(changed)
+            and all(isinstance(f, str) and f in TASK_FILES for f in changed))
+
+
+def _task_result(ran) -> bool:
+    """A task's result as the controller passes it: {"action", "result", "at", "why"?} in fixed words."""
+    return (isinstance(ran, dict) and {"action", "result", "at"} <= set(ran) <= {"action", "result", "at", "why"}
+            and ran["action"] in TASK_ACTIONS and ran["result"] in TASK_RESULTS
+            and isinstance(ran["at"], str) and bool(_AT.match(ran["at"]))
+            and ("why" not in ran or ran["why"] in TASK_WHY))
 
 
 def _new_id() -> str:

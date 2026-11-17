@@ -256,16 +256,26 @@ services:
     restart: unless-stopped
 
 networks:
-  # No address of this machine on them but `store` (the security review, DR-49): an internal
-  # network's bridge otherwise holds its gateway address, where this machine's own kernel answers
-  # the containers on it (and any service of this machine listening on all its addresses). No
-  # container here needs that address: an internal network has no route out, Docker's own name
+  # No address of this machine on any of them (the security review, DR-49; `store` since DR-63): an
+  # internal network's bridge otherwise holds its gateway address, where this machine's own kernel
+  # answers the containers on it (and any service of this machine listening on all its addresses).
+  # No container here needs that address: an internal network has no route out, Docker's own name
   # server is inside each container, and a port the dev overrides publish goes through their own
-  # ordinary network. `store` keeps it: every service vets the store's address (store/db.py,
-  # `vetted_store_host`) and refuses a network's first address as this machine's, which without
-  # the bridge's address Docker may give to the store itself.
+  # ordinary network.
+  # `store` is on a fixed subnet (the settings' store.subnet, the tests' store.test_subnet, written
+  # to deploy/.env by `python -m pda.settings env --write`), its first address named as the gateway:
+  # kept by Docker and given to no container, and with `inhibit_ipv4` not this machine's either, so
+  # every address on `store` is one of the Ark's containers. Every service vets the store's address
+  # (store/db.py, `vetted_store_host`) and refuses a network's first address. A change here makes
+  # compose make the network again: take the project down once (docker compose -p pda down).
   store:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
+    ipam:
+      config:
+        - subnet: ${PDA_STORE_SUBNET:-10.240.77.0/28}
+          gateway: ${PDA_STORE_GATEWAY:-10.240.77.1}
   sources:
     internal: true
     driver_opts:

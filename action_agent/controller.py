@@ -1,13 +1,15 @@
 """The page's controller for the action agent's VM: start, stop and rebuild (stage J, DR-55).
 
-It runs on this machine, in the host process (`python -m action_agent host`), as the user, who is
-in the "Hyper-V Administrators" group (an administrator's one-off step), so no admin prompt is needed
-for state, start and stop. A rebuild writes into the VM's folder, which only SYSTEM and the
-Administrators may change, so vm.ps1 refuses it unless elevated: from here it fails (script-failed)
-until stage J3 runs it as a SYSTEM task.
-It acts on the VM the settings name alone, and only by running the Ark's own script
-(action_agent/vm/vm.ps1) with one of four fixed argument lists: nothing of a request ever reaches a
-command line.
+It runs on this machine, in the host process (`python -m action_agent host`), as the user, never
+elevated. Where register.ps1 has registered the VM's tasks (Part J3, DR-64: an administrator's one-off
+step), each action asks its SYSTEM task by name and reads the result the task writes (action_agent/
+tasks.py); a rebuild's seed is rendered here first, into the user's own staging folder. Where nothing
+is registered, it runs the Ark's own script (action_agent/vm/vm.ps1) as the user, which works for
+state, start and stop only if the user is in the "Hyper-V Administrators" group (the documented
+fallback, with its trade-off); a rebuild then fails (script-failed), since only SYSTEM and the
+Administrators may write the VM's folder.
+It acts on the VM the settings name alone, and only through a fixed task name or one of four fixed
+argument lists: nothing of a request ever reaches a command line.
 
 The page's server runs in a container on internal networks alone (no route to this machine), so
 the page cannot call the controller; the controller reaches the page instead, the way an operator
@@ -20,6 +22,10 @@ process's standard input and output, one JSON object per line:
     to the page:    {"event": "hello", "vm": "<name>", "process": "p-..."}   when the link opens (the
                     process: this controller process's own id, so the page drops what an earlier one left)
                     {"event": "state", "state": "running" | "off" | ...}
+                    {"event": "tasks", "tasks": "registered" | "stale" | "none", "changed": [<file>...],
+                     "ran": null | {"action", "result": "running" | "done" | "failed", "at": "<UTC time>",
+                     "why"?: <task's code>}}   (changed: when stale, which of vm.ps1, common.ps1 and
+                     config.json differ from the copy registered)
                     {"id": "r-...", "outcome": "started" | "done" | "failed" | "refused", "why"?: <code>, "state"?: ...}
 
 A request for another VM, an action not in the list, or a second action while one runs is refused.
@@ -44,7 +50,8 @@ POWERSHELL = ("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPoli
 ACTIONS = {"state": "State", "start": "Start", "stop": "Stop", "rebuild": "Rebuild"}
 TIMEOUTS = {"state": 60, "start": 300, "stop": 300, "rebuild": 1800}
 STATES = ("running", "off", "starting", "stopping", "saved", "paused", "missing", "other")
-WHY = ("not-this-vm", "not-an-action", "busy", "bad-request", "script-failed", "agent-silent", "wall-failed")
+WHY = ("not-this-vm", "not-an-action", "busy", "bad-request", "script-failed", "agent-silent", "wall-failed",
+       "task-failed", "task-silent", "seed-failed", "seed-refused")
 REBUILT_WAIT_S = 45 * 60      # the install, from the ISO, through the proxy
 _ID = re.compile(r"^r-[A-Za-z0-9_-]{8,40}$")
 
@@ -75,8 +82,9 @@ class Controller:
     """The controller's rules, apart from how it is reached (a test hands it lines)."""
 
     def __init__(self, vm_name: str, send: Callable[[dict], None], *, runner: Callable = run_script,
-                 rebuilt: Callable[[], str] | None = None, script: Path = SCRIPT):
+                 rebuilt: Callable[[], str] | None = None, script: Path = SCRIPT, tasks=None):
         self.vm_name = vm_name
+        self.tasks = tasks          # action_agent.tasks.Tasks, or None: vm.ps1 as the user alone
         self.send = send
         self.runner = runner
         self.rebuilt = rebuilt or (lambda: "done")     # after a rebuild: "done", "agent-silent" or "wall-failed"
@@ -88,6 +96,24 @@ class Controller:
 
     def hello(self) -> None:
         self.send({"event": "hello", "vm": self.vm_name, "process": self.process})
+        self.tell_tasks()
+
+    def _by_tasks(self) -> bool:
+        return self.tasks is not None and self.tasks.status() != "none"
+
+    def tell_tasks(self) -> None:
+        """Whether the tasks are registered (and run what the repository holds), and the last result
+        they wrote, for the page (fixed words alone)."""
+        if self.tasks is None:
+            return
+        try:
+            status, ran = self.tasks.status(), self.tasks.last()
+            changed = list(self.tasks.changed()) if status == "stale" else []
+        except (OSError, ValueError):
+            status, ran, changed = "none", None, []
+        if ran is not None:
+            ran = {k: ran[k] for k in ("action", "result", "at", "why") if k in ran}
+        self.send({"event": "tasks", "tasks": status, "changed": changed, "ran": ran})
 
     def handle(self, request) -> None:
         rid = request.get("id") if isinstance(request, dict) else None
@@ -100,7 +126,8 @@ class Controller:
         if not isinstance(action, str) or action not in ACTIONS:
             return self.send({"id": rid, "outcome": "refused", "why": "not-an-action"})
         if action == "state":
-            return self.send({"id": rid, "outcome": "done", "state": self._state()})
+            self.send({"id": rid, "outcome": "done", "state": self._state()})
+            return self.tell_tasks()
         with self._lock:
             if self._busy:
                 return self.send({"id": rid, "outcome": "refused", "why": "busy"})
@@ -111,6 +138,9 @@ class Controller:
         worker.start()
 
     def _state(self) -> str:
+        if self._by_tasks():
+            done, _, state = self.tasks.act("state", TIMEOUTS["state"])
+            return state if done and state in STATES else "other"
         try:
             code, out = self.runner(argv("state", self.script), TIMEOUTS["state"])
         except (OSError, subprocess.SubprocessError):
@@ -119,12 +149,17 @@ class Controller:
 
     def _act(self, rid: str, action: str) -> None:
         try:
-            try:
-                code, out = self.runner(argv(action, self.script), TIMEOUTS[action])
-            except (OSError, subprocess.SubprocessError):
-                code, out = 1, ""
+            if self._by_tasks():
+                done, why, _ = self.tasks.act(action, TIMEOUTS[action])
+                code, failed = (0, None) if done else (1, why if why in WHY else "task-failed")
+            else:
+                try:
+                    code, out = self.runner(argv(action, self.script), TIMEOUTS[action])
+                except (OSError, subprocess.SubprocessError):
+                    code, out = 1, ""
+                failed = "script-failed"
             if code != 0:
-                reply = {"id": rid, "outcome": "failed", "why": "script-failed"}
+                reply = {"id": rid, "outcome": "failed", "why": failed}
             elif action == "rebuild":
                 found = self.rebuilt()
                 reply = {"id": rid, "outcome": "done"} if found == "done" else {"id": rid, "outcome": "failed", "why": found}
@@ -132,6 +167,7 @@ class Controller:
                 reply = {"id": rid, "outcome": "done"}
             reply["state"] = self._state()
             self.send(reply)
+            self.tell_tasks()
         finally:
             with self._lock:
                 self._busy = None

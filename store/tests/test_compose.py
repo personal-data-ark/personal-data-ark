@@ -49,22 +49,74 @@ def test_every_network_of_the_default_start_is_internal():
 
 def test_no_internal_network_carries_an_address_of_this_machine():
     """The security review (DR-49): an internal network's bridge holds its gateway address, where this
-    machine's own kernel answers the containers on it. Every internal network of the Ark but `store`
-    now gives none (as `connector` since Part I); `store` keeps it (the store's address is vetted
-    against a network's first address, which Docker would otherwise give to a container); the
-    ordinary ones (the named exceptions' ways out, the dev overrides' published ports) keep theirs,
-    which they need."""
+    machine's own kernel answers the containers on it. No internal network of the Ark gives one (as
+    `connector` since Part I; `store` since DR-63, on a fixed subnet whose first address is kept as
+    the gateway and given to no container); the ordinary ones (the named exceptions' ways out, the
+    dev overrides' published ports) keep theirs, which they need."""
     files = ["compose.yaml", "compose.assistant.yaml", "compose.push.yaml", "compose.connector.yaml"]
     seen = set()
     for file in files:
         for name, net in yaml.safe_load((DEPLOY / file).read_text(encoding="utf-8"))["networks"].items():
-            if net and net.get("internal") and name != "store":
+            if net and net.get("internal"):
                 assert net.get("driver_opts") == INHIBIT, f"{file}: {name}"
                 seen.add(name)
             else:
                 assert not (net or {}).get("driver_opts"), f"{file}: {name} is a way out and keeps its address"
-    assert seen == {"sources", "page", "gateway-page", "assistant", "model", "push", "connector"}
-    assert BASE["networks"]["store"] == {"internal": True}
+    assert seen == {"store", "sources", "page", "gateway-page", "assistant", "model", "push", "connector"}
+    assert BASE["networks"]["store"] == {
+        "internal": True, "driver_opts": INHIBIT,
+        "ipam": {"config": [{"subnet": "${PDA_STORE_SUBNET:-10.240.77.0/28}",
+                             "gateway": "${PDA_STORE_GATEWAY:-10.240.77.1}"}]}}
+
+
+# Every service of every compose file that joins `store` (DR-63): the subnet must hold them all at
+# once, with a one-off `run` of one beside them and the first address kept as the gateway.
+ON_STORE = {"compose.yaml": {"store", "demo-load", "sources", "page", "gateway"},
+            "compose.real-sources.yaml": {"sources-real"}, "compose.dev.yaml": {"store"},
+            "compose.page-dev.yaml": {"page"}}
+PROBES_ON_STORE = {"push/tests/probe.compose.yaml": {"push-egress-probe"},
+                   "sources/tests/probe.compose.yaml": {"probe-store-only"},
+                   "web/tests/probe.compose.yaml": {"probe-store-side"}}
+
+
+class _AnyTag(yaml.SafeLoader):
+    """Every compose tag (`!override`, `!reset`) read as its plain value."""
+
+
+_AnyTag.add_multi_constructor("!", lambda loader, suffix, node: (
+    loader.construct_sequence(node) if isinstance(node, yaml.SequenceNode)
+    else loader.construct_mapping(node) if isinstance(node, yaml.MappingNode) else loader.construct_scalar(node)))
+
+
+def _on_store(path: Path) -> set[str]:
+    data = yaml.load(path.read_text(encoding="utf-8"), Loader=_AnyTag) or {}
+    found = set()
+    for name, svc in (data.get("services") or {}).items():
+        nets = (svc or {}).get("networks") or []
+        if "store" in (nets if isinstance(nets, list) else list(nets)):
+            found.add(name)
+    return found
+
+
+def test_every_service_on_store_is_counted_and_fits_its_subnet():
+    import ipaddress
+
+    repo = DEPLOY.parent
+    files = sorted({p for p in repo.glob("**/*compose*.yaml") if ".venv" not in p.parts and "node_modules" not in p.parts})
+    counted = {**ON_STORE, **PROBES_ON_STORE}
+    for path in files:
+        rel = path.relative_to(repo).as_posix()
+        key = path.name if path.parent == DEPLOY else rel
+        assert _on_store(path) == counted.get(key, set()), f"{rel}: count the services that join store (DR-63)"
+    live = set().union(*ON_STORE.values())
+    tests = set().union(*ON_STORE.values(), *PROBES_ON_STORE.values())
+    s = settings.load(settings.EXAMPLE_FILE)
+    for key, names in (("store.subnet", live), ("store.test_subnet", tests)):
+        net, gateway = settings.store_subnet(s.get(key))
+        free = net.num_addresses - 3         # the network's own, its broadcast, the kept gateway
+        assert gateway == net.network_address + 1
+        assert len(names) + 1 <= free, f"{key}: {len(names)} services and a one-off run need more than {free}"
+        assert not net.overlaps(ipaddress.ip_network("10.240.76.0/29")), "never the VM's switch"
 
 
 def test_every_service_is_on_an_internal_network_or_none():

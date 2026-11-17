@@ -419,13 +419,60 @@ WSL tools register services, usually bound to their own utility VM); closing hvs
 change to the machine outside the build's reach, so it is accepted, and the user's checklist has a
 read-only look at that key (action_agent/README.md, DR-51).
 
-**"Hyper-V Administrators" is effectively administrator.** The user's one elevated step puts their
-account in that group, so the page's controller can start, stop and rebuild the VM without a prompt.
-A member of that group controls every VM on the machine and can attach any disk or file a VM can
-read, which in practice reaches what an administrator reaches. So every program running as the user
-gains that power, not the controller alone: the trade-off the README's step names. It is the user's
-choice; leaving the group out keeps the page's controls from working (start, stop and rebuild then
-need an elevated window).
+**The page's controls through narrow SYSTEM tasks, not "Hyper-V Administrators"** (Part J3, DR-64).
+The user's one elevated step (`register.ps1`) copies the VM script into a folder only SYSTEM and the
+Administrators may change and registers four tasks (state, start, stop, rebuild) that run that copy
+as SYSTEM with fixed arguments; their security descriptor lets the user run them, never change them,
+and a task takes no argument. So a program running as the user can do what the page can (start,
+stop or rebuild the Ark's own VM, which carries no personal data), nothing more: no other VM, no
+disk, no command line of its choosing. **That holds until the next registration**: registering
+trusts the checkout as it is then (as the build does), since `register.ps1` copies the scripts from
+it, and the user's own programs can write the checkout. So the elevated runs (`register.ps1`,
+`build.ps1`, `vm.ps1` by hand) run only from the administrator's copy (J3's third review, H1): a
+fresh clone an administrator makes, with no account's git configuration or hooks, at the commit the
+daily account pulled and the user checked, in a folder only SYSTEM and the Administrators may change,
+with its own `.venv` from a Python installed for all users; each entry script checks that before it
+loads anything and stops elevated from anywhere else, loads its modules from Windows' own folders
+(never a user's Documents), and the README opens the elevated window with no profile. What the
+elevated run trusts is that copy and the prepared data file, validated and shown; it no longer trusts
+the checkout's code. The administrator's steps are done signed in as the administrator (never "Run as
+different user" from the daily account's session, where the daily account's programs could read the
+password or type into the window), the copy is cloned from the project's address on GitHub into a
+folder made fresh and locked at once, and every file and folder in its root and in the packages its
+Python imports must be the administrators' (J3's fourth review); that Python runs isolated, the copy
+after the standard library. It starts no program from the checkout or the user's environment (no git, no
+Python, nothing found on PATH: J3's second review):
+the daily account prepares the registration unelevated (`register-prepare`: the settings, its own
+name and SID, its staging folder, the scripts' SHA-256, with the checkout's git state printed), and
+`register.ps1` reads that file as data, checks every value by the settings' own rules, shows them and
+the SHA-256 (the same the prepare step printed) and what changes against the copy registered now,
+asks the user to confirm, and copies the bytes it showed; the tasks are for the prepared account, not
+the elevated window's, and so is the VM's folder's and the key's read right (the build reads the same
+prepared file). The tasks' copy lives on the system drive (`<ProgramData>\pda-action-agent\<vm_name>\task`),
+the VM's folder must be on a fixed local volume (checked at registration and at each run; an external
+USB disk can report itself as fixed and pass, so a VM's folder on one is the user's own risk), and the
+task's executable is Windows PowerShell from Windows' own System folder, never one an environment
+variable names. The page names the file that changed when it says "register again", and the
+README tells the user to register only a change they pulled. A rebuild's seed is staged by the user's side
+outside the VM's folder; the task checks the folders from the user's local application data down for
+links, opens each file once and checks that open handle (the path it is really at, one name, a plain
+file), reads and hashes the bytes from it, checks sizes, the ISO's shape and the recorded hashes, and
+only those bytes reach the VM's folder; a refusal names only which check failed, never anything of the
+file, and never whether a file is in a folder the user cannot list. The tasks' run lock is SYSTEM's
+and the Administrators' alone, so no program of the user's can hold every run up. A seed the user chose instead gives them nothing a rebuild did not (the VM's wall is outside the
+seed's reach, DR-51).
+**For an account that is an administrator, the gain is narrower.** No standing administrator rights
+for the page's actions is the whole gain for a standard account. An account that is an administrator
+behind UAC (a split token) is different: malware running as that user can already ask for elevation
+or slip past the prompt, and Microsoft does not treat UAC as a security boundary, so the tasks narrow
+what the page needs but not what such malware can reach. Use a standard account for daily use where
+possible (action_agent/README.md, step 8); for such an account the administrator's copy is good
+hygiene, not a boundary. **The fallback, "Hyper-V Administrators", is effectively administrator**: a member controls
+every VM on the machine and can attach any disk or file a VM can read, which in practice reaches
+what an administrator reaches, and every program running as the user gains that power, not the
+controller alone. The README keeps it as a documented fallback with that trade-off, not the way, and
+tells anyone who used it to take the daily account out once the tasks are registered (`register.ps1`
+warns, naming that account, while it is still a member).
 
 ### T6. The networks around the containers
 
@@ -507,18 +554,22 @@ settings' https address (the third review: a dev-override connector given an htt
 refused too; a connector taken over can lie here, and the kill switch remains the control); a test
 checks both. **No address of this machine on an internal network** (the security review, DR-49):
 an internal network's bridge holds its gateway address, where this machine's own kernel answers
-the containers on it; every internal network of the Ark but `store` (`sources`, `page`,
-`gateway-page`, `assistant`, `model`, `push`, `connector`) now gives none
-(`com.docker.network.bridge.inhibit_ipv4`), since no container there needs it; the ordinary
-networks above (the exceptions' ways out and the dev overrides') keep theirs, which they need,
-and a test holds both. **Left over:** `store` keeps its bridge address, so the store, the gateway,
-the page's server and the sources still reach this machine's kernel through it (a service of this
-machine listening on all its addresses would answer them): every service refuses a network's
-first address as the store's (a defence against a store address pointing at this machine), and
-without the bridge's address Docker may give that address to the store itself (DR-49).
+the containers on it; no internal network of the Ark (`store`, `sources`, `page`, `gateway-page`,
+`assistant`, `model`, `push`, `connector`) gives one (`com.docker.network.bridge.inhibit_ipv4`),
+since no container there needs it; the ordinary networks above (the exceptions' ways out and the
+dev overrides') keep theirs, which they need, and a test holds both. `store` is on a fixed subnet
+(the settings' `store.subnet`, 10.240.77.0/28 by default; the tests' own beside it) whose first
+address is named as the network's gateway, so Docker gives it to no container and, inhibited, it is
+not this machine's either: every address on `store` is one of the Ark's containers, and the store-
+address check (a defence against a store address pointing at this machine) refuses a first address
+with nothing behind it (DR-63, the user's decision of 2026-11-16, closing the left-over DR-49 named:
+the store, the gateway, the page's server and the sources reached this machine's kernel through
+`store`'s bridge until then).
 The action agent's VM is not a container and adds no exception here: its wall is T5's (DR-51), its
 proxy is on this machine, and the page's start, stop and rebuild reach this machine by the controller
-running `docker exec` into the page's container, which gives the page no route out (DR-55).
+running `docker exec` into the page's container, which gives the page no route out (DR-55); the
+controller then asks the VM's SYSTEM tasks by name (DR-64), a step on this machine, not a network
+route.
 
 ### T6b. The sources' credentials and the mail they read
 
@@ -682,7 +733,7 @@ where.
 | P4 | The connector stores no personal data (answers pass through it in transit only) and can reach nothing but the gateway's one internal port | contract §11 (PDA-48); threats T4 (what a taken-over connector could still do) and T6; the leak scan from inside its container (`python -m deploy.leakscan`, stage I), run by a test against the tests' project and by the user at go-live with Funnel up |
 | P5 | The connector serves only signed-in, known callers; anything else is refused; the kill switch closes it entirely | contract §4 (PDA-5, PDA-6), §11 (PDA-44 to PDA-47, PDA-49, PDA-50, PDA-55, PDA-56); threat T4 |
 | P6 | Errands are kept only on the user's machine and cross to an outside AI only as the domain's level allows (summary by default) | contract §4 (PDA-11: summary by default), §5 (PDA-12 to PDA-16: `errands` held to its level like every domain); architecture: errands are a local source in the data store, which reaches nothing |
-| P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5; the VM's wall (stage J: no NAT, Hyper-V's port ACLs, the firewall, DR-51) and its network check from inside (`python -m action_agent netcheck`, DR-54), run by the user after the build and by every rebuild from the page; the agent answers the door's key alone (DR-53); the gate's approval cards (stage K). The user's account in "Hyper-V Administrators" (for the page's controls) is effectively an administrator's: every program of theirs can control the VM (T5) |
+| P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5; the VM's wall (stage J: no NAT, Hyper-V's port ACLs, the firewall, DR-51) and its network check from inside (`python -m action_agent netcheck`, DR-54), run by the user after the build and by every rebuild from the page; the agent answers the door's key alone (DR-53); the gate's approval cards (stage K). The page's controls run as narrow SYSTEM tasks the user may run, not change (DR-64, T5); the "Hyper-V Administrators" fallback is effectively an administrator's, for every program of the user's |
 | P8 | Every crossing is logged before the answer leaves | contract §10 The log (PDA-40 to PDA-43); the gateway commits the log entry (and any ticket) before it returns an answer, and a test makes the write fail and sees nothing go out |
 | P9 | Display names come from one file; code never depends on them | [names.md](names.md) |
 | P10 | A stranger can bring the demo up from the README alone | the [demo](../demo/README.md) and its walk-through, to be checked on a clean Windows setup before launch and in CI on Linux (both planned, stage L of the [roadmap](roadmap.md)) |

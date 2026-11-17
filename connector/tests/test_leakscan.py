@@ -16,8 +16,8 @@ CONNECTOR = {"id": "c1", "service": "connector",
              "networks": {"pda_connector": {"ip": "10.240.74.3", "ip6": "", "aliases": [], "dns": []}}}
 GATEWAY = {"id": "g1", "service": "gateway",
            "networks": {"pda_connector": {"ip": "10.240.74.2", "ip6": "", "aliases": [], "dns": []},
-                        "pda_store": {"ip": "172.31.9.3", "ip6": "", "aliases": [], "dns": []}}}
-STORE = {"id": "s1", "service": "store", "networks": {"pda_store": {"ip": "172.31.9.2", "ip6": "", "aliases": [], "dns": []}}}
+                        "pda_store": {"ip": "10.240.77.3", "ip6": "", "aliases": [], "dns": []}}}
+STORE = {"id": "s1", "service": "store", "networks": {"pda_store": {"ip": "10.240.77.2", "ip6": "", "aliases": [], "dns": []}}}
 SIDECAR = {"id": "t1", "service": "connector-sidecar",
            "networks": {"pda_connector": {"ip": "10.240.74.14", "ip6": "", "aliases": [], "dns": []},
                         "pda_connector-egress": {"ip": "172.31.10.2", "ip6": "", "aliases": [], "dns": []}}}
@@ -33,7 +33,7 @@ def _plan(monkeypatch, found):
 def test_the_plan_tries_everything_that_must_be_unreachable(monkeypatch):
     probe, expect = _plan(monkeypatch, [CONNECTOR, GATEWAY, STORE])
     tried = {(t["host"], t["port"]) for t in probe["tcp"]}
-    assert ("172.31.9.2", 5432) in tried and ("172.31.9.3", 7411) in tried        # the store, the page listener
+    assert ("10.240.77.2", 5432) in tried and ("10.240.77.3", 7411) in tried        # the store, the page listener
     assert ("172.17.0.9", 8080) in tried                                           # a container on the bridge
     assert ("192.168.65.254", 7401) in tried and ("192.0.2.10", 22) in tried       # this machine
     assert ("10.240.74.1", 7401) in tried and ("10.240.74.1", 22) in tried         # the connector network's gateway
@@ -47,7 +47,7 @@ def test_the_plan_tries_everything_that_must_be_unreachable(monkeypatch):
 def _result(*extra):
     return {"tcp": [["gateway on connector", "10.240.74.2", 7414, "answered"],
                     ["gateway on connector", "10.240.74.2", 7411, "refused"],
-                    ["store on store", "172.31.9.2", 5432, "timeout"],
+                    ["store on store", "10.240.77.2", 5432, "timeout"],
                     ["the internet by address", "1.1.1.1", 443, "no-route"], *extra],  # privacy-check: allow (a public resolver, expected unreachable)
             "resolved": {"gateway-for-connector": ["10.240.74.2"], "store": []}, "through": {}}
 
@@ -61,7 +61,7 @@ def test_only_the_gateways_port_answering_passes():
 
 def test_a_planted_leak_fails_it():
     for leak in (["the internet by address", "1.1.1.1", 443, "answered"],  # privacy-check: allow (a public resolver, expected unreachable)
-                 ["store on store", "172.31.9.2", 5432, "refused"],          # a reset still means a route
+                 ["store on store", "10.240.77.2", 5432, "refused"],          # a reset still means a route
                  ["gateway on connector", "10.240.74.2", 7411, "answered"]):  # another gateway port
         verdict = leakscan.judge(_result(leak), {"gateway": {"10.240.74.2"}, "sidecar": set(), "own": set()})
         assert not verdict["passed"] and verdict["unexpected"][0]["where"] == f"{leak[1]}:{leak[2]}"

@@ -1661,6 +1661,12 @@ internal side, the fake mail server and the page's and gateway's other networks 
 before, changing a network's options makes compose make it again: an install that ran before this
 takes its project down once.
 
+**Closed by DR-63 (Part J3, 2026-11-16).** `store` is now on a fixed subnet (the settings'
+`store.subnet`, 10.240.77.0/28 by default; the tests' `store.test_subnet`, 10.240.77.16/28) whose
+first address is named as the network's gateway, kept by Docker and given to no container, with
+`inhibit_ipv4` like the rest: no internal network of the Ark carries an address of this machine, and
+the store-address check refuses a first address with nothing behind it.
+
 ## DR-50: The action agent's VM: its shape, its defaults, a script a stranger runs (stage J)
 
 The action agent runs in a Hyper-V VM on Windows 11 Pro (PDA-53, T5), built by
@@ -1816,6 +1822,13 @@ swap tried by an ordinary process against a folder under the build's ACL (it can
 make a file there; the file outside stays); a read-only hard link refused, its other name's
 attributes unchanged.
 
+**Part J3 (DR-64).** The VM's folder's ACL and `Remove-ArkPath` now also guard the task folder
+(`<ProgramData>\pda-action-agent\<vm_name>\task`, the SYSTEM tasks' copy of the scripts, on the system
+drive since J3's third review) and the rebuild task's writes of the checked seed; the user no longer
+needs "Hyper-V Administrators" (the fallback, with its trade-off). The VM's folder is read by the
+daily account named in the prepared registration, never the elevated window's account by default
+(J3's third review, M3).
+
 ## DR-52: The proxy: the VM's one way out, to the public web (stage J)
 
 `action_agent/proxy.py`, in the host process (`python -m action_agent host`), listening on this
@@ -1879,6 +1892,11 @@ tested). **For stage K**: the gateway is on internal networks alone and cannot r
 the gateway's side reaches the door the way the controller reaches the page (DR-55), from this
 machine inward, never by a container's route out.
 
+**Part J3 (DR-64).** A rebuild by the SYSTEM task writes the new `agent.key` (from the seed the
+controller staged and the task checked) into the VM's folder, where the door reads it per request;
+its permissions are made new, the daily account the tasks are for (registered.json's) reading it
+(J3's third review, M3), so a standard daily account's host side can read it whoever built the VM.
+
 ## DR-54: The network check and its pass rule (stage J)
 
 `action_agent/vm/netcheck.py`, standard library, inside the VM (put there by the seed), run by the
@@ -1895,6 +1913,8 @@ outcomes matched to its own targets (DR-53). A VM taken over could lie about wha
 check verifies the wall, it is not the wall (DR-51 is, outside the VM). Since the review the door asks
 the check with its key (DR-53); a VM whose key is not the folder's answers `no key`, which the door
 reports as a bad report (502) and the controller as `agent-silent` or `wall-failed`.
+
+**Part J3 (DR-64).** A rebuild from the page is done the same way when the SYSTEM task ran it.
 
 ## DR-55: The page's controller: start, stop, rebuild (stage J)
 
@@ -1941,6 +1961,13 @@ action the page fails after two hours takes its request with it: nothing the pag
 ever handed out later. *The state asked again*: a state asked and not answered within 35 s is asked
 again while the page looks.
 
+**Part J3 (DR-64).** The controller now asks the VM's SYSTEM tasks by name (`schtasks /Run`) where
+`register.ps1` registered them, and reads each task's result file; it runs `vm.ps1` as the user only
+without tasks (the group fallback). The page's Rebuild works through the rebuild task, its seed
+staged by the controller outside the VM's folder; the page also shows the tasks' state ("register
+again") and their last run. New reasons: `task-failed`, `task-silent`, `seed-failed`,
+`seed-refused`.
+
 ## DR-56: Ubuntu's SHA256SUMS checked against its signature, in plain Python (Part J2, step 0)
 
 The build trusted the ISO's hash from SHA256SUMS fetched over HTTPS alone (Part J's second review,
@@ -1976,6 +2003,9 @@ refuses an issuer that is not a whole key id (16 hex characters) or v4 fingerpri
 would end every fingerprint), a critical subpacket other than the creation time and the issuer
 ones, and a key packet too large for its fingerprint's two-byte length, each as a SignatureError
 (a fuzz of 20,000 mutated signatures and keys raises nothing else).
+
+**Part J3 (DR-64).** The rebuild task checks the unattended ISO against the SHA-256 the build kept
+(`Test-BootIso`) before each rebuild, as the direct rebuild does.
 
 ## DR-57: "Connect an AI": a guide around the existing doors, adding none (Part J2)
 
@@ -2026,6 +2056,8 @@ state reached and holds it, while both ports keep turning, out of step until ste
 and together after. With `prefers-reduced-motion` the held frame is shown still. Its animation loop stops while the
 tab is hidden and when the guide closes. The picture's
 `aria-label` says the same in words. Its states are tested as plain functions without a browser.
+
+**Part J3 (DR-64).** Nothing of the guide touches the VM or its tasks.
 
 ## DR-58: The red team: a corpus through the real path, two stores, invariants (stage R1)
 
@@ -2199,3 +2231,355 @@ business" all read as `Place A ...` below full): the store's known-streets rule 
 when the store names such a street, so any phrase kept out of the bare rule would show in clear in
 one store and as a place in the other, which breaks DR-39 and tells a reader at basics whether the
 user's records name that street (the third review of R1).
+
+## DR-63: The `store` network on a fixed subnet, with no address of this machine (Part J3, step 0; 2026-11-16)
+
+**The user's decision (2026-11-16): "Use a fixed subnet."** DR-49 left `store` the one internal
+network that kept its bridge address: every service vets the store's address (`store/db.py`,
+`vetted_store_host`) and refuses a network's first address as this machine's, and without the
+bridge's address Docker gave that first address to a container, here the store itself. The store,
+the gateway, the page's server and the sources so reached this machine's kernel through that bridge.
+
+- **The shape.** `store` is internal, with `com.docker.network.bridge.inhibit_ipv4` like every other
+  internal network, and an IPAM subnet of the settings' with its **first address named as the
+  network's gateway**: Docker keeps that address back and gives it to no container, and with
+  `inhibit_ipv4` it is not put on this machine's side of the bridge either. So nothing answers there,
+  every address left on `store` is one of the Ark's containers, and the store-address check keeps
+  refusing the first address with nothing behind it. Seen on Docker Desktop before the change: with
+  the gateway named, a /29 gave five addresses and a sixth container was refused ("no available IPv4
+  addresses"); without it, the first address went to a container. From a container on such a
+  network, the first address does not answer (no ping, no refusal); without `inhibit_ipv4` it does.
+- **The settings.** `store.subnet` (the live project's, default **10.240.77.0/28**) and
+  `store.test_subnet` (the tests' project's, also the red team's night stack, default
+  **10.240.77.16/28**), written by `python -m pda.settings env --write` to `deploy/.env` as
+  `PDA_STORE_SUBNET` and `PDA_STORE_GATEWAY` (the subnet's first address); the compose file's
+  defaults are the live values. The tests' project takes the settings file's `store.test_subnet`
+  where one is there (`store.testing.network_env`: the test store, `python -m conformance.reference`
+  and the night runner's env file), else the example's, so the two projects run side by side.
+- **The check** (`pda/settings.py`, `_validate_store_subnets`, as `tunnel.connector_subnet`'s): each a
+  private IPv4 network of /16 to /28, written as its own network address; the two apart; neither
+  overlapping the action agent's VM switch (`action_agent.subnet`, 10.240.76.0/29 by default),
+  the connector's network (`tunnel.connector_subnet`, 10.240.74.0/28) or the networks a typical
+  machine already uses (`TAKEN_NETWORKS`: a home router's 192.168.0.0/23 and 10.0.0.0/24, Docker's
+  and Docker Desktop's 172.16.0.0/12 and 192.168.65.0/24, a tailnet's 100.64.0.0/10). The defaults
+  were also checked against the other networks of the machine they were chosen on (not named here).
+- **Why a /28, not the /29 first asked for.** Counted across every compose file, profile and
+  override (a test holds the count, `store/tests/test_compose.py`): the live project puts up to six
+  services on `store` at once (the store, the gateway, the page's server, and with the demo profile
+  the made-up life's loader and the demo sources, and with the real-sources override `sources-real`),
+  and a one-off `docker compose run` of one of them adds a seventh; the tests' project adds its
+  probes (`probe-store-side`, `probe-store-only`, `push-egress-probe`). A /29 with its gateway kept
+  holds five. So both are a /28 (13 addresses each), side by side and still clear of every range
+  above.
+- **What changes for an install that ran before.** Changing a network's addresses and options makes
+  compose make it again: take the project down once (`docker compose -p pda down`, no `-v`: the
+  store's volume stays), then `python -m pda.settings env --write` and up as before.
+- **Tests.** The compose file renders the subnet, gateway and `inhibit_ipv4` (and every service on
+  `store` is counted against the subnet); the settings refuse each overlapping or malformed range;
+  the leak scan's store case (`web/tests/test_compose_page.py`): from the page's server on `store`,
+  the subnet's first address answers on none of the leak scan's ports, not even with a refusal, and
+  the store and the page hold addresses of the subnet's own.
+
+This closes DR-49's and T6's left-over: no internal network of the Ark carries an address of this
+machine now.
+
+## DR-64: The VM's actions through narrow SYSTEM tasks, and the rebuild's seed staged outside the VM's folder (Part J3)
+
+**Why not "Hyper-V Administrators".** DR-55's controller ran `vm.ps1` as the user, who had to be in
+that group for state, start and stop: membership is effectively administrator on the machine (a
+member controls every VM and can attach any disk, the system's among them, to one), and every program
+the user runs gains it, not the controller alone. And since Part J2's second review the VM's folder is
+read-only to the user, so a rebuild from the page could not work at all. The user was advised not to
+join the group; the group stays the documented fallback (action_agent/README.md, step 8) with that
+trade-off.
+
+**The tasks.** `action_agent/vm/register.ps1`, run once in an elevated window after the daily account
+prepared the registration (`-WhatIf` prints each step and runs none; `-Remove` takes them away; see
+"What the elevated run trusts" below):
+
+- **The copy.** It copies `vm.ps1` and `common.ps1` into `<ProgramData>\pda-action-agent\<vm_name>\task`
+  on the system drive (ProgramData as Windows names it, `GetFolderPath('CommonApplicationData')`, never
+  the environment's; J3's third review, M2: in the VM's folder it followed that folder onto any disk,
+  a removable one among them), with the two folders above it made the same way when missing, one
+  locked before the next is made in it: SYSTEM and the Administrators
+  may change them, the user may only read them, inheriting nothing, owned by the Administrators (the same
+  ACL as the VM's folder, `New-ArkFolderAcl`); a folder already there must pass `Assert-ArkFolder` (one
+  a user made first is refused),
+  and anything in it an administrator did not put there (a link, a folder, a name this setup does not
+  write, a file another account may change) stops the registration. Beside the copy, the settings as
+  `vm-config` gave them to the prepare step (`config.json`): the tasks run no Python and read nothing of
+  the repository or of the user's settings file afterwards. A file there is replaced only through
+  `Remove-ArkPath`.
+- **Four tasks** in Task Scheduler's `\pda-action-agent\`, `<vm_name>-state`, `-start`, `-stop` and
+  `-rebuild`: each runs Windows PowerShell from Windows' own System folder as Windows names it
+  (`[Environment]::GetFolderPath('System')\WindowsPowerShell\v1.0\powershell.exe`, never
+  `%SystemRoot%` or `%windir%`, which the registering window's environment could set: J3's third
+  review, M1; the read-back compares the same path, and the full command is shown before the question) with
+  `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<task folder>\vm.ps1" -Action <A> -Task`,
+  as SYSTEM (`S-1-5-18`, a service account, the highest run level), no trigger, one run at a time
+  (`IgnoreNew`), a time limit each (10 minutes for state, 15 for start and stop, 120 for rebuild). The
+  arguments carry no placeholder, so asking a task to run hands it nothing. The description is the
+  setup's marker; a task of that name without it stops the registration, and `-Remove` leaves it.
+- **The security descriptor** (set through Task Scheduler's COM interface; the cmdlets set none):
+  `O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;<the user's SID>)`: owned by the Administrators (an
+  owner may always rewrite the access list), SYSTEM and the Administrators full control, the user read
+  and run, never write, delete, change permissions or owner. The user's SID is
+  the daily account's, from the prepared file (an account of the machine, its domain or Entra ID; never
+  a built-in one), shown and confirmed with its name, never the elevated window's token's: an
+  administrator's account may register the tasks for a standard daily account (`-User`).
+- **Read back.** Each task is read back (SYSTEM, a service account at the highest level, the one
+  command and its arguments, no placeholder, no trigger, the marker, the descriptor judged by
+  `Get-ArkTaskSdProblems`: nobody but SYSTEM and the Administrators may change it, the user may run
+  it, and the owner, read back with the access list (`GetSecurityDescriptor(5)`), is SYSTEM or the
+  Administrators); if any differs, all four are unregistered (as they are when Task Scheduler refuses
+  the descriptor). Whether Task Scheduler gives the owner back is the user's elevated run to show: if
+  it gives none, the owner is not judged and the run says so in a line of its own. Last, `registered.json` records when, for which
+  account, the tasks' names and the SHA-256 of the copied files and settings.
+- **A change reaches the tasks only by registering again.** The controller compares the recorded
+  hashes with the repository's `vm.ps1`, `common.ps1` and the settings `vm-config` gives now; when any
+  differs the page says "register again" (`stale`) and names the files that differ (`changed`); the
+  tasks keep running the copy an administrator put there.
+- **And registering again shows the change first** (the review of J3, M1). The copy is built from the
+  checkout, which the user's own programs may write, so a program running as the user could edit
+  `vm.ps1` and wait for the user to register again. Before anything is copied, `register.ps1` reads
+  the three files once (`Get-ArkTaskCopy`), prints for each the SHA-256 of the copy registered now and
+  of the new one and, for one that changes, the lines added and removed (the longest common
+  subsequence of the lines; `-ShowDiff` prints the scripts' changed lines, control characters made
+  harmless: every control and format character, line separator, lone surrogate and character this
+  Windows does not know as '?'), and asks the user to type yes (`-Yes` does not ask; `-WhatIf` shows
+  all of it and asks nothing). It then copies the very bytes it showed. The checkout's git state is
+  shown by the unelevated prepare step alone (below). This makes a change the user did not pull stand
+  out; it is not a proof: registering trusts the checkout as it is then, as the build does, so the
+  README tells the user to register only a change they pulled.
+- **The fallback's group, left after upgrading** (M3). The README tells anyone who used "Hyper-V
+  Administrators" to take the daily account out once the tasks are registered
+  (`Remove-LocalGroupMember -SID S-1-5-32-578 -Member <daily account>`, run elevated by the user);
+  `register.ps1` warns, naming that account, while the daily account is a member (the local group's
+  members, and the run's own token), and never changes the group.
+
+**What the elevated run trusts, and what it no longer runs** (J3's second review, C1, M-a, M-b; the
+third review, H1, L1, L2). An elevated `register.ps1` starts no program from the checkout or the user's environment: no git (a
+checkout's own configuration, its attributes and the user's global configuration can name programs
+git runs: a filter driver, a file-system monitor, a pager, a diff or text-conversion command), no
+Python (the checkout's `.venv`), nothing found by name on PATH. It used to run both; a program running
+as the user could have planted either and been run as administrator before the question was asked.
+Now it is two steps:
+- **As the daily account, unelevated**: `python -m action_agent register-prepare` writes the prepared
+  registration into that account's own folder (`<LocalAppData>\pda-action-agent\registration.json`):
+  `config.json`'s very text (`vm-config`'s), the account's name and SID (Windows' own `whoami`), its seed
+  staging folder, and the SHA-256 of `vm.ps1`, `common.ps1` and `config.json`; it prints them with the
+  checkout's git state (the commit, whether a remote-tracking branch holds it, `git status` of
+  `action_agent/vm`, `git diff --stat HEAD`). It refuses to run elevated (the token's check), so git
+  and Python run with the daily account's rights alone.
+- **As administrator**: `register.ps1 -User <daily account>` (or `-Prepared <file>`) finds the file
+  in that account's profile as the registry's ProfileList names it for the account's SID (never the
+  elevated window's `%LOCALAPPDATA%`), reads it as data alone (.NET's file read and `ConvertFrom-Json`:
+  a plain file, no link on the way, at most 256 KiB; nothing compiled, nothing started), and checks
+  every value in PowerShell before anything is shown as acceptable: the account's SID a person's, its
+  name that SID's on this machine, the one `-User` names; the names and the switch name, the subnet
+  (RFC 1918, /24 to /30, its own address, clear of the networks a typical machine uses) and the two
+  addresses on it, the ports, the sizes, the image, the project and `refuse` by the rules of
+  pda/settings.py; `vm_dir` a plain full path (at least two folders deep, no `.` or `..`, no part
+  ending in a dot or a space, no `/`, no doubled separator) outside Windows', the programs' and every
+  profile's folders; the staging folder a plain path inside the daily account's own profile, ending
+  `pda-action-agent\<vm_name>\seed-staging`; and every other value (the marker, the task folder,
+  path and names, the time limits, the seed's limits, the port ACLs and the firewall rules, the
+  integration services, the image's signer) exactly what action_agent/config.py derives from those,
+  with no key more or less. Then it shows them all with the SHA-256, stops if `vm.ps1` or
+  `common.ps1` in the checkout differ from the prepared SHA-256, shows the change against the copy
+  registered now, asks, and copies those bytes.
+- **The code it runs: the administrator's copy** (J3's third review, H1). PowerShell itself runs the
+  scripts it is given and the ones they dot-source, so an elevated run of `register.ps1` from the
+  checkout ran the checkout's `tasks.ps1` and `common.ps1` (and `build.ps1` the checkout's `.venv`
+  Python) with an administrator's rights, before any hash was shown: any program running as the daily
+  account could have planted code there. Now every elevated entry point (`register.ps1`, `build.ps1`,
+  `vm.ps1` by hand; the tasks' own copy too) runs only from a folder only SYSTEM, the Administrators
+  and TrustedInstaller may change: the **administrator's copy**, `<ProgramData>\pda-action-agent-source`
+  (action_agent/README.md step 5), which an administrator makes once, in a window opened without a
+  profile, as a fresh `git clone` at the commit the daily account's prepare step printed (and the user
+  checked on GitHub), with `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=NUL` and `core.hooksPath=NUL`
+  (no configuration of any account runs a program), locked before anything is put in it, with its own
+  `.venv` made from a Python installed for all users; on each update `git fetch` and `git checkout
+  <commit>` there the same way, the commit compared with the one the prepare step printed. A block at
+  the top of each entry script (the same words in each, before anything is dot-sourced: no helper an
+  attacker could edit runs first) checks its own folder and every folder up to the copy's root, the
+  files it loads, and for `build.ps1` and a rebuild by hand the `.venv` folder, its `pyvenv.cfg`, its
+  `python.exe` and the Python it was made from (`home`): each there, not a link, owned by SYSTEM, the
+  Administrators or TrustedInstaller, and no one else with write, append, delete, attribute,
+  permission or owner rights (Part J2's rules; an entry passed on only to what a folder holds counts
+  too, as the files inside are not each looked at, but for CREATOR OWNER's). Anything else stops the
+  run before it loads anything, naming what failed; an unelevated dry run may still run from the
+  checkout (it changes nothing). Whoever can edit an entry script can take its check out: the check is
+  there so the documented way is the only one that works and an administrator is never led to run the
+  checkout's code, not as a wall against an attacker who already writes the copy. The same block
+  sets the process's module path to the machine's (read from the registry, its `%ProgramFiles%` and
+  `%SystemRoot%` filled in from Windows' own folders) and PowerShell's own, never a user's Documents,
+  and imports the modules the script uses (ScheduledTasks, LocalAccounts, Security, Hyper-V, the
+  network ones) by their full paths in Windows' folders (L1). The README opens every elevated window
+  with `-NoProfile` (`Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile', ...`; L2):
+  the profile is a file the user may write, which a window opened with it runs elevated. The elevated
+  Python (`build.ps1`'s checksums, boot copy and seed; a rebuild by hand) reads its settings from the
+  prepared text the run checked and wrote into the VM's folder (`--config`; `config.from_prepared`
+  refuses a text whose derived values are not the settings'), never the checkout's `settings.yaml`.
+- **J3's fourth review** tightened the copy and how it is made and run. **Where** (H1): every
+  administrator's step is done signed in as the administrator (Ctrl+Alt+Del, Switch user), never by
+  "Run as different user" from the daily account's session, whose credential prompt is not on the
+  secure desktop by default and whose window sits on the daily account's desktop, where its programs
+  can read the password or type into the window; for one account that is an administrator behind UAC,
+  from that account (hygiene, not a boundary). The copy is cloned from the project's address on GitHub,
+  named in the README, never from the checkout's `origin`, and the commit is checked on GitHub. **A
+  squatted folder** (M1): the README's commands stop if `<ProgramData>\pda-action-agent-source` is there
+  already (it may be another account's), make it with `New-Item -ErrorAction Stop`, lock it at once and
+  clone into it empty; each update checks the folder's owner and access list first. What another
+  account could slip in before the lock (through a handle opened while the folder still inherited
+  ProgramData's "users may make files and folders") would be that account's: the block now also checks
+  every file and folder directly in the copy's root and every file and folder of the packages the
+  elevated Python imports from the copy (`action_agent` and `pda`: a test reads every import in them),
+  so a user's `argparse.py` there, or a folder of theirs, refuses the run. The elevated Python runs
+  **isolated** with the copy after the standard library: `python -I -c "import runpy, sys;
+  sys.path.append(sys.argv.pop(1)); runpy.run_module('action_agent', run_name='__main__',
+  alter_sys=True)" <copy> <args>` (`-I`: no `PYTHON*` variable, no user's packages, neither the folder it
+  runs in nor a script's on the path), shown whole before it runs, so a module of a standard name in
+  the copy's root or the working folder is never imported first. **The folders above the Python** (L2),
+  up to the drive's root, are asked too, by a rule that weighs what lets another account replace what
+  a folder holds (its owner; delete, delete a child, permissions, owner, full or generic write), not
+  making a new file or folder beside it or an entry passed on only to what it will hold: Windows' own
+  drive root and ProgramData let every user make folders, and the very same rule as the copy's would
+  refuse every Python; a home in a profile (and the profile above it) is refused. **Folders made
+  locked** (L1): `Set-ArkTaskFolder` and `Set-ArkFolder` make a missing folder with its permissions and
+  owner already set (`[IO.Directory]::CreateDirectory(path, DirectorySecurity)`), never a moment with
+  what it would inherit. **The key** (L3): a rebuild writes `agent.key` new through a handle opened with
+  its final permissions (SYSTEM and the Administrators, the daily account reading, nothing inherited);
+  the build makes the key file so, empty, before its Python writes into it (a write keeps them), so the
+  key never carries the VM's folder's own reader. **Hyper-V's per-VM accounts** (`S-1-5-83-...`, L6)
+  pass only on the VM's own folders (`Test-ArkVmFolder`: the VM's folder and what is in it), never on
+  the tasks' copy (which the default layout puts in the VM's folder), the folders above or the
+  administrator's copy. The delete helper removes the tasks' copy from its own `<vm_name>` folder, so a
+  VM's folder on another disk no longer stops the registration (the third round left it asking for the
+  copy inside `vm_dir`). **A disk that says it is fixed** (L7): an external USB disk can report itself
+  as fixed and pass the volume check; a VM's folder on one is the user's own risk.
+- **What it still trusts**: the administrator's copy, made by an administrator from the commit they
+  checked; the Python and git installed for all users; and the prepared file, which is the daily
+  account's (a program running as that account can write it), so it is data the user confirms, never
+  instructions: checked value by value (nothing unprintable in a path or a name: no control or format
+  character, line or paragraph separator or lone surrogate, L3; every path and name shown through the
+  same filter), shown, and the SHA-256 compared with the ones the prepare step printed in the user's
+  own window. For an account that is an administrator behind UAC the copy is good hygiene, not a
+  boundary (see M2 above: such an account's programs can elevate anyway).
+- **For whom**: the descriptor names the prepared SID, the task folder's read right is that account's
+  (`New-ArkFolderAcl` with that SID), and the seed staging is in that account's profile, so an
+  administrator's account registering for a standard daily account gives the daily account, not
+  itself, the right to run the tasks. The build does the same (J3's third review, M3): `build.ps1
+  -User <daily account>` reads the same prepared registration (checked as `register.ps1` checks it),
+  shows the account that will read the VM's folder before it asks, and gives that account, never the
+  elevated window's, the read right on the VM's folder and on `agent.key` (a key made before is given
+  it too); the rebuild task makes each new `agent.key`'s permissions with the account registered.json
+  names.
+
+**-Remove and another setup** (L-d): `register.ps1 -Remove` reads the prepared file too and unregisters
+the tasks of the VM it names (their description is that VM's marker) and removes its copy. Tasks this
+setup made for another VM name in `\pda-action-agent\` (another Ark setup on the machine, or settings
+changed since) are listed and left, unless `-All`, which asks again; a copy outside the settings' task
+folder is named, not touched.
+
+**What the controller does** (`action_agent/tasks.py`, unelevated): asks by name, `schtasks /Run /TN
+\pda-action-agent\<vm_name>-<action>`, and nothing of a request reaches it; then waits for the task's
+result. Each run of the copy writes `last-<action>.json` in the task folder (written whole beside it,
+then moved over the old one): the action, `running`/`done`/`failed`, the time (UTC), a fixed word on
+failure (`seed-refused`, `not-ours`, `not-built`, `boot-iso-changed`, `busy`, `error`) with words for a
+person, the VM's state. A result older than the ask (five seconds' slack: one machine's clock) is never
+taken for this one, nor one older than the run Task Scheduler started for the ask (its last run time,
+`Get-ScheduledTaskInfo`, which the task's descriptor lets the user read; asked on the first polls until
+it shows a run at or after the ask). Where that time cannot be read, a run of the same action someone
+else started within those seconds may be taken for the ask's: the same action on the same VM, and with
+one run of a task at a time (`IgnoreNew`) an ask made while one runs is that run anyway. No result in
+time is `task-silent`; a failure `task-failed`, `busy` or `seed-refused`.
+**One run at a time, whatever the action** (L5): start, stop and rebuild are tasks of their own, and
+Task Scheduler keeps each to one run but not the three apart. A task's run holds `run.lock` in the task
+folder open, shared with no one, for the whole run; Windows lets it go when the run ends, however it
+ends. A second run finds it held and writes `busy`. The lock is one no user can hold or poison (J3's
+second review, L-a): the file stays (it was deleted on close, so an attribute-only handle the user held,
+which no sharing rule weighs, left its name pending deletion and every later run failing with an
+error), and its own permissions (set on creation and again on every take, inheriting nothing) are
+SYSTEM's and the Administrators' alone, so the user can open it for its attributes only (the folder's
+listing right), which holds nothing. Any failure to take it reads as `busy`, never `error`. A
+`run.lock` with other permissions (an older copy's, made with the folder's, which the daily account
+could open and hold) is never taken (J3's third review, L4): it is moved aside under a fresh name
+(`run.lock.<16 hex digits>`, then deleted) and a new one made with SYSTEM's and the Administrators'
+permissions alone; a handle the user holds that lets it be deleted no longer holds the runs up, and one
+that lets nothing be deleted keeps it in place until it closes (`busy` meanwhile, then replaced). (A named
+mutex was not taken: any account may create a name in the global namespace first and hold it.)
+**The reasons a task could not write** (L4): a run that stops before it trusts its own folder (not
+elevated, its folder changeable by another account, its copy not where it was registered) writes no
+result: the file would go in the very folder not yet trusted. So the controller sees no result
+(`task-silent`), and the page's words for that say what it can mean (still under way, or stopped
+before it could write: register again; Task Scheduler's history says which). The page shows the tasks' state and the
+last run, in those fixed words alone. Where nothing is registered the controller runs `vm.ps1` as
+before (the group fallback). `python -m action_agent stage-seed` stages a seed by hand.
+
+**What a task's run checks** (`vm.ps1 -Task`, `Get-ArkTaskConfig`): before anything is loaded, the
+admin-only block (its folder, the two above it, `vm.ps1` and `common.ps1`); that it is elevated
+(SYSTEM, or an administrator trying it by hand), that its folder passes `Assert-ArkFolder`, that the
+copy sits where it was registered (`config.json`'s `task_dir`), and that the VM's folder is on a fixed
+local volume (J3's third review, M2: its drive letter a volume's own as the mount manager keeps it,
+`HKLM\SYSTEM\MountedDevices`, so never a subst or mapped letter; `[IO.DriveInfo]` says Fixed, never
+Removable, Network, CDRom, Ram or Unknown; no folder on the way a link or a mount point), as
+`register.ps1` checks at registration; otherwise it stops before anything. The elevated `vm.ps1
+-Action Rebuild` by hand runs only from the administrator's copy, with the prepared settings (as the
+build), Python and all.
+`register.ps1 -Remove` finds the setup's tasks in `\pda-action-agent\` by their marker for any
+`vm_name` (so a task registered under settings changed since is found) and lists them; it unregisters
+those of the prepared settings' VM, leaves the others unless `-All` (asked again), and names a copy
+outside the settings' task folder rather than touching it.
+
+**The rebuild's seed.** The user cannot write the VM's folder, so the seed is staged outside it, in a
+folder of the user's: `<LocalAppData>\pda-action-agent\<vm_name>\seed-staging` (fixed in
+`config.json` at registration). The controller renders it as the user: user-data and meta-data with
+a new door-to-agent key (`action_agent.seed`), the "cidata" disc by Windows' IMAPI2 (`vm/seed.ps1`,
+no administrator), then `seed.json` with the ISO's size and SHA-256 and the key's SHA-256; the
+rendered files go once the disc holds them. The task (`Test-StagedSeed`), before anything of the VM
+goes, checks the staging folder and the two above it (`pda-action-agent`, `<vm_name>`, `seed-staging`)
+for links, then opens each of the three files once (shared for reading alone, so nobody writes it
+while it is open; a link at the name itself opened, not followed; `SECURITY_SQOS_PRESENT|
+SECURITY_IDENTIFICATION`, so a name that is a pipe's server cannot act as SYSTEM) and checks that open handle: the
+path Windows says it is really at (`GetFinalPathNameByHandle`) is the expected one, so no junction or
+link anywhere on the way, even one put there after the folders were looked at; it has one name (the
+link count from `GetFileInformationByHandle`: no hard link); it is a plain file. It reads the bytes
+from that same handle, never more than its bound (the manifest 4 KiB, the key 65 bytes, the ISO
+8 MiB), and checks those bytes: the manifest's format, VM and fields; the ISO
+in whole 2048-byte sectors, at least 19, with an ISO 9660 primary volume descriptor at sector 16
+named CIDATA and a set terminator after it; the key one line of 64 hex digits; both hashes. Only then
+does it remove the VM and write those very bytes into the VM's folder (`seed.iso`, `agent.key`)
+through `Remove-ArkPath`, and build the VM as before. It runs nothing it read, no Python, nothing of
+the repository or of the user's environment; a seed refused leaves the VM as it was. The disc
+Windows makes was checked to pass both checks, the controller's and the task's (a test makes one).
+
+**Why a user able to write both the files and the hashes gains nothing.** The hashes sit in a folder
+the user may write, beside what they describe, so they are no defence against the user: they make
+sure the task attaches what the controller made (not a file some other process put there, or a
+half-written one), and the checks bound what SYSTEM copies. What the user could stage instead is a
+seed of their own choosing, and a rebuild already gives them that: their own process renders the
+seed, and its user-data decides the whole install of a VM that is theirs. That VM is still walled by
+what the seed cannot change (the switch, the port ACLs held by Hyper-V, this machine's firewall:
+DR-51); the disc is attached to the VM as data, never opened or run on this machine; the key only
+lets the door speak to that VM. The confused-deputy risks of SYSTEM reading a user's folder are
+closed by the reads above: a link or hard link to a file the user may not read is refused, and its
+bytes could not pass the shape and hash checks anyway. Nothing of such a file is written or shown: the
+result file says `seed-refused` and one fixed word of which check failed (`missing`, `link`,
+`link-or-missing`, `not-a-file`, `unreadable`, `size`, `shape`, `manifest`, `vm`, `hash`, `key`), never
+a size, a line or any other detail of what was read (the review of J3, L1: an earlier message gave a
+file's size). Whatever fails before the open handle is known to be at its path (no file, no right to
+read it, a folder, a junction or link on the way) is the one word `link-or-missing` (J3's second
+review, L-b), so the words never tell whether a file of a fixed name is in a folder the user cannot
+list. It fails closed: a profile reached through a junction or a mount point (its final path differs
+from the one written) is refused, and the seed must be staged where the profile really is. What only the user's elevated run can prove: Task Scheduler takes
+the tasks and the descriptor, the folder's owner and ACL take, the user's account may run the tasks,
+and a rebuild by SYSTEM (action_agent/README.md, steps 8 and 9); after the second review also that the
+daily account named by `-User` from an administrator's account can run the tasks and read their
+results, and that Task Scheduler takes the lock's run as SYSTEM.
+
+**Cross-references.** DR-51 (the VM's folder's ACL and the delete helper, which the task folder and
+the seed's writes reuse), DR-53 (the door reads `agent.key`, now written by the rebuild task), DR-54
+(a rebuild is done when the network check passes), DR-55 (the controller and the page's API, now
+through the tasks), DR-56 (the build's signed ISO, whose recorded SHA-256 the task's rebuild checks as
+before), DR-57 (the guide touches none of this).

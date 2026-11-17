@@ -9,6 +9,10 @@ param(
     [string]$TargetArgs = ''                           # the target's arguments, joined by '|'
 )
 $ErrorActionPreference = 'Stop'
+# The tests' own ProgramData (J3's fourth review, L5): under this guard the scripts' Get-ArkProgramData answers
+# it, never this machine's. The tests' conftest.py names it (PDA_TEST_PROGRAM_DATA); without it, nothing runs.
+if (-not $env:PDA_TEST_PROGRAM_DATA) { Write-Output 'GUARD:no-program-data'; exit 96 }
+$global:ArkTestGuard = @{ ProgramData = $env:PDA_TEST_PROGRAM_DATA }
 $ScriptList = @($Scripts.Split('|'))
 $ArgList = @($TargetArgs.Split('|') | Where-Object { $_ -ne '' })
 $safe = @('Write-Host', 'Write-Output', 'Join-Path', 'Resolve-Path', 'Test-Path', 'ConvertFrom-Json', 'ConvertTo-Json',

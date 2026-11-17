@@ -47,7 +47,8 @@ def linked() -> vm.VmControl:
 
 def test_without_a_controller_the_page_says_so(page):
     client = page(None)
-    assert client.get("/api/vm").json == {"set_up": False, "vm": None, "state": None, "busy": None, "last": None}
+    assert client.get("/api/vm").json == {"set_up": False, "vm": None, "state": None, "busy": None, "last": None,
+                                          "tasks": None, "ran": None, "changed": None}
     assert client.post("/api/vm", {"action": "start"}).status == 503
     quiet = page(vm.VmControl())                                     # listening, but no controller has asked
     reply = quiet.post("/api/vm", {"action": "start"})
@@ -288,3 +289,34 @@ def test_the_dev_override_turns_the_vm_link_off():
 
     text = (Path(__file__).resolve().parents[2] / "deploy" / "compose.page-dev.yaml").read_text(encoding="utf-8")
     assert re.findall(r"(?m)^\s+PDA_PAGE_VM_LINK:\s*(\S*)", text) == ['""']
+
+
+def test_the_tasks_word_and_their_last_result_reach_the_page_in_fixed_words_alone():
+    """Part J3 (DR-64): the controller says whether the VM's SYSTEM tasks are registered (or stale:
+    register again) and passes the last result a task wrote; anything else of that event is dropped."""
+    control = linked()
+    ran = {"action": "rebuild", "result": "failed", "at": "2026-11-17T09:30:00Z", "why": "seed-refused"}
+    assert control.report({"event": "tasks", "tasks": "stale", "ran": ran, "changed": ["vm.ps1", "config.json"]})
+    shown = control.view()
+    assert shown["tasks"] == "stale" and shown["ran"] == ran and shown["changed"] == ["vm.ps1", "config.json"]
+    for bad in ({"event": "tasks", "tasks": "maybe", "ran": None, "changed": []},
+                {"event": "tasks", "tasks": "registered"},
+                {"event": "tasks", "tasks": "registered", "ran": None},
+                {"event": "tasks", "tasks": "stale", "ran": None, "changed": ["settings.yaml"]},
+                {"event": "tasks", "tasks": "stale", "ran": None, "changed": ["vm.ps1", "vm.ps1"]},
+                {"event": "tasks", "tasks": "stale", "ran": None, "changed": "vm.ps1"},
+                {"event": "tasks", "tasks": "registered", "ran": None, "changed": ["vm.ps1"]},
+                {"event": "tasks", "tasks": "registered", "ran": {**ran, "why": "folder-not-locked"}, "changed": []},
+                {"event": "tasks", "tasks": "registered", "ran": {**ran, "why": "the disk said <b>no</b>"}, "changed": []},
+                {"event": "tasks", "tasks": "registered", "ran": {**ran, "message": "free text"}, "changed": []},
+                {"event": "tasks", "tasks": "registered", "ran": {**ran, "at": "yesterday"}, "changed": []},
+                {"event": "tasks", "tasks": "registered", "ran": {**ran, "action": "format-disk"}, "changed": []},
+                {"event": "tasks", "tasks": "registered", "ran": "done", "changed": []},
+                {"event": "surprise", "tasks": "registered", "ran": None, "changed": []}):
+        assert not control.report(bad), bad
+    assert control.view()["tasks"] == "stale"
+    assert control.report({"event": "tasks", "tasks": "registered", "ran": None, "changed": []})
+    assert control.view()["ran"] is None and control.view()["changed"] == []
+    assert control.report({"event": "tasks", "tasks": "registered", "ran": {**ran, "why": "busy"}, "changed": []})
+    for why in ("task-failed", "task-silent", "seed-failed", "seed-refused"):
+        assert why in vm.WHY

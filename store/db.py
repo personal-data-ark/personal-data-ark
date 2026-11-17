@@ -13,6 +13,7 @@ import socket
 from pathlib import Path
 
 from pda import addresses
+from pda import settings as settings_module
 from pda.settings import Settings
 
 LOOPBACK = "127.0.0.1"
@@ -27,9 +28,9 @@ NOT_A_STORE_HOST = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "::", 
 ROUTES = Path("/proc/net/route")        # Linux: the IPv4 networks this container is directly on
 ROUTES6_NAME = "ipv6_route"             # and the IPv6 ones, beside it
 SERVICE_NAME = "store"                  # the compose service's name
-# The only networks a compose network's store can be on: RFC 1918 and IPv6 unique local addresses.
-STORE_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-                                                         "fc00::/7"))
+# The only networks a compose network's store can be on: RFC 1918 (the rule the settings' store.subnet
+# follows too) and IPv6 unique local addresses.
+STORE_NETWORKS = (*settings_module.RFC1918, ipaddress.ip_network("fc00::/7"))
 
 
 class StoreRefused(ValueError):
@@ -106,8 +107,10 @@ def vetted_store_host(host: str, *, resolver=_resolve, routes: Path = ROUTES, ro
     names: never this machine (loopback, unspecified, link-local, Docker's names for the host, in
     any spelling: decimal, octal, IPv4-mapped...), only an RFC 1918 or IPv6 unique local address,
     an address of a network this container is directly on and not that network's first address
-    (Docker's bridge: the host). Where no route table can be read, it fails closed: only the
-    compose service name `store`, resolving next to this container's own addresses, passes."""
+    (a bridge's own address: this machine's, where a network gives it one; on `store`, kept as the
+    network's gateway and given to no one, DR-63, so every address left there is one of the Ark's
+    containers). Where no route table can be read, it fails closed: only the compose service name
+    `store`, resolving next to this container's own addresses, passes."""
     name = host.lower().strip().strip("[]").rstrip(".")
     if not name or name in NOT_A_STORE_HOST or name.endswith((".localhost", ".internal")):
         raise StoreRefused(f"store: {HOST_VARIABLE} names this machine; it is for the compose network only")

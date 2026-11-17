@@ -28,7 +28,8 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass
+import sys
+from dataclasses import asdict, dataclass, fields
 
 from pda import settings as settings_module
 
@@ -86,8 +87,56 @@ class VmConfig:
         return f"{PREFIX} (made by the Ark's build.ps1 for the settings' vm_name {self.vm_name}); do not edit"
 
 
+def program_data() -> str:
+    """<ProgramData> as Windows names it (the known folder, never the environment's %ProgramData%, which
+    any program of the user could set: J3's third review, M2), as register.ps1 does
+    (`[Environment]::GetFolderPath('CommonApplicationData')`); C:\\ProgramData off Windows."""
+    if sys.platform == "win32":
+        import ctypes
+
+        found = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 0x23, None, 0, found) == 0 and found.value:  # CSIDL_COMMON_APPDATA
+            return found.value
+    return "C:\\ProgramData"
+
+
 def default_vm_dir(vm_name: str) -> str:
-    return os.path.join(os.environ.get("ProgramData") or "C:\\ProgramData", PREFIX, vm_name)
+    return os.path.join(program_data(), PREFIX, vm_name)
+
+
+# The VM's actions as SYSTEM tasks (Part J3, DR-64): register.ps1 (once, as administrator) copies vm.ps1
+# and common.ps1 into TASK_FOLDER, <ProgramData>\pda-action-agent\<vm_name>\task on the system drive
+# whatever drive the VM's folder is on (J3's third review, M2; SYSTEM and the Administrators write it,
+# the daily account reads it), and registers one task per action in Task Scheduler's TASK_PATH, each
+# running that copy as SYSTEM with fixed arguments; the daily account may run them, not change them.
+TASK_PATH = "\\" + PREFIX + "\\"
+TASK_FOLDER = "task"
+TASK_ACTIONS = ("state", "start", "stop", "rebuild")
+TASK_MINUTES = {"state": 10, "start": 15, "stop": 15, "rebuild": 120}     # each task's own time limit
+# The seed a rebuild attaches, rendered by the user's side into a folder of the user's (the VM's folder is
+# read-only to the user), checked by the task before it copies anything (DR-64).
+SEED_ISO_MIN = 19 * 2048        # the system area, the volume descriptors, a root folder: no smaller ISO is one
+SEED_ISO_MAX = 8 * 1024 * 1024  # user-data with its scripts inlined is tens of KB
+SEED_MANIFEST_MAX = 4096
+SEED_FORMAT = "personal-data-ark/vm-seed/1"
+
+
+def default_seed_staging(vm_name: str) -> str:
+    """Where the user's side renders a rebuild's seed: the user's own local application data, never the
+    VM's folder (which the user may only read since Part J2)."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    return os.path.join(base, PREFIX, vm_name, "seed-staging")
+
+
+def task_names(c: "VmConfig") -> dict[str, str]:
+    """Each action's task name, inside TASK_PATH."""
+    return {action: f"{c.vm_name}-{action}" for action in TASK_ACTIONS}
+
+
+def task_dir(c: "VmConfig") -> str:
+    """The admin-only folder holding the tasks' copy of the scripts, their settings and their results: on
+    the system drive, never in the VM's folder (which may be on another fixed disk: J3's third review, M2)."""
+    return os.path.join(program_data(), PREFIX, c.vm_name, TASK_FOLDER)
 
 
 def load(settings=None) -> VmConfig:
@@ -211,6 +260,27 @@ def firewall_address_ok(entry: str) -> bool:
         return False
 
 
+def from_prepared(text: str) -> VmConfig:
+    """The settings from the text the daily account prepared (`register-prepare`'s config, `as_json`'s very
+    words), which build.ps1 and a rebuild by hand checked value by value, showed, and wrote into the VM's
+    folder (J3's third review, H1): the elevated run's Python reads that, never the checkout's
+    settings.yaml. Refused unless `as_json` of what it makes gives the same text (the staging folder
+    aside: it is the daily account's, and this runs as an administrator)."""
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("the prepared settings are not an object")
+    values = {f.name: data.get(f.name) for f in fields(VmConfig)}
+    values["refuse"] = tuple(values["refuse"] or ())
+    c = VmConfig(**values)
+    made = json.loads(as_json(c))
+    made.pop("seed_staging")
+    given = dict(data)
+    given.pop("seed_staging", None)
+    if made != given:
+        raise ValueError("the prepared settings are not what these settings give (vm-config)")
+    return c
+
+
 def as_json(c: VmConfig) -> str:
     """What the PowerShell scripts read: the settings, the derived names and both rule lists."""
     data = asdict(c)
@@ -219,5 +289,8 @@ def as_json(c: VmConfig) -> str:
                 stage=os.path.join(c.vm_dir, "seed"), vm_files=os.path.join(c.vm_dir, c.vm_name), boot_iso=os.path.join(c.vm_dir, "ubuntu-autoinstall.iso"),
                 boot_iso_hash=os.path.join(c.vm_dir, "ubuntu-autoinstall.iso.sha256"),
                 agent_key=agent_key_file(c), integration_off=list(INTEGRATION_OFF), signer_fingerprint=UBUNTU_SIGNER_FINGERPRINT,
-                signer_key_url=UBUNTU_KEY_URL)
+                signer_key_url=UBUNTU_KEY_URL, task_dir=task_dir(c), task_path=TASK_PATH, tasks=task_names(c),
+                task_minutes=TASK_MINUTES, seed_staging=default_seed_staging(c.vm_name),
+                seed_limits={"iso_min": SEED_ISO_MIN, "iso_max": SEED_ISO_MAX, "manifest_max": SEED_MANIFEST_MAX,
+                             "format": SEED_FORMAT})
     return json.dumps(data, indent=2)

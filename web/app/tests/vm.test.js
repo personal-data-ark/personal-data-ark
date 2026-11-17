@@ -84,4 +84,33 @@ describe('the action agent VM', () => {
     expect(section.querySelector('[data-last="failed"]').textContent).toContain('network check did not pass');
     expect(section.querySelector('[data-state]').textContent).toContain('does not know');
   });
+  test('the tasks: register again when stale, a hint when none, the last run in fixed words', async () => {
+    const ran = { action: 'rebuild', result: 'failed', at: '2026-11-17T09:30:00Z', why: 'seed-refused' };
+    let { section } = await open({ ...SET_UP, state: 'off', tasks: 'stale', ran, changed: ['vm.ps1', 'config.json', '<b>x</b>'] });
+    const stale = section.querySelector('[data-tasks="stale"]').textContent.replace(/\s+/g, ' ');
+    expect(stale).toContain('register them again');
+    expect(stale).toContain("the VM's script (vm.ps1), the settings (config.json) changed since they were registered");
+    expect(stale).toContain('one you pulled yourself');
+    expect(stale).toContain('register-prepare (it shows the git state');
+    expect(stale).toContain('register.ps1 -User <that account>');
+    expect(stale).not.toContain('<b>');
+    expect(section.querySelector('[data-ran="failed"]').textContent).toContain('rebuild, failed');
+    expect(section.querySelector('[data-ran="failed"]').textContent).toContain('not the one made for it');
+    unmount(app);
+    ({ section } = await open({ ...SET_UP, state: 'off', tasks: 'none', ran: null,
+      last: { action: 'rebuild', outcome: 'failed', why: 'task-silent' } }));
+    expect(section.querySelector('[data-tasks="none"]').textContent.replace(/\s+/g, ' ')).toContain('register.ps1');
+    expect(section.querySelector('[data-ran]')).toBeNull();
+    expect(section.querySelector('[data-last="failed"]').textContent).toContain('wrote no result in time');
+    expect(section.querySelector('[data-last="failed"]').textContent).toContain('stopped before it could write one');
+    unmount(app);
+    ({ section } = await open({ ...SET_UP, state: 'off', tasks: 'registered',
+      ran: { action: 'stop', result: 'failed', at: '2026-11-17T09:32:00Z', why: 'busy' } }));
+    expect(section.querySelector('[data-ran="failed"]').textContent).toContain('another of its tasks was under way');
+    unmount(app);
+    ({ section } = await open({ ...SET_UP, state: 'running', tasks: 'registered',
+      ran: { action: 'start', result: 'done', at: '2026-11-17T09:31:00Z' } }));
+    expect(section.querySelector('[data-tasks]')).toBeNull();
+    expect(section.querySelector('[data-ran="done"]').textContent).toContain('start, done');
+  });
 });

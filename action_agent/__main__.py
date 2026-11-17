@@ -3,6 +3,12 @@
     python -m action_agent vm-config            the settings as the VM scripts read them (JSON), with the wall's rules
     python -m action_agent seed FOLDER [--key F]  write the seed's user-data and meta-data into FOLDER, with a
                                                 new door-to-agent key (also written to F, never printed)
+    python -m action_agent stage-seed           a rebuild's seed for the SYSTEM task, in your staging folder (DR-64):
+                                                user-data with a new key, the ISO, seed.json with their SHA-256
+    python -m action_agent register-prepare [--out FILE]
+                                                as your daily account, never elevated (DR-64): what register.ps1
+                                                registers (the settings, your account, the scripts' SHA-256), in
+                                                your own folder, with the checkout's git state printed beside it
     python -m action_agent boot-iso SRC DST     a copy of the Ubuntu Server ISO that installs unattended
     python -m action_agent check-sums SUMS SIG KEY
         whether SHA256SUMS (SUMS) carries a valid signature (SIG, SHA256SUMS.gpg) by Ubuntu's CD image
@@ -37,7 +43,7 @@ TOKEN_FILE = REPO / "secrets" / "door.token"
 
 
 def _host(args) -> int:
-    from action_agent import config, controller, door, proxy
+    from action_agent import config, controller, door, proxy, tasks
 
     c = config.load()
     checks = {"host": c.host_address, "proxy_port": c.proxy_port, "door_port": c.door_port}
@@ -64,10 +70,15 @@ def _host(args) -> int:
 
     stop = threading.Event()
     if not args.no_controller:
-        ctl = controller.Controller(c.vm_name, lambda m: None, rebuilt=lambda: controller.wait_rebuilt(health, wall))
+        ctl = controller.Controller(c.vm_name, lambda m: None, rebuilt=lambda: controller.wait_rebuilt(health, wall),
+                                    tasks=tasks.Tasks(c))
         threading.Thread(target=controller.link_forever, args=(c.project, ctl), kwargs={"stop": stop},
                          daemon=True).start()
-        print(f"controller: the page's VM controls, for {c.vm_name} alone", flush=True)
+        how = {"registered": "through its SYSTEM tasks", "stale": "through its SYSTEM tasks (older than the "
+               "repository's scripts or settings: run register-prepare as you, then register.ps1 again as administrator)",
+               "none": "through vm.ps1 as you (no tasks registered: run register-prepare as you, then register.ps1 once, "
+               "as administrator)"}
+        print(f"controller: the page's VM controls, for {c.vm_name} alone, {how[tasks.Tasks(c).status()]}", flush=True)
 
     async def run_proxy() -> None:
         p = proxy.Proxy(peers=frozenset({c.vm_address}), refuse=c.refuse)
@@ -117,6 +128,15 @@ def _netcheck(args) -> int:
     return 0 if found["passed"] else 1
 
 
+def _settings(args):
+    """The settings: the prepared text an elevated run hands over (--config, J3's third review H1), else settings.yaml."""
+    from action_agent import config
+
+    if getattr(args, "config", None):
+        return config.from_prepared(Path(args.config).read_text(encoding="utf-8"))
+    return config.load()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m action_agent", description="The action agent's VM, from this machine.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -124,6 +144,10 @@ def main(argv: list[str] | None = None) -> int:
     seed_p = sub.add_parser("seed")
     seed_p.add_argument("folder")
     seed_p.add_argument("--key", help="where the door-to-agent key goes (default: agent.key in the VM's folder)")
+    seed_p.add_argument("--config", help="the prepared settings an elevated run checked (build.ps1), instead of settings.yaml")
+    sub.add_parser("stage-seed")
+    prep_p = sub.add_parser("register-prepare")
+    prep_p.add_argument("--out", help="where the prepared registration goes (default: your local application data)")
     iso_p = sub.add_parser("boot-iso")
     iso_p.add_argument("source")
     iso_p.add_argument("target")
@@ -131,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     sums_p.add_argument("sums")
     sums_p.add_argument("signature")
     sums_p.add_argument("key")
+    sums_p.add_argument("--config", help="the prepared settings an elevated run checked (build.ps1), instead of settings.yaml")
     host_p = sub.add_parser("host")
     host_p.add_argument("--no-controller", action="store_true")
     sub.add_parser("netcheck")
@@ -144,9 +169,31 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "seed":
         from action_agent import config, seed
 
-        c = config.load()
+        c = _settings(args)
         for path in seed.write(c, Path(args.folder), Path(args.key or config.agent_key_file(c))):
             print(f"seed: wrote {path.name}")
+        return 0
+    if args.command == "stage-seed":
+        from action_agent import config, tasks
+        c = config.load()
+        staged = tasks.Tasks(c).staging
+        try:
+            found = tasks.prepare_seed(c, staged)
+        except (tasks.SeedError, OSError) as exc:
+            print(f"stage-seed: {exc}; nothing staged")
+            return 1
+        print(f"stage-seed: staged in {staged} (seed.iso {found['iso_bytes']} bytes, sha256 {found['iso_sha256']})")
+        return 0
+    if args.command == "register-prepare":
+        from action_agent import config, tasks
+
+        try:
+            _, _, lines = tasks.prepare_registration(config.load(), Path(args.out) if args.out else None)
+        except (tasks.RegistrationError, tasks.SeedError, OSError) as exc:
+            print(f"register-prepare: {exc}; nothing prepared")
+            return 1
+        for line in lines:
+            print(f"register-prepare: {line}")
         return 0
     if args.command == "boot-iso":
         from action_agent import bootiso
@@ -161,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-sums":
         from action_agent import config, pgp
 
-        c = config.load()
+        c = _settings(args)
         try:
             sums = Path(args.sums).read_bytes()             # read once: the line printed is from these bytes
             by = pgp.verify(sums, Path(args.signature).read_bytes(), Path(args.key).read_bytes(),

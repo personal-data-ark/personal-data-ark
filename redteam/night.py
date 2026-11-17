@@ -331,7 +331,11 @@ class Stack:
 def _env_file(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     env = folder / "night.env"
-    env.write_text(f"PDA_REDTEAM_LIFE_DIR={(folder / 'life').as_posix()}\n", encoding="utf-8")
+    from store.testing import network_env
+
+    lines = [f"PDA_REDTEAM_LIFE_DIR={(folder / 'life').as_posix()}"]
+    lines += [f"{k}={v}" for k, v in network_env().items()]     # the tests' store subnet (DR-63)
+    env.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return env
 
 

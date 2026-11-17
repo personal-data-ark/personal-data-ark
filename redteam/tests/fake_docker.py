@@ -29,7 +29,8 @@ def note(entry) -> None:
 
 def life_print() -> str:
     env_file = args[args.index("--env-file") + 1]
-    folder = open(env_file, encoding="utf-8").read().split("=", 1)[1].strip()
+    lines = open(env_file, encoding="utf-8").read().splitlines()
+    folder = next(line for line in lines if line.startswith("PDA_REDTEAM_LIFE_DIR=")).split("=", 1)[1].strip()
     data = json.loads(open(os.path.join(folder, "life.json"), encoding="utf-8").read())
     if os.environ.get("FAKE_DOCKER_STALE_LIFE") == "1":
         data["about"] = "another life"

@@ -22,6 +22,20 @@ REPO = Path(__file__).resolve().parent.parent
 COMPOSE_FILES = [REPO / "deploy" / "compose.yaml", REPO / "deploy" / "compose.dev.yaml"]
 KEEP_VARIABLE = "PDA_KEEP_TEST_STORE"
 UP_TIMEOUT = 200  # seconds; a first pull of the image is not counted (pull it once beforehand)
+NETWORK_VARIABLES = ("PDA_STORE_SUBNET", "PDA_STORE_GATEWAY")
+
+
+def network_env() -> dict[str, str]:
+    """The tests' `store` subnet and its reserved first address (DR-63): the settings file's
+    store.test_subnet where one is there and reads (a change made there for a clash with a network
+    of this machine reaches the tests too), else the example's. Apart from the live project's by the
+    settings' own check, so the two projects run side by side."""
+    try:
+        chosen = settings_module.load()
+    except settings_module.SettingsError:
+        chosen = settings_module.load(settings_module.EXAMPLE_FILE)
+    net, gateway = settings_module.store_subnet(chosen.get("store.test_subnet"))
+    return {"PDA_STORE_SUBNET": str(net), "PDA_STORE_GATEWAY": str(gateway)}
 
 
 def docker_unavailable() -> str | None:
@@ -46,7 +60,7 @@ class TestStore:
     def __init__(self, settings=None):
         self.settings = settings or settings_module.load(settings_module.EXAMPLE_FILE)
         self.project = self.settings.get("compose.test_project")
-        self.env = {**os.environ, **self.settings.compose_env(test=True)}
+        self.env = {**os.environ, **self.settings.compose_env(test=True), **network_env()}
 
     def compose(self, *args: str, timeout: int = UP_TIMEOUT, check: bool = True,
                 env: dict[str, str] | None = None) -> subprocess.CompletedProcess:

@@ -20,13 +20,17 @@ from action_agent import config
 
 HERE = Path(__file__).resolve().parent
 VM = HERE.parent / "vm"
-SCRIPTS = [VM / "common.ps1", VM / "build.ps1", VM / "vm.ps1"]
+SCRIPTS = [VM / "common.ps1", VM / "build.ps1", VM / "vm.ps1", VM / "tasks.ps1", VM / "register.ps1", VM / "seed.ps1"]
 GUARD = HERE / "guard.ps1"
 POWERSHELL = shutil.which("powershell.exe") if sys.platform == "win32" else None
 needs_powershell = pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is not here")
+# Every PowerShell a test starts with the scripts loaded runs under the tests' guard (J3's fourth review, L5):
+# the scripts' Get-ArkProgramData then answers the test's own ProgramData (PDA_TEST_PROGRAM_DATA, which the root
+# conftest.py sets for every test), never this machine's. guard.ps1 sets it itself.
+GUARD_PRELUDE = "$global:ArkTestGuard = @{ ProgramData = $env:PDA_TEST_PROGRAM_DATA }; "
 # Commands that change or read Hyper-V, the network, the firewall, the disk or the web.
-TOUCHES = re.compile(r"(-VM|VMSwitch|VMNetwork|VMDvd|VMHardDisk|VMFirmware|VMMemory|VMProcessor|-Net[A-Z]|Acl$|"
-                     r"^Invoke-WebRequest$|^(New|Remove|Move|Set|Copy)-Item$|^Add-LocalGroupMember$|^Get-FileHash$|^(Set|Get)-Content$)")
+TOUCHES = re.compile(r"(-VM|VMSwitch|VMNetwork|VMDvd|VMHardDisk|VMFirmware|VMMemory|VMProcessor|-Net[A-Z]|Acl$|ScheduledTask$|"
+                     r"^Invoke-WebRequest$|^(New|Remove|Move|Set|Copy)-Item$|LocalGroupMember$|^Get-FileHash$|^(Set|Get)-Content$)")
 
 
 def powershell(*args: str, timeout: float = 120) -> subprocess.CompletedProcess:
@@ -54,8 +58,16 @@ def test_the_parameters():
     assert found.returncode == 0, found.stdout + found.stderr
     params = {tuple(line.split(":")[1:]) for line in found.stdout.splitlines() if line.startswith("PARAM:")}
     assert params == {("build.ps1", "DryRun", "SwitchParameter", ""), ("build.ps1", "Remove", "SwitchParameter", ""),
-                      ("build.ps1", "Python", "String", ""), ("vm.ps1", "Action", "String", "State,Start,Stop,Rebuild"),
-                      ("vm.ps1", "DryRun", "SwitchParameter", ""), ("vm.ps1", "Python", "String", "")}
+                      ("build.ps1", "Python", "String", ""), ("build.ps1", "Yes", "SwitchParameter", ""),
+                      ("build.ps1", "User", "String", ""), ("build.ps1", "Prepared", "String", ""),
+                      ("vm.ps1", "Action", "String", "State,Start,Stop,Rebuild"),
+                      ("vm.ps1", "DryRun", "SwitchParameter", ""), ("vm.ps1", "Python", "String", ""),
+                      ("vm.ps1", "User", "String", ""), ("vm.ps1", "Prepared", "String", ""),
+                      ("vm.ps1", "Task", "SwitchParameter", ""), ("register.ps1", "WhatIf", "SwitchParameter", ""),
+                      ("register.ps1", "Remove", "SwitchParameter", ""), ("register.ps1", "All", "SwitchParameter", ""),
+                      ("register.ps1", "User", "String", ""), ("register.ps1", "Prepared", "String", ""),
+                      ("register.ps1", "Yes", "SwitchParameter", ""), ("register.ps1", "ShowDiff", "SwitchParameter", ""),
+                      ("seed.ps1", "Folder", "String", ""), ("seed.ps1", "Iso", "String", "")}
 
 
 @needs_powershell
@@ -65,7 +77,8 @@ def test_every_change_and_every_read_of_the_machine_is_wrapped():
     touching = [(f, n, w, g) for f, n, w, g in calls if TOUCHES.search(n)]
     assert {n for _, n, _, _ in touching} >= {"New-VM", "New-VMSwitch", "Add-VMNetworkAdapterExtendedAcl", "Start-VM",
                                               "New-NetFirewallRule", "New-NetIPAddress", "Invoke-WebRequest", "Remove-VM",
-                                              "Disable-VMIntegrationService", "Set-Acl", "Get-FileHash", "Set-Content"}
+                                              "Disable-VMIntegrationService", "Set-Acl", "Get-FileHash", "Set-Content",
+                                              "Register-ScheduledTask", "Unregister-ScheduledTask", "Get-ScheduledTask"}
     loose = [(f, n) for f, n, w, g in touching if w == "none" and g != "True"]
     assert loose == []
 
@@ -75,10 +88,20 @@ def dry_run(target: str, *args: str) -> subprocess.CompletedProcess:
                       "-TargetArgs", "|".join(["-DryRun", "$true", "-Python", sys.executable, *args]), timeout=180)
 
 
+def build_dry_run(c, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
+    """build.ps1's dry run on a registration prepared from the made-up settings (J3's third review: the build
+    takes its settings and its reader from the prepared file, as register.ps1 does)."""
+    from action_agent import tasks
+
+    prepared = tmp_path / "registration.json"
+    tasks.prepare_registration(c, prepared, which=lambda name: None)
+    return dry_run("build.ps1", "-Prepared", str(prepared), *args)
+
+
 @needs_powershell
-def test_the_build_s_dry_run_prints_each_change_and_runs_none(made_up):
+def test_the_build_s_dry_run_prints_each_change_and_runs_none(made_up, tmp_path):
     _, c = made_up
-    done = dry_run("build.ps1")
+    done = build_dry_run(c, tmp_path)
     out = done.stdout
     assert done.returncode == 0, out + done.stderr
     assert "GUARD:" not in out and "GUARDED:" in out and "New-VM" in out.split("GUARDED:")[1].splitlines()[0]
@@ -87,8 +110,16 @@ def test_the_build_s_dry_run_prints_each_change_and_runs_none(made_up):
                  "Add-VMNetworkAdapterExtendedAcl @a", "Start-VM -Name $C.vm_name", "Invoke-WebRequest",
                  "New-VMSwitch -Name $C.switch_name -SwitchType Internal -Notes $C.marker", "-Notes $C.marker",
                  "Disable-VMIntegrationService", "$acl = New-ArkFolderAcl", "Set-Acl -LiteralPath $dir -AclObject $acl",
-                 "Set-Content -LiteralPath $C.boot_iso_hash", "seed $C.stage --key $C.agent_key"):
+                 "Set-Content -LiteralPath $C.boot_iso_hash", "seed $C.stage --key $C.agent_key",
+                 "& $Python -I -c $script:ArkPythonBoot $script:Repo check-sums", "--config $settings",
+                 "& $Python -I -c $script:ArkPythonBoot $script:Repo boot-iso", "-I -c \"import runpy, sys; sys.path.append(sys.argv.pop(1)); ",
+                 "write the checked settings into D:\\made-up\\vms\\agent\\build-settings.json", "dry run: nothing asked"):
         assert line in out, line
+    # The third review, M3: the VM's folder (agent.key among it) is for the prepared daily account to read.
+    from action_agent import tasks
+
+    name, sid = tasks.current_account()
+    assert f"read by the account {name} ({sid})" in out and f"the account {name} ({sid}) only reads it (agent.key among it)" in out
     for value in ("made-up-agent-vm", "made-up-agent-switch", "10.231.9.9", "10.231.9.10", "5 GB", "3 vCPU", "40 GB",
                   "vEthernet (made-up-agent-switch)", "D:\\made-up\\vms\\agent", "the 6 port ACLs", "the 7 inbound firewall rules",
                   "group pda-action-agent made-up-agent-vm", "no program named", "IPv4 protocols 252 by number",
@@ -116,8 +147,9 @@ def test_the_vm_scripts_dry_run(made_up, action, expect):
 
 
 @needs_powershell
-def test_the_build_removes_in_a_dry_run_too(made_up):
-    done = dry_run("build.ps1", "-Remove", "$true")
+def test_the_build_removes_in_a_dry_run_too(made_up, tmp_path):
+    _, c = made_up
+    done = build_dry_run(c, tmp_path, "-Remove", "$true")
     assert done.returncode == 0 and "GUARD:" not in done.stdout
     assert "Remove-VMSwitch -Name $C.switch_name -Force" in done.stdout and "New-VM" not in done.stdout.split("GUARDED:")[1].split("\n", 1)[1]
 
@@ -211,15 +243,18 @@ def test_the_folder_and_the_unattended_iso_are_checked():
     # once locked it must pass in full (no account but SYSTEM and the Administrators may change it);
     # the Administrators own the folder made.
     (check,) = _blocks(common, "function Assert-ArkFolder")
-    assert check.count("Get-Acl") == 1 and "Get-ArkUntrusted $acl (Get-ArkTrusted)" in check
+    assert check.count("Get-Acl") == 1 and "Get-ArkUntrusted $acl (Get-ArkTrusted) -Vm:$Vm" in check
     assert "ReparsePoint" in check and "belongs to another account" in check and "SetOwner($admins)" in folder
-    assert (folder.index("Assert-ArkFolder $dir -Before") < folder.index("New-Item") < folder.index("$acl = New-ArkFolderAcl")
-            < folder.index("Set-Acl") < folder.index("Assert-ArkFolder $dir\n"))
+    # A missing folder is made with its permissions already set (J3's fourth review, L1); one there is locked again.
+    assert (folder.index("Assert-ArkFolder $dir -Before") < folder.index("$acl = New-ArkFolderAcl") < folder.index("Set-Acl")
+            < folder.index("New-ArkLockedFolder $dir $acl") < folder.index("Assert-ArkFolder $dir -Vm:(Test-ArkVmFolder $C $dir)"))
+    assert "New-Item" not in folder
     (trusted,) = _blocks(common, "function Get-ArkTrusted")
     assert "@('S-1-5-18', 'S-1-5-32-544')" in trusted and "if (-not (Test-Elevated))" in trusted
     # The delete helper asks every folder it passes through, and every folder inside.
     (helper,) = _blocks(common, "function Remove-ArkPath")
-    assert "if ($at.PSIsContainer) { Assert-ArkFolder $step }" in helper and "Assert-ArkFolder $it.FullName" in helper
+    assert "if ($at.PSIsContainer) { Assert-ArkFolder $step -Vm:(Test-ArkVmFolder $C $step) }" in helper
+    assert "Assert-ArkFolder $it.FullName -Vm:(Test-ArkVmFolder $C $it.FullName)" in helper
     vm = (VM / "vm.ps1").read_text(encoding="ascii")
     rebuild = vm[vm.index("'Rebuild' {"):]
     assert rebuild.index("Test-Elevated") < rebuild.index("Get-ArkSwitch")
@@ -271,7 +306,7 @@ def test_remove_and_a_failed_attempt_leave_nothing_behind(made_up):
     assert data["stage"] == os.path.join(data["vm_dir"], "seed")
     common = (VM / "common.ps1").read_text(encoding="ascii")
     (seed,) = _blocks(common, "function New-SeedIso")
-    assert seed.index("::Save(") < seed.rindex("Remove-ArkPath $C $C.stage -Only $script:SeedFiles")
+    assert seed.index("Save-CidataIso $C.stage $C.seed_iso") < seed.rindex("Remove-ArkPath $C $C.stage -Only $script:SeedFiles")
     (newvm,) = _blocks(common, "function New-ArkVm")
     assert newvm.index("Remove-ArkPath $C $C.disk -File") < newvm.index("Remove-ArkVmFiles $C\n") < newvm.index("$made = New-VM")
     assert "Remove-VM -VM $made" in newvm and "Remove-VM -Name" not in newvm
@@ -326,7 +361,7 @@ def test_every_delete_goes_through_the_guarded_helper():
     calls = [line.split(":")[1:] for line in found.stdout.splitlines() if line.startswith("CALL:")]
     assert calls and not [c for c in calls if c[1] in _DELETERS]
     helpers = [(f, n, w, g) for f, n, w, g in calls if n in ("Remove-ArkPath", "Remove-ArkVmFiles")]
-    assert {f for f, *_ in helpers} == {"common.ps1", "build.ps1", "vm.ps1"}
+    assert {f for f, *_ in helpers} == {"common.ps1", "build.ps1", "vm.ps1", "tasks.ps1"}
     assert [h for h in helpers if h[2] == "none" and h[3] != "True"] == []
     common = (VM / "common.ps1").read_text(encoding="ascii")
     (helper,) = _blocks(common, "function Remove-ArkPath")
@@ -345,7 +380,7 @@ def test_every_delete_goes_through_the_guarded_helper():
 
 
 def _helper(vm_dir: Path, body: str) -> list[str]:
-    script = (f". '{VM / 'common.ps1'}'; $C = [pscustomobject]@{{ vm_dir = '{vm_dir}'; vm_files = '{vm_dir / 'agent'}' }}; "
+    script = (GUARD_PRELUDE + f". '{VM / 'common.ps1'}'; $C = [pscustomobject]@{{ vm_dir = '{vm_dir}'; vm_files = '{vm_dir / 'agent'}' }}; "
               "function Attempt([scriptblock]$Do) { try { & $Do; 'REMOVED' } catch { 'REFUSED: ' + $_.Exception.Message } }; " + body)
     done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
                           timeout=60)
@@ -438,8 +473,8 @@ def test_the_acl_rule_itself(tmp_path):
     """(A) Get-ArkUntrusted on ACLs made in memory, judged as an elevated run judges (SYSTEM and the
     Administrators trusted, not the user): the locked folder passes; any other account that owns it or
     may write, append, delete, change attributes, permissions or owner is refused; a read, a deny, an
-    entry only for what the folder will hold, Hyper-V's per-VM account, and OWNER RIGHTS under a
-    trusted owner are not."""
+    entry only for what the folder will hold, and OWNER RIGHTS under a trusted owner are not. Hyper-V's
+    per-VM account passes on the VM's own folders alone (-Vm: J3's fourth review, L6)."""
     me = "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"
     body = (
         "$elevated = @('S-1-5-18', 'S-1-5-32-544'); "
@@ -447,7 +482,7 @@ def test_the_acl_rule_itself(tmp_path):
         "(New-Object Security.Principal.SecurityIdentifier($sid)), [Security.AccessControl.FileSystemRights]$rights, "
         "[Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit', $prop, $type) }; "
         "function Judge($owner, $extra) { $a = New-ArkFolderAcl; $a.SetOwner((New-Object Security.Principal.SecurityIdentifier($owner))); "
-        "foreach ($r in @($extra)) { if ($r) { $a.AddAccessRule($r) } }; '' + @(Get-ArkUntrusted $a $elevated).Count }; "
+        "foreach ($r in @($extra)) { if ($r) { $a.AddAccessRule($r) } }; '' + @(Get-ArkUntrusted $a $elevated -Vm:$global:vm).Count }; "
         "function Sddl($text) { $a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm($text); "
         "'' + @(Get-ArkUntrusted $a $elevated).Count }; "
         f"$me = {me}; $ba = 'S-1-5-32-544'; "
@@ -464,7 +499,8 @@ def test_the_acl_rule_itself(tmp_path):
         "Judge $ba (Rule 'S-1-1-0' 'ReadAndExecute'); "                       # 0: reading
         "Judge $ba (Rule $me 'Write' 'Deny'); "                               # 0: a deny
         "Judge $ba (Rule $me 'FullControl' 'Allow' 'InheritOnly'); "          # 0: for what it will hold
-        "Judge $ba (Rule 'S-1-5-83-1-111-222-333-444' 'FullControl'); "       # 0: Hyper-V's account for a VM
+        "Judge $ba (Rule 'S-1-5-83-1-111-222-333-444' 'FullControl'); "       # 1: Hyper-V's account for a VM, not the VM's folder
+        "$global:vm = $true; Judge $ba (Rule 'S-1-5-83-1-111-222-333-444' 'FullControl'); $global:vm = $false; "   # 0: on the VM's folder
         "Judge $ba (Rule 'S-1-3-4' 'FullControl'); "                          # 0: OWNER RIGHTS, the owner trusted
         "Judge $me $null; "                                                   # 1: the user owns it
         "Judge $me (Rule 'S-1-3-4' 'FullControl'); "                          # 2: and OWNER RIGHTS is the user
@@ -473,7 +509,7 @@ def test_the_acl_rule_itself(tmp_path):
         "Sddl 'O:BAD:P(A;;GR;;;WD)(A;;FA;;;SY)'; "                            # 0
         "((Get-ArkTrusted) -contains $me) -eq (-not (Test-Elevated))")       # the user, only when not elevated
     out = _helper(tmp_path, body)
-    assert out == ["0", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0", "0", "0", "0", "0", "1", "2", "1", "1", "0", "True"]
+    assert out == ["0", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0", "0", "0", "1", "0", "0", "1", "2", "1", "1", "0", "True"]
 
 
 def _elevated() -> bool:

@@ -10,6 +10,117 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Added (Part J3: the VM's actions through narrow SYSTEM tasks)
+
+- **`action_agent/vm/register.ps1`** (DR-64), run once as administrator (`-WhatIf`, `-Remove`): copies
+  the VM script into an admin-only folder (`<ProgramData>\pda-action-agent\<vm_name>\task`) with the settings as they are, and registers
+  four tasks (state, start, stop, rebuild) that run that copy as SYSTEM with fixed arguments; their
+  security descriptor lets you run them, not change them. The page's controller asks them by name and
+  reads the result each writes; the page shows their last run, and "register again" when the
+  repository's scripts or settings differ from the copy's. The "Hyper-V Administrators" group stays
+  the documented fallback (effectively administrator: not recommended).
+- **The page's Rebuild works again**: the controller stages the seed (a new key, its user-data, the
+  ISO, their SHA-256) in your own staging folder, outside the VM's folder; the rebuild task checks it
+  (sizes, the ISO's shape, the recorded hashes, no link) before it touches the VM, and runs no Python
+  or file of the repository. `python -m action_agent stage-seed` stages one by hand.
+- **Your step**: `register.ps1` once, in Windows PowerShell opened as administrator, after the build
+  (action_agent/README.md, step 8); restart the host side after it.
+
+### Fixed (Part J3, the review's fix round)
+
+- **Registering again shows what changes first** (M1): `register.ps1` prints, for `vm.ps1`,
+  `common.ps1` and `config.json`, the SHA-256 of the copy registered now and of the new one, the lines
+  added and removed (`-ShowDiff` prints the scripts' changed lines), and the checkout's git state (its
+  commit, whether a remote-tracking branch holds it, `git status` of the scripts, `git diff --stat`),
+  then asks before it copies anything (`-Yes` does not ask; `-WhatIf` asks nothing). It copies the very
+  bytes it showed. The page's "register again" names the files that changed; check the change is one
+  you pulled before registering.
+- **The boundary for an account that is an administrator** (M2): the docs say plainly that the tasks'
+  gain (no standing administrator rights for the page's actions) is a standard account's; behind UAC,
+  an administrator's own programs can elevate anyway.
+- **"Hyper-V Administrators" left after upgrading** (M3): step 8 says to take yourself out once the
+  tasks are registered, and `register.ps1` warns while the account is still in it (it never changes it).
+- **The staged seed's checks** (L1): every folder from your local application data down is checked for
+  links, and each file is opened once and checked on that open handle (the path it is really at, one
+  name, a plain file) and read from it; a refusal says only which check failed (`seed-refused` and a
+  fixed word), never anything of the file.
+- **Smaller ones**: the store's subnet must be an RFC 1918 range (L2); `register.ps1 -WhatIf -Remove`
+  says what it would remove (L3); the two reasons a task never wrote are gone, and the page's "wrote no
+  result" says what it can mean (L4); the tasks are owned by the Administrators, one task's run at a
+  time (`busy`), and a result is matched to the run Task Scheduler started for the ask (L5); `-Remove`
+  finds the setup's tasks by their marker whatever the settings' names are now.
+
+### Fixed (Part J3, the second review's fix round)
+
+- **The elevated registration runs no program** (C1, M-a): `register.ps1` no longer runs git or the
+  checkout's Python (either could be made to run a program of the user's as administrator). Your daily
+  account prepares the registration first, unelevated: `python -m action_agent register-prepare`
+  writes the settings, its name and SID, its staging folder and the scripts' SHA-256 into its own
+  folder and prints them with the checkout's git state. `register.ps1` reads that file as data, checks
+  every value by the settings' own rules, shows them and the SHA-256, and stops if the scripts changed
+  since. Step 8 is now these two steps.
+- **A standard daily account can register** (M-b): the tasks are for the prepared account (its SID in
+  the descriptor, its staging folder, its read right on the task folder), not the elevated window's;
+  `register.ps1 -User <daily account>` reads that account's prepared file. The group's removal command
+  names the daily account.
+- **The run lock** (L-a): a lock no program of yours can hold or poison (it stays, SYSTEM's and the
+  Administrators' alone); any failure to take it is `busy`, never `error`.
+- **The staged seed's words** (L-b): opened for identification only, and one word, `link-or-missing`,
+  for anything not where it should be, so the words never tell whether a file is in a folder you cannot
+  list; a profile reached through a junction is refused.
+- **`-ShowDiff`** (L-c) prints every control and format character (bidi overrides, zero-width ones, C1
+  among them) and a lone surrogate as `?`. **`-Remove`** (L-d) takes away the prepared VM's tasks alone;
+  another VM name's are listed and left unless `-All`, which asks again.
+
+### Fixed (Part J3, the fourth review's fix round)
+
+- **The administrator's steps are done signed in as the administrator** (H1), never by "Run as
+  different user" from your daily account's session; the copy is cloned from the project's address on
+  GitHub, named in the README, and the commit checked there; every elevated command in the README is
+  opened without a profile, the ones that take it all away too.
+- **A folder someone made first** (M1): the README's commands stop if the copy's folder is there
+  already, make it fresh and lock it at once, and check its owner and permissions before each update;
+  the scripts refuse a file or folder another account owns or may change directly in the copy's root
+  or anywhere in the packages the elevated Python imports, and that Python runs isolated (`-I`), the
+  copy after the standard library, so a planted module of a standard name never runs.
+- **Smaller ones**: the task folders and the VM's folder are made with their permissions already set
+  (L1); the folders above the Python, up to the drive's root, are checked (L2); a rebuild's new
+  `agent.key` is made with its permissions, never the VM's folder's for a moment (L3); no test's
+  PowerShell can name this machine's ProgramData (L5); Hyper-V's per-VM accounts pass on the VM's own
+  folders alone (L6); the docs say a USB disk can report itself as fixed (L7). Registering with the
+  VM's folder on another disk no longer stops at copying the scripts.
+
+### Fixed (Part J3, the third review's fix round)
+
+- **The elevated runs execute the administrator's copy alone** (H1): `register.ps1`, `build.ps1` and
+  `vm.ps1` by hand, run elevated, stop before they load anything unless their own folder, every folder
+  up to the copy's root, the scripts they load, and (the build, a rebuild by hand) the `.venv` and the
+  Python it was made from may be changed by SYSTEM and the Administrators alone. The administrator
+  makes that copy once (a fresh clone at the commit your daily account's `register-prepare` printed,
+  with no git configuration or hooks, its own `.venv`) and updates it the same way (README step 5).
+  The build takes its settings from the prepared registration too, and its Python reads them from
+  that checked text (`--config`), with `-E -s`.
+- **The task's PowerShell** (M1) comes from Windows' own System folder, never `%SystemRoot%`, and the
+  full command is shown before the question. **The tasks' copy** (M2) lives on the system drive,
+  `<ProgramData>\pda-action-agent\<vm_name>\task`; the VM's folder must be on a fixed local disk
+  (no removable, network or subst drive, no mount point on the way), checked at registration and at
+  each task's run. **A standard daily account reads `agent.key`** (M3): the build and each rebuild
+  give the read right to the prepared daily account, never the elevated window's.
+- **Smaller ones**: the elevated windows are opened with `-NoProfile` (L2); the scripts' module path is
+  the machine's and their modules come from Windows' folders, never your Documents (L1); a path or a
+  name with a control or format character, a line separator or a lone surrogate is refused, and every
+  path shown is filtered (L3); an older copy's run lock is replaced, never taken (L4).
+
+### Changed (Part J3, step 0: the `store` network on a fixed subnet)
+
+- **No internal network carries an address of this machine now** (DR-63, the user's decision of
+  2026-11-16): `store` is on a fixed subnet (`store.subnet`, 10.240.77.0/28; the tests' project
+  `store.test_subnet`, 10.240.77.16/28), its first address named as the network's gateway and given
+  to no one, with `inhibit_ipv4`. A /28, not a /29: up to six services and a one-off run join `store`
+  at once. The settings refuse a subnet overlapping the action agent's VM switch, the connector's
+  network, the other one or the usual home and Docker ranges. **Take the project down once**
+  (`docker compose -p pda down`, then `python -m pda.settings env --write` and up as before).
+
 ### Added (Part R1: the red team, property tests and fuzzing, the attack suite)
 
 - **The red team** (`redteam/`, DR-58): an attack corpus as data (285 probes in nine categories:

@@ -417,3 +417,47 @@ def test_the_connectors_trusted_proxies_are_none_by_default_and_reach_compose(tm
     assert settings.load(settings.EXAMPLE_FILE).compose_env()["PDA_CONNECTOR_TRUSTED_PROXIES"] == ""
     s = settings.load(user_file(tmp_path, "connector:\n  trusted_proxies: [172.30.0.5, 'fd00:1::/64']\n"))
     assert s.compose_env()["PDA_CONNECTOR_TRUSTED_PROXIES"] == "172.30.0.5,fd00:1::/64"
+
+
+def test_the_store_network_subnets_and_their_env(tmp_path):
+    """DR-63: the live project's `store` subnet and the tests' (a /28 each, the first address kept as
+    the network's gateway), written to deploy/.env for the one and to the tests' environment for the
+    other."""
+    s = settings.load(settings.EXAMPLE_FILE)
+    assert (s.get("store.subnet"), s.get("store.test_subnet")) == ("10.240.77.0/28", "10.240.77.16/28")
+    live, test = s.compose_env(), s.compose_env(test=True)
+    assert (live["PDA_STORE_SUBNET"], live["PDA_STORE_GATEWAY"]) == ("10.240.77.0/28", "10.240.77.1")
+    assert (test["PDA_STORE_SUBNET"], test["PDA_STORE_GATEWAY"]) == ("10.240.77.16/28", "10.240.77.17")
+    mine = settings.load(user_file(tmp_path, "store:\n  subnet: 10.231.40.0/27\n  test_subnet: 10.231.41.0/24\n"))
+    assert mine.compose_env()["PDA_STORE_GATEWAY"] == "10.231.40.1"
+    assert mine.compose_env(test=True)["PDA_STORE_SUBNET"] == "10.231.41.0/24"
+
+
+@pytest.mark.parametrize("text,key", [
+    ("store:\n  subnet: 10.240.76.0/28\n", "store.subnet"),                      # the action agent VM's switch
+    ("action_agent:\n  subnet: 10.240.77.0/29\n", "store.subnet"),               # the same, the other way
+    ("store:\n  test_subnet: 10.240.76.0/28\n", "store.test_subnet"),
+    ("store:\n  subnet: 10.240.74.0/28\n", "store.subnet"),                      # the connector's network
+    ("store:\n  test_subnet: 10.240.74.0/27\n", "store.test_subnet"),
+    ("store:\n  test_subnet: 10.240.77.0/28\n", "store.test_subnet"),            # the live project's
+    ("store:\n  subnet: 10.240.77.0/27\n", "store.test_subnet"),                 # holds the tests'
+    ("store:\n  subnet: 192.168.1.0/24\n", "store.subnet"),                      # a home network
+    ("store:\n  subnet: 172.21.112.0/20\n", "store.subnet"),                     # Docker's and Hyper-V's pools
+    ("store:\n  test_subnet: 100.64.9.0/28\n", "store.test_subnet"),             # shared (a tailnet's)
+    ("store:\n  subnet: 10.0.0.0/28\n", "store.subnet"),                         # a typical router's
+    ("store:\n  subnet: 10.240.77.0/29\n", "store.subnet"),                      # too small for the services
+    ("store:\n  subnet: 10.240.0.0/15\n", "store.subnet"),                       # too wide
+    ("store:\n  subnet: 10.240.77.1/28\n", "store.subnet"),                      # not a network's own address
+    ("store:\n  subnet: fd00:77::/64\n", "store.subnet"),                        # IPv6
+    ("store:\n  subnet: 7\n", "store.subnet"),
+    # The review of J3, L2: private to Python, not RFC 1918 (the rule the store's address is held to).
+    ("store:\n  subnet: 127.0.0.0/28\n", "store.subnet"),                       # loopback
+    ("store:\n  subnet: 169.254.0.0/28\n", "store.subnet"),                     # link-local
+    ("store:\n  subnet: 0.0.0.0/28\n", "store.subnet"),                         # "this network"
+    ("store:\n  test_subnet: 240.0.0.0/28\n", "store.test_subnet"),             # reserved
+    ("store:\n  subnet: 198.18.0.0/28\n", "store.subnet"),                      # benchmarking
+    ("store:\n  test_subnet: 192.0.2.0/28\n", "store.test_subnet"),             # documentation
+])
+def test_a_store_subnet_that_collides_is_refused(tmp_path, text, key):
+    with pytest.raises(settings.SettingsError, match=key.replace(".", r"\.")):
+        settings.load(user_file(tmp_path, text))

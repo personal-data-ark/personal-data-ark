@@ -334,6 +334,7 @@ def _validate(s: dict) -> None:
 
     _validate_sources(s["sources"])
     _validate_action_agent(s["action_agent"], s)
+    _validate_store_subnets(s)
 
     model = s["assistant"]["model"]
     _need(isinstance(model, str) and bool(MODEL_NAME.match(model)), "assistant.model",
@@ -423,6 +424,47 @@ def _public_network(text) -> bool:
                        for x in local))
 
 
+# RFC 1918's private IPv4 ranges: the only ones the `store` network may be on, the rule
+# store/db.vetted_store_host applies to the store's address too (Python's is_private takes in loopback,
+# link-local, "this network", reserved, benchmarking and documentation ranges as well).
+RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def store_subnet(text):
+    """The `store` network's subnet and its first address, kept as the network's gateway (reserved,
+    and given to no one: the network carries no address of this machine, DR-63): (network, gateway),
+    or None when it is not an RFC 1918 IPv4 network of /16 to /28."""
+    try:
+        net = ipaddress.ip_network(text, strict=True)
+    except (TypeError, ValueError):
+        return None
+    if net.version != 4 or not any(net.subnet_of(r) for r in RFC1918) or not 16 <= net.prefixlen <= 28:
+        return None
+    return net, net.network_address + 1
+
+
+def _validate_store_subnets(s: dict) -> None:
+    """The `store` network's fixed subnets (DR-63): the live project's and the tests' (also the red
+    team's night stack), each a /28 or larger (up to six services and a one-off run join it at once),
+    apart from each other, from the action agent's VM switch, from the connector's network and from
+    the networks a typical machine already uses."""
+    st = s["store"]
+    found = {}
+    for key in ("subnet", "test_subnet"):
+        got = store_subnet(st[key])
+        _need(got is not None, f"store.{key}", "must be an RFC 1918 IPv4 network (10/8, 172.16/12 or 192.168/16) "
+              "of /16 to /28 (10.240.77.0/28)")
+        found[key] = got[0]
+    _need(not found["subnet"].overlaps(found["test_subnet"]), "store.test_subnet",
+          "must not overlap store.subnet (the live project and the tests' run side by side)")
+    taken = [(n, f"{n}, which a typical machine already uses") for n in TAKEN_NETWORKS]
+    taken += [(s["action_agent"]["subnet"], f"action_agent.subnet ({s['action_agent']['subnet']}, the VM's switch)"),
+              (s["tunnel"]["connector_subnet"], f"tunnel.connector_subnet ({s['tunnel']['connector_subnet']})")]
+    for key, net in found.items():
+        for other, why in taken:
+            _need(not net.overlaps(ipaddress.ip_network(other)), f"store.{key}", f"must not overlap {why}")
+
+
 def _validate_action_agent(a: dict, s: dict) -> None:
     """The action agent's VM (stage J, DR-50): names, its subnet, its three ports and its size."""
     for key in ("vm_name", "switch_name", "hostname"):
@@ -470,11 +512,21 @@ def _validate_action_agent(a: dict, s: dict) -> None:
 _FOLDER_PART = re.compile(r'[^\\/:*?"<>|\x00-\x1f]*[^\\/:*?"<>|\x00-\x1f. ]')
 
 
+def printable(value: str) -> bool:
+    """Whether `value` carries nothing a terminal could act on or a reader could not see (J3's third
+    review, L3): no control (Cc) or format (Cf) character, no line or paragraph separator, no lone
+    half of a surrogate pair."""
+    import unicodedata
+
+    return not any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp", "Cs") for ch in value)
+
+
 def _plain_windows_folder(value) -> bool:
     """Whether `value` is an absolute Windows folder that equals its own full path (Part J2's second
     review, E): a drive letter, then at least two folders (never a drive root or a folder right under
-    it), each a plain name; so the delete helper's "strictly inside vm_dir" compares like with like."""
-    if not isinstance(value, str) or len(value) > 200 or not re.match(r"^[A-Za-z]:\\", value):
+    it), each a plain name with nothing unprintable in it (L3); so the delete helper's "strictly inside
+    vm_dir" compares like with like."""
+    if not isinstance(value, str) or len(value) > 200 or not re.match(r"^[A-Za-z]:\\", value) or not printable(value):
         return False
     parts = value[3:].split("\\")
     import ntpath
@@ -618,6 +670,9 @@ class Settings:
             "PDA_STORE_DATABASE": st["database"],
             "PDA_DEMO_DATABASE": st["demo_database"],
             "PDA_STORE_PORT": str(self.data["ports"]["store_test" if test else "store_dev"]),
+            # The `store` network's fixed subnet and its reserved first address (DR-63): the tests' own
+            "PDA_STORE_SUBNET": str(store_subnet(st["test_subnet" if test else "subnet"])[0]),
+            "PDA_STORE_GATEWAY": str(store_subnet(st["test_subnet" if test else "subnet"])[1]),
             **{f"PDA_STORE_{name.upper()}_{key.upper()}": st["roles"][name][key]
                for name in ROLES for key in ("user", "password")},
             "PDA_DEMO_SEED": str(d["seed"]),

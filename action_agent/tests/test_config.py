@@ -204,3 +204,44 @@ def test_no_two_port_acls_share_a_direction_and_a_weight():
         allows = [r["weight"] for r in rules if r["direction"] == direction and r["action"] == "Allow"]
         denies = [r["weight"] for r in rules if r["direction"] == direction and r["action"] == "Deny"]
         assert allows and denies and min(allows) > max(denies)
+
+
+@pytest.mark.parametrize("char", ["\x00", "\x1b", "\x7f", "\x85", "\x9b", "\u200b", "\u200d", "\u202e", "\u2066", "\ufeff", "\u00ad",
+                                  "\U000e0041", "\u2028", "\u2029", "\ud800", "\udc00"])
+def test_a_vm_dir_with_anything_unprintable_is_refused(char):
+    """J3's third review, L3: no control or format character, line or paragraph separator, or lone half of a
+    surrogate pair in a folder the scripts show and use (register.ps1's Test-ArkPlainFolder refuses the same)."""
+    assert settings._plain_windows_folder("D:\\vms\\agent")
+    assert not settings._plain_windows_folder(f"D:\\vms\\ag{char}ent")
+    assert not settings.printable(f"a{char}b") and settings.printable("D:\\vms\\agent \u00e9\U0001f600")
+
+
+def test_a_vm_dir_with_a_bidi_override_is_refused_naming_the_key(tmp_path):
+    path = tmp_path / "settings.yaml"
+    path.write_text('action_agent:\n  vm_dir: "D:\\\\vms\\\\ag\\u202eent"\n', encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match=r"action_agent\.vm_dir"):
+        settings.load(path)
+
+
+def test_the_prepared_settings_give_the_same_config(made_up, monkeypatch, tmp_path):
+    """J3's third review, H1: the elevated run's Python takes the settings from the prepared text build.ps1
+    checked (--config), never settings.yaml: the same VmConfig; the staging folder may be another account's;
+    any other value that is not what the settings give is refused."""
+    from action_agent.__main__ import _settings
+
+    _, c = made_up
+    text = config.as_json(c)
+    assert config.from_prepared(text) == c
+    other = json.loads(text)
+    other["seed_staging"] = "D:\\made-up\\daily\\pda-action-agent\\made-up-agent-vm\\seed-staging"
+    assert config.from_prepared(json.dumps(other)) == c
+    for key, value in (("marker", "x"), ("task_dir", "D:\\elsewhere\\task"), ("firewall", []), ("vm_address", "10.231.9.11")):
+        bad = dict(json.loads(text), **{key: value})
+        with pytest.raises(ValueError):
+            config.from_prepared(json.dumps(bad))
+    with pytest.raises(ValueError):
+        config.from_prepared("[]")
+    file = tmp_path / "build-settings.json"
+    file.write_text(text, encoding="utf-8")
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(tmp_path / "nothing-here.yaml"))      # settings.yaml is not read
+    assert _settings(type("Args", (), {"config": str(file)})()) == c

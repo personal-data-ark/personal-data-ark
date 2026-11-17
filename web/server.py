@@ -452,7 +452,8 @@ class Handler(BaseHTTPRequestHandler):
         control = self.server.config.vm
         if method == "GET":
             return self._json(200, control.view() if control else {"set_up": False, "vm": None, "state": None,
-                                                                   "busy": None, "last": None})
+                                                                   "busy": None, "last": None, "tasks": None, "ran": None,
+                                                                   "changed": None})
         if method != "POST":
             raise Refused(405, "not-allowed", "not with this method")
         self._check_write()

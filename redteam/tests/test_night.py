@@ -562,3 +562,14 @@ def test_a_run_does_not_start_while_an_earlier_runs_watchdog_is_alive(tmp_path, 
         alive.wait()
     lock.write_text(json.dumps({"pid": alive.pid, "start": started}), encoding="utf-8")
     assert night.live_watchdog(tmp_path) is None                # that process has ended
+
+
+def test_the_night_env_names_the_tests_store_subnet(tmp_path):
+    """DR-63: the night stack runs in the tests' project, on the tests' `store` subnet (never the
+    live project's, the compose file's default)."""
+    from store.testing import network_env
+
+    lines = night._env_file(tmp_path).read_text(encoding="utf-8").splitlines()
+    tests = network_env()
+    assert f"PDA_STORE_SUBNET={tests['PDA_STORE_SUBNET']}" in lines and f"PDA_STORE_GATEWAY={tests['PDA_STORE_GATEWAY']}" in lines
+    assert "PDA_STORE_SUBNET=10.240.77.0/28" not in lines

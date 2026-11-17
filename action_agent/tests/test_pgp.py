@@ -122,7 +122,7 @@ def test_the_pin_is_ubuntus_cd_image_key_and_the_build_checks_before_it_trusts_a
     from pathlib import Path
 
     build = (Path(config.__file__).parent / "vm" / "build.ps1").read_text(encoding="ascii")
-    check = build.index("-m action_agent check-sums $sumsFile")
+    check = build.index("& $Python -I -c $script:ArkPythonBoot $script:Repo check-sums $sumsFile")
     assert build.index('"$($C.release)/SHA256SUMS.gpg"') < check < build.index("$want, $name = $Matches[1], $Matches[2]")
     assert check < build.index('-OutFile "$iso.partial"')
     assert "if ($code -ne 0) { throw \"SHA256SUMS is not shown to be signed" in build
