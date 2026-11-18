@@ -51,6 +51,8 @@ and word answers; they never decide what may cross.
 
 ## The picture
 
+![The Ark's parts and doors: an outside AI comes in through the Funnel sidecar and the connector, your phone through the page sidecar and the page server, both to the gateway; inside, on internal networks with no route out, the data store, the sources, the assistant and the local model behind its door; the gateway's side drives the host-side door into the action agent's own VM](docs/images/architecture.svg)
+
 ```
  Claude (web, phone)                                     you: phone or browser
      | MCP over HTTPS, OAuth                                | web page (tailnet only):
@@ -115,6 +117,10 @@ For each caller and each domain you choose a level, and what happens beyond it.
 back, and a card waits for you) or **never** (refused in fixed words, no card).
 Passwords and one-time codes are removed at every level. Each level is defined
 precisely in the [contract](docs/contract/CONTRACT.md#5-levels).
+
+An outside AI's question, from its sign-in to a detail you release:
+
+![An outside AI asks the Ark, step by step: sign-in with a pairing code and your consent card; the call; the gateway's checks, levels and placeholders; a ticket and an approval card for what is beyond the level; the log entry; the answer with its footer; the release once you approve](docs/images/ask-sequence.svg)
 
 ## The demo
 

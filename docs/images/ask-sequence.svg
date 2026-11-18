@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 1567" width="400" height="1567" role="img" aria-labelledby="t d">
+<title id="t">An outside AI asks the Ark</title>
+<desc id="d">A sequence in three parts between an outside AI, the Ark (its connector and gateway) and you on your page. One, sign-in, once: you open sign-ins for five minutes and the page shows a pairing code; the AI signs in with OAuth and you type the pairing code; a consent card asks you to compare its codes and allow; the new caller starts at summary in every domain. Two, a question: the AI calls get_details with a domain and a purpose, or ask with a question and a purpose; the Ark checks the sign-in, size, rate, kill switch, caller, purpose and budget; gives each record at the lower of the level asked and the caller's level, with passwords and codes removed; below full, people become placeholders such as Person A only from sender and attendee fields, a name in a record's words becomes [a person], and no thread is shown; on the ask path the assistant words the answer from read tools at those levels and code checks its words the same way; a detail beyond the level, where beyond is set to ask, becomes a placeholder with a ticket and an approval card; the log entry is written first, and if it fails nothing leaves; the answer goes back at once with its footer (status partial, reason beyond-ask, the ticket); a push with fixed words and the card's id reaches you. Three, the release: the card shows what would leave, to whom and why, and you press Send once or Not this time; the AI calls get_answer with the ticket (waiting until you answer); once approved the detail is released once and logged, and asking again gives collected.</desc>
+<style>
+:root{--bg:#fffdf8;--ink:#1f2a2c;--muted:#5b6566;--line:#b9b2a4;--accent:#1d5c63;--accent-soft:#dcecea;--band:#ece6da;--out:#3a66b8;--out-soft:#e3eaf7;--arrow:#4a5556}
+@media (prefers-color-scheme:dark){:root{--bg:#1d2526;--ink:#e8ece9;--muted:#a9b4b2;--line:#55625f;--accent:#5fb3ad;--accent-soft:#1f3a3a;--band:#2b3536;--out:#7ea6ec;--out-soft:#1c2a40;--arrow:#b7c2c0}}
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.bg{fill:var(--bg)}
+.h{font-size:18px;font-weight:700}
+.b{font-size:15px;font-weight:700}
+.c{text-anchor:middle}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+.k{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.lane{stroke:var(--line);stroke-width:1.5;stroke-dasharray:4 5}
+.ark{stroke:var(--accent);stroke-width:3}
+.hd{fill:var(--out-soft);stroke:var(--out);stroke-width:1.5}
+.hg{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+.ph{fill:var(--band)}
+.slf{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+.ar{stroke:var(--arrow);stroke-width:2;fill:none}
+.ah,.dot{fill:var(--arrow)}
+</style>
+<defs>
+<marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+<rect class="bg" width="400" height="1567"/>
+<text class="h" x="16" y="32">An outside AI asks the Ark</text>
+<line class="lane" x1="52" y1="100" x2="52" y2="1561"/>
+<line class="lane ark" x1="200" y1="100" x2="200" y2="1561"/>
+<line class="lane" x1="348" y1="100" x2="348" y2="1561"/>
+<rect class="hd" x="4" y="48" width="96" height="52" rx="8"/>
+<text class="b c" x="52" y="70">Outside AI</text>
+<text class="c" x="52" y="90">e.g. Claude</text>
+<rect class="hg" x="124" y="48" width="152" height="52" rx="8"/>
+<text class="b c" x="200" y="70">The Ark</text>
+<text class="c" x="200" y="90">connector, gateway</text>
+<rect class="hd" x="300" y="48" width="96" height="52" rx="8"/>
+<text class="b c" x="348" y="70">You</text>
+<text class="c" x="348" y="90">your page</text>
+<rect class="ph" x="0" y="136" width="400" height="30"/>
+<text class="b" x="16" y="156">1 · Sign-in, once: pairing</text>
+<path class="ar" d="M348 192H202" marker-end="url(#e)"/>
+<circle class="dot" cx="348" cy="192" r="3.5"/>
+<text class="k" x="384" y="213" text-anchor="end">Open sign-ins: five</text>
+<text class="k" x="384" y="232" text-anchor="end">minutes, a pairing code</text>
+<path class="ar" d="M52 262H198" marker-end="url(#e)"/>
+<circle class="dot" cx="52" cy="262" r="3.5"/>
+<text class="k" x="16" y="283">OAuth sign-in, where you</text>
+<text class="k" x="16" y="302">type the pairing code</text>
+<path class="ar" d="M200 332H346" marker-end="url(#e)"/>
+<circle class="dot" cx="200" cy="332" r="3.5"/>
+<text class="k" x="384" y="353" text-anchor="end">Consent card: compare</text>
+<text class="k" x="384" y="372" text-anchor="end">its codes, then Allow</text>
+<path class="ar" d="M200 402H54" marker-end="url(#e)"/>
+<circle class="dot" cx="200" cy="402" r="3.5"/>
+<text class="k" x="16" y="423">Signed in; it starts at</text>
+<text class="k" x="16" y="442">summary in every domain</text>
+<rect class="ph" x="0" y="480" width="400" height="30"/>
+<text class="b" x="16" y="500">2 · A question</text>
+<path class="ar" d="M52 536H198" marker-end="url(#e)"/>
+<circle class="dot" cx="52" cy="536" r="3.5"/>
+<text class="k code" x="16" y="557">get_details or ask,</text>
+<text class="k" x="16" y="576">each with a purpose</text>
+<rect class="slf" x="66" y="600" width="268" height="52" rx="8"/>
+<text class="c" x="200" y="621">Checks: sign-in, size, rate;</text>
+<text class="c" x="200" y="640">switch, caller, purpose, budget</text>
+<rect class="slf" x="66" y="662" width="268" height="71" rx="8"/>
+<text class="c" x="200" y="683">Each record at the lower of the</text>
+<text class="c" x="200" y="702">level asked and this caller's</text>
+<text class="c" x="200" y="721">level; passwords and codes out</text>
+<rect class="slf" x="66" y="743" width="268" height="90" rx="8"/>
+<text class="c" x="200" y="764">Below full: Person A only from</text>
+<text class="c" x="200" y="783">sender and attendee fields; a</text>
+<text class="c" x="200" y="802">name in words is [a person];</text>
+<text class="c" x="200" y="821">no thread</text>
+<rect class="slf" x="66" y="843" width="268" height="71" rx="8"/>
+<text class="c" x="200" y="864">ask: the assistant words it from</text>
+<text class="c" x="200" y="883">read tools at those levels; code</text>
+<text class="c" x="200" y="902">checks its words the same way</text>
+<rect class="slf" x="66" y="924" width="268" height="52" rx="8"/>
+<text class="c" x="200" y="945">Beyond the level, set to ask:</text>
+<text class="c" x="200" y="964">a placeholder, a ticket, a card</text>
+<rect class="slf" x="66" y="986" width="268" height="52" rx="8"/>
+<text class="c" x="200" y="1007">The log entry is written first;</text>
+<text class="c" x="200" y="1026">if it fails, nothing leaves</text>
+<path class="ar" d="M200 1054H54" marker-end="url(#e)"/>
+<circle class="dot" cx="200" cy="1054" r="3.5"/>
+<text class="k" x="16" y="1075">The answer, at once; footer:</text>
+<text class="k code" x="16" y="1094">status: partial</text>
+<text class="k code" x="16" y="1113">reason: beyond-ask</text>
+<text class="k code" x="16" y="1132">ticket: t-…</text>
+<path class="ar" d="M200 1162H346" marker-end="url(#e)"/>
+<circle class="dot" cx="200" cy="1162" r="3.5"/>
+<text class="k" x="384" y="1183" text-anchor="end">Push: fixed words</text>
+<text class="k" x="384" y="1202" text-anchor="end">and the card's id</text>
+<rect class="ph" x="0" y="1240" width="400" height="30"/>
+<text class="b" x="16" y="1260">3 · The release</text>
+<path class="ar" d="M348 1296H202" marker-end="url(#e)"/>
+<circle class="dot" cx="348" cy="1296" r="3.5"/>
+<text class="k" x="384" y="1317" text-anchor="end">The card shows what,</text>
+<text class="k" x="384" y="1336" text-anchor="end">to whom and why;</text>
+<text class="k" x="384" y="1355" text-anchor="end">you press Send once</text>
+<text class="k" x="384" y="1374" text-anchor="end">(or Not this time)</text>
+<path class="ar" d="M52 1404H198" marker-end="url(#e)"/>
+<circle class="dot" cx="52" cy="1404" r="3.5"/>
+<text class="k code" x="16" y="1425">get_answer(ticket)</text>
+<text class="k" x="16" y="1444">until you answer: waiting</text>
+<path class="ar" d="M200 1474H54" marker-end="url(#e)"/>
+<circle class="dot" cx="200" cy="1474" r="3.5"/>
+<text class="k" x="16" y="1495">released: the detail,</text>
+<text class="k" x="16" y="1514">once, logged; then</text>
+<text class="k" x="16" y="1533">collected, without it</text>
+</svg>

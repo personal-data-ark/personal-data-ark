@@ -7,6 +7,8 @@ the walls stand where they do is in [the threat model](threat-model.md).
 
 ## The components
 
+![The Ark's parts and doors: an outside AI comes in through the Funnel sidecar and the connector, your phone through the page sidecar and the page server, both to the gateway; inside, on internal networks with no route out, the data store, the sources, the assistant and the local model behind its door; the gateway's side drives the host-side door into the action agent's own VM](images/architecture.svg)
+
 ```
                     OUTSIDE                         |                 INSIDE (your computer)
                                                     |
@@ -110,7 +112,9 @@ model is on the path.
 
 The demo's main walk: Claude asks a question whose answer holds one detail beyond
 the caller's level for Email (a contact detail, with Email set to basics and
-beyond it to *ask*).
+beyond it to *ask*). The sign-in that comes first, and the checks, are drawn here too:
+
+![An outside AI asks the Ark, step by step: sign-in with a pairing code and your consent card; the call; the gateway's checks, levels and placeholders; a ticket and an approval card for what is beyond the level; the log entry; the answer with its footer; the release once you approve](images/ask-sequence.svg)
 
 ```mermaid
 sequenceDiagram
