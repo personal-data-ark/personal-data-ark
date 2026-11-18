@@ -155,11 +155,57 @@ def _address(value: str) -> str:
     return value[7:] if value.lower().startswith("mailto:") else value
 
 
+def organiser_of(row: dict) -> str:
+    """An event's ORGANIZER as one series reads it: lower case, none as the empty string."""
+    return (row.get("organizer") or "").strip().lower()
+
+
+def _tag(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _series(rows: list[dict], warnings: list[str]) -> list[dict]:
+    """A stranger's VEVENT under a UID the calendar holds is an event of its own (DR-116, as DR-101
+    for mail): it never replaces, moves or cancels another.
+
+    - One series is one UID under one ORGANIZER (none counts as one): where the VEVENTs under a UID
+      name more than one, each organiser's are keyed apart (`<uid>#<a hash of the organiser>`), so a
+      RECURRENCE-ID override, a cancellation or a higher SEQUENCE from another organiser touches only
+      its own.
+    - Within a series, VEVENTs for one occurrence (the master, or one RECURRENCE-ID) are one only when
+      they are the same bytes; any that differ each stand as an event of their own
+      (`<uid>#<a hash of the VEVENT>`), whatever their SEQUENCE: none replaces another. Overrides of a
+      series whose master is so split follow no master: each stands for itself.
+    A UID none of this touches keeps its bare UID."""
+    by_uid: dict[str, list[dict]] = {}
+    for r in rows:
+        by_uid.setdefault(r["uid"], []).append(r)
+    out = []
+    for uid, group in by_uid.items():
+        organisers = {organiser_of(r) for r in group}
+        if len(organisers) > 1:
+            warnings.append("events of more than one organiser share a UID: each organiser's stand apart")
+        for org in sorted(organisers):
+            series = [r for r in group if organiser_of(r) == org]
+            base = uid if len(organisers) == 1 else f"{uid}#{_tag(org)}"
+            by_rid: dict[str, dict[str, dict]] = {}
+            for r in series:
+                by_rid.setdefault(r["recurrence_id"], {}).setdefault(r["sha256"], r)
+            for rid, copies in by_rid.items():
+                if len(copies) == 1:
+                    out.append({**next(iter(copies.values())), "uid": base})
+                    continue
+                warnings.append("an event appears twice, differently: each stands as an event of its own")
+                for sha, r in copies.items():
+                    out.append({**r, "uid": f"{base}#{sha[:16]}"})
+    return out
+
+
 def parse(data: bytes, calendar: str, timezone: str, loaded_at: dt.datetime) -> Parsed:
-    """Every VEVENT of an ICS file as a bronze row (duplicates of one UID and occurrence: the
-    highest SEQUENCE, then the last, is kept)."""
+    """Every VEVENT of an ICS file as a bronze row; a VEVENT under a UID another organiser's, or
+    another VEVENT for the same occurrence, already uses is an event of its own (`_series`, DR-116)."""
     out, zones = Parsed(), _Zones(timezone)
-    found: dict[tuple[str, str], dict] = {}
+    events: list[dict] = []
     event: list[tuple[str, bytes]] | None = None
     depth = 0
     for text, raw in logical_lines(data):
@@ -175,16 +221,13 @@ def parse(data: bytes, calendar: str, timezone: str, loaded_at: dt.datetime) -> 
             elif name == "END" and value.upper() == "VEVENT":
                 row = _event(event, calendar, zones, loaded_at, out.warnings)
                 if row is not None:
-                    key = (row["uid"], row["recurrence_id"])
-                    if key in found:
-                        out.warnings.append("an event appears twice: the higher SEQUENCE is kept")
-                    if key not in found or row["sequence"] >= found[key]["sequence"]:
-                        found[key] = row
+                    events.append(row)
                 event = None
     if event is not None:
         out.warnings.append("the file ends inside an event: that event is skipped")
     for tzid in sorted(zones.unknown):
         out.warnings.append(f"time zone {tzid!r} is not an IANA name: read in {timezone}")
+    found = {(r["uid"], r["recurrence_id"]): r for r in _series(events, out.warnings)}
     out.rows = [found[k] for k in sorted(found)]
     return out
 

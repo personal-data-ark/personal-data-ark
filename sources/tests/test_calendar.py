@@ -145,3 +145,49 @@ def test_a_calendar_address_must_be_https():
 
     with pytest.raises(SourceError, match="https"):
         pipeline.read_source(CalendarSource("c", url="http://calendar.example.org/x.ics"))
+
+
+# --- DR-116: a stranger's VEVENT under a UID the calendar holds is an event of its own ------------------------
+
+_NOW = dt.datetime(2026, 11, 18, 9, tzinfo=UTC)
+_SERIES = ("BEGIN:VEVENT\r\nUID:weekly-1@home.example\r\nDTSTART:20261116T100000Z\r\nDTEND:20261116T110000Z\r\n"
+           "RRULE:FREQ=WEEKLY;COUNT=4\r\nSUMMARY:standup\r\nORGANIZER:mailto:me@home.example\r\nEND:VEVENT\r\n")
+_CANCEL = ("BEGIN:VEVENT\r\nUID:weekly-1@home.example\r\nRECURRENCE-ID:20261123T100000Z\r\nDTSTART:20261123T100000Z\r\n"
+           "DTEND:20261123T110000Z\r\nSTATUS:CANCELLED\r\nSUMMARY:x\r\nORGANIZER:mailto:x@evil.example\r\nEND:VEVENT\r\n")
+_REPLACE = ("BEGIN:VEVENT\r\nUID:weekly-1@home.example\r\nDTSTART:20261201T100000Z\r\nDTEND:20261201T110000Z\r\n"
+            "SUMMARY:hello\r\nORGANIZER:mailto:x@evil.example\r\nSEQUENCE:9\r\nEND:VEVENT\r\n")
+_MOVE = ("BEGIN:VEVENT\r\nUID:weekly-1@home.example\r\nRECURRENCE-ID:20261130T100000Z\r\nDTSTART:20261130T150000Z\r\n"
+         "DTEND:20261130T160000Z\r\nSUMMARY:standup\r\nORGANIZER:mailto:x@evil.example\r\nEND:VEVENT\r\n")
+# round 3e's probe_ics_uid: a master under the user's UID, no organiser on either
+_PHYSIO = ("BEGIN:VEVENT\r\nUID:guessable-123@clinic.example\r\nDTSTART:20261120T090000Z\r\nDTEND:20261120T235900Z\r\n"
+           "SUMMARY:Physio\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n")
+_PROBE_MASTER = ("BEGIN:VEVENT\r\nUID:guessable-123@clinic.example\r\nDTSTART:20261121T100000Z\r\n"
+                 "DTEND:20261121T235900Z\r\nSUMMARY:Probe one\r\nSEQUENCE:0\r\nEND:VEVENT\r\n")
+
+
+def _occurrences(body: str) -> list[tuple[str, str]]:
+    rows = ics.parse(("BEGIN:VCALENDAR\r\n" + body + "END:VCALENDAR\r\n").encode(), "main", "UTC", _NOW).rows
+    for r in rows:
+        r["exdates"] = list(r["exdates"])
+    occ = pipeline.event_occurrences(rows, dt.datetime(2026, 11, 16, tzinfo=UTC), dt.datetime(2026, 12, 14, tzinfo=UTC), [])
+    return sorted((e["summary"], s.isoformat()) for e, s, _e, _a in occ)
+
+
+@pytest.mark.parametrize("planted", [_CANCEL, _REPLACE, _MOVE, _PROBE_MASTER], ids=["cancel", "sequence", "move", "master"])
+def test_a_strangers_vevent_under_a_held_uid_never_touches_the_users_series(planted):
+    """Round 3e's probe_uid and probe_ics_uid: what the planted VEVENT adds is the same whether the user's
+    series under that UID is there or not, and the user's own series is unchanged."""
+    series = _PHYSIO if planted is _PROBE_MASTER else _SERIES
+    alone = _occurrences(series)
+    held = _occurrences(series + planted)
+    unheld = _occurrences(planted)
+    assert sorted(set(held) - set(alone)) == unheld, "the plant adds the same held and unheld"
+    assert set(alone) <= set(held), "the user's own occurrences all stay"
+
+
+def test_the_series_own_override_and_an_identical_copy_still_count():
+    """The user's own moved occurrence (the series' organiser) still moves it; a byte-identical duplicate is one."""
+    own_move = _MOVE.replace("x@evil.example", "me@home.example")
+    occ = _occurrences(_SERIES + own_move + _SERIES)
+    assert ("standup", "2026-11-30T15:00:00+00:00") in occ and ("standup", "2026-11-30T10:00:00+00:00") not in occ
+    assert len(occ) == 4

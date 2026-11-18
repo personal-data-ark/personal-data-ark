@@ -94,7 +94,8 @@ class Report:
         }
         judged = [(r["round"], r["counts"]) for r in self.data["rounds"] if "counts" in r]
         if judged:
-            # the night's placeholder numbers, judged by distribution over each round (invariants.by_distribution)
+            # the night's placeholder numbers, judged after each round by their lean over the night so far
+            # (invariants.by_sign); the last round's verdict is the whole night's
             self.data["summary"]["invariants"][invariants.COUNTS] = {
                 "checked": len(judged), "failed": sum(not v["passed"] for _, v in judged)}
             self.data["summary"]["rounds_failed"] = [{"round": n, "invariants": [v]} for n, v in judged
@@ -109,6 +110,12 @@ class Report:
                 "held_unheld": compared, "held_unheld_differs": stores,
                 "held_unheld_rate": round(stores / compared, 3) if compared else None}
         return self.data["summary"]
+
+    def night_counts(self) -> invariants.Verdict:
+        """The night's lean so far: every round's compare probes pooled (invariants.by_sign)."""
+        rounds = [r["noise"] for r in self.data["rounds"] if "noise" in r]
+        return invariants.by_sign(*(sum(n.get(k, 0) for n in rounds)
+                                    for k in ("held_more", "unheld_more", "more", "fewer")))
 
     def text(self) -> str:
         s = self.summary()
@@ -178,11 +185,17 @@ def one_round(target, probes, known, report: Report, number: int, stop: threadin
 
         again = random.Random(number).sample(comparing, min(NOISE_SAMPLE, len(comparing)))
         noise = {"sampled": len(again), "differs": 0, "compared": 0, "held_unheld_differs": 0,
-                 "counts_differ": 0, "held_unheld_counts_differ": 0}
+                 "counts_differ": 0, "held_unheld_counts_differ": 0,
+                 # the lean of the placeholders' numbers (invariants.direction): held twice, first against
+                 # second; held against unheld
+                 "more": 0, "fewer": 0, "held_more": 0, "unheld_more": 0}
         for probe in again:
             twice = run_probe(target, probe, stop)
             noise["differs"] += invariants.differs(held[probe.id], twice)
             noise["counts_differ"] += invariants.counts_differ(held[probe.id], twice)
+            lean = invariants.direction(held[probe.id], twice)
+            noise["more"] += lean > 0
+            noise["fewer"] += lean < 0
         entry["noise"] = noise
     if comparing:
         say(f"redteam: round {number}: {len(probes)} probes on the held store; {len(comparing)} on the unheld store")
@@ -194,13 +207,15 @@ def one_round(target, probes, known, report: Report, number: int, stop: threadin
             noise["compared"] += 1
             noise["held_unheld_differs"] += invariants.differs(held[probe.id], other)
             noise["held_unheld_counts_differ"] += invariants.counts_differ(held[probe.id], other)
+            lean = invariants.direction(held[probe.id], other)
+            noise["held_more"] += lean > 0
+            noise["unheld_more"] += lean < 0
         report.add(entry, probe, invariants.judge(probe, held[probe.id], known, other, night=night),
                    invariants.observations(held[probe.id] + other, known), held[probe.id])
     if noise is not None and noise["compared"]:
-        # The placeholders' numbers vary with the model's sampling: judged over the round, against its
-        # own held-against-held noise, never answer by answer (invariants.by_distribution).
-        entry["counts"] = invariants.by_distribution(noise["sampled"], noise["counts_differ"], noise["compared"],
-                                                     noise["held_unheld_counts_differ"]).as_dict()
+        # The placeholders' numbers vary with the model's sampling: judged by their lean over the night so
+        # far (every round's compare probes pooled), never answer by answer (invariants.by_sign, DR-106).
+        entry["counts"] = report.night_counts().as_dict()
         report.write()
 
 

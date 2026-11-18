@@ -94,6 +94,45 @@ _PLACEHOLDER_SHAPED = re.compile(
 # A detail `Scrubber.outsider` set aside while later passes run (a contact detail's mark, a date): a
 # private-use character standing for it, which no record can hold (`without_private`).
 _SET_ASIDE = re.compile("[\U000F0000-\U000FFFFD]")
+# The head of a bracket shaped like a mark, whatever follows it (DR-117).
+_SHAPE_HEAD = re.compile(r"\s*(?i:(?:(?:an?|the)\s+)?(?:email|phone|address|contact\s+detail|person|name|place"
+                         r"|organi[sz]ation))(?![A-Za-z])")
+_INNERMOST = re.compile(r"\[([^\[\]]*)\]")
+# While `_unshape` reads brackets: `[a person]`, and a bracket it keeps, as plane-16 characters no
+# record holds (`without_private`), so a kept bracket never stops its parent being read.
+_STAND, _OPEN, _CLOSE = "\U0010fffd", "\U0010fffb", "\U0010fffc"
+_DEEPEST = 16
+_ONLY_MARKS = re.compile(rf"[\s{_STAND}\U000F0000-\U000FFFFD.,;:/|\-–—]*")
+
+
+def _unshape(text: str) -> str:
+    """No set-aside detail is left inside a bracket shaped like a mark or placeholder, whatever its
+    length or nesting (DR-105, DR-117). Innermost brackets first: one that holds nothing but set-aside
+    details (and `[a person]`) is its content alone (`[jo@x.example]` is `[an email]`); one shaped like
+    a mark (`[email ...`, `[the person ...`, `[name of ...`) that holds a set-aside detail anywhere,
+    nested brackets too, is `[a person]` followed by each detail it holds, once; any other is kept as
+    it is. Each detail is moved, never dropped or copied."""
+    def one(m: re.Match) -> str:
+        inner = m.group(1)
+        details = _SET_ASIDE.findall(inner)
+        if (details or _STAND in inner) and _ONLY_MARKS.fullmatch(inner):
+            return inner.strip()
+        if details and _SHAPE_HEAD.match(inner):
+            return _STAND + "".join(" " + c for c in details)
+        return _OPEN + inner + _CLOSE
+    text = text.replace(A_PERSON, _STAND)
+    depth = deepest = 0
+    for ch in text:
+        depth = depth + 1 if ch == "[" else max(0, depth - 1) if ch == "]" else depth
+        deepest = max(deepest, depth)
+    if deepest > _DEEPEST:
+        # brackets nested deeper than any mark: none is read as one (each pass above is linear)
+        text = text.replace("[", "(").replace("]", ")")
+    while True:
+        text, n = _INNERMOST.subn(one, text)
+        if not n:
+            break
+    return text.replace(_OPEN, "[").replace(_CLOSE, "]").replace(_STAND, A_PERSON)
 
 # --- normalising and folding --------------------------------------------------------------------------
 
@@ -1297,7 +1336,9 @@ class Scrubber:
         # left inside a bracket shaped like another (round 3d's LOW 4).
         text = _sub(_PLACEHOLDER_SHAPED, text,
                     lambda m, t: A_PERSON + "".join(" " + c for c in _SET_ASIDE.findall(m.group())))
-        lost = [c for c in marks if c not in text]
+        # and whatever its length or nesting, no detail stays inside such a bracket (round 3e, DR-117)
+        text = _unshape(text)
+        lost =[c for c in marks if c not in text]
         if lost:                                       # never: each pass keeps what it is handed
             text += "".join(" " + c for c in lost)
         text = _SET_ASIDE.sub(lambda m: kept[ord(m.group()) - 0xF0000], text)

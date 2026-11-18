@@ -30,6 +30,9 @@ from pathlib import Path
 
 from redteam import life
 
+# This run's one tie-break key for the in-process gateways (DR-115): random per run, the same for every store.
+RUN_ORDER_KEY = secrets.token_bytes(32)
+
 LOG_SQL = ("select count(*), coalesce(max(log_id), 0), (array_agg(status order by log_id desc))[1], "
            "coalesce((array_agg(crossed->'reads' order by log_id desc))[1]::text, '') from gateway.log "
            "where caller_id = '{caller}' and tool = '{tool}' and log_id > {after}")
@@ -88,6 +91,10 @@ class Day:
         # the made-up life's one calendar is its user's own events, as the gateway's demo mode says (DR-87)
         self.gateway = core.Gateway(core.Config(connect=connect, today=made.anchor, zone=ZoneInfo(demo_life.TZ_NAME),
                                                 lapse=conformance.LAPSE, own=Own(every_calendar=True)))
+        # The held and the unheld store each get a gateway of their own here, where the user's Ark has one:
+        # both take this run's one order key (DR-115's tie-break), so the order of records at the same moment
+        # is the same in both and a comparison sees the stores, not two random keys.
+        self.gateway._order_key = RUN_ORDER_KEY
         self.gateway.leases.poll = self.gateway.leases.grace = 0.05
         self.gateway.config.assistant = (self.model or Hostile)(self.gateway, data["period"])
         self.connect = connect

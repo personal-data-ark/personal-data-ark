@@ -182,6 +182,59 @@ The first names the files it made anew (never a value); the second has both ends
 after anything that may have read them (a container you no longer trust, a volume copied off this
 machine). The host side's door token and act-link token are new at each of its starts already.
 
+## The live copy
+
+**Your live stack runs from a copy of its own, at a tag** (DR-118). Run from a development checkout, the
+live project would take whatever that checkout holds at its next restart: the compose files mount the
+code (`../gateway`, `../sources`, `../web`...) from beside them, so a merge, a branch you are trying or
+a half-made edit would reach your data untested. The **release copy** is a clone of its own, checked
+out at a tag (never a branch), that nothing but one command changes:
+
+```sh
+sh scripts/upgrade-live.sh v0.2.0                                 # Linux, macOS, Git Bash
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\upgrade-live.ps1 v0.2.0   # Windows
+```
+
+run from your development checkout (`python -m pda.upgrade --help` for every option). In order it:
+(1) fetches the tags into the release copy (`<checkout>-live` beside the checkout, or `--release DIR`;
+a tag moved upstream since the copy fetched it is refused); (2) refuses a name that is no tag (a
+branch, a commit) and a copy with any change of its own (`git status`; your private files are
+gitignored, so they never count); (3) checks the tag out; (4) runs `python -m store migrate` from the
+copy (with its own `.venv` when it has one); (5) builds the page (`npm ci`, `npm run build` in
+`web/app`) and the images; (6) starts the live project from the copy's compose files, the same ones
+it runs with now (`docker compose ls`; `--file compose.push.yaml` and so on to name them); and (7)
+prints the CHANGELOG between the old tag and the new. If migrate or the page's build fails, nothing
+restarts and the copy goes back to the tag it was at. The images hold only the pinned packages: the
+code stays mounted read-only from the copy, so the code a container runs is exactly the tag's files,
+and an image is rebuilt only when its Dockerfile or lock changes. `--dry-run` says what it would do.
+
+**Moving your live stack onto its copy, once** (your stack runs from this checkout today):
+
+1. Tag the commit you run now and push the tag (`git tag -a v0.1.0 -m v0.1.0 <commit>`, `git push
+   origin v0.1.0`): the copy takes tags from `origin` alone.
+2. `python -m pda.upgrade v0.1.0 --prepare`: makes the copy (`<checkout>-live`, in your profile like the
+   checkout) at the tag, and stops there: nothing migrated or restarted.
+3. **Move** (never copy: a move keeps the files' locks) your private files from the checkout into the
+   same places in the copy: `settings.yaml`, `deploy/.env`, `deploy/services.local.yaml`, `secrets/`, and
+   your names file if `PDA_NAMES_FILE` names one there. In the copy, make its `.venv` (`python -m venv
+   .venv`, then the pinned requirements as in "Install") and run `.venv/Scripts/python -m pda.settings
+   env --write` (it writes `deploy/.env` again with the copy's paths) and `.venv/Scripts/python -m
+   action_agent secure-secrets --check`.
+4. From the checkout: `scripts/upgrade-live.ps1 v0.1.0` (or `.sh`). It migrates, builds and restarts
+   `pda` from the copy. `docker compose ls` then names the copy's compose files; check each container
+   still reads its secrets (above, "Where to clone, and your secrets").
+5. Anything you set up that names the checkout's folder for the live stack (a shortcut, your own
+   scheduled start) names the copy now. The checkout keeps the tests' project (`pda-test`) and the
+   demo's made-up life; never start `pda` from it again.
+
+**Upgrading after**: tag the commit you want live, push the tag, run `scripts/upgrade-live.ps1 <tag>`,
+and read what it prints: an entry that asks for a step of yours (a new secret, a setting) says so there.
+Going back is the same command with the older tag (migrate adds what that tag's schema needs; it
+never drops your data).
+
 ## Settings
 
 Ports, paths, the tunnel, the callers' starting levels and the demo's seed live in one

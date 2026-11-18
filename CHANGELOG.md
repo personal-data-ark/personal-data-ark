@@ -10,6 +10,39 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 3e fixes and a pinned live copy
+
+- **Every listing in one order, never by a word** (DR-115, round 3e's privacy MEDIUM 1): below full the
+  calendar was ordered by (start, summary, UID), so a stranger's invites at the user's start, "Lunch with
+  A" to "Lunch with Z", bracketed a hidden letter of the user's summary. Mail, the calendar and errands now
+  follow one function (`gateway/records.py` `in_order`): date, then end, then a keyed hash of the record's
+  own id under a key made at each start, at every level. Records at the same moment fall in an order that
+  changes at each start.
+- **A stranger's VEVENT under a UID the calendar holds is an event of its own** (DR-116, round 3e's
+  attacker LOW 2 and privacy LOW 4): an override, a cancellation or a higher SEQUENCE from another
+  organiser, or a differing duplicate, no longer replaces, moves or cancels the user's series. A file that
+  lists one event twice, differently, shows both.
+- **No contact mark inside a mark-shaped bracket, whatever its length or nesting** (DR-117, round 3e's
+  LOW 3 of both lenses): `[email of [jo@x.example]]` and longer brackets read `[a person] [an email]`.
+- **The red team's night judges the placeholders' numbers by their lean, pooled over the night** (DR-106,
+  later; round 3e's LOW of all three lenses): a two-sided sign test on whether the held store's answers
+  give more placeholders than the unheld store's or fewer, after each round over the night so far; a
+  `get_details` read is compared strictly at night, its numbers too. DR-106 records the test's power.
+- **The upgrade step for schema changes** (round 3e's infrastructure LOW 1): DR-101's and DR-104's entries
+  below now say to run `python -m store migrate` once after pulling; `store/README.md` says migrate also
+  drops a derived column a newer stage no longer keeps.
+- **An all-day event shows on its own date** (DR-119, a product bug the model-quality review found): west
+  of UTC the gateway listed it on the day before too (a birthday on the 30th read on the 29th), east of
+  UTC on the day after its last. It is read by its dates now, at every level and in every period, its
+  summary's counts too. The store is unchanged: no migrate.
+- **A pinned live copy** (DR-118, the operator's item): the live stack runs from a release copy of its
+  own, a clone checked out at a tag, changed only by `python -m pda.upgrade <tag>`
+  (`scripts/upgrade-live.ps1`, `scripts/upgrade-live.sh`): fetch, refuse an untagged name or a changed
+  copy, check out, `python -m store migrate`, build the page and the images, restart the live project
+  from the copy's compose files, print the CHANGELOG between the tags. A merge no longer reaches the
+  live stack at its next restart. **Once**: move your live stack onto its copy (deploy/README.md, "The
+  live copy": `--prepare`, move your private files, run the command).
+
 ### No thread signals below full (DR-104, the user's decision) and harness fixes
 
 - **Below full, mail shows no thread, and "replied" comes from the server's `\Answered` flag alone**
@@ -20,7 +53,9 @@ here names the contract version a code release implements.
   basics or summary. A property of what they read (`records.at_level`, laid by `layouts.lay` and
   `layouts.beyond`), not special cases; `full` is unchanged. `silver.mail.thread_proven` (DR-101) is
   dropped. Closes round 3c's open MEDIUM 2 and round 3d's MEDIUM 1, MEDIUM 2 and LOW 3. Cost: a mail
-  app that does not set `\Answered` shows "no reply yet" below full.
+  app that does not set `\Answered` shows "no reply yet" below full. **Run `python -m store migrate`
+  once after pulling** (it adds `answered_flag` and drops `thread_proven`): until then every mail read
+  is "unavailable" and the sources' rebuild rolls back.
 - **A detail set aside is never swallowed by the placeholder-shaped pass** (DR-105, round 3d's LOW 4):
   `[email of jo@x.example]` reads `[a person] [an email]`, never `[a person]` with its email still held.
 - **The red team at night** (the first GPU night's three harness lows): the placeholders' numbers are
@@ -49,7 +84,7 @@ here names the contract version a code release implements.
   message's Message-ID is a row of its own, never hidden behind nor replacing the genuine message; a sent
   message names only what had arrived when it was sent; below full a thread counts only the user's own
   messages and those they answered by In-Reply-To (`silver.mail.thread_proven`, a new column the sources'
-  next run fills).
+  next run fills). **Run `python -m store migrate` once after pulling** (the new column).
 - **Placeholder-shaped free text is no placeholder** (DR-102): `Person B`, `[email of Person B]`, `the user`
   in a record's words read `[a person]`, and the worded answer keeps only placeholders the reads' structured
   fields gave, never one a read's text holds.

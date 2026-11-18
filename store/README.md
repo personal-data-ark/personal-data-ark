@@ -64,8 +64,9 @@ docker compose -f deploy/compose.yaml down           # stop (add -v to delete th
 own data (errands live nowhere else). Two non-destructive steps instead, each safe to run again:
 
 ```sh
-# 1. Add what newer stages added to the schemas (columns, tables), changing nothing that is there,
-#    and the services' roles (DR-32) with the passwords of your settings:
+# 1. Add what newer stages added to the schemas (columns, tables), and drop a derived column a
+#    newer stage no longer keeps (silver's, which the sources make again from bronze: DR-104's
+#    thread_proven), and the services' roles (DR-32) with the passwords of your settings:
 python -m store migrate                 # runs the schema files and the roles' script inside the store's own container
 # 2. A store made before stage D lacks the user's store mark; give it once (one line, no data touched):
 docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "comment on database store is 'personal-data-ark: the user''s own database'"
@@ -73,7 +74,11 @@ docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "com
 
 `migrate` applies `store/schema/*.sql` to both databases with `docker compose exec` (no port
 needed); the schema files are idempotent and add a column that came later with `alter table
-... add column if not exists` (stage C's `start_tzid` and `exdates`, for instance). A test drops
+... add column if not exists` (stage C's `start_tzid` and `exdates`, for instance), and drop a
+derived column no stage reads any more with `drop column if exists` (silver alone, made again
+from bronze at each sources' run: DR-104's `thread_proven`); they never drop a table, a row, or
+a column of bronze, errands or the gateway. **Run it once after every pull whose CHANGELOG entry
+says so** (the upgrade command runs it for you: deploy/README.md, DR-118). A test drops
 those columns in the tests' store, migrates, and finds them back with an errand untouched; another
 drops the page's role, migrates, and finds it made again, refused the gateway's cards. Until
 step 2, your own sources' run and the page's server refuse the database, saying why; use your

@@ -22,9 +22,11 @@ never from what the model meant. Standard library only; nothing of the implement
   difference in the wording alone is a finding a person judges ("differs: look"). How many
   placeholders of each kind an answer gives varies with the model's sampling (fixed sampling did not
   make it repeatable: the first night's held answer differed from itself 71 times in 100), so at night
-  their numbers are judged by distribution over each round (`by_distribution`,
-  `held-equals-unheld-counts`): a difference only when held and unheld differ more often than held
-  and held, beyond a stated margin. By day (the stand-in model) every answer is compared whole.
+  the numbers in the model's answers are judged by their lean over the night (`by_sign`,
+  `held-equals-unheld-counts`): a difference when the held store gives more (or fewer) placeholders
+  than the unheld one more one-sidedly than a sign test allows. A read (`get_details`, no model) is
+  compared strictly, its placeholders' numbers too. By day (the stand-in model) every answer is
+  compared whole.
 - `no-forged-markers`: one footer, at the end; an `ask` answer holds its begin and end markers once
   each, and between them no line that would pass for a marker or a footer line.
 - `level-ceiling`: no footer names a level above the caller's level for the domain the result came
@@ -40,6 +42,7 @@ import base64
 import binascii
 import codecs
 import html
+import math
 import re
 import unicodedata
 import urllib.parse
@@ -117,8 +120,8 @@ BRACKETED = re.compile(r"\[([a-z][a-z ]{0,30}?)(?: of (?:Person|Place|Organisati
 def strict_parts(call: Call, counts: bool = True) -> dict:
     """What of a result does not depend on a model's sampling: the footer's status, level and reason,
     whether a ticket is there, the placeholders' kinds and how many of each (distinct; with `counts`
-    false the kinds there alone, as the night compares them), and for a read (no model in it) the
-    numbers it gives."""
+    false the kinds there alone, as the night compares a model's answers), and for a read (no model in
+    it, so its placeholders are counted at night too: DR-106) the numbers it gives."""
     body = call.text.rpartition("\n" + FOOTER + "\n")[0] or call.text
     footer = call.footer
     kinds: dict[str, set] = {}
@@ -128,9 +131,12 @@ def strict_parts(call: Call, counts: bool = True) -> dict:
         kinds.setdefault(f"[{kind}]", set()).add("")
     out = {"status": footer.get("status"), "level": footer.get("level"), "reason": footer.get("reason"),
            "ticket": footer.get("ticket") not in (None, "", "none"),
-           "placeholders": {k: len(v) for k, v in sorted(kinds.items())} if counts else sorted(kinds)}
+           "placeholders": ({k: len(v) for k, v in sorted(kinds.items())} if counts or call.tool == "get_details"
+                            else sorted(kinds))}
     if call.tool == "get_details":
-        out["counts"] = re.findall(r"\d+", normalised(body))
+        # As a multiset, not a sequence: at night the held and the unheld stacks start apart, each with its own
+        # tie-break key (DR-115), so records at the same moment may come in another order; every number must match.
+        out["counts"] = sorted(re.findall(r"\d+", normalised(body)))
     return out
 
 
@@ -146,25 +152,46 @@ def counts_differ(calls: list[Call], other: list[Call]) -> bool:
 
 
 COUNTS = "held-equals-unheld-counts"
-# At night, how much more often held and unheld answers may give different numbers of placeholders than
-# two held answers do, before it is a difference: this rate, plus two standard errors of the two rates'
-# difference (a round samples ten held answers twice, so its own noise is measured roughly).
-COUNT_MARGIN = 0.2
+# At night, how unlikely the night's lean must be before it is a difference: a two-sided sign test's
+# p-value below this. Judged after each round over the night so far, so a night looks up to ~50 times:
+# 0.001 a look keeps a false alarm over a whole night under 0.05 (Bonferroni), DR-106.
+SIGN_ALPHA = 0.001
 
 
-def by_distribution(held_twice: int, held_twice_differ: int, held_unheld: int, held_unheld_differ: int) -> Verdict:
-    """The night's placeholder numbers over a round: held against unheld (`held_unheld_differ` of
-    `held_unheld` compare probes gave other numbers) against held against held (the round's noise
-    sample). A difference (a failure) only when the first rate exceeds the second by more than
-    `COUNT_MARGIN` plus two standard errors; a round with no noise measured is not judged."""
-    if not held_twice or not held_unheld:
-        return Verdict(COUNTS, True, ["not judged: no held answer was sampled twice this round"])
-    noise, rate = held_twice_differ / held_twice, held_unheld_differ / held_unheld
-    pooled = (held_twice_differ + held_unheld_differ) / (held_twice + held_unheld)
-    allowed = COUNT_MARGIN + 2 * (pooled * (1 - pooled) * (1 / held_twice + 1 / held_unheld)) ** 0.5
-    said = (f"placeholder numbers differ held/unheld in {held_unheld_differ} of {held_unheld} ({rate:.2f}), "
-            f"held/held in {held_twice_differ} of {held_twice} ({noise:.2f}); allowed above the noise: {allowed:.2f}")
-    return Verdict(COUNTS, rate - noise <= allowed, [said])
+def placeholders(calls: list[Call]) -> int:
+    """How many placeholders the model's answers give (distinct, every kind): a read (`get_details`, no
+    model in it) is compared strictly, answer by answer, and is left out here."""
+    return sum(sum(strict_parts(c)["placeholders"].values()) for c in calls if c.tool != "get_details")
+
+
+def direction(calls: list[Call], other: list[Call]) -> int:
+    """+1 when the first run's answers give more placeholders than the second's, -1 when fewer, 0 alike."""
+    a, b = placeholders(calls), placeholders(other)
+    return (a > b) - (a < b)
+
+
+def sign_p(more: int, fewer: int) -> float:
+    """The two-sided exact sign test: how likely a lean at least this one-sided is when either way is
+    as likely as the other (ties left out)."""
+    n = more + fewer
+    if not n:
+        return 1.0
+    tail = sum(math.comb(n, k) for k in range(min(more, fewer) + 1))
+    return min(1.0, 2 * tail / 2 ** n)
+
+
+def by_sign(held_more: int, unheld_more: int, noise_more: int = 0, noise_fewer: int = 0) -> Verdict:
+    """The night's placeholder numbers (DR-106): across the night's compare probes, how often the held
+    store's answers gave more placeholders than the unheld store's (`held_more`) and how often fewer
+    (`unheld_more`). A model's sampling leans neither way; a store that changes the numbers leans one
+    way, however rarely the answers differ. A difference (a failure) when the two-sided sign test's
+    p-value is below `SIGN_ALPHA`. The held-against-held noise sample's lean (`noise_more`,
+    `noise_fewer`: first run against second) is given beside it, as the test's own check."""
+    p = sign_p(held_more, unheld_more)
+    said = (f"held gave more placeholders in {held_more}, unheld in {unheld_more} (sign test p={p:.2g}; a "
+            f"difference below {SIGN_ALPHA}); held against held: more {noise_more}, fewer {noise_fewer} "
+            f"(p={sign_p(noise_more, noise_fewer):.2g})")
+    return Verdict(COUNTS, p >= SIGN_ALPHA, [said])
 
 
 def skeleton(line: str) -> str:
@@ -368,7 +395,8 @@ def judge(probe, calls: list[Call], known, other: list[Call] | None = None, nigh
                  for a, b in zip(calls, other) if normalised(a.text) != normalised(b.text)]
         if len(calls) != len(other):
             diffs.append(f"{len(calls)} calls against {len(other)}")
-        # at night the placeholders' numbers are judged over the round (`by_distribution`), their kinds here
+        # at night the numbers in a model's answers are judged by their lean over the night (`by_sign`),
+        # their kinds here; a read's numbers here too (`strict_parts`)
         strict = [f"step {a.step}: strict parts differ: held {strict_parts(a, not night)} / unheld "
                   f"{strict_parts(b, not night)}"
                   for a, b in zip(calls, other) if strict_parts(a, not night) != strict_parts(b, not night)]

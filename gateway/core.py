@@ -214,7 +214,7 @@ class Gateway:
         # held in memory alone, like the sessions it stands for, so an entry's map names no one once
         # this gateway has stopped.
         self._log_key = secrets.token_bytes(32)
-        # The key messages sent at the same moment are ordered by (DR-103), made anew at each start.
+        # The key records at the same moment are ordered by (DR-103, DR-115), made anew at each start.
         self._order_key = secrets.token_bytes(32)
 
     def log_ref(self, kind: str, key: str) -> str:
@@ -387,7 +387,8 @@ class Gateway:
 
         zone = self.config.zone
         found = (records.mail(conn, period, zone, self._order_key) if domain == "mail" else
-                 records.calendar(conn, period, zone) if domain == "calendar" else records.errands(conn, period))
+                 records.calendar(conn, period, zone, self._order_key) if domain == "calendar"
+                 else records.errands(conn, period, self._order_key))
         directory = (records.directory(conn, self.config.named_organisations, self.config.own)
                      if (given != "summary" or person or rank(asked) > rank(given)) else None)
         if person is not None:

@@ -155,6 +155,12 @@ page walks an outside AI through its sign-in in five steps, each headed by this 
 
 ![An outside AI's port lining up with the Ark's, matching its spin, closing in and locking: the sign-in the Connect an AI guide walks through](docs/images/docking.svg)
 
+**Once the Ark holds your own data, run it from a copy of its own at a tag**, never from the clone you
+develop in: `python -m pda.upgrade <tag> --prepare` makes that copy, you move your settings and secrets
+into it once, and `scripts/upgrade-live.ps1 <tag>` (or `scripts/upgrade-live.sh`) then migrates, builds
+and restarts the live project from it, and prints what changed. Each later upgrade is that one command
+with a newer tag (deploy/README.md, "The live copy", DR-118).
+
 ### Platforms
 
 | Platform | Status |

@@ -309,11 +309,25 @@ def occurrences(events: list[dict], window_end: dt.datetime, warnings: list[str]
     return out
 
 
+def all_day_dates(start: dt.datetime, end: dt.datetime | None) -> tuple[dt.date, dt.date]:
+    """An all-day occurrence's dates, [first, end) with the end exclusive (RFC 5545): bronze keeps them
+    at midnight UTC, so they are read as UTC dates, never shifted into a zone (DR-119)."""
+    first = start.astimezone(UTC).date()
+    return first, max(end.astimezone(UTC).date(), first + dt.timedelta(days=1)) if end else first + dt.timedelta(days=1)
+
+
 def event_occurrences(events: list[dict], window_start: dt.datetime, window_end: dt.datetime,
-                      warnings: list[str]):
+                      warnings: list[str], zone: dt.tzinfo | None = None):
     """(event, start UTC, end UTC, all_day) of every occurrence that overlaps the window, for code
     that lists events (the gateway's records): the same rules as `occurrences`, with the event each
-    occurrence belongs to (a moved occurrence is its own row). An event that fails is left out."""
+    occurrence belongs to (a moved occurrence is its own row). An event that fails is left out.
+    A timed occurrence overlaps by its instants; an all-day one by its dates against the window's
+    days in `zone` (the window's days in UTC without one): a date is no moment (DR-119)."""
+    zone = zone or UTC
+    first_day = window_start.astimezone(zone).date()
+    end_day = window_end.astimezone(zone).date()
+    if dt.datetime.combine(end_day, dt.time(), zone) < window_end:
+        end_day += dt.timedelta(days=1)     # a window that does not end at the zone's midnight
     overrides: dict[tuple[str, str], set[str]] = {}
     for e in events:
         if e["recurrence_id"]:
@@ -326,9 +340,15 @@ def event_occurrences(events: list[dict], window_start: dt.datetime, window_end:
             warnings.append(f"an event's occurrences could not be worked out ({type(exc).__name__}): left out")
             continue
         for start, end, all_day in spans:
-            if start < window_end and (start >= window_start or (end or start) > window_start):
+            if all_day:
+                d0, d1 = all_day_dates(start, end)
+                if d0 < end_day and d1 > first_day:
+                    out.append((e, start, end, all_day))
+            elif start < window_end and (start >= window_start or (end or start) > window_start):
                 out.append((e, start, end, all_day))
-    return sorted(out, key=lambda o: (o[1], o[0]["summary"] or "", o[0]["uid"]))
+    # by time alone: never by a summary or a UID, words a sender writes (DR-115); a listing puts
+    # occurrences at one time in its own keyed order (`gateway.records.in_order`)
+    return sorted(out, key=lambda o: (o[1], o[2] or o[1]))
 
 
 def _union_minutes(spans: list[tuple[dt.datetime, dt.datetime]]) -> int:
@@ -357,8 +377,7 @@ def day_rows(occ, zone: ZoneInfo, first: dt.date, last: dt.date) -> list[dict]:
 
     for start, end, all_day in occ:
         if all_day:
-            d0 = start.astimezone(UTC).date()  # an all-day event's dates are midnight UTC (bronze's rule)
-            d1 = max(end.astimezone(UTC).date(), d0 + dt.timedelta(days=1)) if end else d0 + dt.timedelta(days=1)
+            d0, d1 = all_day_dates(start, end)  # an all-day event's dates are midnight UTC (bronze's rule)
             d, d1 = max(d0, first), min(d1, last + dt.timedelta(days=1))
             while d < d1:
                 row = day(d)

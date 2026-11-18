@@ -238,7 +238,12 @@ store, so a held guess shows as its person's placeholder (this needs the user to
 mails the guessed address; DR-75's and DR-96's recipients residual). A stranger who knows a received
 message's From, Date and Subject exactly can write a copy that merges with it (DR-101). Every received
 part under a disputed Message-ID is keyed alike and the page's order follows a keyed hash, never a key,
-so page order tells nothing (DR-103). Below full a mail app that does not set `\Answered` leaves an
+so page order tells nothing (DR-103). Every listing (mail, the calendar, errands) orders records by
+date, then end, then a keyed hash of each record's own id, never by a word anyone wrote, so a
+stranger's events at the user's start cannot bracket a hidden word of the user's summary (DR-115). A
+stranger's VEVENT under a UID the calendar holds is an event of its own, never replacing, moving or
+cancelling the user's (DR-116); one written with the series' own ORGANIZER (or none, where the series
+has none) is still taken as the series' own. Below full a mail app that does not set `\Answered` leaves an
 answered message "no reply yet", and whoever can set flags in the user's mail account decides "replied"
 there (DR-104).
 

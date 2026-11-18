@@ -456,6 +456,42 @@ def test_round_3d_probe_mark_swallowed_a_held_detail_always_shows_its_mark(text,
     assert not re.search(r"\[[^\[\]]*\[", out), "no mark inside another bracket"
 
 
+MARK = re.compile(r"\[(?:an email|a phone|an address)\]")
+
+
+@pytest.mark.parametrize("text", [
+    # round 3e, the attacker's probe_marks
+    "[email of jo@x.example]", "[email " + "x" * 45 + " jo@x.example]", "[email of " + "y" * 45 + " jo@x.example]",
+    "[the person jo@x.example ann@y.example]", "[email of jo@x.example] and [phone +44 20 7946 0958]",
+    "[[email jo@x.example]]", "[address 10 Downing Street London]",
+    "[email of Person B 2 jo@x.example " + "z" * 41 + "]", "Person jo@x.example", "[ email\tjo@x.example ]",
+    "[email%20jo@x.example]", "[email](mailto:jo@x.example)",
+    # round 3e, the privacy lens's probe_marks
+    "[Email: jo@x.example]", "[email of [jo@x.example]]", "[email of jo@x.example and +44 20 7946 0958]",
+    "[the address 3 of 14 Rosemary Lane]", "[a person jo@x.example]", "[contact detail 2 jo@x.example]",
+    "[name of Person B, jo@x.example, 07700 900123, 14 Rosemary Lane]", "[email of " + "x" * 39 + " jo@x.example]",
+    "[ an email\tjo@x.example ]", "[email of jo@x.example]" * 3, "Person B jo@x.example",
+    # longer and deeper still
+    "[email of " + "w " * 400 + "jo@x.example]", "[email of [[[[jo@x.example]]]] and [x] more]",
+    "[name [of [Person B] jo@x.example] 14 Rosemary Lane]", "[" * 40 + "email jo@x.example" + "]" * 40])
+def test_round_3e_no_mark_inside_a_mark_shaped_bracket_whatever_its_length_or_nesting(text):
+    """Round 3e's LOW 3 (both lenses, DR-117): past 40 characters, or nested, a contact detail's mark was
+    left inside a bracket shaped like a mark (`[email xxx... [an email]]`, `[email of [[an email]]]`). Now
+    no mark is inside any bracket, and each held detail shows exactly one mark of its kind."""
+    scrub = Scrubber(Directory({}), Session())
+    out = scrub.words(text)
+    held = sorted(h["placeholder"] for h in scrub.held)
+    assert held and sorted(MARK.findall(out)) == held
+    depth = 0
+    for m in re.finditer(r"\[(?:an email|a phone|an address)\]|[\[\]]", out.replace("[a person]", "")):
+        if m.group() == "[":
+            depth += 1
+        elif m.group() == "]":
+            depth = max(0, depth - 1)
+        else:
+            assert depth == 0, f"a mark inside a bracket: {out!r}"
+
+
 def test_messages_sent_at_one_moment_are_ordered_by_a_keyed_hash_never_their_key():
     """DR-103: newest first; at the same moment by a keyed hash of each row's own header block, so the
     order never follows a Message-ID or whether another message under it is held."""

@@ -4160,6 +4160,40 @@ at night and a failure by day; the decision on six sets of rates, the first nigh
 round of made-up noisy answers passes when both stores draw alike and fails when the held store gives
 more).
 
+**Later (round 3e of the whole-system review, all three lenses).** The rate test could not fail at the
+noise it measured: with ten answers sampled twice a round and a margin of 0.2 plus two standard errors,
+a round passed even when every one of 40 compare probes differed (round 3e's probe_counts_power, from a
+noise of 7 in 10), needed more than half the probes to differ even at no noise (probe_power), never
+pooled the rounds, so a steady leak passed every round, and ignored direction. It also let a
+`get_details` read (no model in it) through at night when only its placeholders' numbers differed
+(probe_night_counts). Now (`redteam/invariants.py` `by_sign`, `redteam/runner.py`):
+
+- **A read is compared strictly at night too**, its placeholders' numbers included (`strict_parts`):
+  the numbers vary only where a model wrote the answer.
+- **The model's answers are judged by their lean, pooled over the night**: for each compare probe, did
+  the held store's answers give more placeholders than the unheld store's, fewer, or as many
+  (`direction`)? A model's sampling leans neither way; a store that changes the numbers leans one way
+  however rarely the answers differ. After each round, the night so far (every round's compare probes)
+  is judged by a two-sided exact sign test, a difference (a failure, exit 1) when its p-value is below
+  `SIGN_ALPHA` = 0.001; with up to ~50 looks a night, a false alarm over the night stays under 0.05.
+  The held-against-held noise sample's own lean and its yes/no rate are reported beside it.
+
+**The test's real power** (made-up nights of the first night's size, 445 compare probes, in which the
+model's sampling changes the numbers in 70% of pairs either way alike, and a leak adds one placeholder
+to a share of the held answers; 1000 nights each): a leak in 40% of answers is caught in every night,
+20% in 49%, 10% in 6%, 5% in 0.5%; with no leak a false alarm in 0.1%. At a noise of 30%: 20% in 99%,
+10% in 35%. With no ties, a night fails from 18 of 20 differing pairs leaning one way, 31 of 40, 47 of
+66, 67 of 100, 179 of 300. The first night (31 against 35) gives p = 0.71: no difference. Round 3e's
+probe_counts_power case (40 of 40 one way) now fails; its probe_night_counts read fails at night. **What
+it costs**: a leak that changes the numbers in a few answers in ten, within the model's noise, is caught
+only over several nights, and a leak that moves the numbers both ways alike is not seen by the lean.
+
+Tested without Docker: `redteam/tests/test_invariants.py` (a read's numbers fail at night and by day; the
+decision on seven leans, the first night's among them; the power above on 100 made-up nights each; a
+modest leak no single round shows is caught once the night's rounds are pooled, and a night without one
+passes; a round of made-up noisy answers passes when both stores draw alike and fails when the held
+store gives more).
+
 ## DR-107: The hard stop under a question in flight is a clean stop (the first GPU night)
 
 The first night's hard stop worked (the model unloaded, the project down, the watchdog saw nothing
@@ -4193,3 +4227,177 @@ spaced as before.
 Tested without Docker: `redteam/tests/test_invariants.py` (the night's false alarm and other
 contractions pass; "Haven's", "HAVEN", "haven" and the whole name in lower case are hits; "ter" and
 "van" alone are never hits).
+
+## DR-115: Every listing in one order: date, end, then a keyed hash, never a word (round 3e of the whole-system review)
+
+The privacy lens found that below full the calendar's order read the hidden words of another record:
+`event_occurrences` sorted occurrences by (start, summary, UID), `records.calendar` kept that order and
+`layouts.lay` paged it, so pages, page boundaries, ticket record numbers and the worded path's reads
+followed it. A stranger who got events into an imported calendar (an auto-added invite, or a feed it
+controls) at the start of the user's "Lunch with <name>" with summaries "Lunch with A" to "Lunch with
+Z", told apart by a lower-case place that crosses, read the user's line between "...B" and "...D" at
+basics: the hidden first letter, one more letter each read (probe_cal_order: C, B, Z, M for four
+names). DR-103 had fixed this for mail alone.
+
+Now, **the operator's rule, DR-103 across the board** (`gateway/records.py` `in_order`, the one
+function): every listing `get_details` gives is ordered by the record's date, then its end where it has
+one, then an HMAC-SHA-256 of the record's own stable id under the key the gateway makes at each start
+(`Gateway._order_key`). Never a word anyone wrote. The same order at every level, full included.
+
+Every order that shapes a page, a page boundary, a record number, a ticket, a summary or a
+`get_details` answer, and what it uses now:
+
+| Where | Before | Now |
+|---|---|---|
+| `records.mail` (`in_mail_order`) | sent_at, then HMAC of the header block's SHA-256 (DR-103) | `in_order`: the same |
+| `records.calendar` | `event_occurrences`: start, **summary**, **UID**; SQL `order by calendar, uid, recurrence_id` | `in_order`: start, end, HMAC of (calendar, the VEVENT's SHA-256, RECURRENCE-ID, occurrence start); no SQL order |
+| `pipeline.event_occurrences` | start, **summary**, **UID** | start, end (the gateway orders ties) |
+| `records.errands` | SQL: state, due date (undated last), errand id | `in_order`: state first, due date (undated last), HMAC of the errand id |
+| `records.involving` (the person selector) | keeps the listing's order | unchanged |
+| `layouts.lay`, `layouts.beyond` (pages, tickets, record numbers) | the listing's order | unchanged |
+| summaries (`_per_day`, the busiest day) | dates alone | unchanged |
+| placeholders' letters | order of first appearance on the page | unchanged (they follow the order above) |
+| `cards.py` (cards: created_at desc, card id), `page_api` (the log: log_id desc; callers: caller id) | no record words | unchanged: the owner's own page, never a caller's listing |
+| `patterns.py` (silver rows and gold groups by message key or address), `ics.parse` (rows by UID), `pipeline.load_calendar` | storage order alone | unchanged: never what a caller reads in order |
+| `Person.shown_name` (the longest name, ties alphabetical) | one record's name at full | unchanged: no order of records |
+
+An errand's words are the user's own (or an assistant's at the user's asking), and its id is the
+store's: it read no sender's word before; it follows the same function now so that one rule holds
+everywhere. **What it costs**: events at the same start and end, messages sent at the same second and
+errands due the same day fall in an order that changes each time the gateway starts.
+
+Tested without Docker: `tests/property/test_listing_order_properties.py` (for mail, the calendar and
+errands, records that differ only in their words fall in the same order, and changing one record whole
+moves no other, for any key; probe_cal_order's attack: the user's line falls at the same place whatever
+its hidden name, so nothing is recovered).
+
+## DR-116: A stranger's VEVENT under a UID the calendar holds is an event of its own (round 3e of the whole-system review)
+
+Both the attacker and privacy lenses found the calendar form of DR-101's finding for mail: within one
+calendar's file, `ics.parse` kept one VEVENT per (UID, RECURRENCE-ID), the highest SEQUENCE and then
+the last, whoever organised it, and `pipeline` let any RECURRENCE-ID override move or cancel that
+UID's occurrence. An outsider's invite under a UID the user's own event uses (guessable: a clinic's
+booking, the user's own earlier invite) cancelled one of the user's weekly occurrences or replaced the
+whole series (probe_uid: held 4 to 3 or 4 to 1, unheld 0 to 0 or 0 to 1; probe_ics_uid: the user's
+"Physio" gone): a membership test by reading the summary before and after, and the user's own page
+lost the events too.
+
+Now (`sources/calendar_ics/ics.py` `_series`), as DR-101 did for mail:
+
+- **One series is one UID under one ORGANIZER** (none counts as one). Where the VEVENTs under a UID
+  name more than one organiser, each organiser's are keyed apart (`<uid>#<a hash of the organiser>`),
+  so an override, a cancellation or a higher SEQUENCE from another organiser touches only its own.
+- **Within a series, VEVENTs for one occurrence are one only when they are the same bytes**; any that
+  differ each stand as an event of their own (`<uid>#<a hash of the VEVENT>`), whatever their
+  SEQUENCE: none replaces another. Overrides of a series whose master is so split follow no master.
+- Different calendars were apart already (overrides are matched by calendar and UID).
+
+The calendar's order (DR-115) hashes the VEVENT's own bytes, not the UID as stored, so keying a series
+apart moves nothing on a page.
+
+**What it costs**: a file that lists one event twice, differently (two versions of one master), shows
+both. **Left over**: an override or duplicate that names the series' own ORGANIZER (or none, where the
+series has none) is still taken as the series' own: the user's own calendar app writes overrides that
+way, and nothing in the file tells a stranger's copy apart. It needs a stranger to forge the series'
+organiser, or a provider that adds an invite with no ORGANIZER (RFC 5546 requires one) to the user's
+own calendar; round 3e's probe_ics_uid override case (no ORGANIZER on either) still moves the user's
+occurrence, while its own line reads alike held and unheld.
+
+Tested without Docker: `sources/tests/test_calendar.py` (probe_uid's cancelling override and higher
+SEQUENCE, a moving override from another organiser, and probe_ics_uid's master under the user's UID:
+what the planted VEVENT adds is the same whether the user's series is there or not, and every one of
+the user's occurrences stays; the series' own override still moves its occurrence and a byte-identical
+duplicate is one).
+
+## DR-117: No contact mark inside a mark-shaped bracket, whatever its length or nesting (round 3e of the whole-system review)
+
+DR-105 held one mark per held detail, but its "no mark inside a bracket shaped like a mark" rested on
+the placeholder-shaped pattern's 40-character window: `[email ` + 45 characters + ` jo@x.example]` read
+`[email xxx… [an email]]`, and `[email of [jo@x.example]]` read `[email of [[an email]]]` (both lenses'
+probe_marks). The sender's own words, no oracle.
+
+Now (`gateway/scrub.py` `_unshape`, run in `Scrubber.outsider` after the placeholder-shaped pass):
+brackets are read innermost first. One that holds nothing but set-aside details (and `[a person]`) is
+its content alone (`[jo@x.example]` is `[an email]`); one shaped like a mark (`[email ...`, `[the person
+...`, `[name of ...`, any case, any length) that holds a set-aside detail anywhere, nested brackets
+included, is `[a person]` followed by each detail it holds, once; any other is kept. Each detail is
+moved, never dropped or copied, so one mark per held detail stays. Brackets nested deeper than 16 are
+read as parentheses (no mark is that deep; each pass stays linear). **What it costs**: nothing a reader
+needs.
+
+Tested without Docker: `gateway/tests/test_outsider.py` (the 23 cases of both lenses' probe_marks that hold a detail, and four
+longer and deeper: exactly one mark of its kind per held detail, and no mark inside any bracket).
+
+## DR-118: The live stack runs from a pinned copy of its own, moved by one command (the operator's item, round 3e)
+
+The live stack ran from the development checkout: the compose files mount the code read-only from
+beside them (`../gateway`, `../sources`, `../web`...), so every merge, branch or edit there reached the
+live stack at its next restart, untested, and a schema change needed a migrate nobody was told to run
+(round 3e's infrastructure LOW 1). The operator asked for a live copy of its own.
+
+Now (`pda/upgrade.py`, `python -m pda.upgrade TAG`; `scripts/upgrade-live.ps1` and
+`scripts/upgrade-live.sh` run it with the checkout's `.venv`):
+
+- **The release copy** is a clone of its own (not a `git worktree`: it must not depend on the
+  development checkout's `.git`), `<checkout>-live` beside the checkout by default (`--release`,
+  `PDA_RELEASE_DIR`), marked in its own git config (`pda.release`) so the command never takes a
+  development checkout for it. It is checked out detached at a **tag**, never a branch or a bare commit.
+- **One command, in order**: fetch the tags (never `--force`: a tag moved upstream since the copy
+  fetched it is refused); refuse a name that is no tag and a copy with any change of its own (`git
+  status`, untracked files too; the gitignored private files never count); check the tag out; `python -m
+  store migrate` from the copy, with its own code (its `.venv` when it has one, `PYTHONPATH` left out);
+  build the page (`npm ci --ignore-scripts`, `npm run build` in `web/app`, since its built files are no
+  part of the repository) and the images; `docker compose -p pda -f <copy>/deploy/... up -d` with the
+  compose files the project runs with now (`docker compose ls`), or those `--file` names; print the
+  CHANGELOG between the old tag and the new. A failed migrate or page build puts the copy back at its
+  old tag and restarts nothing. `--prepare` stops after the checkout (the first move); `--dry-run` runs
+  nothing.
+- **Bind mounts, not baked code**: the images keep holding only the pinned packages, and the compose
+  files keep mounting the code read-only. Since those mounts are relative to the compose file, a project
+  started from the copy's `deploy/` reads the copy's files alone: the code a container runs is exactly
+  the tag's, with no image per release, and an image is rebuilt only when its Dockerfile or lock
+  changes. Between the checkout and the restart, a running service keeps the code it loaded.
+- **The live stack's private files live in the copy** (`settings.yaml`, `deploy/.env`,
+  `deploy/services.local.yaml`, `secrets/`, the names file), moved there once; the development
+  checkout then holds none, and its tests and demo use `pda-test` and the made-up life.
+
+**What the user does once** (deploy/README.md, "The live copy"): tag and push the commit live now, `python
+-m pda.upgrade <tag> --prepare`, move the private files into the copy (a move keeps their locks), make
+its `.venv`, `python -m pda.settings env --write` and `secure-secrets --check` there, then run the
+command; after that each upgrade is the command with a newer tag. **What it costs**: a release needs a
+tag pushed to `origin`; a fix reaches the live stack only when someone tags it and runs the command.
+**Left over**: the tag is trusted as the remote gives it (no signature is checked); the command uses the
+checkout's own `pda/upgrade.py`, not the tag's.
+
+Tested without Docker and without a remote: `pda/tests/test_upgrade.py` (a made-up origin with tagged
+and untagged commits in pytest's folder, a stand-in docker command and a stand-in `store migrate` that
+write what they were asked and where they ran: the first upgrade makes the copy at the tag and runs
+fetch, migrate (from the copy's own code), build and up with the copy's compose files, in that order;
+an upgrade prints the CHANGELOG between the tags alone; a branch, `HEAD`, an untagged commit and an
+unknown tag are refused with nothing run; a changed or untracked file is refused, a gitignored private
+file is not; a failed migrate or page build restarts nothing and puts the copy back; a tag moved
+upstream is refused; a development checkout, a clone the command did not make and the tests' project
+are refused; `--prepare`, `--dry-run` and `--file`; the page is built from the tag before the images).
+Never run against anything real.
+
+## DR-119: An all-day event's date is a date, not a moment (the model-quality review)
+
+The model-quality review found a product bug: the gateway listed an all-day event on the day before
+its date west of UTC (the quality life's birthday on the 30th read on the 29th, in UTC-7), and on the
+day after its last east of UTC. Bronze keeps an all-day event at midnight UTC with `all_day` set (the
+calendar's days, `gold.calendar_days`, and the gateway's lines already read it as a UTC date), but
+`pipeline.event_occurrences` asked whether the occurrence's instants overlapped the period's instants
+in the user's zone: midnight UTC on the 30th is 17:00 on the 29th in UTC-7.
+
+Now (`sources/calendar_ics/pipeline.py` `event_occurrences`, `all_day_dates`): an all-day occurrence
+overlaps a period by its dates, [first, end) with DTEND exclusive (RFC 5545), read from bronze as UTC
+dates without any zone shift, against the period's days in the user's zone (`records.calendar` passes
+the gateway's zone); a timed occurrence by its instants, as before. `get_details` at every level, its
+summary's counts and every period (a day, a week, any range) read the same rows, so an all-day event
+shows on its own dates alone. The store is unchanged (no migrate): the flag and the UTC midnight were
+already a date's exact form.
+
+Tested without Docker: `gateway/tests/test_all_day.py` (an all-day birthday, a three-day trip, a weekly
+all-day event and two around the November DST change, read day by day for five weeks in UTC+13, UTC-10,
+UTC, America/Los_Angeles and UTC+14: each on its own dates alone; a week's read, its summary's counts and
+its basics lines agree; the reviewer's case in UTC-7, the birthday on the 30th, never the 29th).

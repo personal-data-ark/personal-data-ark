@@ -23,20 +23,46 @@ def _rows(conn, sql: str, params=()) -> list[dict]:
     return [dict(zip(names, r)) for r in cur.fetchall()]
 
 
-# The key messages sent at the same moment are ordered by when no key is given: made at each start.
+# The key records at the same moment are ordered by when no key is given: made at each start.
 _ORDER_KEY = secrets.token_bytes(32)
+_LAST = float("inf")
+
+
+def _stamp(value) -> float:
+    if value is None:
+        return _LAST
+    if isinstance(value, dt.datetime):
+        return value.timestamp()
+    return dt.datetime.combine(value, dt.time(), dt.timezone.utc).timestamp()
+
+
+def in_order(rows: list[dict], *, when: str, ident, end: str | None = None, newest_first: bool = False,
+             first=None, key: bytes | None = None) -> list[dict]:
+    """The one order every listing of records follows, at every level (DR-103, DR-115): by the
+    record's date (`when`; none: last), then its end where it has one (`end`), then a keyed hash
+    (HMAC-SHA-256, under a key made at each start of the gateway) of the record's own stable id
+    (`ident(row)`). Never a word anyone wrote (a subject, a summary, a place, a name, a Message-ID or
+    a UID as text): records that differ only in what a sender wrote never move another record, so
+    no page, page boundary, record number or ticket tells a reader how another record's hidden words
+    compare with words a stranger chose. `first` (optional) ranks a record before its date (an
+    errand's state)."""
+    key = key or _ORDER_KEY
+    sign = -1 if newest_first else 1
+
+    def at(r: dict, field: str | None) -> float:
+        value = _stamp(r.get(field)) if field else 0.0
+        return value if value == _LAST else sign * value
+
+    def tie(r: dict) -> str:
+        return hmac.new(key, str(ident(r)).encode("utf-8"), hashlib.sha256).hexdigest()
+    return sorted(rows, key=lambda r: (first(r) if first else 0, at(r, when), at(r, end), tie(r)))
 
 
 def in_mail_order(rows: list[dict], key: bytes | None = None) -> list[dict]:
     """Newest first; messages sent at the same moment by a keyed hash of each row's own header block
-    (its SHA-256, under a key made at each start of the gateway), never by its key: a Message-ID, or
-    whether another message under it is held, never decides where a record falls on a page, in a
-    ticket or between pages (DR-103)."""
-    key = key or _ORDER_KEY
-
-    def tie(r: dict) -> str:
-        return hmac.new(key, str(r.get("sha256") or "").encode("utf-8"), hashlib.sha256).hexdigest()
-    return sorted(rows, key=lambda r: (-r["sent_at"].timestamp(), tie(r)))
+    (its SHA-256), never by its key: a Message-ID, or whether another message under it is held,
+    never decides where a record falls on a page, in a ticket or between pages (DR-103; `in_order`)."""
+    return in_order(rows, when="sent_at", ident=lambda r: r.get("sha256") or "", newest_first=True, key=key)
 
 
 def mail(conn, period: Period, zone, order_key: bytes | None = None) -> list[dict]:
@@ -72,33 +98,40 @@ def at_level(domain: str, level: str, rows: list[dict]) -> list[dict]:
             for r in rows]
 
 
-def calendar(conn, period: Period, zone) -> list[dict]:
-    """Every occurrence that overlaps the period, in time order (a cancelled one has none)."""
+def calendar(conn, period: Period, zone, order_key: bytes | None = None) -> list[dict]:
+    """Every occurrence that overlaps the period (a cancelled one has none): by start, then end, then
+    a keyed hash of the occurrence's own id (its calendar, its VEVENT's hash, RECURRENCE-ID and start),
+    never by its summary or any other word (`in_order`, DR-115)."""
     start, end = period.bounds(zone)
     events = _rows(conn, "select calendar, uid, recurrence_id, summary, location, description, organizer, "
-                         "attendees, starts_at, ends_at, all_day, rrule, status, start_tzid, exdates "
-                         "from bronze.calendar_events order by calendar, uid, recurrence_id")
+                         "attendees, starts_at, ends_at, all_day, rrule, status, start_tzid, exdates, sha256 "
+                         "from bronze.calendar_events")
     for e in events:
         e["exdates"] = list(e["exdates"] or [])
     warnings: list[str] = []
-    out = []
-    for e, begins, ends, all_day in calendar_pipeline.event_occurrences(events, start, end, warnings):
+    out, ids = [], {}
+    for e, begins, ends, all_day in calendar_pipeline.event_occurrences(events, start, end, warnings, zone):
         out.append({"calendar": e["calendar"], "summary": e["summary"], "location": e["location"], "description": e["description"],
                     "organizer": e["organizer"], "attendees": list(e["attendees"] or []), "start": begins,
                     "end": ends, "all_day": all_day, "moved": bool(e["recurrence_id"]),
                     "recurring": bool(e["rrule"]), "key": f"{e['calendar']}/{e['uid']}/{begins.isoformat()}"})
-    return out
+        # the VEVENT's own bytes (their hash: one row per distinct VEVENT, DR-116), then the occurrence
+        ids[id(out[-1])] = f"{e['calendar']}\0{e.get('sha256') or e['uid']}\0{e['recurrence_id']}\0{begins.isoformat()}"
+    return in_order(out, when="start", end="end", ident=lambda r: ids[id(r)], key=order_key)
 
 
-def errands(conn, period: Period | None) -> list[dict]:
+_STATES = {"open": 0, "done": 1}
+
+
+def errands(conn, period: Period | None, order_key: bytes | None = None) -> list[dict]:
     """Errands due in the period (every errand when no period is given): open ones first by due
-    date (undated last), then done, then dropped."""
+    date (undated last), then done, then dropped; errands due the same day by a keyed hash of their
+    own id, never by their words (`in_order`, DR-115)."""
     where, params = ("where due_on between %s and %s", (period.first, period.last)) if period else ("", ())
-    return _rows(conn, f"""
+    return in_order(_rows(conn, f"""
         select errand_id, title, notes, due_on, state, done_at
-          from errands.errands {where}
-         order by case state when 'open' then 0 when 'done' then 1 else 2 end,
-                  due_on nulls last, errand_id""", params)
+          from errands.errands {where}""", params),
+        when="due_on", ident=lambda r: r["errand_id"], first=lambda r: _STATES.get(r["state"], 2), key=order_key)
 
 
 def directory(conn, named_organisations=frozenset(), own: Own = Own()) -> Directory:
