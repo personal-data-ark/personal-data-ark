@@ -109,6 +109,12 @@ class Sessions:
     def __len__(self) -> int:
         return len(self._sessions)
 
+    def peek(self, caller: str, session_id: str) -> Session | None:
+        """A live session, if there is one; never makes one, nor counts as its use."""
+        with self._lock:
+            session = self._sessions.get((caller, session_id))
+            return session if session is not None and self.clock() - session.used <= self.idle else None
+
     def get(self, caller: str, session_id: str) -> Session:
         with self._lock:
             now = self.clock()

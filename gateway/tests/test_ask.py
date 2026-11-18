@@ -20,6 +20,7 @@ import time
 import pytest
 
 from gateway import ask, assistant_api, core, words
+from gateway.scrub import Own
 from gateway.tests.conftest import ANCHOR, NOW, ZONE, details
 from gateway.tests.test_placeholders import _people_values
 from gateway.tests.test_tickets import PHONE, phone_errand  # noqa: F401 - the fixture
@@ -71,6 +72,7 @@ class Model:
 
 
 def make(connect, **config):
+    config.setdefault("own", Own(every_calendar=True))      # the demo's store (DR-87)
     gateway = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW, **config))
     gateway.leases.poll = gateway.leases.grace = 0.05     # a profile given up on reopens in moments here
     return gateway

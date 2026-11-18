@@ -135,3 +135,72 @@ def test_a_copy_in_two_folders_is_one_message_and_a_later_reply_answers_it():
     gold = {g["correspondent"]: g for g in patterns.gold_rows(silver, own, ZoneInfo("UTC"))}
     assert gold["ann@example.org"]["messages_out"] == 1 and gold["bo@example.org"]["messages_out"] == 1
     assert "me@example.net" not in gold
+
+
+# --- round 2 (DR-86, DR-88): the sent folder's own copy, and list mail ----------------------------------
+
+def test_a_strangers_copy_carrying_a_sent_message_id_never_replaces_the_sent_copy():
+    """The attacker lens's probe_msgid (HIGH 1): a stranger who holds a Message-ID the user sent mails
+    the inbox with it and a guessed recipient; the row kept is the user's own sent copy, its headers
+    the user's, and the stranger's copy names no one."""
+    mid = "<reply-123@home.example>"
+    rows = [row(mid, "Sent", "Me <me@home.example>", "stranger@evil.example", "Mon, 16 Nov 2026 08:00:00 +0000"),
+            row(mid, "INBOX", "Stranger <stranger@evil.example>", "zofia.marchetti@else.example, me@home.example",
+                "Mon, 16 Nov 2026 08:00:00 +0000")]
+    own: dict[str, set[str]] = {}
+    for order in (rows, rows[::-1]):
+        [kept] = patterns.silver_rows([dict(r) for r in order], {"a": {"Sent"}}, own)
+        assert (kept["folder"], kept["direction"], kept["from_address"], kept["to_addresses"]) == (
+            "Sent", "out", "me@home.example", ["stranger@evil.example"])
+    assert own == {"a": {"me@home.example"}}, "the stranger is never one of the user's own addresses"
+
+
+def test_out_only_for_the_sent_folders_own_copy_never_by_from():
+    rows = [row("<1@x>", "INBOX", "Me <me@example.net>", "zofia@else.example", "Mon, 05 Oct 2026 09:00:00 +0000"),
+            row("<2@x>", "Archive", "Me <me@example.net>", "ann@example.org", "Mon, 05 Oct 2026 09:00:00 +0000")]
+    own = {"a": {"me@example.net"}}
+    silver = patterns.silver_rows(rows, {"a": {"Sent"}}, own)
+    assert [r["direction"] for r in silver] == ["in", "in"]
+    gold = patterns.gold_rows(silver, own, ZoneInfo("UTC"))
+    assert gold == [], "mail from the user's own address outside a sent folder makes no correspondent"
+
+
+def test_list_mail_is_carried_and_unknown_counts_as_list_mail():
+    plain, listed, unknown = (row(f"<{n}@x>", "INBOX", "Ann <ann@example.org>", "me@example.net",
+                                  "Mon, 05 Oct 2026 09:00:00 +0000") for n in (1, 2, 3))
+    plain["list_mail"], listed["list_mail"] = False, True
+    by_key = {r["message_key"]: r["list_mail"] for r in patterns.silver_rows([plain, listed, unknown], {"a": set()}, {})}
+    assert by_key == {"<1@x>": False, "<2@x>": True, "<3@x>": True}
+
+
+@pytest.mark.parametrize("header,expected", [
+    (b"From: Ann <ann@example.org>\r\n", False),
+    (b"From: Ann <ann@example.org>\r\nList-Id: Garden Club <garden.lists.example>\r\n", True),
+    (b"From: Ann <ann@example.org>\r\nlist-post: <mailto:garden@lists.example>\r\n", True),
+    (b"From: Ann <ann@example.org>\r\nList-Unsubscribe: <https://shop.example/u>\r\n", True),
+    (b"From: Shop <news@shop.example>\r\nPrecedence: bulk\r\n", True),
+    (b"From: Ann <ann@example.org>\r\nPrecedence: list\r\n", True),
+    (b"From: Ann <ann@example.org>\r\nPrecedence: first-class\r\n", False),
+    (b"From: Ann Example via Garden Club <garden@lists.example>\r\n", True),
+    (b"From: Octavia Viaduct <octavia@example.org>\r\n", False),
+])
+def test_bronze_marks_list_mail_from_the_headers_alone(header, expected):
+    from sources.mail_imap import bronze
+    from sources.mail_imap.client import Fetched
+
+    fetched = Fetched(uid=1, flags=[], size=None, internaldate=LOADED_AT, header=header + b"Subject: s\r\n\r\n")
+    assert bronze.header_row("a", "INBOX", 1, fetched, LOADED_AT)["list_mail"] is expected
+
+
+def test_the_made_up_mailbox_carries_no_list_mail(made, rendered):
+    """demo/files.py writes list_mail false without importing the rule (its container mounts the demo
+    alone): the rule agrees, message by message."""
+    from email import policy
+    from email.parser import BytesParser
+
+    from sources.mail_imap.bronze import is_list
+
+    names = [n for n in rendered if n.startswith("mail/") and "/cur/" in n]
+    assert names and not any(is_list(BytesParser(policy=policy.default).parsebytes(rendered[n], headersonly=True))
+                             for n in names)
+    assert not any(r["list_mail"] for r in files.mail_rows(made, rendered, LOADED_AT))

@@ -20,7 +20,7 @@ import pytest
 
 from gateway import core
 from gateway.layouts import release
-from gateway.scrub import fold, normalise
+from gateway.scrub import Own, fold, normalise
 from gateway.tests.conftest import ANCHOR, NOW, ZONE, details
 
 FEB = "2027-02-01/2027-02-28"
@@ -155,7 +155,7 @@ def test_the_adversarial_records_come_back_with_placeholders_and_removals(advers
 
 def test_named_organisations_show_the_users_label_never_a_display_name(adversarial, connect, caller):
     gateway = core.Gateway(core.Config(
-        connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW,
+        connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW, own=Own(every_calendar=True),
         named_organisations={"marlaquint.example": "Helpdesk", "wrexhamhomes.example": "Homes",
                              "harbourlamps.example": "Harbour Lamps", "quillonashgrove.example": "Invoices"}))
     text = _seen(_body(details(gateway, caller(mail=("basics", "never")), domain="mail", level="basics", period=FEB)))
@@ -256,7 +256,7 @@ def test_tickets_lapse_after_the_hour_and_held_details_are_wiped(adversarial, ga
                      "values (%s, %s, 's', 'errands', 'held', 'declined', %s)", (ticket + "-d", name, NOW))
         conn.commit()
     assert _ticket(connect, ticket)[0] == "waiting"
-    later = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE,
+    later = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, own=Own(every_calendar=True),
                                      clock=lambda: NOW + dt.timedelta(minutes=61)))
     later.call(name, "s", "get_answer", {"ticket": ticket})
     assert _ticket(connect, ticket) == ("lapsed", None)

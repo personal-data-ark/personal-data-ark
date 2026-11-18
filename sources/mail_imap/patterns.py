@@ -5,11 +5,15 @@ Rules, in one place (the catalog says the same column by column):
 
 - **The message's key** is its Message-ID (the first `<...>` of the header), or, without one, the
   SHA-256 of its header block. The same message in two folders, or two mailboxes, is one row:
-  the copy outside the sent folders is kept, the inbox's first, then the first by account,
-  folder, UID.
-- **Direction**: `out` when a copy is in one of the account's sent folders or it is from one of
-  the user's own addresses (those the settings list, and every sender found in a sent folder);
-  `in` otherwise.
+  the copy in a sent folder is kept (its headers are the user's: a copy anywhere else, even under
+  the same Message-ID, is a sender's to write and never replaces them, DR-86), else the inbox's,
+  then the first by account, folder, UID.
+- **Direction**: `out` only for a row that is itself the copy in one of the account's sent folders
+  (the folders the settings name as sent); `in` otherwise, whatever its From says (a sender can
+  write the user's own address there, DR-86).
+- **List mail** (`list_mail`): the copy kept came from a mailing list or a bulk sender (bronze's
+  `list_mail`: a `List-*` header, `Precedence: list`, `bulk` or `junk`, or a From rewritten "via" a
+  list); unknown counts as list mail. It can only make a message less trusted (DR-88).
 - **Thread**: the first id of References, else In-Reply-To, else the message's own key.
   `in_reply_to` is kept only when it names a message the store holds.
 - **Answered** (received messages only): the server's \\Answered flag, or a message the user sent
@@ -17,7 +21,8 @@ Rules, in one place (the catalog says the same column by column):
 - **Weeks** start on Monday in the configured time zone (`sources.timezone`; the demo's
   `demo.timezone`), counted from each message's `sent_at`, so no clock is read.
 - **Correspondents**: for a received message, its sender; for a sent one, each To and Cc
-  address that is not the user's own. A message with no address on that side is counted nowhere.
+  address that is not the user's own. A message with no address on that side, and a received one
+  from one of the user's own addresses, is counted nowhere.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ from zoneinfo import ZoneInfo
 
 UTC = dt.timezone.utc
 SILVER = ("message_key", "account", "folder", "direction", "from_address", "from_name", "to_addresses",
-          "cc_addresses", "subject", "sent_at", "thread_key", "in_reply_to", "answered", "sha256")
+          "cc_addresses", "subject", "sent_at", "thread_key", "in_reply_to", "answered", "sha256", "list_mail")
 GOLD = ("account", "correspondent", "week_start", "messages_in", "messages_out", "awaiting_reply",
         "last_in_at", "last_out_at")
 _ID = re.compile(r"<[^<>\s]+>")
@@ -71,27 +76,29 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
     for r in bronze:
         groups.setdefault(_first_id(r["message_id"]) or r["sha256"], []).append(r)
 
+    def in_sent(r) -> bool:
+        return r["folder"] in sent_folders.get(r["account"], set())
+
     def rank(r):
-        return (r["folder"] in sent_folders.get(r["account"], set()), r["folder"].upper() != "INBOX",
-                r["account"], r["folder"], r["uid"])
+        # The sent folder's own copy first: an outside copy carrying its Message-ID never wins (DR-86).
+        return (not in_sent(r), r["folder"].upper() != "INBOX", r["account"], r["folder"], r["uid"])
 
     rows = []
     for key, copies in groups.items():
         r = min(copies, key=rank)
         name, addr = parseaddr(r["header_from"] or "")
         addr = addr.strip().lower() if "@" in addr else None
-        sent = any(c["folder"] in sent_folders.get(c["account"], set()) for c in copies)
-        own_addr = addr is not None and addr in own.get(r["account"], set())
         refs = _ID.findall(r["refs"] or "")
         parent = _first_id(r["in_reply_to"])
         flags = set().union(*(set(c["flags"]) for c in copies))
         rows.append({
             "message_key": key, "account": r["account"], "folder": r["folder"],
-            "direction": "out" if sent or own_addr else "in",
+            "direction": "out" if in_sent(r) else "in",
             "from_address": addr, "from_name": name.strip() or None,
             "to_addresses": _addresses(r["header_to"]), "cc_addresses": _addresses(r["header_cc"]),
             "subject": r["subject"], "sent_at": _sent_at(r), "thread_key": refs[0] if refs else parent or key,
             "in_reply_to": parent, "answered": "\\Answered" in flags, "sha256": r["sha256"],
+            "list_mail": r.get("list_mail") is not False,
         })
     keys = {r["message_key"] for r in rows}
     latest_out: dict[str, dt.datetime] = {}
@@ -127,7 +134,7 @@ def gold_rows(silver: list[dict], own: dict[str, set[str]], zone: ZoneInfo) -> l
         week = week_start(r["sent_at"], zone)
         mine = own.get(r["account"], set())
         if r["direction"] == "in":
-            if not r["from_address"]:
+            if not r["from_address"] or r["from_address"] in mine:
                 continue
             g = group(r["account"], r["from_address"], week)
             g["messages_in"] += 1
@@ -147,7 +154,7 @@ def rebuild(conn, sent_folders: dict[str, set[str]], own: dict[str, set[str]], t
     """Replace silver.mail and gold.mail_patterns from bronze, inside the caller's transaction."""
     cur = conn.cursor()
     cur.execute("select account, folder, uid, message_id, in_reply_to, refs, header_from, header_to, header_cc, "
-                "header_date, subject, received_at, flags, sha256 from bronze.mail_messages "
+                "header_date, subject, received_at, flags, sha256, list_mail from bronze.mail_messages "
                 "order by account, folder, uidvalidity, uid")
     names = [d.name for d in cur.description]
     bronze = [dict(zip(names, rec)) for rec in cur.fetchall()]

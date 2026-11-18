@@ -64,6 +64,12 @@ datasets:
         description: >
           When this row was last written (its flags changed, or it was first read). The demo
           stamps the anchor's midnight UTC, as the made-up life's own rows do.
+      - name: list_mail
+        description: >
+          Whether the message came through a mailing list or from a bulk sender: a List-* header,
+          Precedence list, bulk or junk, or a From whose display name a list rewrote ("via"). The
+          sender writes these: they only ever make the message less trusted (DR-88).
+        null_means: Read before this column was kept; the mail source reads the row again once.
 
   - id: silver.mail
     kind: table
@@ -82,12 +88,14 @@ datasets:
       - name: account
         description: The mailbox's short name.
       - name: folder
-        description: The folder it was read from (for a message in two folders, the inbox).
+        description: >
+          The folder its kept copy was read from: for a message in a sent folder and elsewhere, the
+          sent folder (an outside copy never replaces the user's own, DR-86); else the inbox.
       - name: direction
         description: >
-          Whether the user received it or sent it: out when a copy is in one of the account's
-          sent folders, or it is from one of the user's own addresses (those the settings list
-          and every sender found in a sent folder).
+          Whether the user received it or sent it: out only when the row is itself the copy in one
+          of the account's sent folders (those the settings name), never by its From or a Message-ID
+          another copy shares (DR-86); in otherwise.
         values: [in, out]
       - name: from_address
         description: The sender's address, lower case.
@@ -119,6 +127,11 @@ datasets:
           message the user sent later in its thread. Always false for a sent message.
       - name: sha256
         description: The SHA-256 of the message's bytes, linking it to bronze.
+      - name: list_mail
+        description: >
+          Whether its kept copy came through a mailing list or from a bulk sender (bronze's
+          list_mail; unknown counts as list mail). Such a message is never read as a
+          correspondent's (DR-88).
 
   - id: gold.mail_patterns
     kind: table

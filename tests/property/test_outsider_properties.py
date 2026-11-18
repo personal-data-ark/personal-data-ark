@@ -18,7 +18,7 @@ from gateway.ask import place
 from gateway.layouts import lay
 from gateway.placeholders import Session
 from gateway.scrub import Directory, Scrubber
-from gateway.tests.test_outsider import ME, NOW, STRANGER, event, mail
+from gateway.tests.test_outsider import ME, MINE, NOW, OWN, STRANGER, event, mail
 
 UTC = dt.timezone.utc
 GIVEN = ["Élodie", "Zoë", "Søren", "Ann", "May", "Will", "Rose", "Jean-Luc", "D'Arcy", "Iñaki", "Łucja", "Ngozi",
@@ -49,8 +49,8 @@ def _store(person: tuple[str, str], subject: str, summary: str, location: str):
     planted_invite = event(summary, location, STRANGER, [ME, address], 1)
     mails = [mail("m1", ME, "Me", "hello", 50, to=("pal@else.example",)), mail("m3", address, name, "Plans", 30),
              mail("m4", ME, "Me", "Re: Plans", 20, to=(address,)), planted_mail]
-    events = [planted_invite, event(f"Tea with {name.split()[0]}", None, ME, [address], 3)]
-    directory = Directory.from_rows(mail=mails, headers=[], events=events)
+    events = [planted_invite, event(f"Tea with {name.split()[0]}", None, ME, [address], 3, calendar=MINE)]
+    directory = Directory.from_rows(mail=mails, headers=[], events=events, own=OWN)
     return sorted(mails, key=lambda r: r["sent_at"], reverse=True), events, directory
 
 

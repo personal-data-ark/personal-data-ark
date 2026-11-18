@@ -105,6 +105,7 @@ class Reference:
         from connector.oauth import PROVIDERS, conformance_providers
         from connector.tests.conftest import Running
         from gateway import connector_api, conformance, core
+        from gateway.scrub import Own
 
         callers = fixture.callers(data)
         with connect() as conn:
@@ -116,7 +117,7 @@ class Reference:
                 conn.execute("update gateway.callers set is_on = true where caller_id = %s", (c["id"],))
             conn.commit()
         self.gateway = core.Gateway(core.Config(connect=connect, today=dt.date.fromisoformat(data["anchor"]), zone=ZONE,
-                                                lapse=conformance.LAPSE))
+                                                lapse=conformance.LAPSE, own=Own(every_calendar=True)))
         self.gateway.config.assistant = Model(self.gateway, data["people"][0]["name"])
         self.gateway.conformance = True
         ids = [c["id"] for c in callers]

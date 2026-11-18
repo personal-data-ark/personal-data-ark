@@ -23,8 +23,12 @@ create table if not exists bronze.mail_messages (
     size_bytes   integer     not null check (size_bytes >= 0),
     sha256       text        not null check (sha256 ~ '^[0-9a-f]{64}$'),
     loaded_at    timestamptz not null,
+    list_mail    boolean,
     primary key (account, folder, uidvalidity, uid)
 );
+-- list_mail came with the second round of the whole-system review (DR-88): applying this file again
+-- adds it to an older store, null on the rows already read (the mail source reads those again once).
+alter table bronze.mail_messages add column if not exists list_mail boolean;
 
 -- One calendar event (a VEVENT) as the calendar file gave it; a recurring event is one row
 -- with its rule, an overridden occurrence another row with its recurrence id.

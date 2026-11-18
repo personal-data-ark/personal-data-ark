@@ -193,7 +193,8 @@ describe('the action card', () => {
     expect(kept()).toEqual([CARD, 'c-madeUpActionCard0002']);
     unmount(app);
     app = undefined;
-    await open('#/approvals', { cards: [actionCard({ state: 'approved', run: 'done' })] });
+    await open('#/approvals', { cards: [actionCard({ state: 'approved', run: 'done' }),
+      actionCard({ card: 'c-madeUpActionCard0002', state: 'lapsed' })] });
     expect(kept()).toEqual([]);
     unmount(app);
     app = undefined;
@@ -203,6 +204,29 @@ describe('the action card', () => {
     target.querySelector(`[data-card="${CARD}"] .answers button:not(.primary)`).click();
     await settle();
     expect(server.requests.filter((r) => r.method === 'POST').length).toBe(1);
+    expect(kept()).toEqual([]);
+  });
+
+  test('a flood of newer cards never makes the tab forget a waiting card\'s first hash', async () => {
+    // Round 2 (attacker LOW 4): the list is capped, newest first; a card merely missing from it is kept, so
+    // when it comes back changed it is still marked; one seen removed by its own id is forgotten.
+    const kept = () => Object.keys(JSON.parse(sessionStorage.getItem('pda-first-action-hashes') || '{}')).sort();
+    await open('#/approvals', { cards: [actionCard()] });
+    expect(kept()).toEqual([CARD]);
+    unmount(app);
+    app = undefined;
+    const flood = Array.from({ length: 5 }, (_, i) => ({ ...actionCard({ card: `c-madeUpFloodCard000${i}` }),
+      kind: 'ticket', hash: null, action: null }));
+    await open('#/approvals', { cards: flood });
+    expect(kept()).toEqual([CARD]);
+    unmount(app);
+    app = undefined;
+    const other = 'cd34'.repeat(16);
+    await open('#/approvals', { cards: [actionCard({ hash: other })] });
+    expect(target.querySelector(`[data-card="${CARD}"] [data-changed]`).textContent).toContain(hashGroups(HASH));
+    unmount(app);
+    app = undefined;
+    await open(`#/approvals/${CARD}`, { cards: [] });
     expect(kept()).toEqual([]);
   });
 

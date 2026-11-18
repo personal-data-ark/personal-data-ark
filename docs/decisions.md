@@ -2925,7 +2925,10 @@ hash marks it "changed since you first saw it", shows the first hash, and Do it 
 tap. It is a check of the page's own memory: a card first seen in a new tab has nothing to compare with. Once a
 card is no longer waiting (answered on the page, or answered, lapsed or gone in the list the page loads),
 the page forgets its hash, in memory and in session storage (round 1 of the whole-system review): the
-server wipes an action's hash after its lapse, and the tab keeps no copy of it.
+server wipes an action's hash after its lapse, and the tab keeps no copy of it. Since round 2, "gone" is a
+card seen removed by its own id (its own address answers not found): a card merely missing from the list,
+which is capped and newest first, keeps its hash, so a flood of newer cards cannot make the tab forget what
+a waiting action card first showed (the attacker lens's LOW 4).
 
 **Later (round 1 review, DR-81, DR-82, DR-84):** every secret is locked by the same command, named where each is written; the containers that mount one are hardened alike; a pinned key file that cannot be used fails closed.
 
@@ -3077,7 +3080,7 @@ one ordinary network (`EXCEPTIONS`, a test holds the list equal to T6's): then t
 ordinary network; that service's own code is the limit), not as a pass of the network. CI's Linux job runs
 both scans on the stand-in demo; there every container is internal only.
 
-## DR-75: Below full, an outsider's words are placed without asking the store (round 1 of the whole-system review)
+## DR-75: Below full, an outsider's words are placed without asking the store (round 1 of the whole-system review; amended by DR-86 to DR-88)
 
 The attacker lens found that DR-39's invariant held for a model's answer but not for the records:
 anyone may mail the user, and the importer keeps the subject as written. A stranger's subject
@@ -3093,9 +3096,11 @@ missed it because its unheld store reworded every mention of the probed person, 
 
 - **the user's side**: a message the user sent (the importer's `out`, but never a copy kept in the
   inbox: an outsider can write the user's own address as the sender, and what the user sent sits in a
-  sent folder); a message from an address the user wrote to (a recipient of mail the user sent) or
-  invited (an attendee of an event the user made); an event the user made (no organiser, or organised
-  from the user's own address); every errand.
+  sent folder; since DR-86 `out` is the sent folder's own copy alone); a message from an address the
+  user wrote to (a recipient of mail the user sent) or invited (an attendee of an event the user made),
+  never one a list or a bulk sender sent, nor from a role or a list's own address (DR-88); an event the
+  user made (since DR-87: one of a calendar the settings mark `own_events`, with no organiser or
+  organised from the user's own address); every errand.
 - **an outsider**: every other message (a sender the user never wrote to) and every invite the user
   did not make.
 
@@ -3139,7 +3144,13 @@ mail carries a forged sender (a guessed address as From, which the user's mail p
 are there to stop) is placed as that address, with the placeholder that address has elsewhere in the
 session; and a forged From of an address the user wrote to is read as that correspondent's mail, its
 subject against the store. Both need a forged sender past the provider's checks; code here does not
-close them.
+close them. Since round 2 (DR-88): someone the user wrote to (once is enough) or invited can plant a
+guess in their own mail, which is read against the store; a name an outsider writes with a capital
+that is not its first letter (`d'Artagnan`) crosses as written in both stores, as a lower-case one
+does (a word of a script without capitals, CJK, Thai, Arabic, Hebrew and the like, is `[a person]`
+since round 2, `Scrubber.outsider`); on the store's side, a held person named in another
+grammatical case (`Петровой` for Петрова, `Kowalskiej` for Kowalska) crosses as written in the user's
+own words (the threat model's T3 and §4 say so, with the advice to keep such domains at summary).
 
 Tested: `gateway/tests/test_outsider.py` (the lens's two probes, held and unheld, on the details and
 the worded path; an invite; a planted display name, address or `To` name changes nothing the user's
@@ -3194,7 +3205,7 @@ steps and both containers' tmpfs (`assistant/tests/test_profile.py`). With Docke
 after a chat and after a worded answer, the profile's Hermes lists no session, its store is a link
 into a tmpfs, and no journal of it is in its home (`assistant/tests/test_compose_assistant.py`).
 
-## DR-77: What the log keeps of a crossing: never a released value, full-level text for the hour (round 1 of the whole-system review)
+## DR-77: What the log keeps of a crossing: never a released value, full-level text for the hour (round 1 of the whole-system review; amended by DR-89)
 
 The privacy lens found the append-only log (`gateway.log`, PDA-40 to PDA-43) kept, for ever, every
 contact detail released through a ticket (`crossed.text` held `[email of Person A]: the address`) and
@@ -3203,8 +3214,8 @@ or lapsed, but the log kept the same value beside it, and nothing could erase a 
 on their request.
 
 Now the log keeps that a value crossed, to whom (the caller, its contract and session), when, at what
-level, how many records, and the placeholder map (each placeholder and the key it stands for), but not
-the released value itself:
+level, how many records, and the placeholder map (each placeholder and the key it stands for; since
+DR-89 a keyed hash of that key, never the key), but not the released value itself:
 
 - **A contact detail released through a ticket** is logged under its placeholder with a fixed mark in
   its value's place (`[email of Person A]: [released: the value is not kept]`); the caller gets the
@@ -3366,3 +3377,116 @@ notification of S1 needs the push sender with a real contact address and is not 
 announce is. `--question PROJECT` asks one made-up question through the gateway's local entry of a running
 stand-in demo (CI's Linux job): it passes when the answer is worded, carries the footer at the local caller's
 level, and names no one of the made-up life.
+
+## DR-86: A message is the user's own only as the sent folder's own copy (round 2 of the whole-system review)
+
+The attacker lens found DR-75's linking oracle open again with no forged sender: the importer grouped copies
+by Message-ID, kept the copy *outside* the sent folders and marked the group `out` when any copy was in one.
+A stranger who learnt one Message-ID the user sent (a reply to them, a list archive) mailed the inbox with it
+and `To:` a guessed address; the gateway showed "the user to Person A" where the store held her (her own
+placeholder: linked) and an unshared placeholder where it did not, and took the stranger's address as one of
+the user's own (`selves`), so its invites counted as the user's. A From of the user's own address in the inbox
+did the same for recipients (DR-75 had closed only its subject).
+
+The principle the operator set: **the outsider rule trusts no header a sender writes** (Message-ID, From,
+Reply-To, ORGANIZER, List-*); **"the user's own" comes only from what the user's own account says.** For mail:
+
+- **The importer** (`sources/mail_imap/patterns.py`): of the copies under one Message-ID, the sent folder's
+  own copy is kept (a folder the settings name in `sent_folders`); a copy anywhere else never replaces or
+  merges with its headers. `direction` is `out` only for a row that is itself that copy, never by its From
+  (a received copy from one of the user's addresses is `in`, and counted as no correspondent in
+  `gold.mail_patterns`). The user's own addresses there are the settings' plus the senders of sent-folder
+  copies, as before.
+- **The gateway** (`gateway/scrub.py`, `layouts.py`, `records.py`): the user (`selves`) is the settings'
+  addresses (`sources.mail[].addresses`, now passed to the gateway as `Own`) plus the From of the sent
+  folder's own copies, never a header of a copy kept elsewhere; a header block from one of the user's
+  addresses names people only when it sits in a sent folder. An `out` row that is not the sent folder's own
+  copy (one an older import left, or one in the inbox) reads as `the user to 2 others` (its writer's From, its
+  recipients counted, never placed), and the `person` selector never matches its recipients.
+
+Tested: `sources/tests/test_patterns.py` (the lens's probe_msgid in both orders: the kept row is the Sent copy,
+the user's headers, the stranger never one of the user's addresses; `out` never by From),
+`gateway/tests/test_outsider.py` (probe_out_inbox for a From of the user's address and a stranger: the same
+text held and unheld, recipients counted, no selector match; a received copy from the user's address with
+planted recipients; probe_selves: the stranger never a self, its invite an outsider's; the user's addresses
+from the settings and the sent folder alone).
+
+## DR-87: An event is the user's own only by the calendar it comes from (round 2 of the whole-system review)
+
+The attacker lens found an invite counted as the user's when its ORGANIZER was the user's address, or when it
+had none (`_made_by`): ORGANIZER is unauthenticated text inside the invite, and a subscribed public feed's
+events have none. Its summary and place were then read against the store (`Re: Person A / [email of Person
+A]` held, `Re: Marchetti / [email of someone]` unheld), and its attendees became correspondents.
+
+An ICS file cannot say which of its events the user made: a provider's main calendar holds the user's events
+and the invitations it added alike, with the same fields. So, per the principle, **the settings say it**:
+`sources.calendars[].own_events: true` marks a calendar holding only events the user made, which invitations
+never reach (a calendar of its own in the user's provider, not the main one, nor a subscribed feed). The
+default is false. Below full an event is the user's own only in such a calendar, and there only with no
+organiser or one of the user's own addresses (ORGANIZER can only make an event an invite, never the user's);
+every other event is an outsider's: its summary and place `Scrubber.outsider`, its people counted, and its
+attendees never correspondents. The gateway reads the marks from the settings (`gateway.__main__.own_of`);
+the demo's store holds the made-up life alone, whose one calendar its generator wrote as its user's own
+events (`Own(every_calendar=True)`, in the demo mode, the red team's and the tests' gateways on the demo
+store).
+
+**What it costs**: a user who marks no calendar sees, below full, every event's capitalised words as
+`[a person]` and its people as a count, as invites read since DR-75. The worded path is unchanged (it places
+nothing against the store). Full is unchanged.
+
+Tested: `gateway/tests/test_outsider.py` (probe_organiser A and B, an invite organised "from the user" and one
+with none: the same text held and unheld; C, an invite's attendee never a correspondent; in the user's own
+calendar, an event another organised is still an invite; the gateway's marks from the settings),
+`pda/tests/test_settings.py` (`own_events` a boolean), the property test of DR-75 with the user's own events
+in a marked calendar.
+
+## DR-88: A correspondent is the exact address the user wrote to, never a list (round 2 of the whole-system review)
+
+The attacker lens found that one message the user sent ("who is this?") made every later message from that
+address the user's side, its subject read against the store, and that a list the user once posted to let any
+member plant subjects (a From rewritten "Ann via Garden Club <list@...>"). Now:
+
+- **List mail is an outsider's, whatever its From**: the importer keeps whether a message came through a
+  mailing list or a bulk sender (`bronze.mail_messages.list_mail` and `silver.mail.list_mail`: any `List-*`
+  header, `Precedence: list`, `bulk` or `junk`, or a From whose display name a list rewrote "via"). These
+  headers are the sender's to write: they can only make a message less trusted, never more. A row read before
+  the column was kept is null and read again once by the mail source; silver counts unknown as list mail; an
+  older store's silver rows count as list mail until the next run rebuilds it.
+- **Role and list addresses are never correspondents**: an address the user wrote to whose local part is a
+  role (`noreply`, `no-reply`, `info`, `support`, `notifications`, `mailer-daemon`, and the rest of the
+  scrubber's role words) or a list's own (`owner-*`, `*-owner`, `*-request`, `*-bounce(s)`, `*-admin`).
+- **A correspondent's mail** is mail from that exact address, not list mail.
+
+**Left over** (DR-75's residuals, T3): someone the user wrote to (once is enough) or invited can still plant a
+guess in their own mail, which is read against the store; closing it would read every correspondent's
+subject as an outsider's, which basics exists to show.
+
+Tested: `gateway/tests/test_outsider.py` (probe_organiser D for a list message from an address the user wrote
+to: the same text held and unheld; every role and list address), `sources/tests/test_patterns.py` (bronze's
+`list_mail` header by header, a display name with "via" in a word not taken; silver carries it, unknown as
+list mail; the made-up mailbox has none, as `demo/files.py` writes).
+
+## DR-89: The log's placeholder map keeps a keyed hash, never a key (round 2 of the whole-system review)
+
+The privacy lens found DR-77's claim broken: the log entry's placeholder map stored each placeholder's key,
+and a person's key is their address, so collecting `[email of Person A]` left that address in the entry's map
+(and in every entry that showed Person A) for the log's life, beside the mark that said the value was not
+kept. A place's key was its street with the house number; `crossed.arguments` kept the `person` selector as
+the caller wrote it (a real name or address at full).
+
+Now the map keeps, for each placeholder the text holds, its kind and an HMAC-SHA-256 of its key
+(`person 0a9f...`, 128 bits shown), keyed with 32 random bytes the gateway makes at each start and holds in
+memory alone, like the sessions the placeholders belong to (`Gateway.log_ref`, `logged_placeholders`).
+While the session lives the gateway can say what a logged placeholder stands for (`resolve_log_ref`); once
+the session is gone or the gateway restarts, no entry's map can be linked to anyone, and a guessed address
+cannot be tested against it without the key. The page's Log shows the entry's text, never the map (the owner
+sees names through the store, on its own pages). The `person` selector is logged only as a placeholder the
+session gave, else `[not a placeholder of this session]`. A street with and without its house number (and a
+town or postcode after it) in one result is one place with one placeholder, keyed by the street alone
+(`scrub.street_key`). A caller's own question and purpose stay as it wrote them.
+
+Tested: `gateway/tests/test_log_retention.py` (the lens's probe_log_key with an owned `[email of Person A]`:
+the address nowhere in the entry; the map's hash resolves while the session lives, not in another session
+nor after a restart; the selector as written never kept), `gateway/tests/test_outsider.py` (probe_place: one
+placeholder, no house number in the map), and with the store `gateway/tests/test_log.py` (the map's values
+are hashes, each resolving to its placeholder).

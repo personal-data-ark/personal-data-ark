@@ -10,6 +10,31 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 2 fixes (C)
+
+- **"The user's own" comes from the user's account, never from a header a sender writes.** The importer
+  keeps the sent folder's own copy of a message (a copy elsewhere under the same Message-ID never replaces
+  its headers) and calls a message `out` only as that copy, never by its From (DR-86). Below full, an `out`
+  row outside the sent folder counts its recipients (`the user to 2 others`), and the user's own addresses
+  are the settings' plus the senders of the sent folder's copies alone.
+- **An event is the user's own only by its calendar** (DR-87): `sources.calendars[].own_events: true` marks a
+  calendar holding only events you made, which invitations never reach (default false). Below full every
+  other event is an outsider's (its words placed without the store, its people counted), whatever its
+  ORGANIZER says or when it says nothing; the demo's one calendar is its made-up user's.
+- **A correspondent is the exact address you wrote to, never a list** (DR-88): mail through a list or from a
+  bulk sender (`List-*`, `Precedence: list|bulk|junk`, a From rewritten "via") is an outsider's whatever its
+  From; role and list addresses (`noreply@`, `info@`, `*-request@`...) are never correspondents. New columns
+  `bronze.mail_messages.list_mail` (rows read before it are read again once) and `silver.mail.list_mail`.
+- **The log's placeholder map keeps a keyed hash, never an address or a street** (DR-89, amending DR-77): the
+  key is made at each start of the gateway and held in memory; the `person` selector is logged only as a
+  placeholder the session gave.
+- Below full, a word of a script without capitals (CJK, Thai, Arabic, Hebrew...) in an outsider's words is
+  `[a person]`; a street with and without its house number in one result is one place. The threat model and
+  DR-75 list what still crosses (a name whose capital is not first, a held name in another grammatical case,
+  a correspondent's own planted guess).
+- The page keeps a waiting action card's first hash when the card is merely missing from the capped list;
+  it forgets it only when the card is seen answered, lapsed or removed by its own id.
+
 ### Added (Part L: install, CI and the walk-through)
 
 - **The demo in one command** (DR-72): `sh scripts/demo.sh` or `scripts\demo.ps1` from a clean clone:

@@ -167,6 +167,9 @@ def test_sources_take_mailboxes_and_calendars_by_secret_name(tmp_path):
     assert settings.load(user_file(tmp_path, "sources:\n  reference_date: today\n")).get("sources.reference_date") == "today"
     example = settings.load(settings.EXAMPLE_FILE)
     assert example.get("sources.mail") == [] and example.get("sources.calendars") == []
+    own = settings.load(user_file(tmp_path, "sources:\n  calendars:\n    - calendar: mine\n      file: a.ics\n"
+                                "      own_events: true\n"))
+    assert own.get("sources.calendars")[0]["own_events"] is True
     assert example.compose_env()["PDA_SOURCES_INTERVAL"] == "30"
     assert example.compose_env()["PDA_DEMO_TIMEZONE"] == "Etc/GMT+7"
 
@@ -191,6 +194,8 @@ def test_the_demos_zone_is_the_made_up_lifes_offset():
     (GOOD_BOX + "  calendars:\n    - calendar: home\n      file: a.ics\n", "sources.calendars[0].calendar"),
     ("sources:\n  calendars:\n    - calendar: c\n      url: https://calendar.example.org/x.ics\n", "sources.calendars[0]"),
     ("sources:\n  calendars:\n    - calendar: c\n", "sources.calendars[0]"),
+    ("sources:\n  calendars:\n    - calendar: c\n      file: a.ics\n      own_events: yes please\n",
+     "sources.calendars[0].own_events"),
     ("sources:\n  timezone: Mars/Olympus\n", "sources.timezone"),
     ("demo:\n  timezone: UTC+7\n", "demo.timezone"),
     ("sources:\n  reference_date: tomorrow\n", "sources.reference_date"),

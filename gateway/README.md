@@ -41,10 +41,14 @@ over its budget, `over-budget` (`get_answer` counts against none); no purpose, `
 before any data is read; an unknown domain or an argument that cannot be read, `unknown-domain`
 or `bad-request`. Then the records are read by code (`records.py`, no model) and laid out
 (`layouts.py`) at the lower of the level asked and the level allowed, on a fork of the session's
-placeholders (`placeholders.py`, `scrub.py`). The log entry, and any ticket, are written in one
+placeholders (`placeholders.py`, `scrub.py`). Below full, an outsider's words are placed without
+asking the store (DR-75); what is the user's own comes from the settings and the sent folder, never
+from a header (DR-86 to DR-88: `scrub.Own`, from `sources.mail[].addresses` and
+`sources.calendars[].own_events`). The log entry, and any ticket, are written in one
 transaction and committed **before** the answer is returned; if that fails, the caller gets
 `status: unavailable` in fixed words and nothing else, and the session keeps none of the new
-placeholders (P8).
+placeholders (P8). The entry's placeholder map keeps each placeholder with a keyed hash of its key,
+never an address or a street (DR-89).
 
 | Level | Mail | Calendar | Errands |
 |---|---|---|---|

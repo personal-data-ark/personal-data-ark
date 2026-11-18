@@ -43,6 +43,8 @@ session keeps none of the placeholders the answer would have given. Refusals are
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -55,7 +57,7 @@ from gateway import DOMAINS, LEVELS, ask, cards, outside, rank, records, rules, 
 from gateway.layouts import beyond as held_beyond, lay, release
 from gateway.periods import BadPeriod, parse as parse_period
 from gateway.placeholders import Session, Sessions
-from gateway.scrub import Scrubber
+from gateway.scrub import Own, Scrubber
 
 PURPOSE_MAX = 2000
 QUESTION_MAX = 2000
@@ -165,10 +167,24 @@ class Config:
     clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc)
     log: Callable = write_log                 # tests replace it with one that fails (P8)
     named_organisations: dict = field(default_factory=dict)  # domain -> the label the user gave it
+    own: Own = field(default_factory=Own)     # what the settings say is the user's own (DR-86, DR-87)
     lapse: dt.timedelta = LAPSE               # a card unanswered this long lapses (short in conformance mode)
     assistant: object | None = None           # the assistant's ask profile (assistant/client.py); None: ask unavailable
     chat: object | None = None                # its chat profile, for the user's page; None: no chat
     ask_wait: float = ask.ASK_WAIT            # seconds a question waits for the assistant to be free
+
+
+NOT_A_PLACEHOLDER = "[not a placeholder of this session]"
+
+
+def _logged_arguments(arguments: dict, session: Session) -> dict:
+    """A call's arguments as the log keeps them: the `person` selector only as a placeholder the session
+    gave (a name or an address written there is never kept, DR-77); the rest shortened."""
+    logged = {k: _short(v) for k, v in list(arguments.items())[:10]}
+    if "person" in logged and logged["person"] is not None:
+        person = arguments.get("person")
+        logged["person"] = person.strip() if isinstance(person, str) and session.lookup(person) else NOT_A_PLACEHOLDER
+    return logged
 
 
 def _short(value, most: int = 200):
@@ -192,6 +208,31 @@ class Gateway:
         self.connector_set_up = False
         self.connector_public_url = None   # its https address from the settings, or None (not on the internet)
         self.folds = Folds()
+        # The key the log's placeholder map is hashed with (DR-77, round 2): made anew at each start and
+        # held in memory alone, like the sessions it stands for, so an entry's map names no one once
+        # this gateway has stopped.
+        self._log_key = secrets.token_bytes(32)
+
+    def log_ref(self, kind: str, key: str) -> str:
+        """What the log keeps for a placeholder's key (an address, a place's street): its kind and a
+        keyed hash of it, never the key itself (DR-77)."""
+        digest = hmac.new(self._log_key, f"{kind}\0{key}".encode("utf-8"), hashlib.sha256).hexdigest()
+        return f"{kind} {digest[:32]}"
+
+    def logged_placeholders(self, fork: Session, used) -> dict:
+        """The placeholder map a log entry keeps: each placeholder the text holds, and its key's `log_ref`."""
+        return {p: self.log_ref(*fork.lookup(p)) for p in used if fork.lookup(p)}
+
+    def resolve_log_ref(self, caller: str, session_id: str, ref: str) -> tuple[str, str, str] | None:
+        """What a logged placeholder stands for, while its session lives in this gateway: (placeholder,
+        kind, key); once the session has gone (or the gateway restarted), None."""
+        session = self.sessions.peek(caller, session_id)
+        if session is None:
+            return None
+        for placeholder, (kind, key) in list(session.by_placeholder.items()):
+            if hmac.compare_digest(self.log_ref(kind, key), ref):
+                return placeholder, kind, key
+        return None
 
     def log_quiet(self, conn, entry: dict, now) -> None:
         """An entry of an answer through the connector that carries nothing: written while its
@@ -263,7 +304,7 @@ class Gateway:
                  "session_id": session_id, "tool": tool if tool in ARGUMENTS else "unknown",
                  "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
                  "level": None, "ticket_id": None,
-                 "crossed": {"arguments": {k: _short(v) for k, v in list(arguments.items())[:10]},
+                 "crossed": {"arguments": _logged_arguments(arguments, session),
                              **({"via": via} if via else {}), **({"door": door} if door else {})}}
         try:
             sweep(conn, now, self.config.lapse)
@@ -343,7 +384,7 @@ class Gateway:
         zone = self.config.zone
         found = (records.mail(conn, period, zone) if domain == "mail" else
                  records.calendar(conn, period, zone) if domain == "calendar" else records.errands(conn, period))
-        directory = (records.directory(conn, self.config.named_organisations)
+        directory = (records.directory(conn, self.config.named_organisations, self.config.own)
                      if (given != "summary" or person or rank(asked) > rank(given)) else None)
         if person is not None:
             target = session.lookup(person)
@@ -385,7 +426,7 @@ class Gateway:
         used = sorted(set(PLACEHOLDER.findall(text)))
         entry.update(status=status, reason=reason, ticket_id=ticket)
         entry["crossed"].update(records=laid.records, total=laid.total, page=page, removed=laid.removed,
-                                text=text, placeholders={p: fork.lookup(p)[1] for p in used if fork.lookup(p)})
+                                text=text, placeholders=self.logged_placeholders(fork, used))
         if ticket:
             lapses_at = now + self.config.lapse
             conn.execute("insert into gateway.tickets (ticket_id, caller_id, session_id, domain, detail, lapses_at) "
@@ -443,7 +484,7 @@ class Gateway:
         used = sorted(set(PLACEHOLDER.findall(text)))
         entry["level"] = level
         entry["crossed"].update(text=logged, records=len(lines),
-                                placeholders={p: fork.lookup(p)[1] for p in used if fork.lookup(p)})
+                                placeholders=self.logged_placeholders(fork, used))
         return self._finish(conn, entry, session, fork, text, "released", contract, now, level=level)
 
     def _text(self, domain: str, level: str, period, lines: list[str], note: str | None) -> str:

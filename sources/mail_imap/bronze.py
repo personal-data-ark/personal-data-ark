@@ -7,8 +7,10 @@ A changed UIDVALIDITY (the server renumbered the folder) drops the folder's rows
 again. Rows of folders the account no longer lists are deleted. So a second run against an
 unchanged mailbox writes nothing, and `loaded_at` says when each row was last written.
 
-What is kept: the headers bronze has columns for, the flags, the size, the arrival time, and the
-SHA-256 of the header block. The body is never fetched (BODY.PEEK[HEADER]), so it is never kept.
+What is kept: the headers bronze has columns for, the flags, the size, the arrival time, the
+SHA-256 of the header block, and whether the message came through a mailing list or a bulk sender
+(`list_mail`, DR-88). The body is never fetched (BODY.PEEK[HEADER]), so it is never kept. A row
+written before `list_mail` was kept (null there) is read again once.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import hashlib
 import re
 from email import policy
 from email.parser import BytesParser
+from email.utils import parseaddr
 
 from sources.config import MailAccount
 from sources.mail_imap.client import Fetched, ReadOnlyMailbox
@@ -25,7 +28,7 @@ from sources.mail_imap.client import Fetched, ReadOnlyMailbox
 UTC = dt.timezone.utc
 COLUMNS = ("account", "folder", "uidvalidity", "uid", "message_id", "in_reply_to", "refs", "header_from",
            "header_to", "header_cc", "header_date", "subject", "received_at", "flags", "size_bytes", "sha256",
-           "loaded_at")
+           "loaded_at", "list_mail")
 _PARSER = BytesParser(policy=policy.default)
 _CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # every control character but the tab
 
@@ -39,6 +42,27 @@ def _text(msg, name: str) -> str | None:
     if value is None:
         return None
     return _CONTROL.sub("", str(value))  # NUL (which Postgres refuses) and other control characters
+
+
+_BULK = frozenset({"list", "bulk", "junk"})
+_VIA = re.compile(r"(?i)(?:^|\s)via\s")
+
+
+def is_list(msg) -> bool:
+    """Whether a message came through a mailing list or from a bulk sender (DR-88): any `List-*`
+    header (RFC 2369, RFC 2919), `Precedence: list`, `bulk` or `junk`, or a From whose display name a
+    list rewrote ("Ann via Garden Club"). A sender writes all of these: they only ever make its
+    message less trusted, never more."""
+    try:
+        names = [str(k).lower() for k in msg.keys()]
+    except Exception:  # noqa: BLE001 - a header block the parser cannot list: counted as list mail
+        return True
+    if any(n.startswith("list-") for n in names):
+        return True
+    if (_text(msg, "Precedence") or "").strip().lower() in _BULK:
+        return True
+    shown, _address = parseaddr(_text(msg, "From") or "")
+    return bool(_VIA.search(shown))
 
 
 def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_at: dt.datetime) -> dict:
@@ -61,7 +85,7 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
         "header_cc": _text(msg, "Cc"), "header_date": date_text, "subject": _text(msg, "Subject"),
         "received_at": received.astimezone(UTC), "flags": list(f.flags),
         "size_bytes": f.size if f.size is not None else len(header),
-        "sha256": hashlib.sha256(header).hexdigest(), "loaded_at": loaded_at,
+        "sha256": hashlib.sha256(header).hexdigest(), "loaded_at": loaded_at, "list_mail": is_list(msg),
     }
 
 
@@ -85,6 +109,9 @@ def sync_account(conn, account: MailAccount, loaded_at: dt.datetime, *, opener=R
             cur.execute("delete from bronze.mail_messages where account = %s and folder = %s and uidvalidity <> %s",
                         (account.account, folder, uidvalidity))
             stats["gone"] += cur.rowcount
+            # rows written before list_mail was kept are read again, once (DR-88)
+            cur.execute("delete from bronze.mail_messages where account = %s and folder = %s and list_mail is null",
+                        (account.account, folder))
             cur.execute("select uid, flags from bronze.mail_messages where account = %s and folder = %s",
                         (account.account, folder))
             held = {uid: list(flags) for uid, flags in cur.fetchall()}

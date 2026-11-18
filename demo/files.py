@@ -182,6 +182,9 @@ def mail_rows(life: Life, files: dict[str, bytes], loaded_at: dt.datetime) -> li
                 "received_at": msg["Date"].datetime.astimezone(UTC),
                 "flags": [FLAGS[f] for f in flags], "size_bytes": len(data),
                 "sha256": hashlib.sha256(header_block(data)).hexdigest(), "loaded_at": loaded_at,
+                # no made-up message carries a list header (sources' is_list agrees: test_patterns);
+                # the demo's container mounts this folder alone, so the rule is not imported here
+                "list_mail": False,
             })
     return rows
 

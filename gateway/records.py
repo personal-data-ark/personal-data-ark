@@ -10,7 +10,7 @@ import datetime as dt
 import re
 
 from gateway.periods import Period
-from gateway.scrub import Directory, fold, normalise
+from gateway.scrub import Directory, Own, fold, normalise
 from sources.calendar_ics import pipeline as calendar_pipeline
 
 
@@ -25,7 +25,7 @@ def mail(conn, period: Period, zone) -> list[dict]:
     start, end = period.bounds(zone)
     return _rows(conn, """
         select m.message_key, m.direction, m.folder, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
-               m.subject, m.sent_at, m.answered, m.thread_key,
+               m.subject, m.sent_at, m.answered, m.thread_key, m.list_mail,
                (select count(*) from silver.mail t where t.thread_key = m.thread_key) as thread_size
           from silver.mail m
          where m.sent_at >= %s and m.sent_at < %s
@@ -43,7 +43,7 @@ def calendar(conn, period: Period, zone) -> list[dict]:
     warnings: list[str] = []
     out = []
     for e, begins, ends, all_day in calendar_pipeline.event_occurrences(events, start, end, warnings):
-        out.append({"summary": e["summary"], "location": e["location"], "description": e["description"],
+        out.append({"calendar": e["calendar"], "summary": e["summary"], "location": e["location"], "description": e["description"],
                     "organizer": e["organizer"], "attendees": list(e["attendees"] or []), "start": begins,
                     "end": ends, "all_day": all_day, "moved": bool(e["recurrence_id"]),
                     "recurring": bool(e["rrule"]), "key": f"{e['calendar']}/{e['uid']}/{begins.isoformat()}"})
@@ -61,10 +61,11 @@ def errands(conn, period: Period | None) -> list[dict]:
                   due_on nulls last, errand_id""", params)
 
 
-def directory(conn, named_organisations=frozenset()) -> Directory:
-    """The people directory, with the errands' words for the streets they name."""
+def directory(conn, named_organisations=frozenset(), own: Own = Own()) -> Directory:
+    """The people directory, with the errands' words for the streets they name, and what the
+    settings say is the user's own (`own`: DR-86, DR-87)."""
     words = [w for r in _rows(conn, "select title, notes from errands.errands") for w in (r["title"], r["notes"])]
-    return Directory.load(conn, named_organisations, texts=words)
+    return Directory.load(conn, named_organisations, texts=words, own=own)
 
 
 def _names_person(text: str | None, directory: Directory, key: str) -> bool:
@@ -89,9 +90,11 @@ def involving(domain: str, records: list[dict], key: str, directory: Directory, 
 
     if level != "full":
         if domain == "mail":
+            # the recipients of an `out` row only where it is the sent folder's own copy (DR-86)
             return [r for r in records
                     if key in (lowered([r["from_address"]]) if r["direction"] == "in"
-                               else list(dict.fromkeys(lowered(r["to_addresses"])))[:3])
+                               else list(dict.fromkeys(lowered(r["to_addresses"])))[:3] if directory.own_mail(r)
+                               else [])
                     or (directory.own_mail(r) and _names_person(r["subject"], directory, key))]
         if domain == "calendar":
             return [r for r in records if directory.own_event(r)

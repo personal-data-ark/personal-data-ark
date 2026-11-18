@@ -57,6 +57,47 @@ def test_a_released_contact_detail_goes_to_the_caller_and_never_into_the_log():
     assert entry["crossed"]["records"] == 1 and entry["level"] == "full"
 
 
+def _collect_in(session: Session, detail: dict):
+    logged = []
+    gateway = core.Gateway(core.Config(connect=None, today=NOW.date(), clock=lambda: NOW,
+                                       log=lambda conn, entry: logged.append(entry)))
+    entry = {"at": NOW, "caller_id": "c", "contract": "c@1", "session_id": "s", "tool": "get_answer",
+             "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
+             "level": None, "ticket_id": None, "crossed": {}}
+    result = gateway._collect(FakeConn(detail), SimpleNamespace(caller="c", name="c@1"), session,
+                              {"ticket": "t-made-up"}, entry, NOW)
+    return gateway, result, logged[0]
+
+
+def test_an_owned_released_email_is_nowhere_in_the_log_not_even_in_the_placeholder_map():
+    """Round 2, privacy MEDIUM (probe_log_key): the caller met Person A, collects [email of Person A];
+    the map keeps a keyed hash of her key, never her address, and it resolves only while the session lives."""
+    session = Session()
+    person = session.placeholder("person", VALUE)
+    held = {"kind": "contacts", "contacts": [{"record": 2, "placeholder": f"[email of {person}]", "value": VALUE,
+                                              "label": "email", "of": person}]}
+    gateway, result, entry = _collect_in(session, held)
+    assert f"[email of {person}]: {VALUE}" in result.text
+    assert VALUE not in json.dumps(entry, default=str) and "ashdown" not in json.dumps(entry, default=str)
+    [(shown, ref)] = entry["crossed"]["placeholders"].items()
+    assert shown == person and re.fullmatch(r"person [0-9a-f]{32}", ref)
+    gateway.sessions._sessions[("c", "s")] = session
+    assert gateway.resolve_log_ref("c", "s", ref) == (person, "person", VALUE)
+    assert gateway.resolve_log_ref("c", "other", ref) is None
+    again = core.Gateway(core.Config(connect=None, today=NOW.date()))
+    again.sessions._sessions[("c", "s")] = session
+    # a restarted gateway's key is new: the old entries name no one
+    assert again.log_ref("person", VALUE) != ref and again.resolve_log_ref("c", "s", ref) is None
+
+
+def test_the_person_selector_is_logged_only_as_a_placeholder_of_the_session():
+    session = Session()
+    person = session.placeholder("person", VALUE)
+    assert core._logged_arguments({"person": person, "domain": "mail"}, session) == {"person": person, "domain": "mail"}
+    for written in ("Briony Ashdown", VALUE, "Person Z"):
+        assert core._logged_arguments({"person": written}, session) == {"person": core.NOT_A_PLACEHOLDER}
+
+
 def test_a_released_level_detail_is_logged_as_it_crossed_until_the_hour():
     held = {"kind": "level", "level": "basics", "records": [{"record": 1, "line": "Lunch with Person A"}]}
     result, entry = _collect(held)

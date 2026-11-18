@@ -5,6 +5,7 @@ the store none of the tickets the answer would have given."""
 from __future__ import annotations
 
 import json
+import re
 
 import psycopg
 import pytest
@@ -31,7 +32,10 @@ def test_an_answer_is_logged_with_what_crossed(gateway, caller, connect):
     assert entry["rule"] == "mail: basics, beyond ask" and entry["at"] == NOW
     assert entry["crossed"]["text"] == result.text.split("\n" + words.FOOTER_LINE)[0], "what crossed, as sent"
     shown = entry["crossed"]["placeholders"]
-    assert shown and all(p in result.text and "@" in v for p, v in shown.items()), "the map stays inside, in the log"
+    # the map stays inside, in the log, each key as a keyed hash, never an address (DR-77, round 2)
+    assert shown and all(p in result.text and re.fullmatch(r"(?:person|place|organisation) [0-9a-f]{32}", v)
+                         for p, v in shown.items()), shown
+    assert all(gateway.resolve_log_ref(name, "logged", v)[0] == p for p, v in shown.items()), "resolved while it lives"
 
 
 @pytest.mark.parametrize("call,reason", [

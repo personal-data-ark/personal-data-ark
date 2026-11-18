@@ -106,7 +106,12 @@ LOGIN.
 
 **Silver and gold** are rebuilt from bronze in one transaction on every run, the same rows for
 the same bronze. The mail rules (message key, direction, thread, answered, correspondents) are
-written once in `mail_imap/patterns.py` and in the catalog. A week starts on Monday and a day
+written once in `mail_imap/patterns.py` and in the catalog. A message is `out` only as the copy in
+a folder the settings name in `sent_folders`, and that copy's headers are kept whatever another
+copy under the same Message-ID says (DR-86); whether a message came through a list or a bulk sender
+is kept as `list_mail` (DR-88). Mark a calendar `own_events: true` only when it holds events you
+made yourself, which invitations never reach: below full, only such a calendar's events are read
+as yours (DR-87). A week starts on Monday and a day
 is counted in **the configured time zone**: `sources.timezone` for your own data, `demo.timezone`
 (`Etc/GMT+7`, the made-up life's fixed offset) for the demo.
 

@@ -77,7 +77,7 @@ CONNECTOR_SERVICES = ("connector", "connector-for-gateway", "connector-for-funne
 _TAILNET = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$")
 MAIL_KEYS = ("account", "host", "port", "username", "password_secret", "folders", "sent_folders",
              "addresses", "ca_file")
-CALENDAR_KEYS = ("calendar", "url_secret", "file")
+CALENDAR_KEYS = ("calendar", "url_secret", "file", "own_events")
 # The places in deploy/compose.real-sources.yaml for the sources' secrets, each mounted by its own name
 # (PDA_SOURCES_SECRET_A to _H and their _FILE), never the secrets folder whole (Part K's third fix round).
 SOURCE_SECRET_SLOTS = "ABCDEFGH"
@@ -660,6 +660,8 @@ def _validate_sources(src: dict) -> None:
                   f"{key}.url_secret", "must name a secret (a short lower-case name)")
         else:
             _need(isinstance(cal["file"], str) and cal["file"].strip() != "", f"{key}.file", "must be a path")
+        _need(isinstance(cal.get("own_events", False), bool), f"{key}.own_events",
+              "must be true or false (true: a calendar holding only events you made, which invitations never reach)")
     _need(len(source_secrets(src)) <= len(SOURCE_SECRET_SLOTS), "sources",
           f"names more than {len(SOURCE_SECRET_SLOTS)} different secrets (password_secret, url_secret): "
           "deploy/compose.real-sources.yaml mounts that many, each by its name")

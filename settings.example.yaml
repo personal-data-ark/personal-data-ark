@@ -211,6 +211,10 @@ sources:
   # - calendar: home
   #   url_secret: home_calendar           # the secret holding the ICS address (https only), or:
   #   file: null                          # a path to an ICS file
+  #   own_events: false                   # true only for a calendar of events you made yourself, which
+  #                                       # invitations never reach (not your main calendar, nor a
+  #                                       # subscribed feed): below full, only its events are read as
+  #                                       # yours, their people as people you invited (DR-87)
 
 demo:
   seed: 7                       # the made-up life is the same for the same seed and anchor

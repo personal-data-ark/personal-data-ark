@@ -4,7 +4,7 @@
 <script>
   import { onMount } from 'svelte';
   import { answerCard, getCard, listCards } from '../lib/api.js';
-  import { cardInHash, forgetFirstHash, keepWaitingHashes } from '../lib/cards.js';
+  import { cardInHash, forgetFirstHash, forgetSettledHashes } from '../lib/cards.js';
   import { pushState, turnOff, turnOn } from '../lib/push.js';
   import Card from '../components/Card.svelte';
 
@@ -26,12 +26,13 @@
       if (focus && !found.some((c) => c.card === focus)) {
         try {
           found = [await getCard(focus), ...found];
-        } catch {
+        } catch (error) {
           problem = 'That card is not here any more.';
+          if (error?.status === 404) forgetFirstHash(focus);    // removed, by its own id
         }
       }
       cards = found;
-      keepWaitingHashes(found);
+      forgetSettledHashes(found);
     } catch (error) {
       problem = error.message;
     } finally {

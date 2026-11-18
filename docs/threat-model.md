@@ -156,7 +156,9 @@ to see. The checks hold the line on what crosses, not on whether the words are t
 Below full, the worded path takes out as `[a person]` a capitalised word the model wrote
 that is no common word and was not in what it read (an ordinary word now and then), and
 a name the model writes in lower case crosses as written whether the store holds it or
-not.
+not; so do a name in a script without capitals (CJK, Thai, Arabic, Hebrew...) and a name whose
+capital is not its first letter (`d'Artagnan`), on this path (round 2; the records' outsider rule
+takes the first, `Scrubber.outsider`, DR-75).
 
 ### T3. Leaked placeholders
 
@@ -172,15 +174,25 @@ derived from the value (PDA-25, PDA-26, PDA-57); a selector matches only what th
 caller was shown in that session, and an unknown one matches nothing,
 indistinguishably from a person with no records (PDA-27); the map stays inside (PDA-28); contact
 details have their own placeholders and leave only on a ticket (PDA-24). The log, which the user
-reads, keeps the map and that a detail crossed, never a released contact value, and full-level text
-for an hour alone, as long as a ticket's detail lives (DR-77). A worded answer below
+reads, keeps that a detail crossed and the placeholders the text held, each with a keyed hash of its
+key (never the address or street it stands for; the key is made at each start of the gateway and
+held in memory alone, DR-89), never a released contact value, the `person` selector only as a
+placeholder the session gave, and full-level text for an hour alone, as long as a ticket's detail
+lives (DR-77). A worded answer below
 full never turns a name or an address the caller wrote, or had the model decode or spell, into
 a placeholder, so a caller cannot link a placeholder to a name it guessed, nor learn from the
 answer whether the store holds that name (the security review, DR-39; T2). The same holds for the
 records: below full, words an outsider wrote into one (the subject of mail from an address the user
 never wrote to, an invite's summary, place and people, a display name) are placed without asking the
 store, and a name only an outsider gives is no one's, so planting a guess in a mail or an invite tells
-nothing either (round 1 of the whole-system review, DR-75).
+nothing either (round 1 of the whole-system review, DR-75). Which records are the user's own comes
+from what the user's account says, never from a header a sender writes (round 2, DR-86 to DR-88): a
+message is the user's only as the sent folder's own copy (a copy elsewhere carrying a sent
+Message-ID, or the user's address as its From, is a sender's: its recipients are counted, never
+placed, and its sender is never the user); an event only in a calendar the settings mark as holding
+the user's own events (never by ORGANIZER, nor by having none); a correspondent's mail only from the
+exact address the user wrote to or invited, never through a list or a bulk sender, and never from a
+role or a list's own address.
 
 **Left over:** inference. A placeholder hides a name, not a pattern; enough
 headlines, times and counts can identify someone to a reader who already knows the
@@ -189,8 +201,13 @@ refused where a domain is at summary, and at basics matches only what the line s
 so it cannot turn counts into one person's counts or reveal whose name a note holds. A
 message's sender (and the recipients of one the user sent) is placed by its address: an outsider
 whose forged sender passes the user's mail provider's checks is placed as the address it forged,
-and a forged correspondent's mail is read as the user's side's (DR-75). A name an outsider writes in
-lower case crosses as written, the same whether the store holds it or not.
+and a forged correspondent's mail is read as the user's side's (DR-75). Someone the user wrote to
+(once is enough) or invited can still plant a guess in their own mail, which is read against the store
+(DR-88). A name an outsider writes in lower case, or whose capital is not its first letter
+(`d'Artagnan`), crosses as written, the same whether the store holds it or not (a word in a script
+without capitals is `[a person]` there, round 2). On the store's own side, a held person named in
+another grammatical case (`Петровой` for Петрова, `Kowalskiej` for Kowalska) crosses as written in
+the user's own words: keep a domain whose words inflect names at summary.
 
 ### T4. The internet-facing connector
 
@@ -815,8 +832,9 @@ its signature; they see no content (the fixed words are encrypted to the device 
   does not hold as a person; that name crosses as written, with no placeholder.
   What limits it: summary is the default for every new caller and domain (PDA-11),
   and basics is the user's choice per caller and domain; every person the data
-  store does hold (senders, attendees, contacts) is replaced wherever it appears,
-  headlines included (PDA-14); and every crossing is logged for the user to read.
+  store does hold (senders, attendees, contacts) is replaced wherever it appears in a
+  form the store gives (not in another grammatical case, below), headlines included
+  (PDA-14); and every crossing is logged for the user to read.
   Keep a domain whose headlines name people at summary.
 - **What the scrubber cannot know.** (On the records path; the worded path below full does
   not ask it about names the caller could have guessed, T2.) It matches the people and streets the data store
@@ -826,7 +844,9 @@ its signature; they see no content (the fixed words are encrypted to the device 
   full it also turns every long number into `[number]` and removes the rest of a clause
   after a credential word (DR-28). What remains: a nickname or short form the store has
   never seen (`tobi`), initials, a misspelling, or a name the store does not hold at all
-  (someone only ever named in free text); look-alike letters from scripts outside its
+  (someone only ever named in free text); a held name in another grammatical case
+  (`Петровой`, `Ольге`, `Kowalskiej`) in the user's own words; in an outsider's words, a name in
+  lower case or whose capital is not its first letter (`d'Artagnan`); look-alike letters from scripts outside its
   table; a town or place named on its own, or a street with no street word and no
   number the store gave; a phone number or a code written in words with no credential
   word near it; a password with no credential word before it. It removes too much as
@@ -844,9 +864,12 @@ its signature; they see no content (the fixed words are encrypted to the device 
 - **Physical access, backups and disk encryption.** The user's machine's own
   protection is the user's.
 - **What the log keeps, and for how long.** The log keeps, for its life, who asked, when, at what
-  level, the counts and the placeholder map (each placeholder's key: an address), and the text of
-  answers below full; full-level text for an hour, then a fixed mark; a released contact value never
-  (DR-77). A wiped entry's old row version stays in the store's files until Postgres reclaims it, and
+  level, the counts, the placeholder map (each placeholder and a keyed hash of its key, never the
+  address or street itself; the gateway makes the hash's key at each start and holds it in memory, so
+  once it restarts no entry's map can be linked to anyone, DR-89), the `person` selector only as a
+  placeholder the session gave, and the text of answers below full; full-level text for an hour, then
+  a fixed mark; a released contact value never (DR-77). A caller's own words (its question and
+  purpose) are kept as it wrote them. A wiped entry's old row version stays in the store's files until Postgres reclaims it, and
   a backup keeps what it holds: erasing a person from a backup is the user's.
 - **A user who sets every level to full.** The Ark then does what it is told, and
   logs it.

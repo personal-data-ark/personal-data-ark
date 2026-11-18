@@ -163,8 +163,13 @@ class Lines:
                 f["cc"] = _people(r["cc_addresses"], self.who, 10)
         elif r["direction"] == "in":
             f["who"] = self.who(r["from_address"], r["from_name"])
-        else:
+        elif self.directory.own_mail(r):
             f["who"] = "the user to " + (_people(r["to_addresses"], self.who, 3) or "nobody")
+        else:
+            # an `out` row that is not the sent folder's own copy: its recipients are its writer's to
+            # name, so they are counted, never placed (DR-86)
+            count = len(dict.fromkeys(a.strip().lower() for a in r["to_addresses"] or [] if a))
+            f["who"] = f"{self.who(r['from_address'], r['from_name'])} to {count} other" + ("s" if count != 1 else "")
         f["when"] = periods.moment(r["sent_at"], self.zone)
         f["subject"] = self.words(r["subject"], owner, outsider=not self.directory.own_mail(r))
         f["state"] = (("replied" if r["answered"] else "no reply yet") if r["direction"] == "in" else "sent") + thread

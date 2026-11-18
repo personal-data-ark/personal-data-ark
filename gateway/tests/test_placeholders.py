@@ -15,7 +15,7 @@ import pytest
 from gateway import core, placeholders, rules
 from gateway.placeholders import Session, Sessions
 from gateway.scrub import Directory, Scrubber
-from gateway.tests.conftest import ALL, ANCHOR, NOW, ZONE, details
+from gateway.tests.conftest import ALL, ANCHOR, DEMO_OWN, NOW, ZONE, details
 from store import db
 
 PLACEHOLDER = re.compile(r"\b(Person|Place) ([A-Z]{1,3})\b")
@@ -39,7 +39,7 @@ def answers(life_store):
     """Every answer at summary and basics over every domain, for one caller allowed basics."""
     settings = life_store.settings
     connect = partial(db.connect_service, settings, settings.get("store.demo_database"), test=True)
-    gateway = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW))
+    gateway = core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW, own=DEMO_OWN))
     name = "p2-" + secrets.token_hex(4)
     with connect() as conn:
         with conn.transaction():

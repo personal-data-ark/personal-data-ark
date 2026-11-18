@@ -188,10 +188,12 @@ export function forgetFirstHash(id) {
   keepOnly((each) => each !== id);
 }
 
-/** Forget every hash first shown but those of the cards in `cards` (the page's list) still waiting. */
-export function keepWaitingHashes(cards) {
-  const waiting = new Set((cards || []).filter((c) => c?.state === 'waiting' && c.card).map((c) => c.card));
-  keepOnly((id) => waiting.has(id));
+/** Forget the hashes first shown for the cards in `cards` (the page's list) seen no longer waiting: answered
+ * or lapsed, by their own id. A card merely missing from the list is kept: the list is capped, newest first,
+ * and a flood of newer cards must not make the tab forget what a waiting action card first showed (round 2). */
+export function forgetSettledHashes(cards) {
+  const settled = new Set((cards || []).filter((c) => c?.card && c.state !== 'waiting').map((c) => c.card));
+  if (settled.size) keepOnly((id) => !settled.has(id));
 }
 
 /** The hash first shown for this waiting action card when it differs from the one shown now, else null. */

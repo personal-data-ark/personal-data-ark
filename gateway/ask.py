@@ -626,7 +626,7 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
             status, reason = ("partial", "beyond-ask") if ticket else ("ok", None)
             entry.update(level=level, status=status, reason=reason, ticket_id=ticket)
             entry["crossed"].update(text=text, removed=counts["removed"], held=counts["contacts"],
-                                    placeholders={p: fork.lookup(p)[1] for p in used if fork.lookup(p)})
+                                    placeholders=gateway.logged_placeholders(fork, used))
             return gateway._finish(conn, entry, session, fork if rank(level) > rank("summary") else None, text,
                                    status, current, now, reason=reason, level=level, ticket=ticket)
 

@@ -83,8 +83,11 @@ class Day:
                     conn.execute("update gateway.callers set is_on = true where caller_id = %s", (c["id"],))
         from zoneinfo import ZoneInfo
 
+        from gateway.scrub import Own
+
+        # the made-up life's one calendar is its user's own events, as the gateway's demo mode says (DR-87)
         self.gateway = core.Gateway(core.Config(connect=connect, today=made.anchor, zone=ZoneInfo(demo_life.TZ_NAME),
-                                                lapse=conformance.LAPSE))
+                                                lapse=conformance.LAPSE, own=Own(every_calendar=True)))
         self.gateway.leases.poll = self.gateway.leases.grace = 0.05
         self.gateway.config.assistant = (self.model or Hostile)(self.gateway, data["period"])
         self.connect = connect

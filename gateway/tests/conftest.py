@@ -18,11 +18,13 @@ import pytest
 
 from demo import files, life
 from gateway import core, rules
+from gateway.scrub import Own
 from pda import names
 from sources.calendar_ics import pipeline as calendar_pipeline
 from sources.mail_imap import patterns
 from store import db, testing
 
+DEMO_OWN = Own(every_calendar=True)
 ANCHOR = dt.date(2026, 10, 5)      # a Monday: the made-up life's "today"
 ZONE = ZoneInfo("Etc/GMT+7")
 NOW = dt.datetime(2026, 10, 5, 16, 0, tzinfo=dt.timezone.utc)
@@ -91,7 +93,8 @@ def connect(life_store):
 
 @pytest.fixture
 def gateway(connect):
-    return core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW))
+    # the demo's store: its one calendar is the made-up user's own events, as the demo mode says (DR-87)
+    return core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW, own=DEMO_OWN))
 
 
 @pytest.fixture

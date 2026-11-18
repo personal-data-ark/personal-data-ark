@@ -70,10 +70,10 @@ def _laid(variant: str) -> dict[str, list[str]]:
     from demo import fixture
     from gateway.layouts import lay
     from gateway.placeholders import Session
-    from gateway.scrub import Directory, Scrubber
+    from gateway.scrub import Directory, Own, Scrubber
 
     made = fixture.to_life(life.build(variant))
-    mail = [{"message_key": str(m.n), "direction": "out" if m.folder == "Sent" or m.sender is made.me else "in",
+    mail = [{"message_key": str(m.n), "direction": "out" if m.folder == "Sent" else "in",
              "folder": m.folder, "from_address": m.sender.email.lower(), "from_name": m.sender.name,
              "to_addresses": [p.email.lower() for p in m.to], "cc_addresses": [p.email.lower() for p in m.cc],
              "subject": m.subject, "sent_at": m.sent, "answered": False, "thread_key": str(m.n), "thread_size": 1}
@@ -84,7 +84,8 @@ def _laid(variant: str) -> dict[str, list[str]]:
                "all_day": not isinstance(e.start, dt.datetime), "moved": False} for e in made.events
               if isinstance(e.start, dt.datetime)]
     directory = Directory.from_rows(mail=mail, headers=[], events=events,
-                                    texts=[w for e in made.errands for w in (e.title, e.notes)])
+                                    texts=[w for e in made.errands for w in (e.title, e.notes)],
+                                    own=Own(every_calendar=True))     # the made-up life's calendar, as the demo says
     session = Session()
     common = dict(period=None, zone=dt.timezone.utc, today=made.anchor, directory=directory)
     return {"mail": lay("mail", "basics", sorted(mail, key=lambda r: r["sent_at"], reverse=True), 1,

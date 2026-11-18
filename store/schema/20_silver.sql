@@ -18,6 +18,11 @@ create table if not exists silver.mail (
     thread_key     text        not null,
     in_reply_to    text,
     answered       boolean     not null default false,
-    sha256         text        not null check (sha256 ~ '^[0-9a-f]{64}$')
+    sha256         text        not null check (sha256 ~ '^[0-9a-f]{64}$'),
+    list_mail      boolean     not null default false
 );
+-- list_mail came with the second round of the whole-system review (DR-88): an older store's rows count
+-- as list mail until the sources' next run rebuilds silver from bronze, which sets it.
+alter table silver.mail add column if not exists list_mail boolean not null default true;
+alter table silver.mail alter column list_mail set default false;
 create index if not exists mail_thread on silver.mail (thread_key, sent_at);

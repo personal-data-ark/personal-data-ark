@@ -14,7 +14,7 @@ from gateway import records
 from gateway.ask import place
 from gateway.layouts import lay
 from gateway.placeholders import Session
-from gateway.scrub import Directory, Scrubber
+from gateway.scrub import Directory, Own, Scrubber
 
 UTC = dt.timezone.utc
 NOW = dt.datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
@@ -23,6 +23,10 @@ PAL = "pal@else.example"
 HELD = ("Zofia Marchetti", "zofia.marchetti@else.example")
 STAND_IN = ("Quentin Oyelaran", "quentin.oyelaran@else.example")
 STRANGER = "stranger@evil.example"
+# The calendar the settings mark as the user's own events (DR-87); every other calendar (the main one
+# invitations reach, a subscribed feed) is an outsider's.
+MINE = "mine"
+OWN = Own(calendars=frozenset({MINE}))
 
 
 def mail(key, frm, name, subject, hours, to=(ME,), folder=None):
@@ -33,9 +37,9 @@ def mail(key, frm, name, subject, hours, to=(ME,), folder=None):
             "thread_size": 1}
 
 
-def event(summary, location, organizer, attendees, days):
+def event(summary, location, organizer, attendees, days, calendar="main"):
     start = NOW + dt.timedelta(days=days)
-    return {"summary": summary, "location": location, "description": None, "organizer": organizer,
+    return {"calendar": calendar, "summary": summary, "location": location, "description": None, "organizer": organizer,
             "attendees": list(attendees), "start": start, "end": start + dt.timedelta(hours=1), "all_day": False,
             "moved": False}
 
@@ -48,8 +52,8 @@ def store(holds: bool, planted_mail=(), planted_events=()):
     mails = [mail("m1", ME, "Me", "hello", 50, to=(PAL,)), mail("m2", PAL, "Pal Example", "Re: hello", 40),
              mail("m3", address, name, "Weekend plans", 30), mail("m4", ME, "Me", "Re: Weekend plans", 20, to=(address,)),
              *planted_mail]
-    events = [*planted_events, event(f"Lunch with {first}", "Copperfield Cafe", ME, [address], 3)]
-    directory = Directory.from_rows(mail=mails, headers=[], events=events, texts=[f"Ring {first} back"])
+    events = [*planted_events, event(f"Lunch with {first}", "Copperfield Cafe", ME, [address], 3, calendar=MINE)]
+    directory = Directory.from_rows(mail=mails, headers=[], events=events, texts=[f"Ring {first} back"], own=OWN)
     return sorted(mails, key=lambda r: r["sent_at"], reverse=True), sorted(events, key=lambda e: e["start"]), directory
 
 
@@ -193,3 +197,147 @@ def test_an_outsiders_name_never_hides_the_users_ordinary_words():
     for errand in ("Pay the energy bill", "Water the garden and pick a rose", "Call the energy office", "quillfeather pens"):
         assert after.text(errand) == before.text(errand) == errand
     assert after.text("Ask Rose Quillfeather about the Northwind bill") == "Ask [a name] about the [a name] bill"
+
+
+# --- round 2 (DR-86 to DR-88): "the user's own" comes from the user's account, never from a header ---
+
+GUESS = "Re: Marchetti / zofia.marchetti@else.example"
+
+
+def _alike(planted_mail=(), planted_events=(), domain="mail", index=0):
+    held, held_scrub = basics(True, planted_mail, planted_events)
+    unheld, unheld_scrub = basics(False, planted_mail, planted_events)
+    assert held[domain][index] == unheld[domain][index], (held[domain][index], unheld[domain][index])
+    return held[domain][index]
+
+
+@pytest.mark.parametrize("sender", [ME, STRANGER], ids=["the user's own address", "a stranger"])
+def test_an_out_row_outside_the_sent_folder_counts_its_recipients(sender):
+    """The attacker lens's probe_out_inbox (HIGH 1): an `out` row in the inbox (a From of the user's
+    address, or a Message-ID collision an older import made) names the held person as its recipient:
+    counted, never placed, so it reads alike whether the store holds her or not."""
+    planted = mail("m9", sender, "Me", "hello", 1, to=(HELD[1],), folder="INBOX")
+    planted["direction"] = "out"
+    line = _alike([planted])
+    assert " to 1 other - " in line and "Person B" not in line
+    _, _, directory = store(True, [planted])
+    assert records.involving("mail", [planted], HELD[1], directory, "basics") == []
+
+
+def test_a_received_copy_from_the_users_own_address_with_planted_recipients_reads_alike():
+    """What the importer now gives such a copy (DR-86): `in`, its recipients never shown, its subject an
+    outsider's."""
+    planted = mail("m9", ME, "Me", GUESS, 1, to=(HELD[1], STAND_IN[1]), folder="INBOX")
+    planted["direction"] = "in"
+    line = _alike([planted])
+    assert line.startswith("1. the user - ") and "[a person] / [email of someone]" in line
+
+
+def test_a_stranger_the_importer_once_called_out_is_never_the_user():
+    """probe_selves: an `out` row in the inbox from a stranger does not make the stranger one of the
+    user's own addresses, so its invites stay an outsider's."""
+    collided = mail("m9", STRANGER, "Stranger", "hi", 1, to=(ME,), folder="INBOX")
+    collided["direction"] = "out"
+    invite = [event(GUESS, None, STRANGER, [ME], 1, calendar=MINE)]
+    for planted in ([], [collided]):
+        line = _alike(planted, invite, "calendar")
+        assert '"Re: [a person] / [email of someone]"' in line and line.endswith("with 1 other")
+    _, _, directory = store(True, [collided], invite)
+    assert STRANGER not in directory.selves
+
+
+@pytest.mark.parametrize("organizer", [ME, None], ids=["ORGANIZER the user", "no ORGANIZER"])
+def test_an_invite_is_never_the_users_by_its_organiser(organizer):
+    """probe_organiser A and B (HIGH 2): an event outside the calendars the settings mark as the
+    user's own events is an outsider's, whatever ORGANIZER says or when it says nothing."""
+    invite = [event(GUESS, "Pellmore", organizer, [ME, STRANGER], 1)]
+    line = _alike(planted_events=invite, domain="calendar")
+    assert '"Re: [a person] / [email of someone]" at [a person] - with 1 other' in line
+
+
+def test_an_invites_attendee_is_never_a_correspondent():
+    """probe_organiser C: an invite outside the user's own events makes no one a correspondent, so
+    the attendee's later mail is an outsider's."""
+    invite = [event("Catch up", None, ME, [STRANGER], 1)]
+    line = _alike([mail("m9", STRANGER, "Newsletter", GUESS, 1)], invite)
+    assert '"Re: [a person] / [email of someone]"' in line
+    assert STRANGER not in store(True, [], invite)[2].correspondents
+
+
+def test_in_the_users_own_calendar_an_event_another_organised_is_still_an_invite():
+    mails, events, directory = store(True, [], [event("Lunch with Zofia", None, STRANGER, [ME], 1, calendar=MINE)])
+    assert not directory.own_event(events[0]) and directory.own_event(events[1])
+    assert directory.own_event(event("Swim", None, None, [], 1, calendar=MINE))
+    assert not directory.own_event(event("Swim", None, None, [], 1, calendar="main"))
+
+
+def test_list_mail_is_an_outsiders_even_from_a_correspondent():
+    """probe_organiser D, the list case (MEDIUM 3): the user once wrote to a list (or to someone who
+    then writes through one); a message any list or bulk sender sent reads alike."""
+    wrote = mail("m8", ME, "Me", "Re: hi", 5, to=(STRANGER,))
+    listed = mail("m9", STRANGER, "Garden Club", GUESS, 1)
+    listed["list_mail"] = True
+    line = _alike([wrote, listed])
+    assert '"Re: [a person] / [email of someone]"' in line
+    _, _, directory = store(True, [wrote, listed])
+    assert STRANGER in directory.correspondents and not directory.own_mail(listed)
+
+
+@pytest.mark.parametrize("role", ["noreply@shop.example", "no-reply@shop.example", "info@shop.example",
+                                  "support@shop.example", "notifications@shop.example",
+                                  "mailer-daemon@else.example", "garden-club-owner@lists.example",
+                                  "owner-garden-club@lists.example", "garden-club-request@lists.example"])
+def test_a_role_or_a_lists_own_address_is_never_a_correspondent(role):
+    wrote = mail("m8", ME, "Me", "Re: your order", 5, to=(role,))
+    line = _alike([wrote, mail("m9", role, "Shop", GUESS, 1)])
+    assert '"Re: [a person] / [email of someone]"' in line
+    assert role not in store(True, [wrote])[2].correspondents
+
+
+def test_the_users_own_addresses_come_from_the_settings_and_the_sent_folder_alone():
+    from gateway.scrub import Own as OwnOf
+
+    other = "me.too@home.example"
+    mails = [mail("m1", ME, "Me", "hi", 5, to=(PAL,)), mail("m2", other, "Me Too", "note", 4, folder="INBOX")]
+    plain = Directory.from_rows(mail=mails, headers=[], events=[])
+    listed = Directory.from_rows(mail=mails, headers=[], events=[], own=OwnOf(addresses=frozenset({other})))
+    assert plain.selves == {ME} and listed.selves == {ME, other}
+    # a header block from the user's own address outside a sent folder names no one the user's
+    planted = {"account": None, "folder": "Archive", "header_from": f"Me <{ME}>", "header_to": "Zofia <x@else.example>"}
+    assert "x@else.example" not in Directory.from_rows(mail=mails, headers=[planted], events=[]).people
+    planted["folder"] = "Sent"
+    assert "x@else.example" in Directory.from_rows(mail=mails, headers=[planted], events=[]).people
+
+
+def test_the_gateway_takes_the_users_own_from_the_settings():
+    from gateway.__main__ import own_of
+
+    class Settings:
+        def get(self, key):
+            return {"sources.mail": [{"account": "home", "addresses": ["Me@Home.example"]}],
+                    "sources.calendars": [{"calendar": "mine", "file": "a.ics", "own_events": True},
+                                          {"calendar": "main", "url_secret": "main_cal"},
+                                          {"calendar": "feed", "url_secret": "feed_cal", "own_events": False}]}[key]
+
+    assert own_of(Settings(), "own") == Own(addresses=frozenset({ME}), calendars=frozenset({MINE}))
+    assert own_of(Settings(), "demo") == Own(every_calendar=True)
+
+
+def test_a_caseless_scripts_words_may_be_a_name_in_an_outsiders_words():
+    """Round 2, privacy LOW 1: a script without capitals cannot show a name by its first letter."""
+    scrub = Scrubber(Directory({}), Session())
+    assert scrub.outsider("Lunch with 王芳 on Friday") == "Lunch with [a person] on Friday"
+    assert scrub.outsider("Dinner with نور الهدى and שרה") == "Dinner with [a person] and [a person]"
+    assert scrub.outsider("lunch on friday") == "lunch on friday", "lower-case Latin words stay as before"
+
+
+def test_one_street_with_and_without_its_number_is_one_place():
+    """Round 2, privacy LOW 2 (probe_place): one placeholder, keyed by the street alone (no number in the map)."""
+    mails = [mail("m1", ME, "Me", "Meet at 14 Rosemary Lane", 5, to=(PAL,))]
+    session = Session()
+    scrub = Scrubber(Directory.from_rows(mail=mails, headers=[], events=[], texts=["Drop keys at 14 Rosemary Lane"]),
+                     session)
+    assert scrub.text("Drop keys at 14 Rosemary Lane, then Rosemary Lane again, and Rosemary Lane 14, Pellmore") == (
+        "Drop keys at Place A, then Place A again, and Place A")
+    assert session.by_placeholder == {"Place A": ("place", "rosemary lane")}
+    assert scrub.text("and 3 Gannet Row") == "and Place B", "another street, another place"
