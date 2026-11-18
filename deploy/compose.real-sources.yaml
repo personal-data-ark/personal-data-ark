@@ -63,6 +63,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
+    group_add: ["10001"]     # reads its secret on Linux's Docker Engine: 0640 to the group 10001 (DR-90)
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     cpus: 1.0

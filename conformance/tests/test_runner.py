@@ -99,7 +99,8 @@ def test_the_attack_suite_starts_the_reference_build_the_same_way(fake, monkeypa
 
 
 def test_the_real_projects_command_is_asked(monkeypatch, tmp_path):
-    """projects() asks `python -m pda.settings projects` without the caller's PDA_* variables."""
+    """projects() asks `python -m pda.settings projects` without the caller's PDA_* variables but PDA_SETTINGS
+    (round 2 review, infrastructure L3: every runner reads the same settings file)."""
     seen = {}
 
     def run(command, *args, **kwargs):
@@ -107,9 +108,11 @@ def test_the_real_projects_command_is_asked(monkeypatch, tmp_path):
         return subprocess.CompletedProcess(command, 0, "project=pda\ntest_project=pda-test\n", "")
 
     monkeypatch.setenv("PDA_SETTINGS", str(tmp_path / "x.yaml"))
+    monkeypatch.setenv("PDA_STORE_SUBNET", "10.240.77.0/28")
     monkeypatch.setattr(ref.subprocess, "run", run)
     assert ref.projects() == ("pda", "pda-test")
-    assert seen["command"][-2:] == ["pda.settings", "projects"] and "PDA_SETTINGS" not in seen["env"]
+    assert seen["command"][-2:] == ["pda.settings", "projects"] and seen["env"]["PDA_SETTINGS"] == str(tmp_path / "x.yaml")
+    assert "PDA_STORE_SUBNET" not in seen["env"]
     monkeypatch.setattr(ref.subprocess, "run", lambda c, *a, **k: subprocess.CompletedProcess(c, 2, "", "refused"))
     with pytest.raises(ref.Refused):
         ref.projects()

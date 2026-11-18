@@ -222,3 +222,91 @@ def test_the_powershell_script_parses():
     done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# Round 2 of the whole-system review, infrastructure L1 and L5 (DR-92): the demo starts in `pda`, the Ark's own
+# project too, only where the settings serve the made-up life alone, the check made before anything is installed
+# or started; and it installs the hash-pinned lock where the lock fits, the page's packages without install scripts.
+@pytest.mark.skipif(NO_SH, reason="no sh here")
+@pytest.mark.parametrize("settings_text", [OWN, REAL_SOURCES])
+def test_sh_up_in_pda_is_refused_when_the_settings_say_your_own_data(tmp_path, settings_text):
+    done, calls = _sh(tmp_path, settings_text)
+    assert done.returncode == 1 and "demo: refused: these settings say this Ark holds your own data" in done.stderr, \
+        done.stdout + done.stderr
+    assert calls == ["info"], "nothing built, started or recreated"
+
+
+@pytest.mark.skipif(NO_PS, reason="Windows PowerShell is not here")
+@pytest.mark.parametrize("settings_text", [OWN, REAL_SOURCES])
+def test_powershell_up_in_pda_is_refused_when_the_settings_say_your_own_data(tmp_path, settings_text):
+    done, calls = _ps(tmp_path, settings_text)
+    said = done.stdout + done.stderr
+    assert done.returncode != 0 and "demo: refused: these settings say this Ark holds your own data" in said, said
+    assert calls == ["info"], "nothing built, started or recreated"
+
+
+def test_both_scripts_check_the_settings_before_installing_and_install_the_lock_where_it_fits():
+    up = SH[SH.index('if [ "$project" = pda ]; then\n    # `pda` is the Ark'):]
+    assert up.index("pda.settings demo-only") < up.index("\nrequirements\n") < up.index("compose up -d")
+    assert '--require-hashes -r requirements.lock' in SH and "sys.version_info < (3, 12)" in SH
+    ps_up = PS[PS.index("if ($project -eq 'pda') {\n        # `pda` is the Ark"):]
+    assert ps_up.index("pda.settings demo-only") < ps_up.index("Invoke-Checked $py $install\n    Invoke-Checked $py @('-m', 'pda.settings', 'check')")
+    assert "npm ci --no-audit --no-fund --ignore-scripts" in SH and "'ci', '--no-audit', '--no-fund', '--ignore-scripts'" in PS
+    # The page's build needs no install script: the only package of its lock with one is fsevents (macOS, optional).
+    lock = (REPO / "web" / "app" / "package-lock.json").read_text(encoding="utf-8")
+    import json
+    packages = json.loads(lock)["packages"]
+    assert [name for name, p in packages.items() if p.get("hasInstallScript")] == ["node_modules/fsevents"]
+    assert packages["node_modules/fsevents"].get("optional") is True and packages["node_modules/fsevents"]["os"] == ["darwin"]
+
+
+@pytest.mark.parametrize("fails_at, wanted", [("build", ["down", "--remove-orphans"]),
+                                              ("up", ["down", "--remove-orphans"]),
+                                              ("controls", ["down", "-v", "--remove-orphans"])])
+def test_the_walkthrough_removes_its_volumes_only_after_its_own_start(monkeypatch, capsys, fails_at, wanted):
+    """Round 2 review, infrastructure L3 (DR-80): `down -v` only after its own `up` succeeded; after a failed build
+    or start the containers go and the volumes stay, and the words say how to remove them. No Docker: the stack
+    is stood in for."""
+    from demo import walkthrough
+
+    calls = []
+
+    class FakeStack:
+        def __init__(self, env_file):
+            pass
+
+        def compose(self, *args, **kwargs):
+            calls.append(list(args))
+            if args and args[0] == fails_at:
+                raise RuntimeError(f"made-up: {fails_at} failed")
+
+        def controls(self):
+            raise RuntimeError("made-up: controls failed")
+
+    monkeypatch.setattr(walkthrough, "Stack", FakeStack)
+    monkeypatch.setattr(walkthrough.reference, "network_lines", lambda: "PDA_STORE_SUBNET=10.240.77.16/28\n")
+    with pytest.raises(RuntimeError, match="made-up"):
+        walkthrough.run_stack(None, None, keep=False)
+    assert calls[-1] == wanted, calls
+    assert sum(c[0] == "down" for c in calls) == 1
+    said = capsys.readouterr().err
+    assert ("volumes kept" in said) == (wanted == ["down", "--remove-orphans"])
+    calls.clear()
+    with pytest.raises(RuntimeError):
+        walkthrough.run_stack(None, None, keep=True)
+    assert not any(c[0] == "down" for c in calls), "--keep leaves it as it is"
+
+
+def test_every_runner_reads_the_same_settings_file(monkeypatch):
+    """Round 2 review, infrastructure L3: the conformance runner's (and the walk-through's) environment keeps
+    PDA_SETTINGS, as store/testing.py and the night runner honour it, and drops what compose would read."""
+    from conformance import reference
+
+    monkeypatch.setenv("PDA_SETTINGS", "made-up-settings.yaml")
+    monkeypatch.setenv("PDA_STORE_SUBNET", "10.240.77.0/28")
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "pda")
+    env = reference.clean_env()
+    assert env.get("PDA_SETTINGS") == "made-up-settings.yaml"
+    assert not any(k.upper() in ("PDA_STORE_SUBNET", "COMPOSE_PROJECT_NAME") for k in env)
+    for path in (REPO / "deploy").glob("compose*.yaml"):
+        assert not re.search(r"\$\{PDA_SETTINGS[:}]", path.read_text(encoding="utf-8")), path.name

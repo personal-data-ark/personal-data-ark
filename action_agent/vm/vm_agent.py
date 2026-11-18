@@ -58,7 +58,13 @@ def read_key(path: str) -> bytes | None:
 def admitted(request, key: bytes | None) -> bool:
     """Whether `request` carries the door's key (constant time)."""
     given = request.get("key") if isinstance(request, dict) else None
-    return key is not None and isinstance(given, str) and hmac.compare_digest(given.encode(), key)
+    if key is None or not isinstance(given, str):
+        return False
+    try:
+        raw = given.encode()
+    except UnicodeEncodeError:                   # a lone surrogate (round 2 review, crypto-auth info): refused
+        return False
+    return hmac.compare_digest(raw, key)
 
 
 def act_module():

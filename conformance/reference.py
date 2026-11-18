@@ -35,8 +35,11 @@ SERVICES = ["gateway", "connector", "sources"]     # and what they need: the sto
 
 
 def clean_env() -> dict:
-    """This process's environment without the variables compose would read over the env file."""
-    return {k: v for k, v in os.environ.items() if not k.upper().startswith(("PDA_", "COMPOSE_"))}
+    """This process's environment without the variables compose would read over the env file. PDA_SETTINGS stays
+    (round 2 review, infrastructure L3): every runner reads the same settings file (store/testing.py and the night
+    runner honour it), and no compose file reads it."""
+    return {k: v for k, v in os.environ.items()
+            if k.upper() == "PDA_SETTINGS" or not k.upper().startswith(("PDA_", "COMPOSE_"))}
 
 
 def network_lines() -> str:

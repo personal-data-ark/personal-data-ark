@@ -10,6 +10,36 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 2 fixes (D)
+
+- **Each container reads its own secret on Linux's Docker Engine too** (DR-90): on POSIX `secure-secrets`
+  gives a container's secret the group 10001 and mode 0640 (the host side's own files stay 0600), and each
+  service that mounts one joins that group (`group_add`); it keeps a file 0600, and says what to do, where the
+  user may not set the group or another account is in it. Never readable by others. Windows is unchanged;
+  deploy/README.md says the go-live steps are tested on Windows with Docker Desktop and what Linux users check.
+- **The store's passwords locked** (DR-90): `python -m pda.settings env --write` writes `deploy/.env` locked,
+  `secure-secrets` locks `settings.yaml` and `deploy/.env` too, and the install steps name both.
+- **A source's secret is its own** (DR-90): the settings refuse a `password_secret` or `url_secret` named as
+  another service's secret (a test derives those names from the compose files).
+- **The administrator's copy installs a hashed lock of PyYAML alone** (DR-91): `requirements-admin.lock`, installed
+  elevated with `--require-hashes --no-deps --only-binary :all:`; build.ps1 and vm.ps1 refuse a `.venv` holding
+  anything the lock does not name (a `.pth` file, another package, the system's packages). A `.venv` made with the
+  earlier steps is refused: make it again as action_agent/README.md step 5 says.
+- **The demo keeps to the made-up life** (DR-92): `demo.sh` and `demo.ps1` refuse to start in `pda` unless
+  `python -m pda.settings demo-only` passes.
+- **The leak scans try Docker's API and the common ports** (DR-74, DR-92): 2375, 2376, 22, 80 and 443 on this
+  machine by default, besides 7400-7499; never 5432 or 11434.
+- **Volumes only after a run's own start** (DR-80, DR-92): the walk-through keeps its volumes after a failed start;
+  the conformance runner's environment keeps `PDA_SETTINGS`.
+- **The store, the demo's sources and its fake mail server hardened** (DR-92): the store keeps CHOWN, DAC_OVERRIDE,
+  FOWNER, SETGID and SETUID alone, with no new privileges and limits; the demo's two run read-only with no
+  capability (port 993's NET_BIND_SERVICE aside).
+- **CI installs the hash-pinned locks** (DR-92): `requirements.lock` and `push/requirements.lock` with
+  `--require-hashes`, pip-audit over `push/requirements.lock`, `npm ci --ignore-scripts`; `demo.sh` installs the
+  lock where it fits.
+- **The page's key written whole; a key the VM's agent cannot encode refused** (DR-93): the approval key is
+  written beside its file and linked into place; a lone surrogate in a key is refused like any wrong key.
+
 ### Round 2 fixes (C)
 
 - **"The user's own" comes from the user's account, never from a header a sender writes.** The importer

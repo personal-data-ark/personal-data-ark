@@ -40,8 +40,10 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements*.txt
+            requirements*.lock
             connector/requirements.txt
             push/requirements.txt
+            push/requirements.lock
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24.15"
@@ -49,8 +51,9 @@ jobs:
           cache-dependency-path: web/app/package-lock.json
       - name: Install the pinned requirements, the page's packages and gitleaks (the hooks' tests use it)
         run: |
-          python -m pip install -r requirements.txt -r requirements-dev.txt -r connector/requirements.txt
-          (cd web/app && npm ci --no-audit --no-fund)
+          python -m pip install --require-hashes -r requirements.lock -r push/requirements.lock
+          python -m pip install -r requirements-dev.txt
+          (cd web/app && npm ci --no-audit --no-fund --ignore-scripts)
           curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
@@ -80,7 +83,7 @@ jobs:
           node-version: "24.15"
           cache: npm
           cache-dependency-path: web/app/package-lock.json
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm test
       - run: npm run build
 
@@ -99,8 +102,10 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements*.txt
+            requirements*.lock
             connector/requirements.txt
             push/requirements.txt
+            push/requirements.lock
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24.15"
@@ -145,7 +150,7 @@ jobs:
         run: |
           pip-audit --progress-spinner off -r requirements.lock --require-hashes --disable-pip
           pip-audit --progress-spinner off -r connector/requirements.lock --require-hashes --disable-pip
-          pip-audit --progress-spinner off -r push/requirements.txt
+          pip-audit --progress-spinner off -r push/requirements.lock --require-hashes --disable-pip
           pip-audit --progress-spinner off -r requirements-dev.txt --ignore-vuln PYSEC-2026-1845
       - name: npm audit (fails at high or critical unless web/app/audit-allow.json lists it)
         run: |
@@ -174,8 +179,10 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements*.txt
+            requirements*.lock
             connector/requirements.txt
             push/requirements.txt
+            push/requirements.lock
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24.15"
@@ -184,7 +191,8 @@ jobs:
       - name: The repository's .venv
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r connector/requirements.txt
+          .venv/bin/python -m pip install --require-hashes -r requirements.lock -r push/requirements.lock
+          .venv/bin/python -m pip install -r requirements-dev.txt
           docker version --format 'Docker Engine {{.Server.Version}}'
           docker compose version
       - name: The demo from the README's script, the assistant on the stand-in model (no GPU, no model download)

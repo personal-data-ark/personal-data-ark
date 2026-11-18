@@ -3,7 +3,7 @@
 # scripts/demo.ps1 is the same for PowerShell. Made-up life only: nothing of yours is read.
 #
 #   sh scripts/demo.sh                 the data store, the made-up life, the page's server, the gateway and
-#                                      the connector (compose project `pda`)
+#                                      the connector (compose project `pda`; refused unless the settings say made-up life alone)
 #   sh scripts/demo.sh --page-local    and the page on http://127.0.0.1:7403 (deploy/compose.page-dev.yaml)
 #   sh scripts/demo.sh --assistant     and the assistant on the Ark's own Ollama: pulls the model once
 #                                      (about 6.6 GB) and needs an NVIDIA GPU with 12 GB (deploy/README.md)
@@ -105,12 +105,33 @@ if [ -n "$down" ]; then
     exit 0
 fi
 
-"$py" -m pip install --quiet --disable-pip-version-check -r requirements.txt
+requirements() {
+    # The hash-pinned lock (round 2 review, infrastructure L5), resolved for the images' Python 3.12 on Linux:
+    # where it fits (Python 3.12 or newer, not Windows, whose pywin32 and colorama it lacks), else the pins.
+    if [ "$py" = .venv/Scripts/python.exe ] || ! "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
+        "$py" -m pip install --quiet --disable-pip-version-check -r requirements.txt
+    else
+        "$py" -m pip install --quiet --disable-pip-version-check --require-hashes -r requirements.lock
+    fi
+}
+if [ "$project" = pda ]; then
+    # `pda` is the Ark's own project too (round 2 review, infrastructure L1): on an Ark that holds your own data
+    # the demo's start would recreate its services from deploy/.env with compose.yaml and the connector alone
+    # (no tunnel, push or page sidecar), so it starts only where the settings serve the made-up life alone.
+    "$py" -c 'import yaml' >/dev/null 2>&1 || requirements      # a fresh .venv: the settings' reader first
+    if ! "$py" -m pda.settings demo-only; then
+        echo "demo: refused: these settings say this Ark holds your own data (or could not be read), and the demo" >&2
+        echo "demo: starts in the compose project pda, which would recreate your services without their tunnel, push" >&2
+        echo "demo: and page sidecars; start your Ark as deploy/README.md says (or --standin, the tests' project)" >&2
+        exit 1
+    fi
+fi
+requirements
 if [ -n "$envfile" ]; then "$py" -m pda.settings env --test | grep -E '^PDA_STORE_(SUBNET|GATEWAY)=' > "$envfile"; fi
 "$py" -m pda.settings check
 
 if command -v npm >/dev/null 2>&1; then
-    (cd web/app && npm ci --no-audit --no-fund && npm run build)
+    (cd web/app && npm ci --no-audit --no-fund --ignore-scripts && npm run build)   # the build needs no install script
 else
     echo "demo: Node.js was not found, so the page is not built (its server answers its API and says how to build it)"
 fi

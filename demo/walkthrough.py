@@ -232,9 +232,11 @@ def run_stack(steps: Steps, fx: Fixture, keep: bool) -> None:
         env_file = Path(tmp) / "walk.env"
         env_file.write_text(reference.network_lines() + f"PDA_PAGE_OWNER={OWNER}\n", encoding="ascii")
         stack = Stack(env_file)
+        brought_up = False
         try:
             stack.compose("build", "gateway", "connector", "sources", "page", "assistant")
             stack.compose("up", "-d", "--wait", "--wait-timeout", "600", *SERVICES)
+            brought_up = True
             controls = stack.controls()
             deadline = time.monotonic() + 300
             while not controls("status").get("ready"):
@@ -245,8 +247,16 @@ def run_stack(steps: Steps, fx: Fixture, keep: bool) -> None:
             print(f"signed in as {fx.caller(1)} through the page's consent card", flush=True)
             anyio.run(caller_side, stack, steps, fx, token)
         finally:
-            if not keep:
+            # Its volumes only after its own start succeeded (DR-80; round 2 review, infrastructure L3): after a
+            # failed build or start the containers go and the volumes stay, as the conformance runner does.
+            if keep:
+                pass
+            elif brought_up:
                 stack.compose("down", "-v", "--remove-orphans")
+            else:
+                stack.compose("down", "--remove-orphans")
+                print(f"walkthrough: the start failed: its containers were removed and the {PROJECT} project's volumes "
+                      f"kept (docker compose -p {PROJECT} down -v removes them)", file=sys.stderr)
 
 
 def run_s6(steps: Steps) -> None:

@@ -241,3 +241,11 @@ def test_the_door_never_shows_or_logs_the_key(start, capsys):
         assert KEY not in json.dumps(found)
     captured = capsys.readouterr()
     assert KEY not in captured.out + captured.err
+
+
+def test_a_key_holding_a_lone_surrogate_is_refused_without_an_exception():
+    """Round 2 review, crypto-auth info: `given.encode()` raised on a lone surrogate, ending the connection."""
+    key = b"k" * 40
+    for given in ("\ud800" + "k" * 39, "k" * 39 + "\udfff", "\ud83d"):
+        assert vm_agent.admitted({"kind": "hello", "key": given}, key) is False, repr(given)
+    assert vm_agent.admitted({"kind": "hello", "key": "k" * 40}, key) is True

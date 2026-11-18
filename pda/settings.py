@@ -82,6 +82,11 @@ CALENDAR_KEYS = ("calendar", "url_secret", "file", "own_events")
 # (PDA_SOURCES_SECRET_A to _H and their _FILE), never the secrets folder whole (Part K's third fix round).
 SOURCE_SECRET_SLOTS = "ABCDEFGH"
 NO_SECRET_FILE = "./no-secret.txt"     # deploy/no-secret.txt: what a place not used mounts
+# The other services' secrets in the same folder (round 2 review, crypto-auth L2; DR-90): a source naming one
+# would have it mounted into sources-real, which parses outside mail and reaches the internet. A test holds
+# this list to every name the compose files mount for another service and the host side's own files.
+OTHER_SECRETS = ("page_ts_authkey", "connector_ts_authkey", "vapid_private.pem", "vapid_public.txt",
+                 "door.token", "door-handed.txt", "page-approval.pub")
 
 
 def _funnel_subnet(text: str):
@@ -665,6 +670,9 @@ def _validate_sources(src: dict) -> None:
     _need(len(source_secrets(src)) <= len(SOURCE_SECRET_SLOTS), "sources",
           f"names more than {len(SOURCE_SECRET_SLOTS)} different secrets (password_secret, url_secret): "
           "deploy/compose.real-sources.yaml mounts that many, each by its name")
+    taken = sorted(set(source_secrets(src)) & set(OTHER_SECRETS))
+    _need(not taken, "sources", f"names another service's secret ({', '.join(taken)}) as password_secret or "
+          "url_secret: give the source a secret of its own")
 
 
 def source_secrets(src: dict) -> list[str]:
@@ -909,7 +917,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check":
         print(f"settings: read {settings.source}; valid")
     elif args.write:
-        ENV_FILE.write_text(env_text(settings, args.test), encoding="utf-8", newline="\n")
+        # deploy/.env holds the store's passwords: written locked, as a secret is (crypto-auth L1, DR-90).
+        from pda import secret_files
+
+        secret_files.write(ENV_FILE, env_text(settings, args.test), own_folder=False, encoding="utf-8")
         SERVICE_SETTINGS_FILE.write_text(service_settings_text(settings), encoding="utf-8", newline="\n")
         print(f"settings: wrote deploy/.env and deploy/{SERVICE_SETTINGS_FILE.name} from {settings.source}")
     else:

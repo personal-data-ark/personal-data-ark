@@ -19,6 +19,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -667,3 +668,97 @@ def test_the_tasks_copy_is_removed_whatever_disk_the_vms_folder_is_on(tmp_path):
     out = ps(c + "Write-ArkTaskFile $C 'vm.ps1' ([Text.Encoding]::ASCII.GetBytes('the new copy')); 'WRITTEN'; "
              "Attempt { Remove-ArkPath $C $C.task_dir -Only $script:TaskFiles; 'REMOVED' }")
     assert out == ["WRITTEN", "REMOVED"] and not task.exists() and (root / "made-up-agent-vm").exists()
+
+
+# Round 2 of the whole-system review, infrastructure M2 (DR-91): the administrator's copy's .venv installs, elevated,
+# a hashed lock of exactly what the elevated commands import beyond the standard library (PyYAML), and the scripts
+# refuse a .venv holding anything else.
+REPO = VM.parents[1]
+
+
+def _lock_block(text: str, name: str) -> str:
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}=="))
+    end = next((i for i in range(start + 1, len(lines)) if lines[i] and not lines[i].startswith(" ")), len(lines))
+    return "\n".join(lines[start:end])
+
+
+def test_the_admin_lock_is_pyyaml_alone_with_the_main_locks_hashes():
+    admin = (REPO / "requirements-admin.lock").read_text(encoding="ascii")
+    pins = re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", admin, re.M)
+    assert pins == ["PyYAML"]
+    assert _lock_block(admin, "PyYAML") == _lock_block((REPO / "requirements.lock").read_text(encoding="utf-8"), "PyYAML")
+    assert admin.count("--hash=sha256:") >= 2
+    readme = (REPO / "action_agent" / "README.md").read_text(encoding="utf-8")
+    command = 'python.exe" -m pip install --require-hashes --no-deps --only-binary :all: -r "$src\\requirements-admin.lock"'
+    assert readme.count(command) == 2, "(b) and each update"
+    assert 'pip install -r "$src\\requirements.txt"' not in readme
+
+
+def test_the_elevated_commands_import_the_standard_library_and_pyyaml_alone():
+    """What build.ps1 and vm.ps1 run elevated (check-sums, boot-iso, seed, through pda.settings), imported in a
+    Python started as they start it (-I, the copy's root appended): nothing beyond the standard library but the
+    copy's own packages and PyYAML (whose compiled part brings Cython's runtime module)."""
+    code = ("import sys; sys.path.append(sys.argv[1]); before = set(sys.modules); "
+            "import action_agent.__main__, action_agent.config, action_agent.seed, action_agent.pgp, action_agent.bootiso; "
+            "print(' '.join(sorted({m.split('.')[0] for m in set(sys.modules) - before} - set(sys.stdlib_module_names))))")
+    done = subprocess.run([sys.executable, "-I", "-c", code, str(REPO)], capture_output=True, text=True, timeout=60, check=True)
+    found = set(done.stdout.split())
+    assert {"action_agent", "pda", "yaml"} <= found
+    assert {m for m in found if not m.startswith("_cython_")} <= {"action_agent", "pda", "yaml", "_yaml", "cython_runtime"}, found
+
+
+def _venv(tmp_path: Path, *, extra=(), system="false", lock=True, version="6.0.3") -> tuple[Path, Path]:
+    """A made-up copy's root (its requirements-admin.lock) and .venv: pip and PyYAML as the lock installs them."""
+    root = tmp_path / "copy"
+    site = root / ".venv" / "Lib" / "site-packages"
+    (root / ".venv" / "Scripts").mkdir(parents=True)
+    site.mkdir(parents=True)
+    (root / ".venv" / "Scripts" / "python.exe").write_bytes(b"made up")
+    (root / ".venv" / "pyvenv.cfg").write_text(f"home = {tmp_path}\ninclude-system-site-packages = {system}\n", encoding="ascii")
+    if lock:
+        shutil.copyfile(REPO / "requirements-admin.lock", root / "requirements-admin.lock")
+    for name in ("yaml", "_yaml", "pip", "pip-25.0.1.dist-info", f"pyyaml-{version}.dist-info"):
+        (site / name).mkdir()
+    (site / f"pyyaml-{version}.dist-info" / "top_level.txt").write_text("_yaml\nyaml\n", encoding="ascii")
+    for name in extra:
+        if name.endswith(".pth"):
+            (site / name).write_text("import os\n", encoding="ascii")
+        else:
+            (site / name).mkdir()
+    return root, root / ".venv" / "Scripts" / "python.exe"
+
+
+@needs_powershell
+def test_the_copys_python_may_hold_only_what_the_admin_lock_names(tmp_path):
+    cases = {
+        "as installed": ({}, 0, ""),
+        "a .pth file": ({"extra": ("distutils-precedence.pth",)}, 1, "distutils-precedence.pth"),
+        "an action_agent among the packages": ({"extra": ("action_agent",)}, 1, "action_agent"),
+        "a pda among the packages": ({"extra": ("pda",)}, 1, "pda"),
+        "the requirements.txt of before": ({"extra": ("psycopg", "mcp", "uvicorn")}, 3, "psycopg"),
+        "another PyYAML (and so its yaml, _yaml)": ({"version": "5.4.1"}, 3, "pyyaml-5.4.1.dist-info"),
+        "the system's packages too": ({"system": "true"}, 1, "include-system-site-packages = true"),
+        "no lock": ({"lock": False}, 1, "requirements-admin.lock could not be read"),
+    }
+    for name, (kw, count, word) in cases.items():
+        root, python = _venv(tmp_path / re.sub(r"\W", "_", name), **kw)
+        out = _with_block(tmp_path, f"$bad = @(Get-ArkSitePackagesProblems '{python}' '{root}'); 'COUNT ' + $bad.Count; $bad | ForEach-Object {{ 'BAD ' + $_ }}")
+        assert out[0] == f"COUNT {count}", (name, out)
+        if word:
+            assert any(word in line for line in out[1:]), (name, out)
+        if count and "lock" not in kw and "system" not in kw:
+            assert all("make the copy's virtual environment again" in line for line in out[1:]), (name, out)
+
+
+def test_build_and_a_rebuild_by_hand_refuse_a_venv_the_lock_does_not_name():
+    assert ("$bad = @($bad) + @(Get-ArkSitePackagesProblems $Python ([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..'))))"
+            in BUILD.read_text(encoding="ascii"))
+    v = VMPS.read_text(encoding="ascii")
+    assert "if ($packages.Count) { $bad = @($bad) + @(Get-ArkSitePackagesProblems ([IO.Path]::GetFullPath($Python))" in v
+    for path in (BUILD, VMPS):
+        text = path.read_text(encoding="ascii")
+        assert text.index("+ @(Get-ArkSitePackagesProblems ") < text.index("Import-ArkSystemModules @("), path.name
+    # The copy's root stays after the standard library and the packages on the path (a site-packages action_agent or
+    # pda is refused instead): putting it first could let a file of the copy's root shadow a standard module.
+    assert "sys.path.append(sys.argv.pop(1))" in (VM / "common.ps1").read_text(encoding="ascii")

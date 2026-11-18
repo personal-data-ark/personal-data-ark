@@ -2,7 +2,7 @@
 # scripts/demo.sh is the same for sh. Made-up life only: nothing of yours is read.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\demo.ps1              the data store, the made-up life,
-#                                                    the page's server, the gateway and the connector (project pda)
+#                                                    the page's server, the gateway and the connector (project pda; refused unless the settings say made-up life alone)
 #   ... -File scripts\demo.ps1 -PageLocal            and the page on http://127.0.0.1:7403
 #   ... -File scripts\demo.ps1 -Assistant            and the assistant on the Ark's own Ollama: pulls the model
 #                                                    once (about 6.6 GB); needs an NVIDIA GPU with 12 GB
@@ -103,13 +103,28 @@ try {
         return
     }
 
-    Invoke-Checked $py @('-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', 'requirements.txt')
+    # Windows: the pins (requirements.lock is resolved for the Linux images, without Windows' pywin32 and colorama).
+    $install = @('-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', 'requirements.txt')
+    if ($project -eq 'pda') {
+        # `pda` is the Ark's own project too (round 2 review, infrastructure L1): on an Ark that holds your own
+        # data the demo's start would recreate its services from deploy/.env with compose.yaml and the connector
+        # alone (no tunnel, push or page sidecar), so it starts only where the settings serve the made-up life alone.
+        & $py -c 'import yaml' *> $null
+        if ($LASTEXITCODE -ne 0) { Invoke-Checked $py $install }     # a fresh .venv: the settings' reader first
+        & $py -m pda.settings demo-only
+        if ($LASTEXITCODE -ne 0) {
+            throw ('demo: refused: these settings say this Ark holds your own data (or could not be read), and the ' +
+                   'demo starts in the compose project pda, which would recreate your services without their tunnel, ' +
+                   'push and page sidecars; start your Ark as deploy/README.md says (or -Standin, the tests'' project)')
+        }
+    }
+    Invoke-Checked $py $install
     Invoke-Checked $py @('-m', 'pda.settings', 'check')
 
     if (Get-Command npm -ErrorAction SilentlyContinue) {
         Push-Location web/app
         try {
-            Invoke-Checked npm @('ci', '--no-audit', '--no-fund')
+            Invoke-Checked npm @('ci', '--no-audit', '--no-fund', '--ignore-scripts')   # the build needs no install script
             Invoke-Checked npm @('run', 'build')
         } finally { Pop-Location }
     } else {

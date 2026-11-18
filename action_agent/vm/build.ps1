@@ -138,6 +138,49 @@ function Get-ArkPythonItems([string]$Python) {
     return [pscustomobject]@{ folders = $folders; files = $files; above = $above }
 }
 
+function Get-ArkSitePackagesProblems([string]$Python, [string]$Root) {
+    # What the copy's Python finds among its packages beyond the standard library (round 2 review, infrastructure
+    # M2; DR-91): only what the copy's requirements-admin.lock names (each pin's NAME-VERSION.dist-info and the
+    # top-level names its top_level.txt lists: PyYAML's yaml and _yaml) and pip, which installed it. A .pth file
+    # (run at every start of that Python), any other package (an action_agent or pda there would be imported in
+    # place of the copy's, whose root comes after the packages on the path), a .venv that also sees the system's
+    # packages, or a lock that cannot be read is refused. The problems, as words.
+    $out = @()
+    $venv = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($Python))
+    $cfg = [IO.Path]::Combine($venv, 'pyvenv.cfg')
+    $site = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Python), 'Lib', 'site-packages')
+    if ([IO.File]::Exists($cfg)) {
+        $site = [IO.Path]::Combine($venv, 'Lib', 'site-packages')
+        foreach ($line in [IO.File]::ReadAllLines($cfg)) {
+            if ($line -match '^\s*include-system-site-packages\s*=\s*(.*?)\s*$' -and $Matches[1] -ne 'false') {
+                $out += "$cfg lets its Python import the system's packages too (include-system-site-packages = $($Matches[1]))"
+            }
+        }
+    }
+    $lock = [IO.Path]::Combine($Root, 'requirements-admin.lock')
+    try { $pins = [IO.File]::ReadAllLines($lock) } catch { return @($out) + "$lock could not be read ($($_.Exception.Message))" }
+    $allowed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in $pins) {
+        if ($line -match '^([A-Za-z0-9][A-Za-z0-9._-]*)==([A-Za-z0-9._+!-]+)') {
+            $dist = ($Matches[1] -replace '[-_.]+', '_') + '-' + $Matches[2] + '.dist-info'
+            [void]$allowed.Add($dist)
+            $top = [IO.Path]::Combine($site, $dist, 'top_level.txt')
+            if ([IO.File]::Exists($top)) {
+                foreach ($t in [IO.File]::ReadAllLines($top)) { if ($t -match '^[A-Za-z_][A-Za-z0-9_]*$') { [void]$allowed.Add($t) } }
+            }
+        }
+    }
+    if (-not [IO.Directory]::Exists($site)) { return $out }
+    foreach ($entry in [IO.Directory]::GetFileSystemEntries($site)) {
+        $name = [IO.Path]::GetFileName($entry)
+        if ($allowed.Contains($name) -or $name -ceq 'pip' -or $name -cmatch '^pip-[0-9][0-9A-Za-z.]*\.dist-info$') { continue }
+        $out += ("$entry is among its Python's packages but requirements-admin.lock does not name it (a .pth file runs at " +
+                 "every start; another package may be imported in place of the copy's): make the copy's virtual environment again as " +
+                 "action_agent/README.md step 5 says")
+    }
+    return $out
+}
+
 function Get-ArkAdminCopyProblems([string]$Here, [string[]]$Files = @(), [string[]]$Folders = @(), [scriptblock]$Read = $null,
                                   [string[]]$Above = @(), [string[]]$Packages = @()) {
     # Each folder from $Here up to the copy's root (two above it: the repository's root in a copy of it, or
@@ -243,6 +286,7 @@ if ($ArkElevated -or -not $DryRun) {
     # The packages its Python imports from the copy, every file and folder in them (J3's fourth review, M1).
     $bad = Get-ArkAdminCopyProblems $PSScriptRoot (@($PSCommandPath, [IO.Path]::Combine($PSScriptRoot, 'common.ps1'), [IO.Path]::Combine($PSScriptRoot, 'tasks.ps1')) + $py.files) $py.folders `
         -Above $py.above -Packages @('action_agent', 'pda')
+    $bad = @($bad) + @(Get-ArkSitePackagesProblems $Python ([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..'))))
     if ($bad.Count) { Stop-ArkNotAdminCopy 'build.ps1' $bad }
     Import-ArkSystemModules @('Microsoft.PowerShell.Security', 'Hyper-V', 'NetTCPIP', 'NetNat', 'NetSecurity', 'NetAdapter')
 }

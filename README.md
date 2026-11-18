@@ -137,9 +137,12 @@ sh scripts/demo.sh                     # Linux, macOS, Git Bash
 powershell -ExecutionPolicy Bypass -File scripts\demo.ps1    # Windows
 ```
 
-It checks Docker, makes `.venv` with the pinned requirements, builds the page, checks the settings and
+It checks Docker, makes `.venv` with the pinned requirements (the hash-pinned lock on Linux and macOS with
+Python 3.12 or newer), builds the page, checks the settings and
 starts the data store with the made-up life, the sources, the page's server, the gateway and the
-connector (compose project `pda`). `--page-local` (`-PageLocal`) also puts the page on
+connector (compose project `pda`). It is for a clone that serves the made-up life alone: it refuses to start
+when your settings say the Ark holds your own data, since in `pda` it would recreate your services without
+their tunnel, push and page sidecars. `--page-local` (`-PageLocal`) also puts the page on
 `http://127.0.0.1:7403`; `--assistant` adds the local assistant (it pulls the model once, about 6.6 GB,
 and needs an NVIDIA GPU with 12 GB); `--standin` runs the assistant on a scripted stand-in model
 instead (no GPU, no download, in the tests' project); `--down` takes it down and keeps every volume;
@@ -171,11 +174,13 @@ the example's passwords left (in any role), `python -m pda.settings check`, `env
 **Where to clone, and your secrets.** On Windows, clone into your own profile (`C:\Users\<you>\...`),
 not a drive's root: a folder made at a drive's root lets every account that signs in to the machine
 read and change what is made in it, and the checkout's gitignored `secrets/` folder will hold your
-mail passwords, the Tailscale auth keys and the push key. Each time you put a secret there (the
+mail passwords, the Tailscale auth keys and the push key, and `settings.yaml` and `deploy/.env` the
+store's passwords. Each time you put a secret there (the
 install steps in [deploy/README.md](deploy/README.md#where-to-clone-and-your-secrets) say when), run
-`python -m action_agent secure-secrets` once, as you, which locks the folder and each file in it to
-you, SYSTEM and the Administrators, and then check that the containers still read their secrets as
-that section shows.
+`python -m action_agent secure-secrets` once, as you, which locks the folder and each file in it, and
+`settings.yaml` and `deploy/.env`, to you, SYSTEM and the Administrators, and then check that the
+containers still read their secrets as that section shows (on Linux with Docker Engine, its one-time
+group step first).
 
 ## Testing
 
@@ -188,7 +193,8 @@ does. Beyond those:
 - `python -m demo.walkthrough`: the walk-through of S1 to S6 on the reference build with the stand-in
   model ([docs/scenarios.md](docs/scenarios.md)): the caller over MCP, your side through the page's API.
 - `python -m deploy.leakscan --each`: from inside every container of a running Ark, that none reaches
-  your machine or the internet but the threat model's named exceptions.
+  your machine (on the Ark's ports 7400-7499, Docker's API on 2375 and 2376, and 22, 80 and 443; never
+  5432 or 11434, other systems' ports) or the internet but the threat model's named exceptions.
 
 - `python -m conformance.reference`: the conformance suite against the reference build in compose.
 - `python -m redteam day`: the red team's corpus through the real `ask` path, with a model that does

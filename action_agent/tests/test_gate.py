@@ -1168,7 +1168,7 @@ def test_l_d_a_secret_is_made_locked_from_the_start(tmp_path, monkeypatch):
     folder = tmp_path / "secrets"
     folder.mkdir()
     sf.set_sddl(folder, f"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{me})(A;OICI;FR;;;AU)")
-    monkeypatch.setattr(sf, "lock", lambda path: None)
+    monkeypatch.setattr(sf, "lock", lambda path, **kw: None)
     sf.write(folder / "door.token", "made-up\n")
     assert sf._loose(folder / "door.token") is None, "protected from the start: nothing inherited"
     assert sf.problems(folder / "door.token") == []
@@ -1187,7 +1187,7 @@ def test_l_d_secure_secrets_never_says_remove_the_folder(tmp_path, monkeypatch):
     (folder / "page_ts_authkey").write_text("made-up\n", encoding="ascii")
     _open_to_others(folder)
 
-    def refuse(path):
+    def refuse(path, **kw):
         raise OSError(5, "made-up: access denied")
 
     monkeypatch.setattr(sf, "lock", refuse)
@@ -1220,3 +1220,42 @@ def test_l4_the_character_rule_is_the_same_in_the_gateway_the_page_and_the_vm_ov
     for value in ("a\U0001D159b", "\U0001D159"):
         a = action(fields=[{"name": "full_name", "value": value}])
         assert act.shape_problem(a) == gateway_actions.shape_problem(a) == page_approvals.shape_problem(a) == "bad-action"
+
+
+def test_the_pages_key_file_is_never_there_empty_or_in_part(tmp_path, monkeypatch):
+    """Round 2 review, crypto-auth info: the page's key is written whole beside the key file and linked into place,
+    so a crash while writing leaves no key file (the next start makes one), and a key made meanwhile by another
+    process stands (it is read whole, never one being written)."""
+    from web import approvals
+
+    real_fdopen = os.fdopen
+
+    class Crash(Exception):
+        pass
+
+    def crashing(fd, *args, **kwargs):
+        f = real_fdopen(fd, *args, **kwargs)
+        f.write("0123")                                 # part of a key, then the process ends
+        f.close()
+        raise Crash()
+
+    monkeypatch.setattr(approvals.os, "fdopen", crashing)
+    with pytest.raises(Crash):
+        approvals.load_or_make(tmp_path)
+    monkeypatch.setattr(approvals.os, "fdopen", real_fdopen)
+    assert not (tmp_path / approvals.KEY_NAME).exists() and list(tmp_path.iterdir()) == []
+    signer = approvals.load_or_make(tmp_path)          # the next start makes one
+    assert approvals.public_key(tmp_path) == signer.public_hex
+    # Another process makes its key between this one's look and its link: that one stands, read whole.
+    other = tmp_path / "other"
+    other.mkdir()
+    theirs = os.urandom(32).hex()
+    real_link = os.link
+
+    def raced(src, dst):
+        Path(dst).write_text(theirs + "\n", encoding="ascii")
+        return real_link(src, dst)
+
+    monkeypatch.setattr(approvals.os, "link", raced)
+    assert approvals.load_or_make(other).public_hex == approvals.Signer(theirs).public_hex
+    assert [p.name for p in other.iterdir()] == [approvals.KEY_NAME], "nothing left beside it"

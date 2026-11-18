@@ -47,7 +47,7 @@ The gate (stage K, DR-65 to DR-70), one approved action end to end:
 | `vm/testpage.py` | the made-up test page the demo action fills in, served inside the VM on its own loopback (127.0.0.1:7463) by its own service; it keeps nothing of an answer but a count |
 | `gate.py` | the host side's act link (DR-67): `docker exec` into the gateway's container (`python -m gateway act-link`), each approved action (with the page's signature) to the door, its report back under the gateway's own card and hash; lines read bounded; a link that ends is opened again after a growing wait |
 | `approval.py` | the page's approval key on this machine (DR-68): fetched from the page's container (`python -m web approval-key`), pinned the first time in `secrets/page-approval.pub` (written locked), its fingerprint printed at the host side's start; the door and the seed read the pinned key, and trust it only while no other account could change it and it is not a key of small order (DR-70) |
-| `secret_files.py` | (the module is `pda/secret_files.py`, where `python -m push keys` uses it too, DR-81; this name is the same module) the host side's secrets kept locked (DR-70): the pinned key, the door's token and its record written to you, SYSTEM and the Administrators alone (the Win32 security API through ctypes; POSIX 0600/0700), trusted only while neither the file nor `secrets/` may be changed by another account, nor would the folder hand another account write on a new file; each file made locked from the start; a pin made before the lock moved aside and pinned afresh (DR-71); `python -m action_agent secure-secrets [--check]` |
+| `secret_files.py` | (the module is `pda/secret_files.py`, where `python -m push keys` uses it too, DR-81; this name is the same module) the host side's secrets kept locked (DR-70): the pinned key, the door's token and its record written to you, SYSTEM and the Administrators alone (the Win32 security API through ctypes; POSIX 0600/0700), trusted only while neither the file nor `secrets/` may be changed by another account, nor would the folder hand another account write on a new file; each file made locked from the start; a pin made before the lock moved aside and pinned afresh (DR-71); `python -m action_agent secure-secrets [--check]`, which also locks `settings.yaml` and `deploy/.env`, and on POSIX gives a container's secret the group 10001, mode 0640 (DR-90) |
 | `config.py` | the settings as the scripts read them (`python -m action_agent vm-config`), and the wall's rules as data (DR-51) |
 | `seed.py`, `bootiso.py` | the seed's user-data (with a new door-to-agent key each time, also kept in the VM's folder as `agent.key`), and the copy of the Ubuntu ISO that installs with nobody at the keyboard |
 | `proxy.py` | the VM's one way out: the public web on 80 and 443, names looked up here, every address vetted (DR-52) |
@@ -135,8 +135,9 @@ its firewall rules, folder and marker follow `vm_name`.
 
    In it (`<commit>` as (a) printed it; the repository's address is the project's on GitHub, named here
    whole, never taken from your checkout, which any program you run can change; `<Python for all users>`
-   the folder of a Python installed for all users, in Program Files, such as `C:\Program Files\Python312`:
-   a per-user install in a profile is refused):
+   the folder of a Python 3.12 or newer installed for all users, in Program Files, such as
+   `C:\Program Files\Python312`: a per-user install in a profile is refused; 3.12's new `.venv` holds pip
+   alone):
 
        $src = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'pda-action-agent-source'
        if (Test-Path -LiteralPath $src) { throw "$src exists: remove it (it may not be yours) and start again" }
@@ -150,9 +151,14 @@ its firewall rules, folder and marker follow `vm_name`.
        & $git -C $src -c core.hooksPath=NUL checkout --detach <commit>
        & $git -C $src rev-parse HEAD
        & '<Python for all users>\python.exe' -m venv "$src\.venv"
-       & "$src\.venv\Scripts\python.exe" -m pip install -r "$src\requirements.txt"
+       & "$src\.venv\Scripts\python.exe" -m pip install --require-hashes --no-deps --only-binary :all: -r "$src\requirements-admin.lock"
 
-   `git rev-parse HEAD` must print the commit (a) printed. The folder is made fresh (one that is there
+   `git rev-parse HEAD` must print the commit (a) printed. `pip` runs elevated, so it installs exactly
+   the files `requirements-admin.lock` hashes (PyYAML alone: what the elevated commands need beyond the
+   standard library), no dependency it was not given and no source package (whose build would run code as
+   administrator); the scripts refuse a `.venv` holding anything else (a `.pth` file, which runs at every
+   start, or another package, such as an `action_agent` or `pda` that would be imported in place of the
+   copy's; DR-91): if they say so, remove `$src\.venv` and make it again with these two lines. The folder is made fresh (one that is there
    already may be another account's, made to be found: remove it, as administrator, and start again),
    then locked at once: SYSTEM's and the Administrators' alone (owned by the Administrators, inheriting
    nothing from ProgramData, where every user may make folders), before the clone fills it; git
@@ -194,9 +200,11 @@ its firewall rules, folder and marker follow `vm_name`.
        & $git -C $src -c core.hooksPath=NUL fetch origin
        & $git -C $src -c core.hooksPath=NUL checkout --detach <commit>
        & $git -C $src rev-parse HEAD
-       & "$src\.venv\Scripts\python.exe" -m pip install -r "$src\requirements.txt"
+       & "$src\.venv\Scripts\python.exe" -m pip install --require-hashes --no-deps --only-binary :all: -r "$src\requirements-admin.lock"
 
-   (`rev-parse` must print the commit (a) printed; `pip` again only when `requirements.txt` changed.)
+   (`rev-parse` must print the commit (a) printed; `pip` again only when `requirements-admin.lock`
+   changed. A `.venv` made with an earlier version of these steps, from `requirements.txt`, holds packages
+   the lock does not name and is refused: remove it and make it again as in (b).)
    **An account that is an administrator behind UAC**: for such an account the copy is good hygiene,
    not a boundary: a program running as it can ask for elevation anyway (Microsoft does not treat UAC
    as a security boundary; T5, DR-64). Where you can, use a standard account for every day and an

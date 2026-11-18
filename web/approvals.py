@@ -202,12 +202,22 @@ def load_or_make(folder: Path = KEY_DIR) -> Signer:
     except (OSError, UnicodeError) as exc:
         raise NoKey(f"the approval key cannot be read ({type(exc).__name__})") from None
     private = os.urandom(32).hex()
+    # Written whole beside it first, then linked into place (round 2 review, crypto-auth info): the key file is
+    # never there empty or in part, after a crash or for another process reading it meanwhile, and a link never
+    # replaces one made meanwhile by another process (that one stands).
+    new = folder / f".{KEY_NAME}.{os.getpid()}.{os.urandom(4).hex()}.new"
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:                       # made meanwhile by another process: that one stands
-        return Signer(_read(path))
-    with os.fdopen(fd, "w", encoding="ascii") as f:
-        f.write(private + "\n")
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(private + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(new, path)
+        except FileExistsError:
+            return Signer(_read(path))
+    finally:
+        new.unlink(missing_ok=True)
     return Signer(private)
 
 

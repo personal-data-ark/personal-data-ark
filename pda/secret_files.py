@@ -33,6 +33,19 @@ So the host side:
 
 Windows: the Win32 security API through ctypes (no package, no icacls). Nothing here ever reads a
 secret's contents but `read`, which its callers use for the files above.
+
+The same folder holds the containers' secrets (the mail passwords, the calendars' addresses, the two
+Tailscale auth keys, the VAPID keys), each bind-mounted by its name into the one service that reads it.
+Docker Desktop (Windows) presents a bind mount readable to the container whatever the file's access list,
+so there they are locked like the rest. On Linux's Docker Engine a bind mount keeps the host's owner and
+mode, and the readers run as uid 10001 (push, page, sources-real) or as root with every capability
+dropped (the two Tailscale sidecars), neither of which may read a file 0600 to the host's user (round 2
+of the whole-system review, infrastructure M1; DR-90). So on POSIX a container's secret is given the
+group 10001 (`READER_GID`) and mode 0640, and each service that mounts one joins that group
+(`group_add: ["10001"]` in its compose file); the host side's own files (`HOST_ONLY`) stay 0600. Never a
+secret readable by others; the group is not used when this machine gives it to any account but you.
+`secure-secrets` also locks `settings.yaml` and `deploy/.env`, which hold the store's passwords
+(crypto-auth L1).
 """
 
 from __future__ import annotations
@@ -57,6 +70,12 @@ CREATOR_OWNER = "S-1-3-0"                             # in an inheritable entry:
 PINNED_NAME = "page-approval.pub"                     # moved aside by secure-secrets when made before the lock
 _ALLOW_TYPES = (0x0, 0x9)                             # ACCESS_ALLOWED_ACE, ACCESS_ALLOWED_CALLBACK_ACE
 WINDOWS = os.name == "nt"
+# The host side's own files, never a container's (0600 on POSIX): every other file of the secrets folder is a
+# container's secret, given the readers' group on POSIX (DR-90).
+HOST_ONLY = (PINNED_NAME, "door.token", "door-handed.txt")
+READER_GID = 10001          # the images' account (uid 10001); the services that mount a secret join this group
+# What secure-secrets locks beside the folder (crypto-auth L1): the files that hold the store's passwords.
+ALSO = (REPO / "settings.yaml", REPO / "deploy" / ".env")
 
 
 class Unsafe(Exception):
@@ -290,13 +309,74 @@ def check(path: Path, folder: Path | None = None) -> None:
                 raise Unsafe(_say(each, found))
 
 
-def lock(path: Path) -> None:
-    """Lock `path` (file or folder) to this machine's user, SYSTEM and the Administrators, inheriting nothing."""
+def for_a_container(name: str) -> bool:
+    """Whether a file of the secrets folder (by its name) is a container's secret: every one but the host
+    side's own, a file moved aside before the lock, one half written (`.new`) or a hidden one."""
+    return not (name in HOST_ONLY or ".before-lock" in name or name.endswith(".new") or name.startswith("."))
+
+
+def reader_group_problem(groups=None, accounts=None, me: str | None = None) -> str | None:
+    """POSIX: why the readers' group may not be given a secret on this machine (an account but you is in
+    it), or None (no such group here: only the containers carry it; or you alone are in it). `groups` and
+    `accounts` stand in for the grp and pwd modules in the tests."""
+    if groups is None or accounts is None:
+        import grp
+        import pwd
+
+        groups, accounts = grp, pwd
+    if me is None:
+        me = accounts.getpwuid(os.getuid()).pw_name
+    try:
+        group = groups.getgrgid(READER_GID)
+    except KeyError:
+        return None
+    others = sorted({m for m in group.gr_mem if m != me}
+                    | {a.pw_name for a in accounts.getpwall() if a.pw_gid == READER_GID and a.pw_name != me})
+    if others:
+        return (f"the group {READER_GID} ({group.gr_name}) is this machine's accounts' too ({', '.join(others)}): "
+                f"a secret given to it would be theirs to read")
+    return None
+
+
+def wanted_mode(gid: int, shared: bool, group_ok: bool = True) -> int:
+    """POSIX: the mode a file should have: 0640 for a container's secret (`shared`) whose group is the
+    readers' (and that group no other account's), 0600 for anything else. Never readable by others."""
+    return 0o640 if shared and group_ok and gid == READER_GID else 0o600
+
+
+def lock(path: Path, shared: bool = False) -> None:
+    """Lock `path` (file or folder) to this machine's user, SYSTEM and the Administrators, inheriting nothing.
+    POSIX: 0700 for a folder, 0600 for a file; `shared` (a container's secret): its group set to the readers'
+    (`READER_GID`) where this account may and the group is no other account's, then 0640."""
     path = Path(path)
     if WINDOWS:
         _lock(path, path.is_dir())
+    elif path.is_dir():
+        os.chmod(path, 0o700)
     else:
-        os.chmod(path, 0o700 if path.is_dir() else 0o600)
+        group_ok = not shared or reader_group_problem() is None
+        if shared and group_ok and os.lstat(path).st_gid != READER_GID:
+            try:
+                os.chown(path, -1, READER_GID)          # allowed when you are in that group (or root)
+            except OSError:
+                pass                                    # left 0600: secure-secrets says what to do
+        os.chmod(path, wanted_mode(os.lstat(path).st_gid, shared, group_ok))
+
+
+def unreadable(path: Path) -> str | None:
+    """POSIX: why a container's secret cannot be read by its container on Linux's Docker Engine (its group is
+    not the readers', or the group may not read it), as words with the fix; None when it can (and always on
+    Windows, where Docker Desktop presents it readable)."""
+    if WINDOWS:
+        return None
+    st = os.lstat(path)
+    if st.st_gid == READER_GID and st.st_mode & 0o040:
+        return None
+    return (f"on Linux's Docker Engine the container that mounts it cannot read it (group {st.st_gid}, mode "
+            f"{stat.S_IMODE(st.st_mode):04o}; its readers are in the group {READER_GID}): once, `sudo groupadd -g "
+            f"{READER_GID} pda-secrets && sudo usermod -aG pda-secrets $USER` (then sign in again), or `sudo chgrp "
+            f"{READER_GID} {path.name}` in the secrets folder; then run `{FIX}` again. Never make it readable by "
+            "others (deploy/README.md)")
 
 
 def locked_folder(folder: Path) -> Path:
@@ -311,21 +391,24 @@ def locked_folder(folder: Path) -> Path:
     return folder
 
 
-def write(path: Path, text: str) -> None:
-    """Write a secret, locked, in a locked folder: a file beside it first (locked), then put in place."""
+def write(path: Path, text: str, own_folder: bool = True, encoding: str = "ascii") -> None:
+    """Write a secret, locked, in a locked folder: a file beside it first (locked), then put in place.
+    `own_folder=False` (deploy/.env, crypto-auth L1): the folder is the checkout's own, neither made nor
+    checked; the file alone is written locked, over whatever was there."""
     path = Path(path)
-    locked_folder(path.parent)
-    if path.exists() or path.is_symlink():
-        check(path)
+    if own_folder:
+        locked_folder(path.parent)
+        if path.exists() or path.is_symlink():
+            check(path)
     new = path.with_name(path.name + ".new")
     if new.exists() or new.is_symlink():
         new.unlink()
     fd = _create_locked(new) if WINDOWS else os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="ascii", newline="\n") as f:
+    with os.fdopen(fd, "w", encoding=encoding, newline="\n") as f:
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
-    lock(new)
+    lock(new, shared=own_folder and for_a_container(path.name))
     os.replace(new, path)
 
 
@@ -339,19 +422,61 @@ def read(path: Path) -> str | None:
     return path.read_text(encoding="ascii")
 
 
-def _loose(path: Path) -> str | None:
+def _loose(path: Path, shared: bool = False) -> str | None:
     """Why `path` is not locked although no other account may change it (Windows: its access list inherits
-    from the folder above; POSIX: its group or others may read it), or None."""
+    from the folder above; POSIX: its group or others may read it, beyond the readers' group's read of a
+    container's secret, `shared`), or None."""
     if WINDOWS:
         return None if _untrusted(path)[1] else "it inherits its permissions from the folder above"
-    mode = stat.S_IMODE(os.lstat(path).st_mode)
-    return f"its group or others may read it (mode {mode:04o})" if mode & 0o077 else None
+    st = os.lstat(path)
+    mode = stat.S_IMODE(st.st_mode)
+    allowed = 0o700 if stat.S_ISDIR(st.st_mode) else wanted_mode(
+        st.st_gid, shared, not shared or reader_group_problem() is None)
+    return f"its group or others may read it (mode {mode:04o})" if mode & 0o077 & ~allowed else None
 
 
-def secure(folder: Path = SECRETS, only_check: bool = False) -> tuple[list[str], bool]:
-    """`secure-secrets`: lock the folder and each file in it (or, `only_check`, say which are not):
-    (the lines to print, whether all is locked now)."""
-    folder = Path(folder)
+def secure(folder: Path = SECRETS, only_check: bool = False, also=()) -> tuple[list[str], bool]:
+    """`secure-secrets`: lock the folder and each file in it, and each file of `also` that is there
+    (settings.yaml and deploy/.env: crypto-auth L1), or, `only_check`, say which are not: (the lines to
+    print, whether all is locked now)."""
+    lines, ok = _secure_folder(Path(folder), only_check)
+    for each in also:
+        line, good = _secure_one(Path(each), only_check)
+        if line:
+            lines.append(line)
+        ok = ok and good
+    return lines, ok
+
+
+def _shared(each: Path, folder: Path) -> bool:
+    return each != folder and for_a_container(each.name)
+
+
+def _secure_one(path: Path, only_check: bool) -> tuple[str | None, bool]:
+    """One file outside the secrets folder that holds passwords (settings.yaml, deploy/.env): locked as a
+    secret is (POSIX 0600), or said; (None, True) when it is not there."""
+    if not (path.exists() or path.is_symlink()):
+        return None, True
+    if _is_link(path):
+        return f"{path}: a link, not a file: left as it is (put the file itself there, then run this again)", False
+    found, loose = problems(path), _loose(path)
+    if not found and not loose:
+        return f"{path}: locked already", True
+    why = "; ".join(found) if found else loose
+    if only_check:
+        return (f"{path}: NOT LOCKED ({why})" if found else f"{path}: no other account may change it now, but {why}"), \
+            not found
+    try:
+        lock(path)
+    except OSError as exc:
+        return f"{path}: could not be locked ({exc})", False
+    left = problems(path)
+    return (f"{path}: locked to you, SYSTEM and the Administrators (was: {why})" if not left else
+            f"{path}: STILL NOT LOCKED ({'; '.join(left)})"), not left
+
+
+def _secure_folder(folder: Path, only_check: bool) -> tuple[list[str], bool]:
+    """The secrets folder and each file in it, as `secure` says."""
     lines, ok = [], True
     if not folder.exists():
         return [f"{folder}: not there yet (the host side makes it locked at its first start)"], True
@@ -359,7 +484,7 @@ def secure(folder: Path = SECRETS, only_check: bool = False) -> tuple[list[str],
         return [f"{folder}: a link, not a folder: move the link aside (rename it; what it points to is left as "
                 "it is), then start the host side again, which makes a new locked folder"], False
     entries = [folder, *sorted(p for p in folder.iterdir())]
-    before = {each: (problems(each), _loose(each))
+    before = {each: (problems(each), _loose(each, _shared(each, folder)))
               for each in entries if not _is_link(each) and (each == folder or not each.is_dir())}
     for each in entries:
         if _is_link(each):
@@ -370,8 +495,21 @@ def secure(folder: Path = SECRETS, only_check: bool = False) -> tuple[list[str],
             lines.append(f"{each}: a folder inside the secrets folder: left as it is")
             continue
         found, inherits = before[each]
+        note = unreadable(each) if _shared(each, folder) else None    # POSIX alone (DR-90)
         if not found and not inherits:
+            if note and not only_check:                 # locked, but its container cannot read it: try again
+                try:
+                    lock(each, shared=True)
+                except OSError:
+                    pass
+                note = unreadable(each)
+                if not note:
+                    lines.append(f"{each}: given the readers' group {READER_GID}, mode 0640 (its container reads it "
+                                 "on Linux's Docker Engine)")
+                    continue
             lines.append(f"{each}: locked already")
+            if note:
+                lines.append(f"{each}: {note}")
             continue
         why = "; ".join(found) if found else inherits
         if each.name == PINNED_NAME:
@@ -394,10 +532,12 @@ def secure(folder: Path = SECRETS, only_check: bool = False) -> tuple[list[str],
         if only_check:
             lines.append(f"{each}: NOT LOCKED ({why})" if found else
                          f"{each}: no other account may change it now, but {why}")
+            if note:
+                lines.append(f"{each}: {note}")
             ok = ok and not found
             continue
         try:
-            lock(each)
+            lock(each, shared=_shared(each, folder))
         except OSError as exc:
             lines.append(f"{each}: could not be locked ({exc}); {_advice(each, folder)}")
             ok = False
@@ -405,6 +545,9 @@ def secure(folder: Path = SECRETS, only_check: bool = False) -> tuple[list[str],
         left = problems(each)
         lines.append(f"{each}: locked to you, SYSTEM and the Administrators (was: {why})" if not left else
                      f"{each}: STILL NOT LOCKED ({'; '.join(left)}): {_advice(each, folder)}")
+        note = unreadable(each) if _shared(each, folder) and not left else None
+        if note:
+            lines.append(f"{each}: {note}")
         ok = ok and not left
     return lines, ok
 
@@ -427,8 +570,8 @@ def _aside(path: Path) -> Path:
     return aside
 
 
-def main(folder: Path = SECRETS, only_check: bool = False) -> int:
-    lines, ok = secure(folder, only_check)
+def main(folder: Path = SECRETS, only_check: bool = False, also=()) -> int:
+    lines, ok = secure(folder, only_check, also)
     for line in lines:
         print(f"secure-secrets: {line}")
     if only_check and not ok:
@@ -437,4 +580,4 @@ def main(folder: Path = SECRETS, only_check: bool = False) -> int:
 
 
 if __name__ == "__main__":   # pragma: no cover
-    sys.exit(main(only_check="--check" in sys.argv))
+    sys.exit(main(only_check="--check" in sys.argv, also=ALSO))

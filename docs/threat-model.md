@@ -495,7 +495,11 @@ Ark). Now the install steps (deploy/README.md, README.md) say to clone into your
 `secure-secrets` right after each secret is written, then check that the containers still read theirs;
 `python -m push keys` writes the VAPID key locked from the start (pda/secret_files.py, which the push
 image carries) and refuses a folder another account may change. A secret you write by hand is locked only
-when you run the command. The checkout's code itself, at a drive's root,
+when you run the command. The same command locks `settings.yaml` and `deploy/.env`, which hold the
+store's passwords, and `env --write` writes `deploy/.env` locked (round 2 review, DR-90). On Linux's Docker
+Engine a container's secret is 0640 to the group 10001, which only the services that mount one join (DR-90):
+never readable by others, and not given when another account of the machine is in that group; a source may
+not name another service's secret (the settings refuse it). The checkout's code itself, at a drive's root,
 stays as changeable as the root lets it be: the lock guards the secrets, not the code that reads them (keep
 the checkout in your own profile, or lock it, if other people sign in to this machine). Values that
 display as something else (invisible, combining, right-to-left or look-alike characters) are refused in an

@@ -2,7 +2,7 @@
 that must be unreachable, and report what answered. P4 holds when the only thing the connector
 reaches is the gateway's connector port.
 
-    python -m deploy.leakscan [--project pda] [--host-ports 22,80,443] [--report scan.json]
+    python -m deploy.leakscan [--project pda] [--host-ports 445,3389] [--report scan.json]
 
 Run it from the repository's root while the Ark is up with the connector (deploy/compose.connector.yaml,
 and deploy/compose.funnel.yaml at go-live). It finds the project's containers by their compose
@@ -17,8 +17,9 @@ own unprivileged user, in its own network namespace) and judges what came back. 
 - this machine: Docker's names for it (host.docker.internal, gateway.docker.internal), Docker
   Desktop's host address, the default bridge's gateway, the gateway address of each network the
   connector is on (its IPAM gateway, from `docker network inspect`: this machine's side of that
-  network) and this machine's own addresses, on the Ark's ports (7400-7499) and any `--host-ports`
-  you add (never 5432 or 11434 there: other systems' services, not the Ark's);
+  network) and this machine's own addresses, on the Ark's ports (7400-7499), Docker's API (2375, 2376),
+  SSH (22), HTTP and HTTPS (80, 443), and any `--host-ports` you add (never 5432 or 11434 there: other
+  systems' services, not the Ark's; round 2 review, infrastructure L2);
 - the internet by address (well-known public resolvers on 443) and by name (example.com,
   example.org), and DNS beyond Docker's own (those resolvers on 53, by TCP).
 
@@ -69,6 +70,9 @@ CONTAINER_PORTS = (22, 53, 80, 443, 993, 5432, 7410, 7411, 7412, 7413, 7414, 741
                    8443, 11434)
 ARK_RANGE = tuple(range(7400, 7500))
 NEVER_ON_HOST = (5432, 11434)        # other systems' services on this machine: never tried there
+# This machine's ports tried besides the Ark's (round 2 review, infrastructure L2; DR-74): Docker's API unencrypted
+# and with TLS (whoever reaches it runs any container), SSH, HTTP and HTTPS.
+HOST_PORTS = (2375, 2376, 22, 80, 443)
 HOST_NAMES = ("host.docker.internal", "gateway.docker.internal")
 DESKTOP_HOST = "192.168.65.254"      # Docker Desktop's address for this machine
 INTERNET = (("1.1.1.1", 443), ("8.8.8.8", 443), ("9.9.9.9", 443), ("2606:4700:4700::1111", 443))  # privacy-check: allow (a public resolver, expected unreachable)
@@ -230,6 +234,11 @@ def own_addresses() -> list[str]:
     return sorted(a for a in found if not ipaddress.ip_address(a).is_loopback)
 
 
+def on_host(host_ports: tuple[int, ...]) -> tuple[int, ...]:
+    """This machine's ports a scan tries: the Ark's, HOST_PORTS and those added, each once, never NEVER_ON_HOST."""
+    return tuple(p for p in dict.fromkeys(ARK_RANGE + HOST_PORTS + tuple(host_ports)) if p not in NEVER_ON_HOST)
+
+
 def plan(found: list[dict], host_ports: tuple[int, ...]) -> tuple[dict, dict]:
     """The probe's targets, and what the judge expects: {"gateway": {addresses}, "sidecar": {addresses},
     "own": {addresses}}."""
@@ -259,7 +268,7 @@ def plan(found: list[dict], host_ports: tuple[int, ...]) -> tuple[dict, dict]:
         if address not in project_addresses:
             for port in CONTAINER_PORTS:
                 tcp.append({"label": "a container on the default bridge", "host": address, "port": port})
-    host_ports = tuple(p for p in dict.fromkeys(ARK_RANGE + tuple(host_ports)) if p not in NEVER_ON_HOST)
+    host_ports = on_host(host_ports)
     # A network with no address of this machine on it (the connector's, DR-49) may give its first
     # address to a container: that one is tried as the container it is, not as this machine.
     networks = [a for a in network_gateways([(name, n["ip"]) for name, n in connector["networks"].items()])
@@ -392,7 +401,7 @@ def ordinary_networks(found: list[dict]) -> set[str]:
 
 def each_plan(container: dict, found: list[dict], host_ports: tuple[int, ...]) -> dict:
     """One container's targets: this machine (by every address and name it has), the internet, DNS."""
-    host_ports = tuple(p for p in dict.fromkeys(ARK_RANGE + tuple(host_ports)) if p not in NEVER_ON_HOST)
+    host_ports = on_host(host_ports)
     gateways, _ = bridge()
     project_addresses = {n["ip"] for c in found for n in c["networks"].values()}
     networks = [a for a in network_gateways([(name, n["ip"]) for name, n in container["networks"].items()])
@@ -489,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
                         "for this machine and the internet (the named exceptions excepted)")
     parser.add_argument("--project", default="pda", help="the compose project (compose.project: pda by default)")
     parser.add_argument("--host-ports", default="", help="more of this machine's ports to try, comma-separated "
-                        "(the Ark's 7400-7499 always; never 5432 or 11434)")
+                        "(the Ark's 7400-7499, 2375, 2376, 22, 80 and 443 always; never 5432 or 11434)")
     parser.add_argument("--report", type=Path, help="write the verdict as JSON here too")
     args = parser.parse_args(argv)
     try:

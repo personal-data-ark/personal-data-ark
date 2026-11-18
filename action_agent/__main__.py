@@ -26,8 +26,10 @@
     python -m action_agent netcheck             the VM's network check through the door: passes when only
                                                 the proxy answers (exit 0 passed, 1 not passed, 2 could not ask)
     python -m action_agent secure-secrets [--check]
-        once, as you (never elevated): lock the checkout's secrets/ folder and every file in it to you,
-        SYSTEM and the Administrators, inheriting nothing, and say what changed; --check only says what is
+        once, as you (never elevated): lock the checkout's secrets/ folder and every file in it, and
+        settings.yaml and deploy/.env (the store's passwords), to you, SYSTEM and the Administrators,
+        inheriting nothing (POSIX: a container's secret 0640 to the group 10001, its readers', DR-90),
+        and say what changed; --check only says what is
         not locked (exit 0 all locked, 1 not). The host side refuses to start, and refuses to trust a
         pinned key or a token, while another account could change them (Part K's second fix round, M2)
 
@@ -274,7 +276,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "secure-secrets":
         from action_agent import secret_files
 
-        return secret_files.main(Path(args.folder) if args.folder else secret_files.SECRETS, args.check)
+        # The checkout's secrets/, settings.yaml and deploy/.env (crypto-auth L1); the tests' folder alone with --folder.
+        if args.folder:
+            return secret_files.main(Path(args.folder), args.check)
+        return secret_files.main(secret_files.SECRETS, args.check, also=secret_files.ALSO)
     return _netcheck(args)
 
 

@@ -3070,6 +3070,9 @@ which has no Python, is scanned too, and nothing is added to or run as any of th
 this machine by every address and name it has (Docker Desktop's host address, the default bridge's gateway,
 the gateway of each network the container is on, this machine's own addresses, `host.docker.internal`) on
 the Ark's ports 7400-7499 (never 5432 or 11434), the internet by address and by name, and DNS beyond Docker's.
+**Later (round 2 review, DR-92):** on this machine both scans also try Docker's API (2375 unencrypted, 2376
+with TLS: whoever reaches it runs any container), SSH (22), HTTP and HTTPS (80, 443), and any `--host-ports`
+added; never 5432 or 11434 (`leakscan.HOST_PORTS`, `on_host`).
 Other containers of the project are not targets: who shares a network with whom is the compose file's design,
 held by its own tests; the connector's own scan (the default mode) holds the connector to the gateway's port.
 
@@ -3321,6 +3324,10 @@ is written, then check that the containers still read theirs; each step that wri
 A `pda.settings` alias was not added: one command, one name. A secret written by hand stays as the folder
 makes it until the command runs (the folder, once locked, makes new files locked too).
 
+**Later (round 2 review, DR-90):** the command also locks `settings.yaml` and `deploy/.env` (the store's
+passwords), `env --write` writes `deploy/.env` locked, and on POSIX a container's secret is 0640 to the group
+10001 that its service joins, so Linux's Docker Engine can still mount it.
+
 ## DR-82: The containers hardened alike; the page on its sidecar's network alone; no Tailscale log upload (round 1 review)
 
 **Decided.** The page's server, the gateway, the page's sidecar, the push sender and sources-real run as
@@ -3335,6 +3342,7 @@ health check asks that address; the development override listens on all (its pub
 `page-dev`). Both Tailscale sidecars run with `TS_TAILSCALED_EXTRA_ARGS=--no-logs-no-support`. The door's
 server no longer sets `SO_REUSEADDR` and sets `SO_EXCLUSIVEADDRUSE` on Windows, so its port cannot be
 bound twice (the proxy, asyncio's, already refused; the controller listens on nothing).
+**Later (round 2 review, DR-92):** the store, and the demo profile's sources and fake mail server, are hardened too.
 
 ## DR-83: The host side's own calls and inputs (round 1 review)
 
@@ -3490,3 +3498,97 @@ the address nowhere in the entry; the map's hash resolves while the session live
 nor after a restart; the selector as written never kept), `gateway/tests/test_outsider.py` (probe_place: one
 placeholder, no house number in the map), and with the store `gateway/tests/test_log.py` (the map's values
 are hashes, each resolving to its placeholder).
+
+## DR-90: Each container reads its own secret on Linux too; the store's passwords locked; a source's secret is its own (round 2 review)
+
+**What happened.** DR-81 locked every secret to the host's user (POSIX 0600). Docker Desktop presents a
+bind-mounted file readable to the container whatever its access list, so on Windows each service still
+read its own. On Linux's Docker Engine a bind mount keeps the host's owner and mode: the push sender, the
+page and sources-real run as uid 10001, the two Tailscale sidecars as root with every capability dropped
+(no `CAP_DAC_OVERRIDE`), and none of them may read a file 0600 to another uid; they would restart in a loop,
+and the README's check invited loosening. Separately, `settings.yaml` and `deploy/.env` hold the store's
+superuser's and every role's password but were neither named in the install steps nor locked
+(`env --write` used a plain write), and a source's `password_secret` or `url_secret` could name a Tailscale
+auth key, which sources-real (outside mail, the internet) would then mount.
+
+**Decided.** (1) On POSIX a container's secret (every file of `secrets/` but the host side's own
+`door.token`, `door-handed.txt` and `page-approval.pub`, a moved-aside or half-written one) is given the
+group 10001 (`secret_files.READER_GID`) and mode 0640; the host side's files stay 0600, the folder 0700
+(a file bind mount is opened by the daemon, never through the folder). Each service that mounts a secret
+joins that group (`group_add: ["10001"]`: push, page, page-sidecar, connector-sidecar, sources-real; a
+test reads every compose file and holds that list, and no other service joins it). `secure-secrets` sets
+the group where the user may (a member of the group, as the README's one-time `groupadd`/`usermod` step
+makes the user, or after `sudo chgrp`), and otherwise keeps the file 0600 and says what to do; it does not
+use the group when this machine gives it to any other account (a member, or an account whose own group it
+is), since that account could then read the secrets. Nothing is ever readable by others. A small root init
+step copying each key into a tmpfs owned by its reader was set aside: one more privileged container per
+service, against one group. Windows (Docker Desktop) is unchanged. The go-live steps are tested on Windows
+with Docker Desktop; deploy/README.md says so, and that Linux users must run its check for each service.
+(2) `python -m pda.settings env --write` writes `deploy/.env` through `pda.secret_files.write` (locked from
+the start; the folder is the checkout's own, neither made nor checked), and `secure-secrets` locks
+`settings.yaml` and `deploy/.env` beside the folder (`secret_files.ALSO`); the install steps name both.
+`deploy/services.local.yaml` holds no password and is mounted into sources-real, so it stays readable.
+(3) The settings refuse a source secret named as another service's (`settings.OTHER_SECRETS`: the two
+Tailscale auth keys, the VAPID keys, the host side's files); a test derives the names every compose file
+mounts for another service and holds them within that list, so it cannot drift.
+
+## DR-91: The administrator's copy installs a hashed lock of PyYAML alone, and holds nothing else (round 2 review)
+
+**What happened.** The administrator's copy (action_agent/README.md step 5) made its `.venv` elevated with
+`pip install -r requirements.txt`: five top-level pins, some thirty dependencies unpinned, no hashes, source
+packages allowed, so a build's code would run as administrator, and a wheel's `.pth` file would run at every
+start of that Python, which build.ps1 and vm.ps1 then run elevated (`-I` still reads the `.venv`'s packages and
+their `.pth` files). The bootstrap appends the copy's root after those packages, so an `action_agent` or `pda`
+among them would be imported in place of the copy's.
+
+**Decided.** The elevated commands (check-sums, boot-iso, seed, through `pda.settings`, with the prepared
+settings: no time zone is looked up) import the standard library and PyYAML alone; a test imports them as
+the scripts start Python and holds that. `requirements-admin.lock` holds PyYAML's pin and every hash, the
+same lines as `requirements.lock` (a test holds them equal; written from it rather than by
+`scripts/lock_requirements.py`, which resolves in Docker), and the README's two commands are
+`pip install --require-hashes --no-deps --only-binary :all: -r requirements-admin.lock`, from a Python 3.12 or
+newer for all users (its new `.venv` holds pip alone). The administrator's copy's block (the same in
+register.ps1, build.ps1 and vm.ps1) gains `Get-ArkSitePackagesProblems`: build.ps1, and vm.ps1 for a rebuild by
+hand, refuse a `.venv` whose packages hold anything the lock does not name (each pin's dist-info of that very
+version and the names its `top_level.txt` lists) beyond pip: a `.pth` file, any other package (an `action_agent`
+or `pda` among them), a `.venv` that also sees the system's packages, or a lock that cannot be read. The copy's
+root stays after the standard library and the packages (`sys.path.append`): putting it first would let a file
+or folder of the copy's root of a standard module's name be imported in its place, which the copy's tree, as
+it changes from commit to commit, cannot promise never to hold; the packages' allow-list refuses the shadowing
+the other way. A `.venv` made with the earlier steps is refused, with the words to make it again.
+
+## DR-92: The demo keeps to the made-up life; the leak scan's ports; volumes after a run's own start; the store hardened; CI installs the locks (round 2 review)
+
+**Decided.** (1) `scripts/demo.sh` and `scripts/demo.ps1` start in the compose project `pda`, the Ark's own
+project too, only where `python -m pda.settings demo-only` passes (the check `--wipe` uses), before anything is
+built or started: on an Ark that holds the user's own data its start would recreate the live services from
+`deploy/.env` with compose.yaml and the connector alone (no tunnel, push or page sidecar), and `--page-local`
+would put the development page in place. A fresh `.venv` gets the requirements first, so the settings can be
+read. `--standin` (the tests' project) is not checked. (2) The leak scans try this machine on the Ark's
+7400-7499 and, by default, Docker's API (2375, 2376), SSH (22), HTTP and HTTPS (80, 443); never 5432 or 11434
+(DR-74). (3) The walk-through takes its project's volumes down only after its own start succeeded, as DR-80's
+runners do; `conformance.reference.clean_env()` keeps `PDA_SETTINGS` (no compose file reads it), so every runner
+reads the same settings file. (4) The store drops every capability but CHOWN, DAC_OVERRIDE, FOWNER, SETGID and
+SETUID (what the Postgres image's entrypoint needs as root before it hands over to the postgres account), with no
+new privileges and limits (1 GB, two CPUs, 256 processes); it was not made read-only (the image writes its socket
+folder). The demo profile's sources and fake mail server run read-only with `/tmp` in memory, no capability
+(the fake mail server NET_BIND_SERVICE alone, for port 993), no new privileges and limits. Tested by reading the
+compose files here and by CI's Linux job, which starts the store and the demo. (5) CI's tests job and Linux job
+install `requirements.lock` and `push/requirements.lock` with `--require-hashes` (the connector's lock is a part
+of the main one), then `requirements-dev.txt` (pytest, hypothesis: test tools, not hash-pinned); pip-audit reads
+`push/requirements.lock`; every `npm ci` runs with `--ignore-scripts` (the page's lock has one package with an
+install script, fsevents, optional and macOS-only; the build needs none; a test holds that). `demo.sh` installs
+the lock with `--require-hashes` where it fits (Python 3.12 or newer, not Windows); on Windows (demo.ps1, and
+demo.sh under Git Bash) and older Pythons it installs the pins, since the lock is resolved for the images'
+Python 3.12 on Linux and lacks Windows' pywin32 and colorama and the older Pythons' backports.
+
+
+## DR-93: The page's key written whole; a key the VM's agent cannot encode refused quietly (round 2 review)
+
+**Decided.** (1) The page's approval key is written to a hidden file beside the key file (made with `O_EXCL`,
+0600, flushed to disk) and hard-linked into place, then the hidden file removed: the key file is never there
+empty or in part (a crash while writing left one that raised NoKey at every start, blocking every action until
+someone deleted it and re-pinned), and a link never replaces a key another process made meanwhile, which stands
+and is read whole. The page's volume and the development page's tmpfs both allow hard links. (2) The VM's agent
+refuses a request whose key holds a lone surrogate (it cannot be encoded) as any wrong key, instead of the
+exception that ended that connection.

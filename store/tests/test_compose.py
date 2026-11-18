@@ -576,3 +576,85 @@ def test_the_tailscale_sidecars_upload_no_logs(data, name):
     service = data["services"][name]
     assert service["environment"]["TS_TAILSCALED_EXTRA_ARGS"] == "--no-logs-no-support"
     assert service["environment"]["TS_USERSPACE"] == "true"
+
+
+# Round 2 of the whole-system review, infrastructure M1 (DR-90): on Linux's Docker Engine a bind-mounted
+# secret keeps the host's owner and mode; secure-secrets gives a container's secret the group 10001, mode
+# 0640, and every service that mounts one joins that group, the root sidecars (no capability) too.
+def _all_compose() -> dict[str, dict]:
+    return {p.name: yaml.load(p.read_text(encoding="utf-8"), Loader=_Loader) or {}
+            for p in sorted(DEPLOY.glob("compose*.yaml"))}
+
+
+def _secret_targets(service: dict) -> list[str]:
+    out = []
+    for volume in service.get("volumes") or []:
+        target = volume.get("target") if isinstance(volume, dict) else volume.split(":")[1]
+        if str(target).startswith("/run/secrets/"):
+            out.append(str(target))
+    return out
+
+
+def test_every_service_that_mounts_a_secret_joins_the_readers_group_and_no_other_does():
+    from pda import secret_files
+
+    readers = set()
+    for file, data in _all_compose().items():
+        for name, service in (data.get("services") or {}).items():
+            joined = [str(g) for g in service.get("group_add") or []]
+            if _secret_targets(service):
+                readers.add(name)
+                assert joined == [str(secret_files.READER_GID)], (file, name)
+            else:
+                assert str(secret_files.READER_GID) not in joined, (file, name)
+    assert readers == {"push", "page", "page-sidecar", "connector-sidecar", "sources-real"}
+
+
+def test_a_source_may_not_name_another_services_secret(tmp_path):
+    """Crypto-auth L2: a source's password_secret or url_secret naming another service's secret would have it
+    mounted into sources-real. The refused names are every secret the compose files mount for another service
+    and the host side's own files, read from the files here so the list cannot drift."""
+    from pda import secret_files
+
+    others = set(secret_files.HOST_ONLY)
+    for file, data in _all_compose().items():
+        for name, service in (data.get("services") or {}).items():
+            if name == "sources-real":
+                continue
+            others |= {t.rsplit("/", 1)[1] for t in _secret_targets(service)}
+            for volume in service.get("volumes") or []:
+                source = volume.get("source") if isinstance(volume, dict) else volume.split(":")[0]
+                if isinstance(source, str) and "secrets/" in source:
+                    others.add(re.sub(r"\}$", "", source).rsplit("/", 1)[1])
+    assert others >= {"page_ts_authkey", "connector_ts_authkey", "vapid_private.pem", "vapid_public.txt"}
+    assert others <= set(settings.OTHER_SECRETS), sorted(others - set(settings.OTHER_SECRETS))
+    for taken in sorted(n for n in settings.OTHER_SECRETS if settings._NAME.fullmatch(n)):
+        for text in (f"sources:\n  mail:\n    - {{account: home, host: imap.example.org, username: you@example.org, "
+                     f"password_secret: {taken}}}\n",
+                     f"sources:\n  calendars:\n    - {{calendar: family, url_secret: {taken}}}\n"):
+            mine = tmp_path / "settings.yaml"
+            mine.write_text(text, encoding="utf-8")
+            with pytest.raises(settings.SettingsError, match="another service's secret"):
+                settings.load(mine)
+    mine.write_text("sources:\n  calendars:\n    - {calendar: family, url_secret: family_calendar}\n", encoding="utf-8")
+    assert settings.load(mine).get("sources.calendars")[0]["url_secret"] == "family_calendar"
+
+
+# Round 2 review, infrastructure L4 (DR-92): the store (it shares `store` with sources-real) and the demo profile's
+# sources and fake mail server hardened like the others.
+def test_the_store_keeps_only_the_capabilities_its_entrypoint_needs():
+    store = BASE["services"]["store"]
+    assert store["cap_drop"] == ["ALL"]
+    assert sorted(store["cap_add"]) == ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+    assert store["security_opt"] == ["no-new-privileges:true"]
+    assert store["mem_limit"] == "1g" and 0 < float(store["cpus"]) <= 2 and 0 < store["pids_limit"] <= 256
+
+
+@pytest.mark.parametrize("name, memory, caps", [("sources", "512m", None), ("fake-imap", "256m", ["NET_BIND_SERVICE"])])
+def test_the_demos_sources_and_fake_mail_are_hardened(name, memory, caps):
+    service = BASE["services"][name]
+    assert service["profiles"] == ["demo"]
+    assert service["cap_drop"] == ["ALL"] and service.get("cap_add") == caps, name
+    assert service["security_opt"] == ["no-new-privileges:true"] and service["read_only"] is True, name
+    assert "/tmp" in service["tmpfs"] and service["mem_limit"] == memory, name
+    assert 0 < float(service["cpus"]) <= 1 and 0 < service["pids_limit"] <= 128, name

@@ -290,3 +290,19 @@ def test_the_exceptions_are_the_threat_models():
 def test_each_the_probe_image_is_the_compose_files_pinned_python():
     compose = (leakscan.Path(leakscan.__file__).resolve().parent / "compose.yaml").read_text(encoding="utf-8")
     assert f"image: {leakscan.PROBE_IMAGE}" in compose
+
+
+def test_both_scans_try_dockers_api_ssh_and_the_web_ports_on_this_machine_without_being_asked(monkeypatch):
+    """Round 2 review, infrastructure L2 (DR-74, DR-92): by default, besides the Ark's 7400-7499, this machine's
+    Docker API (2375, 2376), SSH (22), HTTP and HTTPS (80, 443); never 5432 or 11434, even when asked."""
+    monkeypatch.setattr(leakscan, "bridge", lambda: (["172.17.0.1"], ["172.17.0.9"]))
+    monkeypatch.setattr(leakscan, "own_addresses", lambda: ["192.0.2.10"])
+    monkeypatch.setattr(leakscan, "network_gateways", lambda names: ["10.240.74.1"])
+    assert leakscan.on_host(()) == leakscan.ARK_RANGE + (2375, 2376, 22, 80, 443)
+    assert leakscan.on_host((5432, 11434, 445, 22)) == leakscan.ARK_RANGE + (2375, 2376, 22, 80, 443, 445)
+    probe, _ = leakscan.plan([CONNECTOR, GATEWAY, STORE], ())
+    each = leakscan.each_plan(STORE, [CONNECTOR, GATEWAY, STORE], ())
+    for tried in ({(t["host"], t["port"]) for t in probe["tcp"]}, {(t["host"], t["port"]) for t in each["tcp"]}):
+        for host in ("192.168.65.254", "172.17.0.1", "192.0.2.10"):
+            assert {(host, p) for p in (2375, 2376, 22, 80, 443, 7400, 7499)} <= tried, host
+            assert not {(host, 5432), (host, 11434)} & tried, host

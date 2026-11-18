@@ -82,3 +82,20 @@ def test_the_python_versions_agree():
     for name in ("ci.yml",):
         workflow = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
         assert f'python-version: "{image.group(1)}"' in workflow, name
+
+
+def test_ci_installs_the_hash_pinned_locks_audits_them_and_runs_no_install_script():
+    """Round 2 review, infrastructure L5 (DR-92): the tests job and the Linux job install the hashed locks (the
+    connector's is a part of the main one), pip-audit reads the push sender's lock, and `npm ci` runs no
+    package's install script (the page's build needs none: tests/test_demo_scripts.py holds the lock to that)."""
+    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert text.count("pip install --require-hashes -r requirements.lock -r push/requirements.lock") == 2
+    assert "pip install -r requirements.txt" not in text and "-r connector/requirements.txt" not in text
+    for lock in ("requirements.lock", "connector/requirements.lock", "push/requirements.lock"):
+        assert f"pip-audit --progress-spinner off -r {lock} --require-hashes --disable-pip" in text, lock
+    assert "-r push/requirements.txt" not in text
+    npm = re.findall(r"npm ci[^\n)]*", text)
+    assert npm and all("--ignore-scripts" in line for line in npm), npm
+    main, connector = (set(re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)", (REPO / f).read_text(encoding="utf-8"), re.M))
+                       for f in ("requirements.lock", "connector/requirements.lock"))
+    assert connector <= main, "the main lock installs the connector's too"

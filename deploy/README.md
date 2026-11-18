@@ -112,7 +112,10 @@ only you, SYSTEM and the Administrators can. The checkout's gitignored `secrets/
 mailboxes' passwords and calendars' addresses, the Tailscale sidecars' auth keys (with one, another
 account could join your tailnet as the page or the connector), the push sender's VAPID private key
 (with it, anyone can sign notifications as your Ark) and the action agent's host side's token and
-pinned key.
+pinned key. Beside it, **`settings.yaml`** (at the checkout's root) and **`deploy/.env`** (written from it by
+`python -m pda.settings env --write`) hold the store's superuser's password and every role's: whoever reads
+them can open your whole store (crypto-auth L1 of the second review). `env --write` writes `deploy/.env`
+locked, and the command below locks both.
 
 **Lock `secrets/` each time you put a secret in it** (DR-81), wherever you cloned. The steps below
 say when; the command is the same each time, run as you (never elevated):
@@ -123,7 +126,8 @@ say when; the command is the same each time, run as you (never elevated):
 ```
 
 It sets the folder's and each file's access list to you, SYSTEM and the Administrators, inheriting
-nothing, and says what it changed (POSIX: 0700 and 0600). `python -m push keys` writes its private key
+nothing, and does the same to `settings.yaml` and `deploy/.env`, and says what it changed (POSIX: 0700
+and 0600; a container's secret 0640 to the group 10001, below). `python -m push keys` writes its private key
 locked from the start, and refuses a `secrets/` folder that another account may change, naming this
 command. **Then check that the containers still read their secrets** (Docker Desktop reads them as
 you): recreate the services that mount one and ask each, for example for the page's sidecar,
@@ -140,6 +144,26 @@ which prints `readable` (nothing of the secret is printed); the same for `push` 
 `/run/secrets/<name>` your settings name (with `-f deploy/compose.real-sources.yaml`). A service that
 keeps restarting after the lock, or a check that prints nothing, means the container cannot read that
 file: say so in an issue, and do not loosen the folder for it.
+
+**Which platform this is tested on** (DR-90): the go-live steps (the lock, then each container reading its
+secret) are tested on **Windows 11 with Docker Desktop**, which presents a bind-mounted file readable to the
+container whatever its access list. **On Linux with Docker Engine** a bind mount keeps your file's owner and
+mode, and the services that read a secret run as the account 10001 (push, page, sources-real) or as root
+with every capability dropped (the two Tailscale sidecars), so neither may read a file that is yours alone.
+There `secure-secrets` gives each container's secret (every file of `secrets/` but the host side's
+`door.token`, `door-handed.txt` and `page-approval.pub`, which stay 0600) the group 10001 and mode 0640,
+and each of those services joins that group in its compose file (`group_add: ["10001"]`); nothing is ever
+made readable by others. Your account may give a file a group only if it is in that group, so once:
+
+```sh
+sudo groupadd -g 10001 pda-secrets && sudo usermod -aG pda-secrets "$USER"   # then sign out and in again
+.venv/bin/python -m action_agent secure-secrets
+```
+
+(or `sudo chgrp 10001 secrets/<name>` for each file, then the command). If this machine already has a
+group 10001 with another account in it, the command keeps the files 0600 and says so: those accounts could
+read your secrets through it. Linux users must then run the check above for each service: it is not tested
+on Linux by this project (CI's Linux job runs the demo, which mounts no secret).
 
 ### Rotating the services' secrets
 
@@ -563,8 +587,9 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    `https://pda-connector.<your tailnet>/.well-known/oauth-authorization-server` answers JSON, and
    any other path answers a bare 404.
 5. **The leak scan, with Funnel up** (P4): from the repository's root,
-   `python -m deploy.leakscan` (add `--project` if yours is not `pda`, and `--host-ports
-   22,80,443,445,2375,3389` to try more of this machine's ports). It must end with
+   `python -m deploy.leakscan` (add `--project` if yours is not `pda`, and `--host-ports 445,3389` to
+   try more of this machine's ports: it always tries the Ark's 7400-7499, Docker's API on 2375 and 2376,
+   and 22, 80 and 443, never 5432 or 11434). It must end with
    `passed: only the gateway's connector port is reachable from the connector`, naming the Funnel
    sidecar's address as expected if it answers on anything. A line `NOT OK` is something reached
    (a reset counts: something answered at that address) or an internet name the connector
