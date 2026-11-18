@@ -10,6 +10,19 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### DR-76 fix
+
+- **The assistant's sessions are deleted before the turn returns, and looked at again until gone**
+  (DR-94): DR-76's deletes were fired once at the instant the answer arrived, when Hermes can still refuse
+  them (409 `session_active_turn`) or bring a row back, and every failure was dropped, so the full run found
+  sessions left. Now the turn's sessions are deleted before it returns (`deadlines.FORGET`, 5 s, added to
+  the gateway's worst case), deleted again after it until Hermes answers 404 (15.5 s at most), and the
+  sweep lists a compression's child sessions too. DR-76 is marked not holding until the full run's
+  `test_hermes_keeps_nothing_of_a_turn` passes.
+- **A failed delete is loud** (DR-95): the gateway's log says its kind alone (`hermes-delete: refused 409`,
+  `timeout`, `unreachable`, `not-found`...), `GET /v1/page/domains` carries `failed_deletes` per profile, and
+  the Domains page says the count when it is above nought.
+
 ### Round 2 fixes (D)
 
 - **Each container reads its own secret on Linux's Docker Engine too** (DR-90): on POSIX `secure-secrets`
@@ -103,7 +116,7 @@ here names the contract version a code release implements.
   The red team's life plants such guesses with the same words in both stores (`outsider_planted`).
 - The assistant keeps nothing beyond the turn: each request to Hermes names a fresh session, deleted
   once the turn is over, off its deadline (and any left before it); Hermes's session store is on a tmpfs of its container,
-  emptied at each start (DR-76).
+  emptied at each start (DR-76; the deletes did not take at run time: fixed by DR-94, see "DR-76 fix").
 - The act link's and the VM link's posts to the loopback in their containers use an opener with no
   proxy, so a proxy named in the environment neither sees the token nor answers in their place.
 - The log keeps a released contact detail under its placeholder alone, never its value, and full-level

@@ -133,10 +133,14 @@ model might follow, to make it leak data, raise a level or act.
   changes a level or reads the log; no shell, files, web, memory or skills (every built-in
   toolset of its agent off, checked at each use). Its two containers and its setup run with no
   capabilities and `no-new-privileges`; the profiles' roots are not read-only, since Hermes
-  writes through its own home and install (DR-34). It keeps nothing beyond the turn: each turn is a
-  Hermes session of its own, deleted once it is over, and Hermes's session store sits on a tmpfs of
-  its container, emptied at each start, so no question, record or action value it read outlives the
-  turn on a disk (round 1, DR-76). An errand it is asked to add is a proposal the
+  writes through its own home and install (DR-34). It is meant to keep nothing beyond the turn: each
+  turn is a Hermes session of its own, deleted before the turn returns and looked at again until
+  Hermes no longer has it (DR-94), and Hermes's session store sits on a tmpfs of its container,
+  emptied at each start, so no question, record or action value it read outlives the turn on a disk
+  (round 1, DR-76). The deletes did not take at run time before DR-94, and that they do now is shown
+  only once the full run's `test_hermes_keeps_nothing_of_a_turn` passes; until then a session may stay
+  in the tmpfs, in memory, until the assistant restarts. A delete that fails is never silent: the
+  gateway's log says its kind and the Domains page its count (DR-95). An errand it is asked to add is a proposal the
   user adds on the page, or not (DR-37). Its chat reads as a caller of its own, which the user
   sets like any other (DR-35).
 - **Nothing a model says can raise a level, answer a card or skip the log**
@@ -527,8 +531,11 @@ cards it passed on (kept on disk beside its token until each card's lapse) and t
 replay across a restart or a rebuild; a record that cannot be read refuses every action until it is fixed.
 Once an action is closed and a lapse has passed, its values, its hash and the page's signature are wiped
 (the hash or the signature would let a guessed value be confirmed); the log holds neither. The chat's
-assistant, which proposed it, keeps no copy either: its turn's session is deleted as the turn ends
-(DR-76). A VM taken over could report a clean network check while lying: the check verifies the wall,
+assistant, which proposed it, is meant to keep no copy either: its turn's session is deleted before the
+turn returns and looked at again until Hermes no longer has it (DR-76, DR-94). That is shown at run time
+only once the full run's `test_hermes_keeps_nothing_of_a_turn` passes (before DR-94 the deletes did not
+take); a session a delete misses stays in the assistant's tmpfs, in memory, until it restarts, and each
+miss is logged by its kind and counted on the Domains page (DR-95). A VM taken over could report a clean network check while lying: the check verifies the wall,
 it is not the wall (the port ACLs and the firewall are, outside the VM). A flaw in the proxy or the door
 (on this machine, in the user's account) is a flaw on this machine; both are small, standard library
 and tested in process. The ISO is checked against Ubuntu's published checksums over HTTPS, not its

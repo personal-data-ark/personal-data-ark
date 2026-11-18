@@ -201,8 +201,10 @@ def serve(args) -> int:
         from assistant.client import API_PORT, HermesClient
         from gateway import assistant_api
 
-        assistant = HermesClient(f"http://{args.assistant_ask_host}:{API_PORT}", args.assistant_keys / "ask" / "api.key")
-        chat = HermesClient(f"http://{args.assistant_chat_host}:{API_PORT}", args.assistant_keys / "chat" / "api.key")
+        assistant = HermesClient(f"http://{args.assistant_ask_host}:{API_PORT}", args.assistant_keys / "ask" / "api.key",
+                                 name="ask")
+        chat = HermesClient(f"http://{args.assistant_chat_host}:{API_PORT}", args.assistant_keys / "chat" / "api.key",
+                            name="chat")
     gateway = core.Gateway(core.Config(connect=connect, today=today, zone=zone,
                                        named_organisations=named_organisations(settings, mode),
                                        own=own_of(settings, mode),

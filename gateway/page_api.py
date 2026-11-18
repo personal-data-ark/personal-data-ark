@@ -19,7 +19,9 @@ Only the page's server may use it, and two things say so, both required on every
     POST  /v1/page/cards/claim                         ids of waiting cards no notice was sent for
     GET   /v1/page/domains                             each caller: kind, on/off, contract, levels;
                                                        the assistant's ask profile ({"state": free |
-                                                       answering | closed | stuck, "seconds"?})
+                                                       answering | closed | stuck, "seconds"?}); each
+                                                       profile's failed deletes of Hermes's sessions
+                                                       since the start ({"ask"?: N, "chat"?: N}, DR-95)
     PATCH /v1/page/callers/<id> {"levels"?: {domain: {level?, beyond?}}, "on"?: bool}
     GET   /v1/page/log[?before=N][&most=N]             log entries, newest first
     POST  /v1/page/chat {"messages": [{role, text}]}   one turn of the user's chat with the assistant
@@ -268,8 +270,10 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/v1/page/domains" and method == "GET":
             with gateway.config.connect() as conn:
                 found = domains(conn, gateway=gateway)
-            # The assistant's ask profile as it stands: closed after a question, or stuck (DR-39).
-            return self._reply(200, {**found, "ask": gateway.leases.state("ask")})
+            # The assistant's ask profile as it stands: closed after a question, or stuck (DR-39); and
+            # the deletes of Hermes's sessions that failed for good since the gateway started (DR-95).
+            return self._reply(200, {**found, "ask": gateway.leases.state("ask"),
+                                     "failed_deletes": ask.failed_deletes(gateway.config)})
         match = _CALLER.match(path)
         if match and method == "PATCH":
             return self._reply(200, self._change(match.group(1), self._body(), now, log))

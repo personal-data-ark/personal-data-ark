@@ -446,7 +446,9 @@ def test_hermes_keeps_nothing_of_a_turn(chain, profile, ask):
         status, out = chain.chat("Which errands are still open on my list?")
         assert status == 200, out
     role = "ask" if ask else "chat"
-    # The deletes run after the answer, off its deadline: a few seconds' grace.
+    # DR-94: the turn's own sessions are deleted before it returns; the client looks again for about
+    # 15 s after it (a refusal while Hermes settles the turn, a row its last write brought back), then
+    # sweeps the rest: the grace covers that.
     listed = ("import time\nfrom pathlib import Path\nfrom assistant.client import HermesClient\n"
               f"made = HermesClient('http://{profile}:7420', Path('/run/pda-assistant/{role}/api.key'))\n"
               "for _ in range(30):\n    left = made.sessions()\n    if not left:\n        break\n    time.sleep(1)\n"

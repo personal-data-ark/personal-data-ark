@@ -30,8 +30,9 @@ IDLE_POLL = 2            # seconds between two looks at whether Hermes still run
 LEASE_WAIT = 60          # a question (or a chat turn) waits this long for its profile to be free
 CHECK = 10               # the lock-down check before each use (GET /v1/toolsets)
 ANSWER = 270             # the assistant's answer, the check and a redraft included; then `unavailable`
+FORGET = 5               # after the answer, Hermes deletes the turn's sessions before the turn returns (DR-94)
 GATEWAY_WORK = 30        # the checks before, and placing and logging the answer after
-ASK_WORST = LEASE_WAIT + ANSWER + GATEWAY_WORK   # the longest an `ask` or a chat turn is in the gateway
+ASK_WORST = LEASE_WAIT + ANSWER + FORGET + GATEWAY_WORK   # the longest an `ask` or a chat turn is in the gateway
 
 # --- the gateway's callers -------------------------------------------------------------------------
 STDIO_WAIT = ASK_WORST + 30          # the local stdio entry waits for the gateway's answer

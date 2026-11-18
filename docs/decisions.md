@@ -715,8 +715,10 @@ and the model wants a GPU).
   both run as). The gateway calls a profile's API server (`/v1/chat/completions`, answered whole)
   with that key.
 - **What it keeps: nothing beyond the turn** (round 1 of the whole-system review, DR-76): each turn
-  is a Hermes session of its own, deleted as it ends, and Hermes's session store is on a tmpfs of the
-  container's own, emptied at each start.
+  is a Hermes session of its own, deleted before the turn returns and looked at again until Hermes no
+  longer has it (DR-94; DR-76 holds again only once the full run's test passes), a failed delete logged
+  and counted (DR-95), and Hermes's session store is on a tmpfs of the container's own, emptied at each
+  start.
 - **Networks** (D26, D32 of the design): `assistant` (the gateway, both profiles) and `model` (both
   profiles, Ollama) are internal; the assistant is not on `store`, `page` or `gateway-page`, so it
   reaches the gateway's doors and its Ollama alone; Ollama is on `model` alone and reaches nothing.
@@ -3165,7 +3167,7 @@ through the gateway's layout in process (`redteam/tests/test_life.py`), and a co
 says them back on the day run. `gateway/tests/test_adversarial.py`'s records are now the user's side's
 (its senders written to, its events the user's), so it still tests the store-side scrubber.
 
-## DR-76: The assistant keeps nothing beyond the turn (round 1 of the whole-system review)
+## DR-76: The assistant keeps nothing beyond the turn (round 1 of the whole-system review; fixed by DR-94; holds again with the stand-in chain, see Later)
 
 The privacy lens read Hermes's source at the pinned commit: its API server gives every run a session
 store (`state.db` in Hermes's home, SQLite with a full-text index) and persists each turn's messages
@@ -3207,6 +3209,19 @@ left before, a refused delete fails no turn, and slow deletes never hold the ans
 steps and both containers' tmpfs (`assistant/tests/test_profile.py`). With Docker (the full run):
 after a chat and after a worded answer, the profile's Hermes lists no session, its store is a link
 into a tmpfs, and no journal of it is in its home (`assistant/tests/test_compose_assistant.py`).
+
+**Later (2026-11-17): not holding.** The full run's `test_hermes_keeps_nothing_of_a_turn` failed on main:
+30 s after a chat and after a worded answer, Hermes still listed two `pda-` sessions. The deletes did not
+take at run time, and the client swallowed every failure, so nothing said so. DR-94 gives the cause and
+the fix, DR-95 makes a failed delete loud. This record holds again only once the orchestrator's full run
+passes `test_hermes_keeps_nothing_of_a_turn` (both profiles); until then the claim above is a design, not a
+shown property.
+
+**Later (2026-11-17, after DR-94): holds again with the stand-in chain.** The orchestrator's full run on the merged
+code passed `test_hermes_keeps_nothing_of_a_turn` for both profiles (stand-in variants; 3525 passed, 0 failed),
+and the same test run alone passed three times out of three (it had failed alone on main every time). The
+test's real-model variants run only in the GPU window and have not yet run with DR-94; a delete that still
+fails is logged by its kind and counted on the Domains page (DR-95), never silent.
 
 ## DR-77: What the log keeps of a crossing: never a released value, full-level text for the hour (round 1 of the whole-system review; amended by DR-89)
 
@@ -3592,3 +3607,78 @@ someone deleted it and re-pinned), and a link never replaces a key another proce
 and is read whole. The page's volume and the development page's tmpfs both allow hard links. (2) The VM's agent
 refuses a request whose key holds a lone surrogate (it cannot be encoded) as any wrong key, instead of the
 exception that ended that connection.
+
+## DR-94: A turn's sessions deleted before it returns, and looked at again until Hermes no longer has them (fixes DR-76)
+
+DR-76's deletes were one `DELETE /api/sessions/<id>` per session of the turn, fired in a thread at the
+instant the answer arrived, then one sweep of every listed session a few milliseconds later; any failure
+was dropped (`assistant/client.py` at main: `forget`, lines 217-221, `except AssistantError: continue`)
+and nothing tried again until the next turn, whose own session met the same moment. The gateway that
+ran them is long-lived (one process, `gateway/__main__.py`), so the thread was not cut short by a
+process ending; the deletes ran, at the wrong time, and failed silently.
+
+Why they fail at that instant, read from Hermes's own API server at the pinned commit (a copy of its
+`api_server.py` the round-1 lens kept; no copy is in this repository, and nothing was downloaded):
+`_handle_delete_session` answers 404 `session_not_found` for a session it does not hold and 409
+`session_active_turn` while a write guard of the session is active (`delete_session(...,
+exclude_active_write_guards=True)`), and its own comment records that a write after a hard delete
+resurrects the row (`INSERT OR IGNORE`, its issue 42422). The client's request ends when Hermes's
+answer is written; the turn's own last writes and guards (its memory provider's check-in, the
+transcript's flush) can still be in flight then. Which of the two the run met (a refusal or a row
+brought back) was not seen without Docker, and the old client logged neither; the new log says which
+(DR-95). Hermes also lists a compression's child sessions only with `include_children`, so a sweep
+without it never saw them.
+
+Now (`assistant/client.py`, `complete`, `_forget_turn`, `_settle`):
+
+- **Before the turn returns**: once the answer is in (or the turn failed), the client has Hermes delete
+  each of the turn's sessions, all of them within `deadlines.FORGET` (5 s, added to `ASK_WORST`, so
+  every outer wait still outlasts it; the answer's own deadline is untouched). A run the gateway gave
+  up on is left out (Hermes is still in it and would refuse; a later turn's sweep deletes it).
+- **Looked at again until gone**: in a thread of its own after the turn, each of its sessions is deleted
+  again after 0.5, 1, 2, 4 and 8 s (15.5 s in all) until Hermes answers 404, which is the proof it no
+  longer has it (deleted, and not brought back). A refusal (409) or a row that came back is tried again.
+- **Then the sweep**: every other session Hermes lists, children included (`include_children=true`),
+  but a live run's, is deleted.
+- **Never a failed turn**: none of this changes the answer or fails the turn; what still fails is loud
+  (DR-95).
+
+`assistant/tests/standin.py` is the model server's stand-in: in the tests' project Hermes itself is
+real, so the list and the delete are Hermes's own. The unit tests' fake Hermes
+(`assistant/tests/test_client.py`) now answers as the source above does: 404 for a session it does not
+hold, 409 `session_active_turn` while a guard holds, a row brought back once after its delete, children
+listed only when asked.
+
+Tested without Docker (`assistant/tests/test_client.py`): the turn's session is deleted before the
+turn's call returns (no wait on the thread), a redraft's two as well; a delete refused twice while the
+turn settles is tried again and the session goes, with nothing logged; a row brought back after its
+delete is deleted again and confirmed gone; the sweep lists and deletes a compression's children; slow
+deletes in the sweep never hold the answer, and the turn's own are held to `deadlines.FORGET`
+(`pda/tests/test_deadlines.py` checks the sum). With Docker, in the orchestrator's full run:
+`test_hermes_keeps_nothing_of_a_turn`, unchanged but for its comment (its 30 s grace covers the 15.5 s of
+looking again). DR-76 holds again only when that passes.
+
+## DR-95: A failed delete of Hermes's sessions is loud: logged by its kind, counted for the page
+
+The operator's condition for DR-94: a refused or failed delete is never silent. Each one that fails for
+good (still refused, timed out, unreachable, not where the turn put it, or brought back after every look)
+is:
+
+- **logged by its kind alone** in the gateway's log: `gateway: hermes-delete: refused 409 (the chat
+  profile)`, likewise `refused 401`, `timeout`, `unreachable`, `not-found` (an answered turn's session
+  Hermes does not hold: what it kept is elsewhere), `came back`, `list unreachable`. Never a session id,
+  never a word of a question, an answer or a record.
+- **counted**: each profile's client keeps `failed_deletes` since the gateway started; the page
+  listener's `GET /v1/page/domains` carries `failed_deletes: {"ask": N, "chat": N}` (a profile not set
+  up is not named), and the Domains page says, when the sum is above nought, that the assistant could
+  not delete that many of its sessions, that what they hold stays in its memory until it restarts
+  (Hermes's state is on a tmpfs), and that the gateway's log says why.
+
+A refusal that passes on a later look is not a failure, and is not logged. The count is in memory: a
+restart of the gateway starts it again (the log keeps each line).
+
+Tested: `assistant/tests/test_client.py` (a delete refused for good, with 409 or 401, and a session not
+found are each logged by kind and counted while the turn still answers, the log line holding no session
+id and no word of the question; a delete that does not answer in time is a `timeout`; a sweep without
+Hermes is `list unreachable`; `gateway.ask.failed_deletes` per profile), the page's
+`web/app/tests/approvals.test.js` (the Domains page says the count, and says nothing at nought).

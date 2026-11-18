@@ -18,7 +18,7 @@ export function testNames() {
  *  like the real API, and records every request the page sends. */
 export function fakeServer({ names = testNames(), today = '2026-10-05', errands = [], status = 200, mode = 'own',
   cards = [], unlisted = [], callers = [], log = [], connector = { set_up: false, switch: null }, push = { available: false, key: null },
-  chat = [], vm = { set_up: false, vm: null, state: null, busy: null, last: null } } = {}) {
+  chat = [], vm = { set_up: false, vm: null, state: null, busy: null, last: null }, failedDeletes = {} } = {}) {
   const server = { names, today, errands: errands.map((e) => ({ ...e })), requests: [], nextId: 100,
     cards: cards.map((c) => ({ ...c })), unlisted: unlisted.map((c) => ({ ...c })), callers: structuredClone(callers), log, connector, push,
     chat: [...chat], vm: { ...vm } };
@@ -50,7 +50,8 @@ export function fakeServer({ names = testNames(), today = '2026-10-05', errands 
       Object.assign(found, { state: body.answer === 'send-once' ? 'approved' : 'declined', answered_at: '2026-10-05T09:30:00+00:00' });
       return reply(200, { ...found });
     }
-    if (path === '/api/domains' && method === 'GET') return reply(200, { callers: server.callers, connector: server.connector });
+    if (path === '/api/domains' && method === 'GET') return reply(200, { callers: server.callers, connector: server.connector,
+      failed_deletes: failedDeletes });
     if (path === '/api/connector' && method === 'PATCH') {
       if ('on' in body) server.connector.switch = body.on;
       if (body.reopen) Object.assign(server.connector, { closed: false, refused: 0 });

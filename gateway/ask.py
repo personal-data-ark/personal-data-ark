@@ -112,6 +112,17 @@ def idle_of(client) -> bool | None:
     return probe() if callable(probe) else None
 
 
+def failed_deletes(config) -> dict:
+    """Each assistant profile's deletes of Hermes's sessions that failed for good since the gateway
+    started (DR-95: its log says each one's kind), by profile; a profile not set up is not named."""
+    found = {}
+    for identity, client in (("ask", getattr(config, "assistant", None)), ("chat", getattr(config, "chat", None))):
+        count = getattr(client, "failed_deletes", None)
+        if isinstance(count, int) and not isinstance(count, bool):
+            found[identity] = count
+    return found
+
+
 def _said(probe) -> bool | None:
     try:
         said = probe() if probe is not None else None

@@ -23,7 +23,7 @@ from web import server
 
 
 def test_each_outer_wait_is_longer_than_the_worst_inside_it():
-    inside = deadlines.LEASE_WAIT + deadlines.ANSWER + deadlines.GATEWAY_WORK
+    inside = deadlines.LEASE_WAIT + deadlines.ANSWER + deadlines.FORGET + deadlines.GATEWAY_WORK
     assert deadlines.ASK_WORST == inside
     assert inspect.signature(stdio.Forwarder).parameters["timeout"].default == deadlines.STDIO_WAIT > inside
     assert server.CHAT_TIMEOUT == deadlines.PAGE_CHAT_WAIT > inside
@@ -42,6 +42,8 @@ class SlowHermes:
     def open(self, request, timeout):
         if request.full_url.endswith("/v1/toolsets"):
             return self._answer({"data": []})
+        if "/api/sessions" in request.full_url:      # Hermes's list and its deletes answer at once
+            return self._answer({"data": []} if request.get_method() == "GET" else {"deleted": True})
         self.asked += 1
         time.sleep(self.delay)
         if self.asked <= self.reasoning:

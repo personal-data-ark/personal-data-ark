@@ -17,6 +17,7 @@
   let callers = $state([]);
   let connector = $state(null);
   let ask = $state(null);
+  let failedDeletes = $state(0);
   let loading = $state(true);
   let problem = $state('');
   let saved = $state('');
@@ -28,6 +29,7 @@
       callers = found.callers;
       connector = found.connector;
       ask = found.ask ?? null;
+      failedDeletes = Object.values(found.failed_deletes ?? {}).reduce((a, n) => a + (Number.isInteger(n) ? n : 0), 0);
     } catch (error) {
       problem = error.message;
     } finally {
@@ -128,6 +130,15 @@
 
     {#if ask && ASK_WORDS[ask.state]}
       <p class={ask.state === 'answering' ? 'quiet' : 'problem'} data-ask={ask.state}>{ASK_WORDS[ask.state]}</p>
+    {/if}
+    {#if failedDeletes > 0}
+      <!-- DR-95: Hermes refused or missed deletes of its sessions; what they hold stays in its memory. -->
+      <p class="problem" data-failed-deletes={failedDeletes}>
+        The assistant could not delete {failedDeletes === 1 ? 'one of its sessions' : `${failedDeletes} of its sessions`}
+        since the gateway started: what {failedDeletes === 1 ? 'it holds' : 'they hold'} stays in the assistant's memory
+        until it restarts. The gateway's log says why (hermes-delete); restarting the assistant clears them
+        (deploy/README.md, The assistant).
+      </p>
     {/if}
 
     <div class="connector" data-connector={connector?.set_up ? 'set-up' : 'not-set-up'}>

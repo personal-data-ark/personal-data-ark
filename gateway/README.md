@@ -120,7 +120,7 @@ PDA-38, PDA-43, PDA-52).
 | `GET /v1/page/cards/<card>` | one card |
 | `POST /v1/page/cards/<card>/answer` | `{"answer": "send-once" \| "not-this-time"}`; 409 `answered` or `lapsed` |
 | `POST /v1/page/cards/claim` | the waiting cards no notice was sent for, each taken once (`notified_at`): the page's notifier hands their ids to the push sender |
-| `GET /v1/page/domains` | each caller: kind, on, contract, levels per domain; the connector's switch (`set_up: false` until stage H) |
+| `GET /v1/page/domains` | each caller: kind, on, contract, levels per domain; the connector's switch (`set_up: false` until stage H); each assistant profile's failed deletes of Hermes's sessions since the start (`failed_deletes`, DR-95) |
 | `PATCH /v1/page/callers/<id>` | `{"levels"?: {domain: {level?, beyond?}}, "on"?: bool}`: `rules.change` (a new contract version, in force from the next call) or `rules.switch`; each logged (tools `levels`, `switch`, with the rule now in force) |
 | `GET /v1/page/log[?before=N][&most=N]` | the log, newest first (at most 200 at a time) |
 

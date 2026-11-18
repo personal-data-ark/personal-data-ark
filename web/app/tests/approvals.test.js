@@ -199,6 +199,15 @@ describe('domains (S2)', () => {
     expect(connector.dataset.connector).toBe('not-set-up');
     expect(connector.querySelector('h3').textContent).toBe(names['pages.connector']);
     expect(connector.querySelector('button, input, select')).toBeNull();
+    expect(target.querySelector('[data-failed-deletes]')).toBeNull();
+  });
+
+  test("DR-95: the assistant's failed deletes of its sessions are said, never silent", async () => {
+    await open('#/domains', { callers: [CALLER], failedDeletes: { ask: 1, chat: 2 } });
+    const said = target.querySelector('[data-failed-deletes]');
+    expect(said.dataset.failedDeletes).toBe('3');
+    expect(said.classList.contains('problem')).toBe(true);
+    expect(said.textContent).toContain('could not delete 3 of its sessions');
   });
 });
 

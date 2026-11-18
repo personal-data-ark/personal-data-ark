@@ -12,11 +12,15 @@ Hermes is still in when the gateway stops waiting is not stopped by that (Hermes
 error says so (`outstanding`), and the gateway keeps that profile's door closed until `idle()` says
 Hermes runs nothing (gateway/ask.py `Leases`, DR-36).
 
-Hermes keeps nothing between turns (DR-76): each request names a session of its own (a fresh
-`X-Hermes-Session-Id`, so no two turns share Hermes's memory of one), and once the turn is over the
-client has Hermes delete it and every other session it still holds but a live run's (`forget`), in a
-thread of its own, off the answer's deadline. Its state
-itself sits on a tmpfs and is removed at each start (assistant/start.sh).
+Hermes keeps nothing between turns (DR-76, DR-94): each request names a session of its own (a fresh
+`X-Hermes-Session-Id`, so no two turns share Hermes's memory of one). Once the answer is in, before the
+turn returns, the client has Hermes delete the turn's sessions (`deadlines.FORGET` for them all, never
+counted against the answer's own deadline); then, in a thread of its own, it looks again a few times
+over some seconds, deleting again what Hermes refused or still lists, and deletes every other session
+Hermes still holds but a live run's (`forget`). A delete that still fails is loud: the gateway's log
+says its kind (`hermes-delete: refused 409`, never a session id or a word of it) and `failed_deletes`
+counts it for the page (DR-95). Its state itself sits on a tmpfs and is removed at each start
+(assistant/start.sh).
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import json
 import queue
 import secrets
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -37,6 +42,10 @@ from pda import deadlines
 
 API_PORT = 7420          # each profile's API server, inside its container
 SESSION_HEADER = "X-Hermes-Session-Id"
+# After a turn, the seconds before each look again at its sessions (15.5 s in all): Hermes refuses a
+# delete while a session's turn still holds its write guard (409 `session_active_turn`), and the
+# turn's own last writes can bring a deleted row back, so one delete at the answer is not enough.
+FORGET_RETRIES = (0.5, 1.0, 2.0, 4.0, 8.0)
 
 
 # getaddrinfo's answers that the name does not exist (a stopped container's), as against a
@@ -50,9 +59,24 @@ class AssistantError(Exception):
     was asked of Hermes and its end was not seen (the wait ran out, or the connection broke after the
     request was sent), so Hermes may still be in it."""
 
-    def __init__(self, words: str, *, outstanding: bool = False):
+    def __init__(self, words: str, *, outstanding: bool = False, code: int | None = None):
         super().__init__(words)
         self.outstanding = outstanding
+        self.code = code          # Hermes's HTTP status, when it answered with an error
+
+
+def delete_kind(exc: AssistantError) -> str:
+    """What a failed delete (or list) of sessions was, by kind alone, for the gateway's log."""
+    if exc.code == 404:
+        return "not-found"
+    if exc.code is not None:
+        return f"refused {exc.code}"
+    words = str(exc)
+    if words == "TimeoutError":
+        return "timeout"
+    if words in ("no key", "not JSON"):
+        return words.replace(" ", "-").lower()
+    return "unreachable"
 
 
 def promoted_reasoning(content: str, reasoning) -> bool:
@@ -106,12 +130,16 @@ def chat_messages(turns: list[dict], today: dt.date) -> list[dict]:
 
 
 class HermesClient:
-    def __init__(self, base_url: str, key_file: Path, *, timeout: float = deadlines.ANSWER, opener=None):
+    def __init__(self, base_url: str, key_file: Path, *, timeout: float = deadlines.ANSWER, opener=None,
+                 name: str = "assistant"):
         self.base_url, self.key_file, self.timeout = base_url.rstrip("/"), Path(key_file), timeout
+        self.name = name                       # the profile, for the log ("ask", "chat")
         self._opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self._live: set[str] = set()          # the sessions of a run asked now: never swept
         self._lock = threading.Lock()
         self._forgetting: threading.Thread | None = None
+        self.retry_delays: tuple[float, ...] = FORGET_RETRIES
+        self.failed_deletes = 0                # deletes that failed for good since the start (DR-95)
 
     def _request(self, path: str, body: dict | None = None, timeout: float = deadlines.CHECK, *,
                  method: str | None = None, session: str | None = None) -> dict:
@@ -130,7 +158,7 @@ class HermesClient:
         try:
             raw = self._exchange(request, max(timeout, 0.1))
         except urllib.error.HTTPError as exc:
-            raise AssistantError(f"HTTP {exc.code}") from None          # Hermes answered: the run is over
+            raise AssistantError(f"HTTP {exc.code}", code=exc.code) from None   # Hermes answered: the run is over
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
             never_sent = isinstance(reason, (ConnectionRefusedError, socket.gaierror))
@@ -197,60 +225,111 @@ class HermesClient:
         return runs == 0
 
     def sessions(self) -> list[str]:
-        """The ids of the sessions Hermes holds (its own list, newest first; at most 200 a time)."""
-        doc = self._request("/api/sessions?limit=200")
+        """The ids of the sessions Hermes holds (its own list, newest first; at most 200 a time), the
+        sessions a long turn's compression made of one (its children) included."""
+        doc = self._request("/api/sessions?limit=200&include_children=true")
         items = doc.get("data", []) if isinstance(doc, dict) else []
         return [str(s["id"]) for s in items if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]]
 
-    def forget(self, session: str | None = None) -> int:
+    def _delete(self, session: str, timeout: float) -> str:
+        """Hermes deletes one session: `deleted`, `not-deleted` (it was there and is not now),
+        `not-found`, or the kind of the failure (`refused 409`, `timeout`, `unreachable`...)."""
+        if timeout <= 0:
+            return "timeout"
+        try:
+            doc = self._request(f"/api/sessions/{urllib.parse.quote(session, safe='')}", timeout=timeout,
+                                method="DELETE")
+        except AssistantError as exc:
+            return delete_kind(exc)
+        return "deleted" if isinstance(doc, dict) and doc.get("deleted") else "not-deleted"
+
+    def _failed(self, kind: str) -> None:
+        """A delete that failed for good: counted, and said in the log by its kind alone (DR-95)."""
+        with self._lock:
+            self.failed_deletes += 1
+        print(f"gateway: hermes-delete: {kind} (the {self.name} profile)", file=sys.stderr, flush=True)
+
+    def forget(self, session: str | None = None, *, skip: frozenset | set = frozenset()) -> int:
         """Has Hermes delete one session (`session`), or every one it holds but those of a run asked
-        now: what it keeps of a turn, its messages and its tool calls (DR-76). One still in a run
-        (Hermes refuses: 409) or one that cannot be deleted now stays for the next time; nothing here
-        fails a turn. The number deleted."""
+        now and those in `skip`: what it keeps of a turn, its messages and its tool calls (DR-76).
+        Nothing here fails a turn; a delete (or the list) that fails is logged by its kind and
+        counted (DR-95). The number deleted."""
         try:
             ids = [session] if session else self.sessions()
-        except AssistantError:
+        except AssistantError as exc:
+            self._failed(f"list {delete_kind(exc)}")
             return 0
         with self._lock:
-            ids = [each for each in ids if each == session or each not in self._live]
+            ids = [each for each in ids if each == session or (each not in self._live and each not in skip)]
         deleted = 0
         for each in ids:
-            try:
-                doc = self._request(f"/api/sessions/{urllib.parse.quote(each, safe='')}", method="DELETE")
-            except AssistantError:
-                continue
-            deleted += bool(isinstance(doc, dict) and doc.get("deleted"))
+            kind = self._delete(each, deadlines.FORGET)
+            if kind == "deleted":
+                deleted += 1
+            elif kind not in ("not-deleted", "not-found"):
+                self._failed(kind)
         return deleted
 
     def complete(self, messages: list[dict], attempts: int = 2) -> str:
         """The profile's answer in words, within `timeout` seconds in all. A turn that ended in the
         model's reasoning alone is asked again once (a redraft); the reasoning itself is never an
-        answer. Each attempt is a Hermes session of its own; once the turn is over, off its deadline,
-        its sessions and every other one Hermes still holds are deleted (DR-76: one a run Hermes may
-        still be in is refused, and deleted after a later turn)."""
+        answer. Each attempt is a Hermes session of its own; once the turn is over its sessions are
+        deleted before it returns (`deadlines.FORGET` for them all, after the answer's deadline), and
+        looked at again after it (DR-94)."""
         end = time.monotonic() + self.timeout
         self.check()
         done: list[str] = []
+        answered: set[str] = set()
+        outstanding = False
         try:
-            return self._attempts(messages, attempts, end, done)
+            return self._attempts(messages, attempts, end, done, answered)
+        except AssistantError as exc:
+            outstanding = exc.outstanding
+            raise
         finally:
             with self._lock:
                 self._live.difference_update(done)
-            self._forget_later(done)
+            self._forget_turn(done, answered, outstanding)
 
-    def _forget_later(self, done: list[str]) -> None:
-        """After a turn, off its clock: Hermes deletes the turn's sessions, then every other it still
-        holds but a live run's, in a thread of its own (each request with its own short deadline), so
-        no delete ever counts against an answer's deadline (DR-76)."""
-        def run():
-            for each in done:
-                self.forget(each)
-            self.forget()
-
-        thread = threading.Thread(target=run, name="assistant-forget", daemon=True)
+    def _forget_turn(self, done: list[str], answered: set[str], outstanding: bool) -> None:
+        """The turn's sessions deleted now, before the turn returns (all within `deadlines.FORGET`),
+        but a run Hermes may still be in (the gateway stopped waiting: Hermes would refuse it, and a
+        later turn's sweep deletes it); then `_settle`, in a thread of its own (DR-94)."""
+        waited_out = done[-1:] if outstanding else []
+        stop = time.monotonic() + deadlines.FORGET
+        first = {each: self._delete(each, stop - time.monotonic()) for each in done if each not in waited_out}
+        thread = threading.Thread(target=self._settle, args=(first, answered, set(waited_out)),
+                                  name="assistant-forget", daemon=True)
         with self._lock:
             self._forgetting = thread
         thread.start()
+
+    def _settle(self, first: dict[str, str], answered: set[str], waited_out: set[str]) -> None:
+        """After a turn, off its clock: each of its sessions is deleted again until Hermes no longer
+        has it (a 404: deleted, and not brought back by the turn's last writes), looking again after
+        each of `retry_delays`; what is still there after the last look is a failed delete (logged,
+        counted). Then every other session Hermes holds but a live run's is deleted (`forget`)."""
+        pending: dict[str, str] = {}
+        for each, kind in first.items():
+            if kind == "not-found":
+                if each in answered:
+                    # The turn ran under this id and Hermes has no such session: what it kept is elsewhere.
+                    self._failed("not-found")
+            else:
+                pending[each] = kind
+        for delay in self.retry_delays:
+            if not pending:
+                break
+            time.sleep(delay)
+            for each in list(pending):
+                kind = self._delete(each, deadlines.FORGET)
+                if kind == "not-found":
+                    del pending[each]            # gone: deleted before, and not back
+                else:
+                    pending[each] = kind
+        for kind in pending.values():
+            self._failed("came back" if kind in ("deleted", "not-deleted") else kind)
+        self.forget(skip=set(pending) | waited_out)
 
     def forgotten(self, timeout: float = deadlines.CHECK * 3) -> bool:
         """Whether the deletes after the last turn are over (waiting for them `timeout` at most)."""
@@ -259,7 +338,8 @@ class HermesClient:
             thread.join(timeout)
         return thread is None or not thread.is_alive()
 
-    def _attempts(self, messages: list[dict], attempts: int, end: float, done: list[str]) -> str:
+    def _attempts(self, messages: list[dict], attempts: int, end: float, done: list[str],
+                  answered: set[str]) -> str:
         for attempt in range(attempts):
             left = end - time.monotonic()
             if left <= 0:
@@ -271,6 +351,7 @@ class HermesClient:
             doc = self._request("/v1/chat/completions",
                                 {"model": "hermes-agent", "messages": messages, "stream": False}, timeout=left,
                                 session=session)
+            answered.add(session)
             try:
                 message = doc["choices"][0]["message"]
                 text = message.get("content") or ""

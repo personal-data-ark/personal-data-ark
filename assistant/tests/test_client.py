@@ -27,9 +27,17 @@ class FakeHermes(BaseHTTPRequestHandler):
     health: object = {"api_server": {"active_runs": 0}}
     delay: float = 0.0
     held: dict = {}            # the sessions Hermes keeps (DR-76): id -> the messages of its turns
+    children: dict = {}        # id -> its parent (a session a compression made of another)
     session_ids: list = []     # the X-Hermes-Session-Id of each run asked
     refuse_delete: bool = False
+    guarded: dict = {}         # id -> deletes still refused (its turn's write guard held a moment longer)
+    comes_back: set = set()    # ids the turn's own last write brings back once after their delete
+    delete_status: int = 0     # a status Hermes answers every delete with (401: the key refused)
+    persist: bool = True       # whether a run's session is kept under the id it was sent
     delete_delay: float = 0.0
+    slow: str = ""             # the ids that start with this are deleted after `delete_delay`
+    guard_runs: int = 0        # deletes refused after each run (its write guard held past the answer)
+    deletes: list = []         # (id, outcome) of each delete asked, in order
 
     def log_message(self, *args):
         pass
@@ -48,24 +56,47 @@ class FakeHermes(BaseHTTPRequestHandler):
         if self.path == "/health/detailed":
             return self._json(self.health)
         if self.path.startswith("/api/sessions"):
-            return self._json({"object": "list", "data": [{"id": k, "parent_session_id": None} for k in self.held]})
+            # As Hermes lists them (api_server `_handle_list_sessions`): a compression's children only
+            # with include_children.
+            children = "include_children=true" in self.path
+            return self._json({"object": "list", "data": [
+                {"id": k, "parent_session_id": self.children.get(k)} for k in self.held
+                if children or k not in self.children]})
         self._json({"object": "list", "data": self.toolsets})
 
     def do_DELETE(self):
+        """As Hermes deletes one (api_server `_handle_delete_session`): 404 `session_not_found` for one
+        it does not hold, 409 `session_active_turn` while its turn holds the write guard."""
         if self.headers.get("Authorization") != "Bearer the-key":
             return self._json({"error": "no"}, 401)
-        if self.refuse_delete:
-            return self._json({"error": "session_active_turn"}, 409)
-        time.sleep(self.delete_delay)
         sid = self.path.rsplit("/", 1)[-1]
-        self._json({"object": "hermes.session.deleted", "id": sid, "deleted": self.held.pop(sid, None) is not None})
+        if self.delete_status:
+            type(self).deletes.append((sid, self.delete_status))
+            return self._json({"error": {"message": "refused"}}, self.delete_status)
+        if self.slow and sid.startswith(self.slow):
+            time.sleep(self.delete_delay)
+        if sid not in self.held:
+            type(self).deletes.append((sid, 404))
+            return self._json({"error": {"message": f"Session not found: {sid}", "code": "session_not_found"}}, 404)
+        if self.refuse_delete or self.guarded.get(sid, 0) > 0:
+            self.guarded[sid] = self.guarded.get(sid, 0) - 1
+            type(self).deletes.append((sid, 409))
+            return self._json({"error": {"message": "active turn", "code": "session_active_turn"}}, 409)
+        messages = self.held.pop(sid, None)
+        if sid in self.comes_back:
+            self.comes_back.discard(sid)
+            self.held[sid] = messages          # INSERT OR IGNORE by the turn's last write: the row is back
+        type(self).deletes.append((sid, 200))
+        self._json({"object": "hermes.session.deleted", "id": sid, "deleted": messages is not None})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         type(self).seen.append(body)
         sid = self.headers.get("X-Hermes-Session-Id") or "derived-from-the-first-message"
         type(self).session_ids.append(sid)
-        self.held.setdefault(sid, []).extend(body["messages"])
+        self.held.setdefault(sid if self.persist else "rotated-" + sid, []).extend(body["messages"])
+        if self.guard_runs:
+            self.guarded[sid] = self.guard_runs
         time.sleep(self.delay)
         self._json({"choices": [{"message": {"role": "assistant", **self.answer}}]})
 
@@ -75,12 +106,16 @@ def hermes(tmp_path):
     FakeHermes.toolsets, FakeHermes.answer, FakeHermes.seen = [], {"content": "Three messages came in."}, []
     FakeHermes.gets, FakeHermes.health, FakeHermes.delay = [], {"api_server": {"active_runs": 0}}, 0.0
     FakeHermes.held, FakeHermes.session_ids, FakeHermes.refuse_delete = {}, [], False
-    FakeHermes.delete_delay = 0.0
+    FakeHermes.children, FakeHermes.guarded, FakeHermes.comes_back, FakeHermes.delete_status = {}, {}, set(), 0
+    FakeHermes.persist, FakeHermes.delete_delay, FakeHermes.slow, FakeHermes.deletes = True, 0.0, "", []
+    FakeHermes.guard_runs = 0
     server = ThreadingHTTPServer(("127.0.0.1", 0), FakeHermes)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     key = tmp_path / "api.key"
     key.write_text("the-key\n", encoding="ascii")
-    yield HermesClient(f"http://127.0.0.1:{server.server_address[1]}", key, timeout=10), key
+    made = HermesClient(f"http://127.0.0.1:{server.server_address[1]}", key, timeout=10, name="ask")
+    made.retry_delays = (0.05, 0.05, 0.1, 0.1)
+    yield made, key
     server.shutdown()
     server.server_close()
 
@@ -248,16 +283,125 @@ def test_a_session_hermes_will_not_delete_now_never_fails_the_turn(hermes):
 
 
 def test_the_deletes_never_count_against_the_turns_deadline(hermes):
+    """The sweep of what earlier turns left runs after the turn: slow deletes there never hold it."""
     made, _ = hermes
     FakeHermes.held = {f"api-left-{n}": [] for n in range(3)}
-    FakeHermes.delete_delay = 1.0
+    FakeHermes.slow, FakeHermes.delete_delay = "api-left-", 1.0
     started = time.monotonic()
     assert made.ask("Who wrote?", "planning", TODAY) == "Three messages came in."
-    assert time.monotonic() - started < 0.9, "the answer does not wait on the deletes"
+    assert time.monotonic() - started < 0.9, "the answer does not wait on the sweep"
     assert made.forgotten() and FakeHermes.held == {}
 
 
-def test_forget_without_hermes_deletes_nothing_and_says_so(tmp_path):
+def test_forget_without_hermes_deletes_nothing_and_says_so(tmp_path, capsys):
     key = tmp_path / "api.key"
     key.write_text("the-key", encoding="ascii")
-    assert HermesClient("http://127.0.0.1:9", key, timeout=2).forget() == 0
+    made = HermesClient("http://127.0.0.1:9", key, timeout=2)
+    assert made.forget() == 0
+    assert made.failed_deletes == 1 and "hermes-delete: list unreachable" in capsys.readouterr().err
+
+
+# --- DR-94: the turn's own sessions are gone before it returns, and stay gone -----------------------
+
+def test_the_turns_session_is_deleted_before_the_turn_returns(hermes):
+    made, _ = hermes
+    assert made.ask("Who wrote?", "planning", TODAY) == "Three messages came in."
+    # No wait on the thread: the delete came before the answer was handed back.
+    (session,) = FakeHermes.session_ids
+    assert session not in FakeHermes.held and FakeHermes.deletes[0] == (session, 200)
+    assert made.forgotten() and FakeHermes.held == {} and made.failed_deletes == 0
+    assert (session, 404) in FakeHermes.deletes, "looked at again: Hermes no longer has it"
+
+
+def test_a_redrafts_sessions_are_both_deleted_before_the_turn_returns(hermes):
+    made, _ = hermes
+    FakeHermes.answer = {"content": "I should list them.", "reasoning_content": "Hmm.\n\nI should list them."}
+    with pytest.raises(AssistantError, match="reasoning alone"):
+        made.ask("q", "p", TODAY)
+    assert len(set(FakeHermes.session_ids)) == 2 and FakeHermes.held == {}, "both gone at once"
+    assert made.forgotten() and made.failed_deletes == 0
+
+
+def test_a_delete_refused_while_the_turn_settles_is_tried_again(hermes, capsys):
+    """Hermes refuses a delete while the turn still holds its session's write guard (409
+    `session_active_turn`): the client looks again after the turn, and the session goes."""
+    made, _ = hermes
+    FakeHermes.guard_runs = 2
+    assert made.ask("Who wrote?", "planning", TODAY) == "Three messages came in."
+    (session,) = FakeHermes.session_ids
+    assert made.forgotten() and FakeHermes.held == {} and made.failed_deletes == 0
+    assert [outcome for sid, outcome in FakeHermes.deletes if sid == session][:3] == [409, 409, 200]
+    assert "hermes-delete" not in capsys.readouterr().err, "a refusal that passes is not a failure"
+
+
+def test_a_session_brought_back_after_its_delete_is_deleted_again(hermes):
+    made, _ = hermes
+    original = FakeHermes.do_POST
+
+    def do_post(self):
+        FakeHermes.comes_back.add(self.headers.get("X-Hermes-Session-Id"))
+        original(self)
+
+    FakeHermes.do_POST = do_post
+    try:
+        made.ask("Who wrote?", "planning", TODAY)
+        (session,) = FakeHermes.session_ids
+        assert made.forgotten() and FakeHermes.held == {} and made.failed_deletes == 0
+    finally:
+        FakeHermes.do_POST = original
+    assert [outcome for sid, outcome in FakeHermes.deletes if sid == session] == [200, 200, 404]
+
+
+# --- DR-95: a delete that fails for good is loud: logged by its kind, counted -----------------------
+
+@pytest.mark.parametrize("setup, kind", [
+    ({"refuse_delete": True}, "refused 409"),
+    ({"delete_status": 401}, "refused 401"),
+    ({"persist": False}, "not-found"),
+])
+def test_a_failed_delete_is_logged_by_kind_and_counted_and_the_turn_still_answers(hermes, capsys, setup, kind):
+    made, _ = hermes
+    for name, value in setup.items():
+        setattr(FakeHermes, name, value)
+    assert made.ask("Who wrote to me? Ann Example, 555-0142", "planning", TODAY) == "Three messages came in."
+    assert made.forgotten()
+    err = capsys.readouterr().err
+    assert f"gateway: hermes-delete: {kind} (the ask profile)" in err, err
+    assert made.failed_deletes >= 1
+    for secret in [*FakeHermes.session_ids, "Ann Example", "555-0142", "Who wrote"]:
+        assert secret not in err, "the log says the kind alone: never an id or a word of the turn"
+
+
+def test_a_delete_that_does_not_answer_in_time_is_a_timeout_and_never_holds_the_turn(hermes, capsys, monkeypatch):
+    from pda import deadlines
+
+    made, _ = hermes
+    monkeypatch.setattr(deadlines, "FORGET", 0.3)
+    # Hermes takes longer than the client waits, each time (and refuses in the end).
+    FakeHermes.slow, FakeHermes.delete_delay, FakeHermes.refuse_delete = "pda-", 1.0, True
+    started = time.monotonic()
+    assert made.ask("Who wrote?", "planning", TODAY) == "Three messages came in."
+    assert time.monotonic() - started < 0.9, "the turn's own deletes are held to deadlines.FORGET"
+    assert made.forgotten(timeout=30)
+    assert "gateway: hermes-delete: timeout (the ask profile)" in capsys.readouterr().err
+    assert made.failed_deletes >= 1
+
+
+def test_the_sweep_lists_and_deletes_a_compressions_children_too(hermes):
+    made, _ = hermes
+    FakeHermes.held = {"api-parent": [], "api-child": []}
+    FakeHermes.children = {"api-child": "api-parent"}
+    assert set(made.sessions()) == {"api-parent", "api-child"}
+    made.ask("Who wrote?", "planning", TODAY)
+    assert made.forgotten() and FakeHermes.held == {}
+
+
+def test_the_gateway_counts_each_profiles_failed_deletes_for_the_page():
+    from types import SimpleNamespace
+
+    from gateway import ask
+
+    config = SimpleNamespace(assistant=SimpleNamespace(failed_deletes=2), chat=SimpleNamespace(failed_deletes=0))
+    assert ask.failed_deletes(config) == {"ask": 2, "chat": 0}
+    assert ask.failed_deletes(SimpleNamespace(assistant=None, chat=None)) == {}
+    assert ask.failed_deletes(SimpleNamespace(assistant=object(), chat=None)) == {}, "a stand-in without the count"
