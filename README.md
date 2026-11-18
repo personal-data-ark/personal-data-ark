@@ -150,7 +150,10 @@ instead (no GPU, no download, in the tests' project); `--down` takes it down and
 else: never the store's data or another volume of the Ark, and it refuses when your settings say the Ark
 holds your own data (with `--standin`, it removes the tests' project whole). The page on your phone,
 notifications and the connector on the internet for Claude are the next steps, in
-[deploy/README.md](deploy/README.md).
+[deploy/README.md](deploy/README.md). Once the connector is up, **Connect an AI** on the Domains
+page walks an outside AI through its sign-in in five steps, each headed by this docking picture:
+
+![An outside AI's port lining up with the Ark's, matching its spin, closing in and locking: the sign-in the Connect an AI guide walks through](docs/images/docking.svg)
 
 ### Platforms
 

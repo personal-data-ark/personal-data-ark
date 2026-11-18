@@ -252,7 +252,10 @@ in its memory and reads the contract in force at every call; see
 [gateway/README.md](../gateway/README.md) and DR-25 to DR-44 in the [decision record](decisions.md).
 The connector (stage H) is on `connector` alone; its kill switch is a row in the gateway's store,
 so it holds even if the connector were taken over, and a new sign-in needs the user's window and
-card on the page (DR-42, DR-44).
+card on the page (DR-42, DR-44). **Connect an AI** on the page (Part J2, DR-57) walks through that
+sign-in in five steps, each headed by the docking picture; it adds no door.
+
+![An outside AI's port lining up with the Ark's, matching its spin, closing in and locking: the sign-in the Connect an AI guide walks through](images/docking.svg)
 
 ## What code holds, what the model does
 
