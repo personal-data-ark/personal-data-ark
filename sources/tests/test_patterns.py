@@ -130,8 +130,11 @@ def test_a_copy_in_two_folders_is_one_message_and_a_later_reply_answers_it():
     by_key = {r["message_key"]: r for r in silver}
     assert len(silver) == 3 and by_key["<1@x>"]["folder"] == "INBOX"
     assert by_key["<1@x>"]["answered"] is True and by_key["<1@x>"]["from_address"] == "ann@example.org"
-    # An unreadable date falls back to the arrival time, which is before the reply: still answered.
-    assert by_key["<3@x>"]["sent_at"] == dt.datetime(2026, 1, 1, tzinfo=UTC) and by_key["<3@x>"]["answered"]
+    # An unreadable date falls back to the arrival time. Bo's message names Ann's in its own References,
+    # which are Bo's to write: no message the user sent names Bo's or is answered by it, so it is a
+    # thread of its own and not replied (DR-98).
+    assert by_key["<3@x>"]["sent_at"] == dt.datetime(2026, 1, 1, tzinfo=UTC) and not by_key["<3@x>"]["answered"]
+    assert by_key["<3@x>"]["thread_key"] == "<3@x>" and by_key["<1@x>"]["thread_key"] == "<1@x>"
     gold = {g["correspondent"]: g for g in patterns.gold_rows(silver, own, ZoneInfo("UTC"))}
     assert gold["ann@example.org"]["messages_out"] == 1 and gold["bo@example.org"]["messages_out"] == 1
     assert "me@example.net" not in gold
@@ -204,3 +207,90 @@ def test_the_made_up_mailbox_carries_no_list_mail(made, rendered):
     assert names and not any(is_list(BytesParser(policy=policy.default).parsebytes(rendered[n], headersonly=True))
                              for n in names)
     assert not any(r["list_mail"] for r in files.mail_rows(made, rendered, LOADED_AT))
+
+
+# --- round 3 (DR-97, DR-98): the From the provider checked, and threads from the user's own account ------
+
+@pytest.mark.parametrize("header", [
+    b"From: Zofia <zofia@else.example> <attacker@evil.example>\r\n",       # a second address after the first
+    b"From: zofia@else.example <attacker@evil.example>\r\n",               # a bare address, then another
+    b"From: <zofia@else.example>attacker@evil.example\r\n",                # text after the angle brackets
+    b"From: zofia@else.example\r\nFrom: attacker@evil.example\r\n",        # two From headers
+    b"From: zofia@else.example, <attacker@evil.example>\r\n",              # two addresses
+    b"From: undisclosed\r\n",                                              # no address at all
+], ids=["name-addr-addr", "addr-addr", "addr-text", "two-headers", "two-addresses", "no-address"])
+def test_a_from_the_parser_found_a_defect_in_is_unknown(header):
+    """Round 3's probe_from shapes (MEDIUM 2): the parser keeps the first address of a malformed From and
+    drops the rest, which may be the address the sender's provider checked. Such a From is unknown: no
+    from_address, so the message is no one's, never a correspondent's or the user's."""
+    from sources.mail_imap import bronze
+    from sources.mail_imap.client import Fetched
+
+    fetched = Fetched(uid=1, flags=[], size=None, internaldate=LOADED_AT,
+                      header=header + b"To: me@home.example\r\nMessage-ID: <m1@evil.example>\r\nSubject: s\r\n\r\n")
+    kept = bronze.header_row("a", "INBOX", 1, fetched, LOADED_AT)
+    assert kept["header_from"] is None
+    [silver] = patterns.silver_rows([kept], {"a": {"Sent"}}, {"a": {"me@home.example"}})
+    assert silver["from_address"] is None and silver["from_name"] is None and silver["direction"] == "in"
+    # in a sent folder it never makes the attacker (or the address it put first) one of the user's own
+    own: dict[str, set[str]] = {}
+    patterns.silver_rows([dict(kept, folder="Sent")], {"a": {"Sent"}}, own)
+    assert own == {}
+
+
+def test_a_well_formed_from_is_kept_as_written():
+    from sources.mail_imap import bronze
+    from sources.mail_imap.client import Fetched
+
+    for header, address, name in ((b"From: Ann Example <ann@example.org>", "ann@example.org", "Ann Example"),
+                                  (b'From: "Smith, Ann" <ann@example.org>', "ann@example.org", "Smith, Ann"),
+                                  (b"From: ann@example.org", "ann@example.org", None)):
+        fetched = Fetched(uid=1, flags=[], size=None, internaldate=LOADED_AT, header=header + b"\r\nSubject: s\r\n\r\n")
+        kept = bronze.header_row("a", "INBOX", 1, fetched, LOADED_AT)
+        [silver] = patterns.silver_rows([kept], {"a": set()}, {})
+        assert (silver["from_address"], silver["from_name"]) == (address, name)
+
+
+def test_a_from_an_older_import_kept_with_two_addresses_is_unknown_in_silver():
+    """A row bronze wrote before DR-97 holds the From as written; silver reads it again with the same
+    parser, so two addresses there are unknown too."""
+    old = row("<1@x>", "INBOX", "zofia@else.example, attacker@evil.example", "me@example.net",
+              "Mon, 05 Oct 2026 09:00:00 +0000")
+    [silver] = patterns.silver_rows([old], {"a": set()}, {})
+    assert silver["from_address"] is None
+
+
+def _thread(rows):
+    silver = patterns.silver_rows(rows, {"a": {"Sent"}}, {})
+    return {r["message_key"]: (r["thread_key"], r["answered"]) for r in silver}
+
+
+def test_an_outsider_cannot_graft_onto_a_thread_by_its_own_references():
+    """Round 3's LOW 3: a stranger's References naming a known root (the user's thread with Ann, or a
+    predictable id) no longer join it to that thread, and a back-dated Date no longer makes it "replied"."""
+    rows = [row("<1@x>", "INBOX", "Ann <ann@example.org>", "me@example.net", "Mon, 05 Oct 2026 09:00:00 +0000"),
+            row("<2@x>", "Sent", "Me <me@example.net>", "ann@example.org", "Mon, 05 Oct 2026 10:00:00 +0000",
+                refs="<1@x>", parent="<1@x>"),
+            row("<9@evil>", "INBOX", "Stranger <s@evil.example>", "me@example.net",
+                "Mon, 05 Oct 2026 08:00:00 +0000", refs="<1@x>", parent="<1@x>")]     # back-dated, grafting
+    rows[2]["received_at"] = dt.datetime(2026, 10, 6, tzinfo=UTC)                     # it came the next day
+    got = _thread(rows)
+    assert got["<1@x>"] == ("<1@x>", True) and got["<2@x>"] == ("<1@x>", False)
+    assert got["<9@evil>"] == ("<9@evil>", False), "a thread of its own, not replied"
+
+
+def test_a_received_message_joins_a_thread_through_the_users_own_sent_messages():
+    """A reply to a message the user sent joins its thread (it answers the user's own message); a message
+    the user's own sent copy names joins it too, and is replied, whatever its Date; one the user answered
+    later in the thread is replied by the arrival time, never by the sender's Date."""
+    rows = [row("<1@x>", "Sent", "Me <me@example.net>", "ann@example.org", "Mon, 05 Oct 2026 09:00:00 +0000"),
+            row("<2@x>", "INBOX", "Ann <ann@example.org>", "me@example.net", "Mon, 05 Oct 2026 10:00:00 +0000",
+                refs="<1@x>", parent="<1@x>"),
+            row("<3@x>", "INBOX", "Bo <bo@example.org>", "me@example.net", "Tue, 06 Oct 2026 10:00:00 +0000"),
+            row("<4@x>", "Sent", "Me <me@example.net>", "bo@example.org", "Tue, 06 Oct 2026 11:00:00 +0000",
+                refs="<3@x>", parent="<3@x>")]
+    rows[1]["received_at"] = dt.datetime(2026, 10, 5, 10, tzinfo=UTC)
+    rows[2]["received_at"] = dt.datetime(2026, 10, 6, 10, tzinfo=UTC)
+    got = _thread(rows)
+    assert got["<2@x>"] == ("<1@x>", False), "it answers the user's message: in its thread, not yet replied"
+    assert got["<3@x>"] == ("<3@x>", True) and got["<4@x>"][0] == "<3@x>"

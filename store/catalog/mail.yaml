@@ -38,7 +38,10 @@ datasets:
         description: The References header, as written.
         null_means: The header is missing.
       - name: header_from
-        description: The From header, as written.
+        description: >
+          The From header, as written, kept only when it is exactly one From header holding exactly
+          one well-formed address (DR-97).
+        null_means: The header is missing, or malformed (a defect, more than one address, or more than one From header).
         personal: true
       - name: header_to
         description: The To header, as written.
@@ -99,7 +102,7 @@ datasets:
         values: [in, out]
       - name: from_address
         description: The sender's address, lower case.
-        null_means: The From header held no address.
+        null_means: The From header held no address, or bronze kept none (a malformed From, DR-97).
         personal: true
       - name: from_name
         description: The sender's display name.
@@ -117,14 +120,18 @@ datasets:
       - name: sent_at
         description: When it was sent, from the Date header, or when it was received if that is unreadable.
       - name: thread_key
-        description: The thread it belongs to, the first id of References, else In-Reply-To, else its own key.
+        description: >
+          The thread it belongs to (DR-98). A sent message: the first id of its References, else its
+          In-Reply-To, else its own key. A received message: the thread of a sent message that names it
+          or that it answers, else its own key (never by its own References alone).
       - name: in_reply_to
         description: The message key it answers.
         null_means: It answers none that is known.
       - name: answered
         description: >
-          For a received message, whether the user answered it: the server's \Answered flag, or a
-          message the user sent later in its thread. Always false for a sent message.
+          For a received message, whether the user answered it: the server's \Answered flag, a message
+          the user sent that names it, or one the user sent in its thread after it arrived (never by the
+          sender's Date, DR-98). Always false for a sent message.
       - name: sha256
         description: The SHA-256 of the message's bytes, linking it to bronze.
       - name: list_mail

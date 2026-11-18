@@ -41,10 +41,13 @@ over its budget, `over-budget` (`get_answer` counts against none); no purpose, `
 before any data is read; an unknown domain or an argument that cannot be read, `unknown-domain`
 or `bad-request`. Then the records are read by code (`records.py`, no model) and laid out
 (`layouts.py`) at the lower of the level asked and the level allowed, on a fork of the session's
-placeholders (`placeholders.py`, `scrub.py`). Below full, an outsider's words are placed without
-asking the store (DR-75); what is the user's own comes from the settings and the sent folder, never
-from a header (DR-86 to DR-88: `scrub.Own`, from `sources.mail[].addresses` and
-`sources.calendars[].own_events`). The log entry, and any ticket, are written in one
+placeholders (`placeholders.py`, `scrub.py`). Below full, no record's free text is read against
+the store, whoever wrote it (DR-96, the user's decision of 2026-11-17: `Scrubber.words`, DR-75's
+outsider rule for every record): a capitalised word that is no common word is `[a person]`, a contact
+detail a placeholder of no one; people appear as placeholders only through structured fields (sender,
+recipients, an event's people). What is the user's own comes from the settings and the sent folder,
+never from a header (DR-86 to DR-88: `scrub.Own`, from `sources.mail[].addresses` and
+`sources.calendars[].own_events`), and still decides how those structured fields show. The log entry, and any ticket, are written in one
 transaction and committed **before** the answer is returned; if that fails, the caller gets
 `status: unavailable` in fixed words and nothing else, and the session keeps none of the new
 placeholders (P8). The entry's placeholder map keeps each placeholder with a keyed hash of its key,
@@ -53,11 +56,11 @@ never an address or a street (DR-89).
 | Level | Mail | Calendar | Errands |
 |---|---|---|---|
 | `summary` | messages received and sent, correspondents, how many wait on a reply, by day or week | events, days, all-day events, the busiest day, by day or week | open, done, dropped; open ones overdue, due today, in 7 days, later, undated |
-| `basics` | one line a message: sender (placeholder, "the user", or `Organisation A`; by the label you gave it only for a domain in `gateway.named_organisations`), time, subject (long numbers as `[number]`), replied or not, thread size | one line an occurrence: time, title, place, who (placeholders) | one line an errand: title, due date (today, overdue), state |
+| `basics` | one line a message: sender (placeholder, "the user", or `Organisation A`; by the label you gave it only for a domain in `gateway.named_organisations`), time, subject (read without the store: names `[a person]`, long numbers `[number]`), replied or not, thread size (from the user's own sent messages, DR-98) | one line an occurrence: time, title and place (read without the store), who (placeholders) | one line an errand: title (read without the store), due date (today, overdue), state |
 | `full` | sender and recipients with names and addresses, time, subject, state | the same with organiser, attendees and description | the same with notes |
 
-Below `full`, people and personal places are placeholders and contact details contact
-placeholders (DR-26); at every level credentials are `[removed]` (PDA-16). Each result starts with
+Below `full`, people are placeholders (from structured fields; `[a person]` in a record's words) and
+contact details contact placeholders (DR-26, DR-96); at every level credentials are `[removed]` (PDA-16). Each result starts with
 the fixed quoted-data sentence and holds its records, one numbered line each, between fixed
 marker lines; then a note when something is beyond the level, then the footer:
 
@@ -120,7 +123,7 @@ PDA-38, PDA-43, PDA-52).
 | `GET /v1/page/cards/<card>` | one card |
 | `POST /v1/page/cards/<card>/answer` | `{"answer": "send-once" \| "not-this-time"}`; 409 `answered` or `lapsed` |
 | `POST /v1/page/cards/claim` | the waiting cards no notice was sent for, each taken once (`notified_at`): the page's notifier hands their ids to the push sender |
-| `GET /v1/page/domains` | each caller: kind, on, contract, levels per domain; the connector's switch (`set_up: false` until stage H); each assistant profile's failed deletes of Hermes's sessions since the start (`failed_deletes`, DR-95) |
+| `GET /v1/page/domains` | each caller: kind, on, contract, levels per domain; the connector's switch (`set_up: false` until stage H); each assistant profile's failed deletes of Hermes's sessions since the start, with the sessions left for a later sweep not yet removed (`failed_deletes`, DR-95, DR-99) |
 | `PATCH /v1/page/callers/<id>` | `{"levels"?: {domain: {level?, beyond?}}, "on"?: bool}`: `rules.change` (a new contract version, in force from the next call) or `rules.switch`; each logged (tools `levels`, `switch`, with the rule now in force) |
 | `GET /v1/page/log[?before=N][&most=N]` | the log, newest first (at most 200 at a time) |
 
@@ -334,7 +337,12 @@ failing or busy; the chat reading as `assistant` and bringing back its proposals
 `test_question_words.py`: below full (summary, basics, a domain at full), an answer reads the same
 over a store that holds a name or address and one that holds no one, plainly asked or decoded,
 reversed or in lower case; with a read at full, the scrubber knows only whom that read showed; a
-placeholder kept at basics; ordinary answers, known services and everyday nouns keep their words.
+placeholder kept at basics only where a read gave it (DR-96); ordinary answers, known services and
+everyday nouns keep their words. `test_structured_only.py`: DR-96 without the store: the whole basics
+page equal over a store that holds the person and one that holds a stand-in, the three review rounds'
+probes (a forward of a planted subject, a planted subject, a collided Message-ID, an invite's ORGANIZER,
+a list message), the worded answer's placeholders only from its reads, the selector by structured
+fields alone, full unchanged.
 `test_connector.py` also: the sign-in registered once per allowed card and refused before or after
 its time, a spike close serving a registered sign-in, an ask answered after a sign-out giving
 nothing, a flood of refusals counted, the dev override's connector refused in own mode, and a connector

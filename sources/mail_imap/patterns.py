@@ -14,10 +14,19 @@ Rules, in one place (the catalog says the same column by column):
 - **List mail** (`list_mail`): the copy kept came from a mailing list or a bulk sender (bronze's
   `list_mail`: a `List-*` header, `Precedence: list`, `bulk` or `junk`, or a From rewritten "via" a
   list); unknown counts as list mail. It can only make a message less trusted (DR-88).
-- **Thread**: the first id of References, else In-Reply-To, else the message's own key.
-  `in_reply_to` is kept only when it names a message the store holds.
+- **Sender** (`from_address`, `from_name`): the one address of the From bronze kept (bronze keeps
+  none for a From with any defect, more than one address, or a second From header), read again
+  with the same parser; else unknown (null), and the message is no one's (DR-97).
+- **Thread** (DR-98: only what the user's own account proves, never a sender's References or
+  Date): a sent message's thread is the first id of its References, else its In-Reply-To, else
+  its own key (headers the user's own client wrote). A received message joins a thread only
+  through the user's own sent messages: the thread of a sent message that names it in its
+  In-Reply-To or References, else that of a sent message it answers (its In-Reply-To, else its
+  References, last first); otherwise it is a thread of its own. `in_reply_to` is kept only when
+  it names a message the store holds.
 - **Answered** (received messages only): the server's \\Answered flag, or a message the user sent
-  later in the same thread.
+  that names it (In-Reply-To or References), or one the user sent in its thread dated after the
+  message arrived (the server's arrival time, never the sender's Date).
 - **Weeks** start on Monday in the configured time zone (`sources.timezone`; the demo's
   `demo.timezone`), counted from each message's `sent_at`, so no clock is read.
 - **Correspondents**: for a received message, its sender; for a sent one, each To and Cc
@@ -29,8 +38,10 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from email.utils import getaddresses, parsedate_to_datetime
 from zoneinfo import ZoneInfo
+
+from sources.mail_imap.bronze import read_sender
 
 UTC = dt.timezone.utc
 SILVER = ("message_key", "account", "folder", "direction", "from_address", "from_name", "to_addresses",
@@ -69,9 +80,9 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
     `own` is extended in place with every sender found in a sent folder."""
     for r in bronze:
         if r["folder"] in sent_folders.get(r["account"], set()):
-            name, addr = parseaddr(r["header_from"] or "")
-            if "@" in addr:
-                own.setdefault(r["account"], set()).add(addr.strip().lower())
+            _name, addr = read_sender(r["header_from"])
+            if addr:
+                own.setdefault(r["account"], set()).add(addr)
     groups: dict[str, list[dict]] = {}
     for r in bronze:
         groups.setdefault(_first_id(r["message_id"]) or r["sha256"], []).append(r)
@@ -86,21 +97,37 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
     rows = []
     for key, copies in groups.items():
         r = min(copies, key=rank)
-        name, addr = parseaddr(r["header_from"] or "")
-        addr = addr.strip().lower() if "@" in addr else None
+        name, addr = read_sender(r["header_from"])
         refs = _ID.findall(r["refs"] or "")
         parent = _first_id(r["in_reply_to"])
         flags = set().union(*(set(c["flags"]) for c in copies))
         rows.append({
             "message_key": key, "account": r["account"], "folder": r["folder"],
             "direction": "out" if in_sent(r) else "in",
-            "from_address": addr, "from_name": name.strip() or None,
+            "from_address": addr, "from_name": name,
             "to_addresses": _addresses(r["header_to"]), "cc_addresses": _addresses(r["header_cc"]),
             "subject": r["subject"], "sent_at": _sent_at(r), "thread_key": refs[0] if refs else parent or key,
             "in_reply_to": parent, "answered": "\\Answered" in flags, "sha256": r["sha256"],
             "list_mail": r.get("list_mail") is not False,
+            "_refs": refs, "_arrived": r["received_at"].astimezone(UTC),
         })
     keys = {r["message_key"] for r in rows}
+    # What the user's own sent messages prove (DR-98): each id one of them names (In-Reply-To or
+    # References) -> that sent message's thread, and each sent message's own key -> its thread.
+    named_by_sent: dict[str, str] = {}
+    sent_threads: dict[str, str] = {}
+    for r in sorted((r for r in rows if r["direction"] == "out"), key=lambda r: r["message_key"]):
+        sent_threads[r["message_key"]] = r["thread_key"]
+        for ref in [r["in_reply_to"], *r["_refs"]]:
+            if ref:
+                named_by_sent.setdefault(ref, r["thread_key"])
+    for r in rows:
+        if r["direction"] == "in":
+            # a received message's own References and In-Reply-To are the sender's to write: they
+            # can join it only to a message the user sent, never to anyone else's thread
+            answers = [ref for ref in [r["in_reply_to"], *reversed(r["_refs"])] if ref in sent_threads]
+            r["thread_key"] = named_by_sent.get(r["message_key"]) or (
+                sent_threads[answers[0]] if answers else r["message_key"])
     latest_out: dict[str, dt.datetime] = {}
     for r in rows:
         if r["in_reply_to"] not in keys:
@@ -110,10 +137,15 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
             latest_out[r["thread_key"]] = r["sent_at"] if t is None or r["sent_at"] > t else t
     for r in rows:
         if r["direction"] == "in":
+            # the user's own sent copy's date against when the message arrived (the server's), never
+            # against the sender's Date, which a sender can set back to look answered
             later = latest_out.get(r["thread_key"])
-            r["answered"] = r["answered"] or (later is not None and later > r["sent_at"])
+            r["answered"] = (r["answered"] or r["message_key"] in named_by_sent
+                             or (later is not None and later > r["_arrived"]))
         else:
             r["answered"] = False
+    for r in rows:
+        del r["_refs"], r["_arrived"]
     return sorted(rows, key=lambda r: r["message_key"])
 
 

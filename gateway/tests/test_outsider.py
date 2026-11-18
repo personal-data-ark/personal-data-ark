@@ -112,8 +112,8 @@ def test_a_planted_invite_reads_alike_and_its_people_are_counted():
     unheld, _ = basics(False, planted_events=invite)
     assert held["calendar"][0] == unheld["calendar"][0]
     assert held["calendar"][0].endswith('"Lunch with [a person]" at [address of someone] - with 4 others')
-    # the store's own side reads as before: the user's lunch names the person's placeholder
-    assert "Lunch with Person" in held["calendar"][1] and "with Person" in held["calendar"][1]
+    # the user's own lunch: its words read against no one since DR-96, its person shown by the attendee
+    assert '"Lunch with [a person]"' in held["calendar"][1] and held["calendar"][1].endswith("with Person A")
 
 
 def test_an_outsiders_display_name_changes_nothing_the_store_side_shows():
@@ -125,7 +125,7 @@ def test_an_outsiders_display_name_changes_nothing_the_store_side_shows():
                     [mail("m9", "zofia.marchetti@evil.example", None, "hi", 1)],
                     [mail("m9", STRANGER, "x", "hi", 1, to=("Zofia Marchetti <me@home.example>",))]):
         with_planted, _ = basics(True, planted, order=store_side)
-        assert with_planted == plain and plain["errands"] == ['1. "Ring Person A back" - no date - open']
+        assert with_planted == plain and plain["errands"] == ['1. "Ring [a person] back" - no date - open']
 
 
 def test_a_name_only_an_outsider_gives_is_no_ones():
@@ -341,3 +341,14 @@ def test_one_street_with_and_without_its_number_is_one_place():
         "Drop keys at Place A, then Place A again, and Place A")
     assert session.by_placeholder == {"Place A": ("place", "rosemary lane")}
     assert scrub.text("and 3 Gannet Row") == "and Place B", "another street, another place"
+
+
+def test_a_header_block_whose_list_mail_is_unknown_is_list_mail():
+    """Round 3's LOW 4 (DR-99): a bronze row read before `list_mail` was kept (null) counts as list mail,
+    as silver counts it: a correspondent's header block names no one then."""
+    mails = [mail("m1", ME, "Me", "hi", 5, to=(PAL,))]
+    block = {"account": "a", "folder": "INBOX", "header_from": f"Pal <{PAL}>",
+             "header_to": "Zofia Marchetti <zofia.marchetti@else.example>", "header_cc": None}
+    for list_mail, named in ((None, False), (True, False), (False, True)):
+        directory = Directory.from_rows(mail=mails, headers=[dict(block, list_mail=list_mail)], events=[])
+        assert ("zofia.marchetti@else.example" in directory.people) is named, list_mail

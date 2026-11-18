@@ -4,10 +4,12 @@
   detail and no words of any record (PDA-13).
 - `basics`: one line per record: its headline (subject, title), time and state, with people and
   personal places as placeholders, contact details as contact placeholders, and no body text
-  (PDA-14). An outsider's words (a subject from an address the user never wrote to, an invite's
-  summary and place) are placed without asking the store (DR-75): capitalised words `[a person]`,
-  contact details with no owner; an invite's people are counted, never placed. Organisations appear as `Organisation A`, unless the user named their domain as safe
-  to name.
+  (PDA-14). Free text (a subject, an event's summary and place, an errand's title) is never read
+  against the store, whoever wrote it (DR-96, "item 6"; DR-75's rule for an outsider's words, now
+  for all): capitalised words `[a person]`, contact details with no owner. The store's people
+  appear as placeholders only through structured fields: a message's sender and recipients, an
+  event's people (an invite's people counted, never placed, DR-75). Organisations appear as
+  `Organisation A`, unless the user named their domain as safe to name.
 - `full`: the records with real names, addresses and their words (notes, descriptions).
 Credentials are `[removed]` at every level (PDA-16). Each record is one numbered line, its words
 on one line, so nothing in a record can pass for the result's own lines.
@@ -132,16 +134,14 @@ class Lines:
         self.removed = 0
         self.shown: list[tuple[str, str, bool]] = []      # at full: whom the page gave in clear
 
-    def words(self, value: str | None, owner: str | None = None, outsider: bool = False) -> str:
-        """A record's words at the level: below full, the user's side's words placed against the
-        store, an outsider's (`outsider`, DR-75) without it."""
+    def words(self, value: str | None) -> str:
+        """A record's free text at the level: below full, never read against the store, whoever
+        wrote it (`Scrubber.words`, DR-96)."""
         if self.level == "full":
             text, n = full_text(one_line(value))
             self.removed += n
             return text
-        if outsider:
-            return self.scrub.outsider(one_line(value))
-        return self.scrub.text(one_line(value), owner)
+        return self.scrub.words(one_line(value))
 
     def who(self, address: str | None, name: str | None = None) -> str:
         if self.level != "full":
@@ -154,7 +154,6 @@ class Lines:
 
     def mail(self, r: dict) -> dict:
         f = {}
-        owner = r["from_address"] if r["direction"] == "in" else (r["to_addresses"] or [None])[0]
         thread = f" ({r['thread_size']} in the thread)" if r["thread_size"] > 1 else ""
         if self.level == "full":
             f["from"] = self.who(r["from_address"], r["from_name"])
@@ -171,7 +170,7 @@ class Lines:
             count = len(dict.fromkeys(a.strip().lower() for a in r["to_addresses"] or [] if a))
             f["who"] = f"{self.who(r['from_address'], r['from_name'])} to {count} other" + ("s" if count != 1 else "")
         f["when"] = periods.moment(r["sent_at"], self.zone)
-        f["subject"] = self.words(r["subject"], owner, outsider=not self.directory.own_mail(r))
+        f["subject"] = self.words(r["subject"])
         f["state"] = (("replied" if r["answered"] else "no reply yet") if r["direction"] == "in" else "sent") + thread
         return f
 
@@ -185,15 +184,12 @@ class Lines:
             f["when"] = periods.moment(r["start"], self.zone) + (
                 f"-{r['end'].astimezone(self.zone):%H:%M}" if r["end"] else "")
         people = [a for a in [r["organizer"], *r["attendees"]] if a]
-        persons = [a for a in people if self.directory.get(a) and not self.directory.get(a).is_self
-                   and not self.directory.get(a).is_org]
-        owner = persons[0] if persons else None
         outsider = not self.directory.own_event(r)
-        f["summary"] = self.words(r["summary"], owner, outsider)
+        f["summary"] = self.words(r["summary"])
         if r["moved"]:
             f["moved"] = "moved"
         if r["location"]:
-            f["location"] = self.words(r["location"], owner, outsider)
+            f["location"] = self.words(r["location"])
         others = [a for a in people if not (self.directory.get(a) and self.directory.get(a).is_self)]
         if self.level == "full":
             if r["organizer"]:

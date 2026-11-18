@@ -14,12 +14,17 @@ cannot tell a secret from an ordinary word, it removes (DR-28 lists what that ta
   was changed", "the code expires", "pin the photos"). A number of four digits or more followed in
   the same clause by such a word (`482913 is your code`, `Use 482913 to sign in`) goes too, and
   strings shaped like keys (known key prefixes, JWTs, long mixed runs).
-- **An outsider's words** (DR-75): below full, the subject of mail from an address the user never
-  wrote to and an invite's summary and place are placed without the directory (`Scrubber.outsider`):
-  capitalised words outside `COMMON` `[a person]`, contact details owned by no one. Which records
-  are the user's own comes from what the user's account says, never from a header a sender writes
-  (DR-86 to DR-88): mail the sent folder holds, events of a calendar the settings mark as the
-  user's own (`Own`), mail from someone the user wrote to that no list sent.
+- **Free text below full is never read against the store** (DR-96, the user's decision of
+  2026-11-17, "item 6"): every field a person writes in words (a subject, an event's summary and
+  place, an errand's title, any record's words), whoever wrote it, goes through one path
+  (`Scrubber.words`, which is `Scrubber.outsider`, DR-75's rule): capitalised words outside `COMMON`
+  `[a person]`, contact details owned by no one. Placeholders that link to the store's people
+  (`Person A`) come only from structured fields (`Scrubber.who`: a message's sender and
+  recipients, an event's organiser and attendees, as the importer resolved them into addresses).
+  Which records are the user's own (DR-86 to DR-88: mail the sent folder holds, events of a
+  calendar the settings mark as the user's own, mail from someone the user wrote to that no list
+  sent) still decides how those structured fields are shown (an invite's people counted), as
+  defence in depth; it decides nothing for free text any more.
 - **The people directory**: everyone the store's own side holds (DR-75: the user's sent mail, mail
   from the people the user wrote to or invited, the user's events), keyed by address: mail senders and
   recipients (with the names their headers give) and calendar organisers and attendees; a name only an
@@ -32,7 +37,10 @@ cannot tell a secret from an ordinary word, it removes (DR-28 lists what that ta
   person's), except the words of a label the user wrote for a named organisation and a few
   generic company words. Street names the store's own words give with a house number are known
   places, found again without one.
-- **Scrubbing** (below `full`), in this order: a link becomes `[link]` (or, where it carries an
+- **The store-aware scrubbing** (`Scrubber.text`), never for a record's free text below full since
+  DR-96: the worded path's answer, with a directory of exactly the people its reads at full showed
+  (`Directory.of_shown`, DR-39), and a named organisation's label. In this order: a link becomes
+  `[link]` (or, where it carries an
   address, that address's contact placeholder); an email address (also `name @ example.org`,
   `name at example.org`, `name(at)example(dot)org`, percent-encoded) `[email of Person A]`,
   labelled by the address's own owner (`[email of someone]` for an address the store does not
@@ -60,6 +68,7 @@ from email.utils import getaddresses, parseaddr
 from urllib.parse import unquote
 
 from gateway.placeholders import Session
+from sources.mail_imap.bronze import read_sender
 
 REMOVED = "[removed]"
 NUMBER = "[number]"
@@ -609,6 +618,13 @@ COMMON = KEEP | frozenset(
     "groceries grocery shopping laundry water electricity gas energy broadband internet mobile laptop "
     "computer printer router wifi wi fi bluetooth usb pdf url api sms otp pin faq tv id "
     "invitation invite confirmation booking reservation concert movie film library museum church "
+    # (DR-96) words a headline of the user's own starts with, now that every record's free text below
+    # full is read without the store: generic, never read from the store, so they read the same either way
+    "accepted declined tentative cancelled canceled forwarded ring email collect return renew fix clean "
+    "drop replace sort quick room photos photo walk books book video choir swim swimming design following "
+    "borrowing timesheet rehearsal quiz cafe session extra market pool draft audit schedule catch chat talk "
+    "picnic game games match practice training club group run running cycling ride drinks drink tea cake fair "
+    "festival show gig recital move moving packing pickup street mum mom dad gran grandma grandpa granny "
     "christmas easter halloween thanksgiving hanukkah diwali ramadan eid "
     "mr mrs ms mx dr prof uk us usa eu un "
     "amazon prime google gmail youtube microsoft outlook hotmail apple icloud iphone ipad mac macbook android "
@@ -919,13 +935,15 @@ class Directory:
         for h in headers:
             pairs = [pair for header in ("header_from", "header_to", "header_cc")
                      for pair in getaddresses([h.get(header) or ""])]
-            sender = _address(parseaddr(h.get("header_from") or "")[1])
+            # the one address of a well-formed From, else no one (DR-97: the same parser the importer reads it with)
+            sender = read_sender(h.get("header_from"))[1] or ""
             # the user's own headers only in a sent folder; a correspondent's only where no list sent them
             if sender in selves:
                 mine = ((h.get("account"), h.get("folder")) in sent_folders
                         and (h.get("folder") or "").upper() != "INBOX")
             else:
-                mine = sender in correspondents and not h.get("list_mail")
+                # unknown (null: a row read before the column was kept) is list mail, as silver counts it
+                mine = sender in correspondents and h.get("list_mail") is False
             for name, address in pairs:
                 (add if mine else outsider)(address, name)
         for e in events:
@@ -1084,9 +1102,11 @@ class Scrubber:
         return self.who(person.key)
 
     def text(self, value: str | None, owner: str | None = None, marks: bool = False) -> str:
-        """Record text below full: credentials removed, contact details and places as placeholders
+        """The store-aware path: credentials removed, contact details and places as placeholders
         (phones and addresses owned by `owner`'s person, when there is one), other numbers
-        `[number]`, names as placeholders."""
+        `[number]`, names the directory knows as placeholders. Never a record's free text below full
+        (DR-96: that is `words`); the worded path's answer, whose directory holds only the people its
+        reads at full showed (`Directory.of_shown`), and a named organisation's label."""
         if not value:
             return ""
         # The marks this method sets dates aside with (plane 15, private use), any other private-use
@@ -1171,9 +1191,16 @@ class Scrubber:
         text = re.sub("[\U000F0000-\U000FFFFD]", lambda m: kept[ord(m.group()) - 0xF0000], text)
         return self._names(text)
 
+    def words(self, value: str | None) -> str:
+        """A record's free text below full (DR-96, "item 6"): a subject, an event's summary or place,
+        an errand's title, whoever wrote it. One rule: free text is never read against the store, so
+        it always takes the outsider's path (`outsider`, DR-75). The store's people reach a page
+        below full only through its structured fields (`who`)."""
+        return self.outsider(value)
+
     def outsider(self, value: str | None) -> str:
-        """Below full, words an outsider wrote (DR-75: the subject of a message from an address the
-        user never wrote to, the summary and place of an invite the user did not make), placed
+        """Below full, a record's free text (DR-75 for an outsider's words; since DR-96 every record's
+        free text, the user's side's too: `words`), placed
         without asking the store, so they read the same whether it holds anyone they name or not:
         credentials removed, other numbers as in `text`; every email address (a link carrying one,
         written out or encoded), phone number and postal address a contact placeholder with no owner
@@ -1232,6 +1259,9 @@ class Scrubber:
         def name(m: re.Match) -> str:
             word = m.group()
             key = fold_key(word)
+            # a common word's possessive is that common word ("Monday's meeting"); a name's is still a name
+            if key not in common and re.search(r"['’`´][sS]$", word) and fold_key(word[:-2]) in common:
+                key = fold_key(word[:-2])
             if _caseless(word):
                 # a script without capitals (CJK, Thai, Arabic, Hebrew...) cannot show a name by its
                 # first letter: every word of it may be one (round 2, privacy LOW 1)

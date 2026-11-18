@@ -203,10 +203,10 @@ def test_credentials_are_removed_at_every_level(gateway, caller, planted_errand,
 
 def test_contact_details_at_basics_are_placeholders_with_a_ticket(gateway, caller, planted_errand):
     asking = details(gateway, caller(errands=("basics", "ask")), domain="errands", level="basics")
-    assert "ring [phone]" in asking.text and "555-0188" not in asking.text
+    assert "ring [phone of someone]" in asking.text and "555-0188" not in asking.text
     assert (asking.status, asking.fields["reason"]) == ("partial", "beyond-ask") and "ticket" in asking.fields
     never = details(gateway, caller(errands=("basics", "never")), domain="errands", level="basics")
-    assert "ring [phone]" in never.text and never.status == "ok" and "ticket" not in never.fields
+    assert "ring [phone of someone]" in never.text and never.status == "ok" and "ticket" not in never.fields
     full = details(gateway, caller(errands=("full", "ask")), domain="errands", level="full")
     assert full.status == "ok" and "ring 555-0188" in full.text, "at full the detail is the record's own"
 

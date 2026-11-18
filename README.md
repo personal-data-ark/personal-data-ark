@@ -108,7 +108,7 @@ For each caller and each domain you choose a level, and what happens beyond it.
 | Level | A caller sees | Example (Email) |
 |---|---|---|
 | **summary** (the default) | counts and bands; no names, no words of a record | "41 messages this week from 12 senders; 3 wait on a reply" |
-| **basics** | one line per record: headlines and times, people as placeholders, no contact details, no body text | "Person A, Tuesday, waiting on a reply (3 messages)" |
+| **basics** | one line per record: headlines and times, people as placeholders (from the sender, recipients and attendees; a name in a headline's words is `[a person]`), no contact details, no body text | "Person A, Tuesday, waiting on a reply (3 messages)" |
 | **full** | the records in full, with real names | the thread itself |
 
 **Beyond the level**, a domain is set to **ask** (a placeholder and a ticket come

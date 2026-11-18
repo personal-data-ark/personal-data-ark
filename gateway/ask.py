@@ -16,7 +16,8 @@ PDA-58).
        is at full for this caller, the answer is held without asking the store whether it holds
        a name (DR-39): the words and contact details the question held are decided by the
        question and the answer alone, any other capitalised word the reads did not hold is taken
-       out as `[a person]`, and the scrubber knows no person or street but those a read at full
+       out as `[a person]`, a placeholder stays only where a read the answer drew on gave it (since
+       DR-96 those come from the reads' structured fields alone), and the scrubber knows no person or street but those a read at full
        showed in clear (each becomes the session's placeholder); every other contact detail a
        contact placeholder. Where no read went past summary, no person may be named at all, not
        even by placeholder or by a name the question held (PDA-13). Every kind of line break is
@@ -114,12 +115,15 @@ def idle_of(client) -> bool | None:
 
 def failed_deletes(config) -> dict:
     """Each assistant profile's deletes of Hermes's sessions that failed for good since the gateway
-    started (DR-95: its log says each one's kind), by profile; a profile not set up is not named."""
+    started (DR-95: its log says each one's kind), and the sessions it left for a later sweep that
+    no sweep has removed yet (DR-99: `pending_deletes`), by profile; a profile not set up is not
+    named."""
     found = {}
     for identity, client in (("ask", getattr(config, "assistant", None)), ("chat", getattr(config, "chat", None))):
         count = getattr(client, "failed_deletes", None)
         if isinstance(count, int) and not isinstance(count, bool):
-            found[identity] = count
+            pending = getattr(client, "pending_deletes", 0)
+            found[identity] = count + (pending if isinstance(pending, int) and not isinstance(pending, bool) else 0)
     return found
 
 
@@ -384,7 +388,8 @@ def _is_upper(word: str, kept: list[str]) -> bool:
     return word[:1].isupper() and not SHOWN.fullmatch(word)
 
 
-def mask_question(answer: str, question: str, keep_shown: bool = False) -> tuple[str, list[str]]:
+def mask_question(answer: str, question: str, keep_shown: bool = False,
+                  allowed: frozenset | None = None) -> tuple[str, list[str]]:
     """Below full, before the scrubber reads the answer (DR-39): every word of the answer that the
     question holds is decided by the two texts alone, never by what the store holds. Written with a
     capital (in the answer, or in the question past a sentence's start) and not a KEEP word, it is
@@ -392,15 +397,26 @@ def mask_question(answer: str, question: str, keep_shown: bool = False) -> tuple
     written, out of the scrubber's sight. An address or a link the question holds is "[a contact
     detail]", held or not. Either way the scrubber never sees what the caller supplied, so the
     answer reads the same whether the store holds that name or address or not. With `keep_shown`
-    (above summary), a placeholder is no word of either text: it stays as written."""
+    (above summary), a placeholder is no word of either text: it stays as written when `allowed`
+    is None or holds it; one `allowed` does not hold (DR-96: a placeholder no read the answer drew
+    on gave) is taken out, a person's, place's or organisation's as "[a person]" and a contact
+    placeholder as "[a contact detail]"."""
     kept: list[str] = []
 
     def keep(m: re.Match) -> str:
         kept.append(m.group())
         return chr(_KEPT_BASE + len(kept) - 1)
 
+    def shown(m: re.Match) -> str:
+        if allowed is None or m.group() in allowed:
+            return keep(m)
+        if m.group().startswith("["):
+            kept.append(A_CONTACT)
+            return chr(_KEPT_BASE + len(kept) - 1)
+        return _PERSON_MARK
+
     if keep_shown:
-        answer = SHOWN.sub(keep, answer)
+        answer = SHOWN.sub(shown, answer)
     contacts = question_contacts(question)
     if contacts:
         def caller_contact(m: re.Match, kind: str) -> str:
@@ -520,6 +536,14 @@ def at_summary(text: str) -> tuple[str, int]:
     return text, n + m + k
 
 
+def placeholders_of(texts) -> frozenset:
+    """The placeholders some reads' texts hold as the gateway wrote them (`Person A`, `[email of
+    someone]`): below full since DR-96 a read's person, place and organisation placeholders come
+    from its structured fields alone (a sender, recipients, an event's people), its free text
+    giving only the generic marks."""
+    return frozenset(m.group() for text in texts for m in SHOWN.finditer(text or ""))
+
+
 def _directory(config, shown: list, full_texts: list[str]) -> Directory:
     """The scrubber's directory for a worded answer below full (DR-39): exactly the people the reads
     at full recorded as shown in clear (none when no read was at full), and the streets those reads'
@@ -569,7 +593,11 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         # at full).
         seen = list(getattr(lease, "seen", ()) or ())
         answer = join_wrapped_streets(answer)          # read line by line below: a wrapped street, joined
-        answer, kept = mask_question(answer, question, keep_shown=not summary)
+        # A placeholder the answer carries stays only where a read it drew on gave it (DR-96, "item
+        # 6"): below full those come from the reads' structured fields (a sender, recipients, an
+        # event's people); any other is taken out, never kept as the caller or the model wrote it.
+        answer, kept = mask_question(answer, question, keep_shown=not summary,
+                                     allowed=placeholders_of(text for _, text in seen))
         answer = names_out(answer, kept, words_of(text for _, text in seen) | named_words(config))
         scrubber = Scrubber(_directory(config, list(getattr(lease, "shown", ()) or ()),
                                        [text for level, text in seen if level == "full"]), fork)

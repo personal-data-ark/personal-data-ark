@@ -115,7 +115,9 @@ model might follow, to make it leak data, raise a level or act.
   the model decode, where it came back as written if the store did not): a name or address the
   question held is decided by the question and the answer alone (`[a person]`, `[a contact
   detail]`, never a placeholder), any other capitalised word the reads did not give the model is
-  `[a person]`, and the scrubber knows only the people the reads at full recorded as shown in clear
+  `[a person]`, a placeholder stays only where a read the answer drew on gave it (since DR-96 a read's
+  placeholders come from its structured fields alone: any other is `[a person]` or `[a contact detail]`),
+  and the scrubber knows only the people the reads at full recorded as shown in clear
   (and the streets their words name), nobody sharing a name part with them;
   where nothing past summary was read no person is named at all, not by a placeholder however
   written. **What still crosses**, the same whether the store holds it or not, so it tells the
@@ -140,7 +142,7 @@ model might follow, to make it leak data, raise a level or act.
   (round 1, DR-76). The deletes did not take at run time before DR-94, and that they do now is shown
   only once the full run's `test_hermes_keeps_nothing_of_a_turn` passes; until then a session may stay
   in the tmpfs, in memory, until the assistant restarts. A delete that fails is never silent: the
-  gateway's log says its kind and the Domains page its count (DR-95). An errand it is asked to add is a proposal the
+  gateway's log says its kind and the Domains page its count, sessions left for a later sweep included (DR-95, DR-99). An errand it is asked to add is a proposal the
   user adds on the page, or not (DR-37). Its chat reads as a caller of its own, which the user
   sets like any other (DR-35).
 - **Nothing a model says can raise a level, answer a card or skip the log**
@@ -161,8 +163,8 @@ Below full, the worded path takes out as `[a person]` a capitalised word the mod
 that is no common word and was not in what it read (an ordinary word now and then), and
 a name the model writes in lower case crosses as written whether the store holds it or
 not; so do a name in a script without capitals (CJK, Thai, Arabic, Hebrew...) and a name whose
-capital is not its first letter (`d'Artagnan`), on this path (round 2; the records' outsider rule
-takes the first, `Scrubber.outsider`, DR-75).
+capital is not its first letter (`d'Artagnan`), on this path (round 2; the records' free-text rule
+takes the first, `Scrubber.outsider`, DR-75, DR-96).
 
 ### T3. Leaked placeholders
 
@@ -186,17 +188,24 @@ lives (DR-77). A worded answer below
 full never turns a name or an address the caller wrote, or had the model decode or spell, into
 a placeholder, so a caller cannot link a placeholder to a name it guessed, nor learn from the
 answer whether the store holds that name (the security review, DR-39; T2). The same holds for the
-records: below full, words an outsider wrote into one (the subject of mail from an address the user
-never wrote to, an invite's summary, place and people, a display name) are placed without asking the
-store, and a name only an outsider gives is no one's, so planting a guess in a mail or an invite tells
-nothing either (round 1 of the whole-system review, DR-75). Which records are the user's own comes
-from what the user's account says, never from a header a sender writes (round 2, DR-86 to DR-88): a
-message is the user's only as the sent folder's own copy (a copy elsewhere carrying a sent
+records: **below full, no record's free text is read against the store, whoever wrote it** (the
+user's decision of 2026-11-17, DR-96, after three review rounds each found a new way for words an
+outsider influences to be read against it: a planted subject, a Message-ID or ORGANIZER claim, a
+forward, reply or meeting response and a malformed From). A subject, an event's summary and place and
+an errand's title read the same whether the store holds anyone they name or not: a capitalised word
+that is no common word is `[a person]`, a contact detail a mark owned by no one (`[email of
+someone]`), held for a ticket as before. Placeholders that link to the store's people (`Person A`)
+come only from structured fields: a message's sender and recipients and an event's people, as the
+importer resolved them into addresses, and the `person` selector at basics matches only those. So
+planting a guess in a mail, an invite, or words the user then forwards or answers tells nothing.
+Which records are the user's own still comes from what the user's account says, never from a header
+a sender writes (DR-86 to DR-88), and still decides how the structured fields show, as defence in
+depth: a message is the user's only as the sent folder's own copy (a copy elsewhere carrying a sent
 Message-ID, or the user's address as its From, is a sender's: its recipients are counted, never
 placed, and its sender is never the user); an event only in a calendar the settings mark as holding
-the user's own events (never by ORGANIZER, nor by having none); a correspondent's mail only from the
-exact address the user wrote to or invited, never through a list or a bulk sender, and never from a
-role or a list's own address.
+the user's own events (never by ORGANIZER, nor by having none), an invite's people counted, never
+placed; a From is kept only as exactly one well-formed address (DR-97); threads and "replied" come
+only from the user's own sent messages (DR-98).
 
 **Left over:** inference. A placeholder hides a name, not a pattern; enough
 headlines, times and counts can identify someone to a reader who already knows the
@@ -204,14 +213,13 @@ user's life. Summary exists for domains where that matters. The `person` selecto
 refused where a domain is at summary, and at basics matches only what the line shows,
 so it cannot turn counts into one person's counts or reveal whose name a note holds. A
 message's sender (and the recipients of one the user sent) is placed by its address: an outsider
-whose forged sender passes the user's mail provider's checks is placed as the address it forged,
-and a forged correspondent's mail is read as the user's side's (DR-75). Someone the user wrote to
-(once is enough) or invited can still plant a guess in their own mail, which is read against the store
-(DR-88). A name an outsider writes in lower case, or whose capital is not its first letter
-(`d'Artagnan`), crosses as written, the same whether the store holds it or not (a word in a script
-without capitals is `[a person]` there, round 2). On the store's own side, a held person named in
-another grammatical case (`Петровой` for Петрова, `Kowalskiej` for Kowalska) crosses as written in
-the user's own words: keep a domain whose words inflect names at summary.
+whose forged sender passes the user's mail provider's checks is placed as the address it forged (its
+words, since DR-96, never meet the store); a bronze row read before DR-97 may keep the first address of
+a malformed From until it is read again. A name written in lower case in any record's words, the
+user's own included since DR-96, or whose capital is not its first letter (`d'Artagnan`), crosses as
+written, the same whether the store holds it or not (a word in a script without capitals is
+`[a person]`, round 2): keep a domain whose words name people in lower case at summary. A stranger the
+user answers can choose the thread root the user's reply is grouped under (DR-98).
 
 ### T4. The internet-facing connector
 
@@ -836,33 +844,31 @@ its signature; they see no content (the fixed words are encrypted to the device 
   data store knows from crossing below their level. A detail the data store does
   not know as personal (a nickname in a mail's body, say) is not caught on the
   worded path.
-- **Names the data store does not know, in headlines.** The records path has a
+- **Names in headlines written in lower case.** The records path has a
   narrower form of the same gap. At summary it carries no words of a record. At
   basics it carries headlines (a mail's subject, an event's title, an errand's
-  text), and a headline can hold a nickname, or the name of someone the data store
-  does not hold as a person; that name crosses as written, with no placeholder.
-  What limits it: summary is the default for every new caller and domain (PDA-11),
-  and basics is the user's choice per caller and domain; every person the data
-  store does hold (senders, attendees, contacts) is replaced wherever it appears in a
-  form the store gives (not in another grammatical case, below), headlines included
-  (PDA-14); and every crossing is logged for the user to read.
-  Keep a domain whose headlines name people at summary.
-- **What the scrubber cannot know.** (On the records path; the worded path below full does
-  not ask it about names the caller could have guessed, T2.) It matches the people and streets the data store
-  holds, in any case and however the data capitalises them, joined, split in two, spaced
-  out, with a digit for a letter, with hidden characters, accents or Cyrillic and Greek
-  look-alike letters, and it reads an organisation's display name as names too; below
-  full it also turns every long number into `[number]` and removes the rest of a clause
-  after a credential word (DR-28). What remains: a nickname or short form the store has
-  never seen (`tobi`), initials, a misspelling, or a name the store does not hold at all
-  (someone only ever named in free text); a held name in another grammatical case
-  (`Петровой`, `Ольге`, `Kowalskiej`) in the user's own words; in an outsider's words, a name in
-  lower case or whose capital is not its first letter (`d'Artagnan`); look-alike letters from scripts outside its
-  table; a town or place named on its own, or a street with no street word and no
-  number the store gave; a phone number or a code written in words with no credential
-  word near it; a password with no credential word before it. It removes too much as
-  well, on purpose: common words that are someone's or an unnamed organisation's name,
-  reference numbers, the rest of a clause after "code" or "pass".
+  text), and since DR-96 they are never read against the store: a word written
+  with a capital that is no common word is `[a person]`, but a name, a nickname or
+  initials written in lower case (`tea with corisande`), or with its capital past its
+  first letter, crosses as written, whether or not the data store holds that person.
+  People appear as placeholders only through structured fields (senders, recipients,
+  an event's people). What limits it: summary is the default for every new caller
+  and domain (PDA-11), and basics is the user's choice per caller and domain; and
+  every crossing is logged for the user to read. Keep a domain whose headlines name
+  people in lower case at summary.
+- **What the scrubber cannot know.** Below full a record's words are placed by rules that know
+  no one (DR-96): every capitalised word that is no common word is `[a person]`, every contact
+  detail and street a mark owned by no one, every long number `[number]`, and the rest of a
+  clause after a credential word removed (DR-28). The store-aware scrubber (the people and
+  streets the data store holds, in any case, joined, split, spaced out, with look-alike
+  letters) now works only on the worded path, over the people a read at full showed (T2).
+  What remains: a name, nickname or initials written in lower case, or with its capital past
+  its first letter (`d'Artagnan`); look-alike letters from scripts outside its table; a town
+  or place written in lower case, or a street with no street word and no number; a phone
+  number or a code written in words with no credential word near it; a password with no
+  credential word before it. It removes too much as well, on purpose: every capitalised word
+  outside the common list (a project, a venue, a product), reference numbers, the rest of a
+  clause after "code" or "pass".
 - **The services it builds on**: Tailscale, the AI provider's sign-in, the push
   services, Docker, the container images and the model weights. Versions are pinned;
   their own compromise is out of scope.

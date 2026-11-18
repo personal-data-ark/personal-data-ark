@@ -223,7 +223,7 @@ def test_a_detail_held_by_a_read_comes_back_as_a_placeholder_with_a_ticket(conne
     result = asking(gateway, name, question="What is on my plate?", purpose="booking the tuner")
     assert (result.status, result.fields["reason"]) == ("partial", "beyond-ask")
     ticket = result.fields["ticket"]
-    assert PHONE not in result.text and "[phone]" in result.text and ticket in result.text
+    assert PHONE not in result.text and "[phone of someone]" in result.text and ticket in result.text
     with connect() as conn:
         card = conn.execute("select purpose, caller_id from gateway.cards where ticket_id = %s", (ticket,)).fetchone()
     assert card == ("booking the tuner", name)

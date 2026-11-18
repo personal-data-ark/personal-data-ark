@@ -49,8 +49,10 @@ count of its live runs) says it is over (DR-36). Each profile bounds a run by it
 recovery, each tool call a timeout. Hermes keeps nothing beyond the turn (DR-76, DR-94): each request
 names a fresh session (`X-Hermes-Session-Id`), which the client has Hermes delete before the turn
 returns (within `deadlines.FORGET`, after the answer), then deletes again after it until Hermes answers
-404 (15.5 s at most), then sweeps any session left before it. A delete that still fails is logged by its
-kind (`gateway: hermes-delete: refused 409 (the chat profile)`) and counted on the Domains page (DR-95).
+404 (15.5 s at most), then sweeps every session left before it (all of Hermes's list, page by page). A
+delete that still fails is logged by its kind (`gateway: hermes-delete: refused 409 (the chat profile)`)
+and counted on the Domains page (DR-95); a run the gateway stopped waiting for, left for a later sweep, is
+counted there too until a sweep removes it (`pending_deletes`, DR-99).
 
 - **Chat** (`gateway/ask.py`, `converse`): the page's turn, today's date and the conversation go to
   the chat profile while the gateway holds the chat's lease; its reads come back through the door

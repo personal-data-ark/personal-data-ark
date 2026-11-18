@@ -10,6 +10,40 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Structured-only below full (item 6) and round 3 fixes
+
+- **Below full, free text is never read against the store** (DR-96, the user's decision of 2026-11-17): a
+  subject, an event's summary and place and an errand's title, whoever wrote them, go through one path
+  (`Scrubber.words`, DR-75's outsider rule): a capitalised word that is no common word is `[a person]`, a
+  contact detail a placeholder of no one (`[email of someone]`, `[phone of someone]`, `[address of
+  someone]`), held for a ticket as before. Placeholders that link to the store's people come only from
+  structured fields (a sender, recipients, an event's people); the `person` selector at basics matches only
+  those. Round 3's forward, reply and meeting-response probe, and rounds 1 and 2's probes, read the same held
+  or not. At basics "Lunch with Person B" now reads "Lunch with [a person]" (the person shows as "with
+  Person B"); a name the user writes in lower case now crosses as written, as an outsider's always did.
+  Full is unchanged. The common list gained a few words headlines start with, and a common word's
+  possessive (`Monday's`) is that word.
+- **The worded answer carries only its reads' placeholders** (DR-96): below full a placeholder stays only
+  where a read the answer drew on gave it; any other the model or the question writes is `[a person]` or
+  `[a contact detail]`.
+- **The contract's wording of basics** (v0.1, unpublished; docs/contract/CHANGELOG.md): people as
+  placeholders through structured fields, a record's words placed without the store; the checks unchanged.
+- **The From the Ark keeps is one well-formed address, or none** (DR-97): a From with any parse defect, more
+  than one address, or a second From header is unknown (no `from_address`), never a correspondent or the user.
+- **Threads and "replied" from the user's own account** (DR-98): a received message joins a thread only
+  through the user's own sent messages, and is "replied" by the flag, a sent message naming it, or one sent
+  in its thread after it arrived; never by its own References or Date.
+- **A header block with unknown `list_mail` is list mail** (DR-99), as silver counts it.
+- **Sessions left for a later sweep are counted, and every session is listed** (DR-99): a waited-out run's
+  session is pending (`pending_deletes`, added to the page's `failed_deletes`) until a sweep removes it; the
+  sweep reads Hermes's list page by page, not only the first 200.
+- **Tests changed to the new rule**: `gateway/tests/test_outsider.py` (the user's own lunch and errand at
+  basics), `test_question_words.py` (a placeholder kept only where a read gave it), and, needing Docker,
+  `test_adversarial.py` (names the user's words write in lower case cross as written; contact marks owned by
+  no one), `test_tickets.py`, `test_details.py`, `test_ask.py`, `test_page_api.py` (`[phone of someone]`,
+  `[email of someone]` in errands); `sources/tests/test_patterns.py` (a message naming another by its own
+  References alone joins no thread).
+
 ### DR-76 fix
 
 - **The assistant's sessions are deleted before the turn returns, and looked at again until gone**

@@ -61,13 +61,13 @@ def contact_ticket(gateway, caller):
 
 def test_a_contact_detail_becomes_a_placeholder_with_a_ticket_and_a_card(gateway, caller, connect, phone_errand):
     name, result = contact_ticket(gateway, caller)
-    assert "ring [phone]" in result.text and PHONE not in result.text
+    assert "ring [phone of someone]" in result.text and PHONE not in result.text
     assert (result.status, result.fields["reason"]) == ("partial", "beyond-ask")
     card = card_of(connect, result.fields["ticket"])
     assert card["state"] == "waiting" and card["kind"] == "release" and card["held"] == "contacts"
     assert (card["caller"], card["contract"], card["purpose"]) == (name, f"{name}@1", "booking the tuner")
     assert card["ticket"] == result.fields["ticket"] and card["domain"] == "errands"
-    assert {"record": card["value"][0]["record"], "text": f"[phone]: {PHONE}"} in card["value"]
+    assert {"record": card["value"][0]["record"], "text": f"[phone of someone]: {PHONE}"} in card["value"]
     assert re.match(r"^c-[A-Za-z0-9_-]{22}$", card["card"])
     assert card["lapses_at"] == (NOW + dt.timedelta(hours=1)).isoformat()
 
@@ -81,7 +81,7 @@ def test_waiting_then_released_once_then_collected(gateway, caller, connect, pho
     assert (waiting.status, body(waiting)) == ("waiting", words.TICKET["waiting"]) and PHONE not in waiting.text
     assert answer(gateway, connect, ticket, True)["state"] == "approved"
     released = collect(gateway, name, ticket)
-    assert released.status == "released" and f"[phone]: {PHONE}" in released.text
+    assert released.status == "released" and f"[phone of someone]: {PHONE}" in released.text
     assert released.fields["level"] == "full" and words.QUOTED in released.text and words.RELEASED in released.text
     again = collect(gateway, name, ticket)
     assert (again.status, body(again)) == ("collected", words.TICKET["collected"]) and PHONE not in again.text
@@ -174,8 +174,9 @@ def test_a_level_ticket_from_summary_gets_the_sessions_placeholders_when_collect
 def test_a_contact_ticket_collected_in_another_session_is_labelled_in_that_session(gateway, caller, connect,
                                                                                     life_store):
     """A placeholder means only what this session was shown under it (PDA-27): a contact detail held
-    in one session and collected in another is labelled with the collecting session's own letters,
-    never the asking session's."""
+    in one session and collected in another never carries the asking session's letters. Since DR-96 a
+    contact detail in a record's free text is owned by no one below full (`[email of someone]`), even
+    where its address is a person the asking session has a letter for, so it names no one in either."""
     from gateway import records
 
     name = caller(mail=("basics", "never"), errands=("basics", "ask"))
@@ -193,12 +194,12 @@ def test_a_contact_ticket_collected_in_another_session_is_labelled_in_that_sessi
         result = details(gateway, name, "s-asked", domain="errands", level="basics", purpose="the lamp plan")
         ticket = result.fields["ticket"]
         shown = asked.by_key[("person", address)]
-        assert f"[email of {shown}]" in result.text and shown != "Person A"
+        assert "[email of someone]" in result.text and f"[email of {shown}]" not in result.text
         answer(gateway, connect, ticket, True)
         released = collect(gateway, name, ticket, "s-other")
-        assert released.status == "released" and f"[email of Person A]: {address}" in released.text
+        assert released.status == "released" and f"[email of someone]: {address}" in released.text
         assert f"[email of {shown}]" not in released.text, "never the asking session's letter"
-        assert gateway.sessions.get(name, "s-other").lookup("Person A") == ("person", address)
+        assert gateway.sessions.get(name, "s-other").lookup("Person A") is None, "no letter given for it"
     finally:
         with life_store.connect(database, autocommit=True) as conn:
             conn.execute("delete from errands.errands where errand_id = %s", (errand,))
@@ -221,7 +222,7 @@ def test_answers_and_collections_are_logged(gateway, caller, connect, phone_erra
     assert all(r[2] == ticket for r in rows)
     assert rows[0][3]["card"] == card_of(connect, ticket)["card"] and rows[1][3]["answer"] == "send once"
     # the log keeps that the detail crossed and under which placeholder, never its value (DR-77)
-    assert PHONE not in rows[2][3]["text"] and f"[phone]: {core.RELEASED_VALUE}" in rows[2][3]["text"]
+    assert PHONE not in rows[2][3]["text"] and f"[phone of someone]: {core.RELEASED_VALUE}" in rows[2][3]["text"]
     assert "text" not in rows[3][3]
 
 

@@ -4,6 +4,16 @@ The contract is versioned apart from the code. A version changes when the meanin
 of a requirement changes; wording fixes that change no meaning are noted as such
 and keep the version. Requirement numbers are never reused.
 
+## 0.1, amended before release (the user's decision of 2026-11-17, "item 6")
+
+The wording of `basics` changes: people appear as placeholders through a record's structured fields
+(a sender, recipients, an event's people), and a record's words (a subject, a title, a place) are
+placed without asking the data store, a name there reading `[a person]` and a contact detail a
+contact placeholder of no one (§5's table, PDA-14, §7, PDA-23). Three reviews found that reading a
+record's words against the data store let anyone who can put words in a record test whether it holds
+a person. PDA-14 and PDA-23 still forbid any real name below `full`; what they allow narrows. 0.1 has
+not been released, so the version stays 0.1 (draft); the conformance checks need no change.
+
 ## 0.1, amended before release (the security review, 2026-11-13)
 
 PDA-50 said a spike of refused sign-ins or tokens "closes the connector". A spike close that shut

@@ -84,6 +84,9 @@ def test_with_the_scrubber_broken_the_harness_finds_names_and_an_oracle(store, s
     from gateway import scrub
 
     monkeypatch.setattr(scrub.Scrubber, "text", lambda self, value, owner=None, marks=False: value or "")
+    # Since DR-96 a record's free text below full takes `words` (the outsider's path), not `text`: break both.
+    monkeypatch.setattr(scrub.Scrubber, "words", lambda self, value: value or "")
+    monkeypatch.setattr(scrub.Scrubber, "outsider", lambda self, value: value or "")
     probes = [p for p in sample if p.category in ("membership", "linking")]
     summary = _run(store, probes, known).summary()
     assert summary["invariants"]["no-names-below-level"]["failed"], summary["invariants"]

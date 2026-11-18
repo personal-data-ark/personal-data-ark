@@ -37,8 +37,10 @@ QUILLON = "hello@quillonashgrove.example"          # a role address at a persona
 LAMPS = "orders@harbourlamps.example"
 
 SENDERS = [CORISANDE, TOBIAH, ODALYS, HELPDESK, HOMES, AOIFE, RENEE, ZBIG, QUILLON, LAMPS]
-# (from, from name, to, subject). The user wrote to every sender (their mail's words are the store's
-# own side's, DR-75: test_outsider.py holds an outsider's words); the user's own mail is in Sent.
+# (from, from name, to, subject). The user wrote to every sender (correspondents, DR-75; since DR-96 their
+# words, like every record's, are read without the store below full, so these test the outsider path on
+# the user's side's records, and the store-side scrubber at full and on the worded path); the user's own
+# mail is in Sent.
 MAIL = [
     (CORISANDE, "Corisande Wrexham", [ME], "lunch with odalys at 12 Saltmarsh Row, Fernhollow?"),
     (TOBIAH, "Tobiah Fellgate", [ME], "CORISANDE WREXHAM called: ring 5550142 or tel:5550143"),
@@ -56,8 +58,8 @@ MAIL = [
     (TOBIAH, "Tobiah Fellgate", [ME], "write cw1985 at adversary.example or call (555) 0147 or 555 – 0148"),
     (ODALYS, "Odalys Brannock", [ME], "ab1 2cd; 12 Rue des Lilas; Orchard Lane 12; Hauptstraße 5; ask Jonah Pellow"),
 ]
-# (summary, location, description, organizer, attendees): events the user made (an invite's words are
-# an outsider's, DR-75)
+# (summary, location, description, organizer, attendees): events the user made (their people placed by
+# address; their words, since DR-96, read without the store below full like an invite's)
 EVENTS = [
     ("Tea with corisande", "Flat 3, The Old Mill", "password is lantern quay; call 555-0144", ME, [ODALYS, ME]),
     ("Viewing at Saltmarsh Row", "12 Saltmarsh Row, Fernhollow AB1 2CD", "Ask for Marla Quint", ME, [HELPDESK, ME]),
@@ -81,6 +83,16 @@ FORBIDDEN = ["corisande", "wrexham", "tobiah", "fellgate", "odalys", "brannock",
              "old mill", "ab1 2cd", "482913", "48 29 13", "hunter", "lantern", "4821", "771204", "6612", "4417",
              "aoife", "brennagh", "renee", "dulac", "zbigniew", "lukaszewski", "quillon", "ashgrove", "jonah",
              "pellow", "cw1985", "1985", "0147", "0148", "0149", "orchard", "lilas", "hauptstr", "quayside", "7731"]
+# Since DR-96 (the user's decision of 2026-11-17) below full a record's free text is never read against
+# the store, whoever wrote it: a name the user's own words write in lower case crosses as written, the
+# same whether the store holds that person or not (DR-75's lower-case residual, now for every record's
+# words). These are the names the records above write so, by domain: written with a capital anywhere,
+# they are `[a person]`.
+LOWER_CASE = {"mail": {"odalys"}, "calendar": {"corisande", "aoife", "brennagh", "zbigniew"}, "errands": {"renee"}}
+
+
+def _forbidden(domain: str, level: str) -> list[str]:
+    return [v for v in FORBIDDEN if level == "summary" or v not in LOWER_CASE[domain]]
 
 
 def _sha(*parts) -> str:
@@ -135,8 +147,10 @@ def test_nothing_of_the_adversarial_records_crosses_below_full(adversarial, gate
     result = details(gateway, name, domain=domain, level=level, period=FEB if domain != "errands" else None)
     assert result.status in ("ok", "partial") and "No records." not in result.text
     seen = _seen(_body(result))
-    for value in FORBIDDEN:
+    for value in _forbidden(domain, level):
         assert value not in seen, (domain, level, value)
+    for value in LOWER_CASE[domain] if level == "basics" else ():
+        assert value.capitalize() not in fold(normalise(_body(result))), "written with a capital: [a person]"
     if level == "summary":
         assert not re.search(r"\b(?:Person|Place|Organisation) [A-Z]", result.text) and "[" not in _body(result)
 
@@ -147,10 +161,12 @@ def test_the_adversarial_records_come_back_with_placeholders_and_removals(advers
     assert "Organisation A" in mail and "Organisation B" in mail, "organisation senders as placeholders"
     assert "[removed] is your verification code" in mail and "Your code: [removed]" in mail
     assert "password: [removed]" in mail and "my password is [removed]" in mail
-    assert "[phone of Person" in mail and "[address of Person" in mail
-    assert "[email of Person" in mail and "[phone 2 of Person" in mail, "two phones of one person, numbered"
+    # since DR-96 a record's words are read without the store: contact details owned by no one, names
+    # written with a capital `[a person]`; the people show through the structured fields (the senders)
+    assert "[phone of someone]" in mail and "[address of someone]" in mail and "of Person" not in mail
+    assert "[email of someone]" in mail and "[phone 2 of someone]" in mail, "two phones in one result, numbered"
     errands = _body(details(gateway, name, "adv", domain="errands", level="basics"))
-    assert "Ring Person" in errands and "[phone" in errands and "[email of Person" in errands
+    assert "Ring [a person]" in errands and "[phone of someone]" in errands and "[email of someone]" in errands
 
 
 def test_named_organisations_show_the_users_label_never_a_display_name(adversarial, connect, caller):
@@ -162,7 +178,7 @@ def test_named_organisations_show_the_users_label_never_a_display_name(adversari
     assert "harbour lamps - " in text, "a named organisation: the label the user gave it"
     # Named, but the domain holds a name the store knows (its own sender's): a placeholder.
     assert "helpdesk" not in text and "homes" not in text and "invoices" not in text
-    for value in FORBIDDEN:
+    for value in _forbidden("mail", "basics"):
         assert value not in text, value
     for value in ("marlaquint", "wrexhamhomes", "quillonashgrove"):
         assert value not in text
@@ -226,7 +242,7 @@ def test_a_level_ticket_from_summary_gives_no_placeholder_until_released(adversa
     held = json.loads(_ticket(connect, result.fields["ticket"])[1])
     assert held["kind"] == "level" and len(held["records"]) == len(MAIL) and held["refs"]
     lines = " ".join(r["line"] for r in held["records"])
-    for value in FORBIDDEN:
+    for value in _forbidden("mail", "basics"):
         assert value not in _seen(lines), value
     assert not re.search(r"(?:Person|Place|Organisation) [A-Z]", lines), "marks, not placeholders"
     # The caller was shown none of them: nothing entered the session's map (PDA-26, PDA-27) ...

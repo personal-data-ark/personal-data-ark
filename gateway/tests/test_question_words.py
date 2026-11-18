@@ -208,13 +208,25 @@ def test_at_basics_an_email_the_question_did_not_hold_is_no_ones_held_or_not():
         "It is [email of someone]."
 
 
-@pytest.mark.parametrize("question, answer", [
-    ("What did Person A write about?", "Person A wrote about the boiler; Place B came up twice."),
-    ("Who is Person C?", "Person C wrote once; reach them at [phone of Person C]."),
-    ("When is the dentist?", "Lunch with Person B is on Thursday."),
+@pytest.mark.parametrize("question, answer, seen, without", [
+    ("What did Person A write about?", "Person A wrote about the boiler; Place B came up twice.",
+     '1. Person A - Mon 2026-11-16 08:00 - "the boiler" - no reply yet; 2. Place B',
+     "[a person] wrote about the boiler; [a person] came up twice."),
+    ("Who is Person C?", "Person C wrote once; reach them at [phone of someone].",
+     '1. Person C - Mon 2026-11-16 08:00 - "ring [phone of someone]" - no reply yet',
+     "[a person] wrote once; reach them at [a contact detail]."),
+    ("When is the dentist?", "Lunch with Person B is on Thursday.",
+     '1. Thu 2026-11-19 09:00-10:00 - "Lunch with [a person]" - with Person B',
+     "Lunch with [a person] is on Thursday."),
 ])
-def test_at_basics_a_placeholder_stays_as_written(question, answer):
-    assert place(HELD, question, answer, "basics") == place(NO_ONE, question, answer, "basics") == answer
+def test_at_basics_a_placeholder_stays_as_written_where_a_read_gave_it(question, answer, seen, without):
+    """DR-96: a placeholder the answer carries stays as written only where a read it drew on gave it (since
+    then from the reads' structured fields alone); the caller's own placeholder, or one the model wrote,
+    is taken out otherwise, held or not."""
+    reads = [("basics", seen)]
+    assert place(HELD, question, answer, "basics", seen=reads) == place(NO_ONE, question, answer, "basics",
+                                                                        seen=reads) == answer
+    assert place(HELD, question, answer, "basics") == place(NO_ONE, question, answer, "basics") == without
 
 
 ORDINARY_ANSWERS = [

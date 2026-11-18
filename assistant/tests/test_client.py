@@ -57,11 +57,13 @@ class FakeHermes(BaseHTTPRequestHandler):
             return self._json(self.health)
         if self.path.startswith("/api/sessions"):
             # As Hermes lists them (api_server `_handle_list_sessions`): a compression's children only
-            # with include_children.
-            children = "include_children=true" in self.path
-            return self._json({"object": "list", "data": [
-                {"id": k, "parent_session_id": self.children.get(k)} for k in self.held
-                if children or k not in self.children]})
+            # with include_children; `limit` (default 50, at most 200) from `offset`.
+            query = dict(part.split("=", 1) for part in self.path.partition("?")[2].split("&") if "=" in part)
+            children = query.get("include_children") == "true"
+            limit, offset = min(int(query.get("limit", 50)), 200), int(query.get("offset", 0))
+            listed = [{"id": k, "parent_session_id": self.children.get(k)} for k in self.held
+                      if children or k not in self.children]
+            return self._json({"object": "list", "data": listed[offset:offset + limit]})
         self._json({"object": "list", "data": self.toolsets})
 
     def do_DELETE(self):
@@ -405,3 +407,49 @@ def test_the_gateway_counts_each_profiles_failed_deletes_for_the_page():
     assert ask.failed_deletes(config) == {"ask": 2, "chat": 0}
     assert ask.failed_deletes(SimpleNamespace(assistant=None, chat=None)) == {}
     assert ask.failed_deletes(SimpleNamespace(assistant=object(), chat=None)) == {}, "a stand-in without the count"
+
+
+def test_the_sweep_reads_every_page_of_sessions_not_only_the_first_200(hermes):
+    """DR-99 (round 3): Hermes lists at most 200 sessions a request; the sweep reads them page by
+    page, so a 201st session (or a 450th) is deleted too."""
+    made, _ = hermes
+    FakeHermes.held = {f"api-left-{n:03}": [] for n in range(450)}
+    assert len(made.sessions()) == 450
+    assert any("offset=400" in path for path in FakeHermes.gets)
+    made.ask("Who wrote?", "planning", TODAY)
+    assert made.forgotten() and FakeHermes.held == {}
+
+
+def test_a_session_left_for_a_later_sweep_is_counted_as_pending_until_a_sweep_removes_it(hermes):
+    """DR-99 (round 3): a run the gateway stopped waiting for is left for a later sweep (Hermes would
+    refuse to delete it now); until a sweep removes it, it is counted for the page, even if no turn
+    follows; once a sweep deletes it, the count drops."""
+    from types import SimpleNamespace
+
+    from gateway import ask
+
+    made, _ = hermes
+    FakeHermes.delay = 1.0
+    made.timeout = 0.4
+    with pytest.raises(AssistantError) as late:
+        made.ask("q", "p", TODAY)
+    assert late.value.outstanding is True
+    assert made.forgotten()
+    left = FakeHermes.session_ids[-1]
+    time.sleep(0.8)                                  # the run itself ends in Hermes, which keeps its session
+    assert left in FakeHermes.held, "the waited-out run's session is not deleted by its own turn"
+    assert made.pending_deletes == 1 and made.failed_deletes == 0
+    assert ask.failed_deletes(SimpleNamespace(assistant=made, chat=None)) == {"ask": 1}
+    made.forget()                                    # a later sweep (the next turn's)
+    assert left not in FakeHermes.held
+    assert made.pending_deletes == 0
+    assert ask.failed_deletes(SimpleNamespace(assistant=made, chat=None)) == {"ask": 0}
+
+
+def test_a_pending_session_hermes_no_longer_lists_is_no_longer_counted(hermes):
+    made, _ = hermes
+    with made._lock:
+        made._left.add("api-gone")
+    assert made.pending_deletes == 1
+    made.forget()
+    assert made.pending_deletes == 0

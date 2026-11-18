@@ -9,7 +9,10 @@ unchanged mailbox writes nothing, and `loaded_at` says when each row was last wr
 
 What is kept: the headers bronze has columns for, the flags, the size, the arrival time, the
 SHA-256 of the header block, and whether the message came through a mailing list or a bulk sender
-(`list_mail`, DR-88). The body is never fetched (BODY.PEEK[HEADER]), so it is never kept. A row
+(`list_mail`, DR-88). The From is kept only when it is exactly one well-formed address in exactly
+one From header (`sender`, DR-97): a From the parser found any defect in, one with more than one
+address, or a second From header is unknown (null), so the message is no one's: never a
+correspondent's, never the user's. The body is never fetched (BODY.PEEK[HEADER]), so it is never kept. A row
 written before `list_mail` was kept (null there) is read again once.
 """
 
@@ -42,6 +45,42 @@ def _text(msg, name: str) -> str | None:
     if value is None:
         return None
     return _CONTROL.sub("", str(value))  # NUL (which Postgres refuses) and other control characters
+
+
+def sender(msg) -> str | None:
+    """The From header as written, only when it is exactly one well-formed address (DR-97): a From
+    the parser found any defect in (an address after an address, text after the angle brackets, an
+    obsolete form), one with more than one address, or more than one From header is unknown (None).
+    The parser keeps the first address of a malformed From and drops the rest, which may be the one
+    the sender's provider checked: what the Ark keeps must never be another address than that."""
+    try:
+        every = msg.get_all("From") or []
+        if len(every) != 1:
+            return None
+        header = msg["From"]
+        if header is None or getattr(header, "defects", None) or len(header.addresses) != 1:
+            return None
+        if "@" not in (header.addresses[0].addr_spec or ""):
+            return None
+    except Exception:  # noqa: BLE001 - a From the parser cannot model is unknown
+        return None
+    return _text(msg, "From")
+
+
+def read_sender(value: str | None) -> tuple[str | None, str | None]:
+    """(display name, address in lower case) of a kept From, else (None, None): the stored text read
+    again with the same parser, never another (no parser differential), so a From an older import
+    kept with more than one address is unknown too (DR-97)."""
+    if not value:
+        return None, None
+    try:
+        header = policy.default.header_factory("From", value)
+        addresses = header.addresses
+    except Exception:  # noqa: BLE001 - unreadable: unknown
+        return None, None
+    if header.defects or len(addresses) != 1 or "@" not in (addresses[0].addr_spec or ""):
+        return None, None
+    return (addresses[0].display_name or "").strip() or None, addresses[0].addr_spec.strip().lower()
 
 
 _BULK = frozenset({"list", "bulk", "junk"})
@@ -81,7 +120,7 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
     return {
         "account": account, "folder": folder, "uidvalidity": uidvalidity, "uid": f.uid,
         "message_id": _text(msg, "Message-ID"), "in_reply_to": _text(msg, "In-Reply-To"),
-        "refs": _text(msg, "References"), "header_from": _text(msg, "From"), "header_to": _text(msg, "To"),
+        "refs": _text(msg, "References"), "header_from": sender(msg), "header_to": _text(msg, "To"),
         "header_cc": _text(msg, "Cc"), "header_date": date_text, "subject": _text(msg, "Subject"),
         "received_at": received.astimezone(UTC), "flags": list(f.flags),
         "size_bytes": f.size if f.size is not None else len(header),

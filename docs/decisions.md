@@ -858,7 +858,7 @@ network (the Ark's range), never on a port of the machine. Without a GPU Docker 
 the model does not run: the tests use a stand-in model server (`assistant/tests/standin.py`), and
 so can CI (stage L).
 
-## DR-39: At summary, the question's words decide; marker look-alikes; the ask profile bounded (stage H, step 0)
+## DR-39: At summary, the question's words decide; marker look-alikes; the ask profile bounded (stage H, step 0; amended by DR-96)
 
 Part G's second review found these gaps, closed here.
 
@@ -1005,6 +1005,13 @@ particle of one or two letters before an apostrophe ("Ann O'Smith"), joins them 
 so neither reads as two shown people; a comma or a full stop still parts them. The invariant holds:
 over the same tests and the review's probe, an answer reads the same whether the store holds the
 name or not.
+
+**Later (2026-11-17, DR-96, "item 6"):** below full a placeholder in the answer stays only where a read the
+answer drew on gave it, and since DR-96 a read's placeholders come from its structured fields alone (a
+sender, recipients, an event's people), its free text giving only `[a person]` and the marks with no owner.
+"Above summary a placeholder the question or the answer holds stays as written" no longer holds for the
+question's own or a model's own placeholder: any placeholder no read gave is `[a person]` (a contact
+placeholder `[a contact detail]`). The rest of this record stands.
 
 ## DR-40: The connector's sign-in: OAuth through the SDK, a fixed client list, short-lived hashed tokens (stage H)
 
@@ -3085,7 +3092,7 @@ one ordinary network (`EXCEPTIONS`, a test holds the list equal to T6's): then t
 ordinary network; that service's own code is the limit), not as a pass of the network. CI's Linux job runs
 both scans on the stand-in demo; there every container is internal only.
 
-## DR-75: Below full, an outsider's words are placed without asking the store (round 1 of the whole-system review; amended by DR-86 to DR-88)
+## DR-75: Below full, an outsider's words are placed without asking the store (round 1 of the whole-system review; amended by DR-86 to DR-88; superseded for free text by DR-96)
 
 The attacker lens found that DR-39's invariant held for a model's answer but not for the records:
 anyone may mail the user, and the importer keeps the subject as written. A stranger's subject
@@ -3166,6 +3173,16 @@ the probed people) keeps the same words in both stores, their pages at basics ar
 through the gateway's layout in process (`redteam/tests/test_life.py`), and a corpus group reads and
 says them back on the day run. `gateway/tests/test_adversarial.py`'s records are now the user's side's
 (its senders written to, its events the user's), so it still tests the store-side scrubber.
+
+**Later (2026-11-17): superseded for free text by DR-96 ("item 6").** Below full, every record's free text,
+whoever wrote it, now takes this record's outsider path; "the user's side reads as before" no longer holds,
+and the store's directory is used only for structured fields (a sender, recipients, an event's people). The
+author checks here (`own_mail`, `own_event`) and in DR-86 to DR-88 stay as defence in depth: they still decide
+how structured fields are shown (an invite's people counted, an `out` row outside the sent folder counted,
+a forged sender never "the user"), and decide nothing for free text. The residuals above that a
+correspondent's or a forged correspondent's subject is read against the store, and a held person's
+inflected name in the user's own words, are closed; a name written in lower case now crosses as written in
+the user's own words too.
 
 ## DR-76: The assistant keeps nothing beyond the turn (round 1 of the whole-system review; fixed by DR-94; holds again with the stand-in chain, see Later)
 
@@ -3489,6 +3506,10 @@ to: the same text held and unheld; every role and list address), `sources/tests/
 `list_mail` header by header, a display name with "via" in a word not taken; silver carries it, unknown as
 list mail; the made-up mailbox has none, as `demo/files.py` writes).
 
+**Later (2026-11-17, DR-96):** the residual above is closed: below full no record's words are read against
+the store, a correspondent's included. Which messages are a correspondent's still decides how structured
+fields are shown.
+
 ## DR-89: The log's placeholder map keeps a keyed hash, never a key (round 2 of the whole-system review)
 
 The privacy lens found DR-77's claim broken: the log entry's placeholder map stored each placeholder's key,
@@ -3682,3 +3703,173 @@ found are each logged by kind and counted while the turn still answers, the log 
 id and no word of the question; a delete that does not answer in time is a `timeout`; a sweep without
 Hermes is `list unreachable`; `gateway.ask.failed_deletes` per profile), the page's
 `web/app/tests/approvals.test.js` (the Domains page says the count, and says nothing at nought).
+
+## DR-96: Below full, free text is never read against the store: names link only through structured fields (the user's decision of 2026-11-17, "item 6")
+
+**The decision.** On 2026-11-17 the user, offered "structured-only names below full", answered: "I like that
+structured only names. Go w that". Meaning, as put to the user: **below `full`, free text is never looked up
+in the store.** Free text is every field a person writes in words: a mail's subject, an event's summary and
+place, an errand's title, a card's or a ticket's text, anything that is not a structured field. In free text
+below full, whoever wrote it (the user, a correspondent, a stranger):
+
+- every word written with a capital that is not a common word (`scrub.COMMON`) nor a word of a named
+  organisation's label is `[a person]`, words next to each other one; a word of a script without capitals
+  likewise (DR-75's rule, `Scrubber.outsider`);
+- every contact detail (an email address, however written, a phone number, a postal address, a street, a
+  flat, a postcode) is the generic mark of its kind with no owner (`[email of someone]`, `[phone of
+  someone]`, `[address of someone]`), held for a ticket where the contract says, as before;
+- credentials are removed and long numbers are `[number]`, as before.
+
+**Placeholders that link to the store's people** (`Person A`, `the user`, `Organisation A`) come only from
+structured fields: a message's sender and recipients, an event's organiser and attendees (as the importer
+resolved them into addresses), and the `person=` selector. The store's directory is still used for those,
+never for free text. Full is unchanged.
+
+**Why.** Three review rounds each found a new way for words an outsider influences to be read against the
+store, each turning a planted guess into a test of whether the store holds that person (the guess linked to
+the person's own placeholder where the store held them, left as written where it did not): a planted subject
+(round 1, DR-75), a Message-ID or an ORGANIZER claim that made a stranger's record the user's own (round 2,
+DR-86 to DR-88), and a forward, a reply or a meeting response that carried a stranger's subject into the
+user's own sent mail, and a malformed From that made a stranger a correspondent (round 3). Each fix decided
+*who wrote* a text from what the user's account says; round 3 showed that the user's own words can quote an
+outsider, so no author check can close it. The design had agreed this step in advance ("item 6": a
+structured-only worded ask below full, only if the red team showed the scrubber leaking); round 3 showed it.
+
+**One rule, in one place.** `Scrubber.words` is a record's free text below full, and it is the outsider path
+(`Scrubber.outsider`); `layouts.Lines.words` calls nothing else below full, so no layout chooses a path by
+who wrote a text. The author checks (`Directory.own_mail`, `own_event`, DR-75 and DR-86 to DR-88) stay as
+defence in depth: they still decide how structured fields are shown (an invite's people counted, never
+placed; an `out` row outside the sent folder counted; a forged sender never "the user"), and they decide
+nothing for free text any more. `Scrubber.text`, the store-aware path, is used only for the worded path's
+answer (whose directory holds exactly the people its reads at full showed, DR-39) and a named organisation's
+label.
+
+**The worded path** (`ask.place`): below full an answer may carry only the placeholders the reads it drew on
+gave (since this decision those come from the reads' structured fields alone) and the generic marks; any
+other placeholder the model writes, or the caller's question holds, is taken out, a person's, place's or
+organisation's as `[a person]` and a contact placeholder as `[a contact detail]`; any other capitalised name
+is `[a person]` (DR-39); a contact detail written out is a generic mark (`[email of someone]`), held for a
+ticket where the contract says.
+
+**The selector** at basics matches only the structured fields the line shows (the sender, the first three
+recipients of the sent folder's own copy, the first five people of the user's own event), never a subject,
+a summary, a place or an errand's title, whoever wrote it (PDA-27: it matches what the line shows). An errand
+has no structured people, so at basics no errand matches a person; at full the selector reads the words as
+before.
+
+**What basics now shows and loses.** "Lunch with Person B" at basics now reads "Lunch with [a person]"; the
+person shows through the event's attendees ("with Person B"). A mail's subject naming a correspondent reads
+`[a person]` where it named them; the sender and recipients still show as their placeholders. A street the
+user wrote is `[address of someone]` (no longer `Place A`), and a phone in the user's own errand `[phone of
+someone]` (no longer `[phone]`); personal places no longer appear as `Place A` at basics. A capitalised word
+that is no common word is `[a person]` in the user's own words as in a stranger's: a project, a product, a
+venue, a word starting a headline that the common list lacks ("Quiz night at Fernhollow Hall" reads "Quiz
+night at [a person]"). The common list gained a few words a headline starts with (`ring`, `drop`, `replace`,
+`sort`, `quick`, `room`, `photos`, `walk`, `rehearsal`, the meeting responses `accepted`, `declined`,
+`tentative`...), generic and fixed, and a common word's possessive is that word (`Monday's meeting`). **What
+crosses now that did not**: a name the user's own words write in lower case (`tea with corisande`) crosses as
+written, as an outsider's always did (DR-75's lower-case residual, now for every record's words), and so does
+a name whose capital is not its first letter (`d'Artagnan`); both read the same whether the store holds the
+person or not. Before, the store-side scrubber caught a held person's name in any case in the user's own
+words, and that very lookup was the oracle. Keep a domain whose words name people in lower case at summary.
+
+**What it closes.** Round 3's HIGH 1 (a forward, reply or meeting response carrying a planted subject),
+DR-88's residual (someone the user wrote to planting a guess in their own mail), DR-75's residual of a forged
+correspondent's subject, and the store-side residual of an inflected name (`Петровой`) in the user's own
+words, which no longer meets the store: it reads as any other capitalised word, `[a person]`.
+
+**The contract** (v0.1, unpublished) changes its wording of basics: §5's table and PDA-14 say people appear as
+placeholders through the record's structured fields and a record's words are placed without the store
+(`[a person]`, a contact mark with no owner); §7 names `[a person]` and the marks with no owner; PDA-23 says
+every person appears as a placeholder, never by real name. Its checks (conformance/checks.py) needed no
+change: they find people's placeholders on the lines through the sender and the event's people, and the
+contact placeholder pattern already held `[... of someone]`. docs/contract/CHANGELOG.md says so.
+
+Tested without Docker: `gateway/tests/test_structured_only.py` (the whole basics page, mail, calendar and
+errands, equal for a store that holds the person and one that holds a stand-in; round 3's probe_forward with a
+forward, a reply and a declined response; round 1's probe_membership and probe_ask on the reads as now laid
+out; round 2's probe_out_inbox, probe_selves, probe_organiser A to D and an event of the user's own with a
+planted summary, and probe_msgid end to end through the importer; the worded answer's placeholders only from
+its reads; the selector at basics by structured fields alone; full unchanged),
+`tests/property/test_structured_only_properties.py` (generated names and planted texts in a stranger's
+subject, the user's reply and forward, a correspondent's subject, an invite's and the user's own event's
+summary and place, and an errand's title: the pages equal held and unheld, on the details and the worded
+path), `gateway/tests/test_question_words.py` (a placeholder kept only where a read gave it). With Docker,
+in the orchestrator's full run: `gateway/tests/test_adversarial.py`, `test_tickets.py`, `test_details.py`,
+`test_ask.py` and `test_page_api.py`, changed to the new rule (see the CHANGELOG).
+
+## DR-97: The From the Ark keeps is exactly one well-formed address, or none (round 3 of the whole-system review)
+
+The attacker lens found the From the Ark kept was not always the From the sender's provider checked: the
+mail parser keeps the first address of a malformed From and drops the rest (`Zofia <zofia@else.example>
+<attacker@evil.example>`, `zofia@else.example <attacker@evil.example>`, `<zofia@else.example>attacker@evil.example`,
+two From headers), recording defects nobody read. A provider that authenticated the attacker's own domain
+and delivered such a message had the Ark place it as the first address's mail: a correspondent's (its subject
+read against the store before DR-96, its recipients joining the directory).
+
+Now (`sources/mail_imap/bronze.py` `sender`, `read_sender`; `patterns.py`; `gateway/scrub.py`): bronze keeps
+the From only when there is exactly one From header holding exactly one address with an `@` and the parser
+found no defect in it; otherwise `header_from` is null. Silver reads the kept From again with the same parser
+(`read_sender`, never `parseaddr`, so no parser differential), and the gateway's directory reads a header
+block's sender the same way; a From an older import kept with more than one address is unknown there too. An
+unknown From gives no `from_address`: the message is no one's, never a correspondent's nor the user's, and it
+is counted under no correspondent.
+
+**Left over**: a row bronze read before this change that kept the first address of an obsolete-form From
+(the stored text then looks well formed) keeps it until the row is read again (the folder's UIDVALIDITY
+changes, or the row is deleted and the next sync reads it). Since DR-96 such a row can no longer make a
+subject meet the store; it can still place the message under the forged address's placeholder.
+
+Tested: `sources/tests/test_patterns.py` (the probe's four shapes, two addresses and none: no `header_from`,
+no `from_address`, never one of the user's addresses from a sent folder; a well-formed From kept with its
+name; an older row with two addresses unknown in silver).
+
+## DR-98: Threads and "replied" come only from what the user's own account proves (round 3 of the whole-system review)
+
+The attacker lens found that an outsider could graft a message onto any thread: thread grouping, the thread's
+size and "replied" were read from the message's own References and Date, which its sender writes. A known or
+predictable root (an issue tracker's message ids) gave "(N in the thread)"; a back-dated Date made a
+message "replied" by a later message the user sent in that thread. This broke DR-86's rule that no header a
+sender writes decides anything.
+
+Now (`sources/mail_imap/patterns.py`): a message the user sent (the sent folder's own copy) keeps its thread
+from its own References and In-Reply-To (the user's client wrote them). A received message joins a thread
+only through the user's own sent messages: the thread of a sent message that names it (In-Reply-To or
+References), else that of a sent message it answers (its In-Reply-To, else its References, last first, naming
+a message the user sent); otherwise it is a thread of its own. It is "replied" only by the server's
+`\Answered` flag, a message the user sent that names it, or one the user sent in its thread dated after the
+message arrived (the server's arrival time, never the sender's Date). The gateway's thread size
+(`records.mail`) counts silver's rows by that key, so nothing changes there.
+
+**What it costs**: a message in a conversation among others that the user never answered (a group thread) is
+a thread of its own; a received message that the user's reply does not name and that arrived after it reads
+"no reply yet". **Left over**: the user's reply copies the References of the message it answers, so a
+stranger the user answers can choose the root the user's reply (and the stranger's message) is grouped
+under; and a stranger who knows the Message-ID of a message the user sent can reply to it and join its
+thread, as an ordinary reply does.
+
+Tested: `sources/tests/test_patterns.py` (a stranger's References to the user's thread with Ann and a
+back-dated Date: a thread of its own, not replied; a reply to the user's message joins its thread; one the
+user's sent copy names is replied; a received message naming another received one by its own References
+joins nothing), the made-up mailbox's threads and replies as before.
+
+## DR-99: Unknown list mail in headers, sessions left for a later sweep counted, every session listed (round 3 of the whole-system review)
+
+- **A header block whose `list_mail` is unknown is list mail** (`gateway/scrub.py`, `Directory.from_rows`):
+  `h.get("list_mail") is False`, as silver counts unknown (DR-88). A row read before the column was kept (null
+  until its folder's next sync, or for good in a dropped account's rows) no longer names a correspondent's
+  people. Tested: `gateway/tests/test_outsider.py`.
+- **A session left for a later sweep is counted** (`assistant/client.py`, DR-94/DR-95's gap): a run the
+  gateway stopped waiting for is not deleted by its own turn (Hermes would refuse it) and was swept only by a
+  later turn; if no turn followed it was neither deleted nor counted. Each profile's client now keeps it as
+  pending (`pending_deletes`) until a sweep deletes it or Hermes no longer lists it, and the page's
+  `failed_deletes` count (`gateway.ask.failed_deletes`, the Domains page) adds the pending ones, so the page
+  says the assistant holds sessions it has not deleted while they last. The log line of a failure is
+  unchanged.
+- **Every session is listed** (`HermesClient.sessions`): Hermes gives at most 200 sessions a request; the sweep
+  now reads page by page (`offset`, as Hermes's `_handle_list_sessions` takes it) until a page is short or
+  brings nothing new, at most 100 pages (20,000 sessions).
+
+Tested without Docker (`assistant/tests/test_client.py`, whose fake Hermes now pages as Hermes does): 450
+sessions listed and deleted; a waited-out run's session counted as pending, for the page too, until a later
+sweep deletes it; a pending session Hermes no longer lists is no longer counted.

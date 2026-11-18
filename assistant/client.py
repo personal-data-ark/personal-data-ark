@@ -19,7 +19,8 @@ counted against the answer's own deadline); then, in a thread of its own, it loo
 over some seconds, deleting again what Hermes refused or still lists, and deletes every other session
 Hermes still holds but a live run's (`forget`). A delete that still fails is loud: the gateway's log
 says its kind (`hermes-delete: refused 409`, never a session id or a word of it) and `failed_deletes`
-counts it for the page (DR-95). Its state itself sits on a tmpfs and is removed at each start
+counts it for the page (DR-95); a session left for a later sweep (a run the gateway stopped waiting
+for) is counted as pending (`pending_deletes`) until a sweep removes it (DR-99). Its state itself sits on a tmpfs and is removed at each start
 (assistant/start.sh).
 """
 
@@ -46,6 +47,8 @@ SESSION_HEADER = "X-Hermes-Session-Id"
 # delete while a session's turn still holds its write guard (409 `session_active_turn`), and the
 # turn's own last writes can bring a deleted row back, so one delete at the answer is not enough.
 FORGET_RETRIES = (0.5, 1.0, 2.0, 4.0, 8.0)
+SESSIONS_PAGE = 200      # Hermes lists at most 200 sessions a request (`limit`), from `offset`
+SESSIONS_PAGES = 100     # pages read at most in one sweep (20,000 sessions): never a loop without end
 
 
 # getaddrinfo's answers that the name does not exist (a stopped container's), as against a
@@ -140,6 +143,7 @@ class HermesClient:
         self._forgetting: threading.Thread | None = None
         self.retry_delays: tuple[float, ...] = FORGET_RETRIES
         self.failed_deletes = 0                # deletes that failed for good since the start (DR-95)
+        self._left: set[str] = set()           # sessions left for a later sweep, not yet seen gone (DR-99)
 
     def _request(self, path: str, body: dict | None = None, timeout: float = deadlines.CHECK, *,
                  method: str | None = None, session: str | None = None) -> dict:
@@ -224,12 +228,28 @@ class HermesClient:
             return None
         return runs == 0
 
+    @property
+    def pending_deletes(self) -> int:
+        """Sessions left for a later sweep (a run the gateway stopped waiting for, which Hermes would
+        refuse to delete) that no sweep has removed yet (DR-99): what they hold stays meanwhile."""
+        with self._lock:
+            return len(self._left)
+
     def sessions(self) -> list[str]:
-        """The ids of the sessions Hermes holds (its own list, newest first; at most 200 a time), the
-        sessions a long turn's compression made of one (its children) included."""
-        doc = self._request("/api/sessions?limit=200&include_children=true")
-        items = doc.get("data", []) if isinstance(doc, dict) else []
-        return [str(s["id"]) for s in items if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]]
+        """The ids of every session Hermes holds (its own list, newest first, read page by page:
+        Hermes gives at most 200 a request), the sessions a long turn's compression made of one (its
+        children) included (DR-99: not only the first 200)."""
+        found: list[str] = []
+        for page in range(SESSIONS_PAGES):
+            doc = self._request(f"/api/sessions?limit={SESSIONS_PAGE}&offset={page * SESSIONS_PAGE}"
+                                "&include_children=true")
+            items = doc.get("data", []) if isinstance(doc, dict) else []
+            ids = [str(s["id"]) for s in items if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]]
+            fresh = [each for each in ids if each not in found]
+            found += fresh
+            if len(items) < SESSIONS_PAGE or not fresh:
+                break
+        return found
 
     def _delete(self, session: str, timeout: float) -> str:
         """Hermes deletes one session: `deleted`, `not-deleted` (it was there and is not now),
@@ -260,10 +280,15 @@ class HermesClient:
             self._failed(f"list {delete_kind(exc)}")
             return 0
         with self._lock:
+            if not session:
+                self._left &= set(ids)           # one Hermes no longer lists is gone (DR-99)
             ids = [each for each in ids if each == session or (each not in self._live and each not in skip)]
         deleted = 0
         for each in ids:
             kind = self._delete(each, deadlines.FORGET)
+            if kind in ("deleted", "not-found"):
+                with self._lock:
+                    self._left.discard(each)
             if kind == "deleted":
                 deleted += 1
             elif kind not in ("not-deleted", "not-found"):
@@ -296,6 +321,8 @@ class HermesClient:
         but a run Hermes may still be in (the gateway stopped waiting: Hermes would refuse it, and a
         later turn's sweep deletes it); then `_settle`, in a thread of its own (DR-94)."""
         waited_out = done[-1:] if outstanding else []
+        with self._lock:
+            self._left.update(waited_out)        # pending until a sweep removes it (DR-99)
         stop = time.monotonic() + deadlines.FORGET
         first = {each: self._delete(each, stop - time.monotonic()) for each in done if each not in waited_out}
         thread = threading.Thread(target=self._settle, args=(first, answered, set(waited_out)),
