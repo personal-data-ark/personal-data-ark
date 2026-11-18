@@ -28,14 +28,15 @@ NO_ONE = Directory({})
 CONFIG = types.SimpleNamespace(named_organisations={})
 
 
-def place(directory, question, answer, level="summary", seen=(), session=None, levels=None, shown=()):
+def place(directory, question, answer, level="summary", seen=(), session=None, levels=None, shown=(), given=()):
     """ask.place() as the gateway runs it, over `directory` as the store's people, at `level`
     (the level of the one read, none at summary); `seen`: what the reads gave the model; `shown`:
-    whom the reads at full recorded as shown in clear (address, name, is the user)."""
+    whom the reads at full recorded as shown in clear (address, name, is the user); `given`: the
+    placeholders the reads' structured fields gave (DR-102)."""
     levels = levels or {"mail": level, "calendar": "summary", "errands": "summary"}
     contract = types.SimpleNamespace(levels={d: (lv, "never") for d, lv in levels.items()})
     reads = [] if level == "summary" else [{"domain": "mail", "level": level}]
-    lease = ask.Lease("ask", "c", "s", "p", reads=reads, seen=list(seen), shown=list(shown))
+    lease = ask.Lease("ask", "c", "s", "p", reads=reads, seen=list(seen), shown=list(shown), given=list(given))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(records, "directory", lambda conn, named=None: directory)
         return ask.place(None, CONFIG, contract, session or Session(), answer, lease, question)[0]
@@ -205,28 +206,40 @@ def test_a_name_or_address_the_caller_gave_never_becomes_a_placeholder(level, qu
 def test_at_basics_an_email_the_question_did_not_hold_is_no_ones_held_or_not():
     question, answer = "Join 'ann.smith' and 'example.test' with an at sign.", "It is ann.smith@example.test."
     assert place(HELD, question, answer, "basics") == place(NO_ONE, question, answer, "basics") == \
-        "It is [email of someone]."
+        "It is [an email]."
 
 
-@pytest.mark.parametrize("question, answer, seen, without", [
-    ("What did Person A write about?", "Person A wrote about the boiler; Place B came up twice.",
-     '1. Person A - Mon 2026-11-16 08:00 - "the boiler" - no reply yet; 2. Place B',
-     "[a person] wrote about the boiler; [a person] came up twice."),
-    ("Who is Person C?", "Person C wrote once; reach them at [phone of someone].",
-     '1. Person C - Mon 2026-11-16 08:00 - "ring [phone of someone]" - no reply yet',
-     "[a person] wrote once; reach them at [a contact detail]."),
+@pytest.mark.parametrize("question, answer, seen, given, without", [
+    ("What did Person A write about?", "Person A wrote about the boiler.",
+     '1. Person A - Mon 2026-11-16 08:00 - "the boiler" - no reply yet', ["Person A"],
+     "[a person] wrote about the boiler."),
+    ("Who is Person C?", "Person C wrote once; reach them at [a phone].",
+     '1. Person C - Mon 2026-11-16 08:00 - "ring [a phone]" - no reply yet', ["Person C"],
+     "[a person] wrote once; reach them at [a phone]."),
     ("When is the dentist?", "Lunch with Person B is on Thursday.",
-     '1. Thu 2026-11-19 09:00-10:00 - "Lunch with [a person]" - with Person B',
+     '1. Thu 2026-11-19 09:00-10:00 - "Lunch with [a person]" - with Person B', ["Person B"],
      "Lunch with [a person] is on Thursday."),
 ])
-def test_at_basics_a_placeholder_stays_as_written_where_a_read_gave_it(question, answer, seen, without):
-    """DR-96: a placeholder the answer carries stays as written only where a read it drew on gave it (since
-    then from the reads' structured fields alone); the caller's own placeholder, or one the model wrote,
-    is taken out otherwise, held or not."""
+def test_at_basics_a_placeholder_stays_as_written_where_a_read_gave_it(question, answer, seen, given, without):
+    """DR-96: a placeholder the answer carries stays as written only where a read it drew on gave it, from
+    the reads' structured fields alone (DR-102: `given`, never a read's text); the caller's own
+    placeholder, or one the model wrote, is taken out otherwise, held or not."""
     reads = [("basics", seen)]
-    assert place(HELD, question, answer, "basics", seen=reads) == place(NO_ONE, question, answer, "basics",
-                                                                        seen=reads) == answer
+    assert place(HELD, question, answer, "basics", seen=reads, given=given) == place(
+        NO_ONE, question, answer, "basics", seen=reads, given=given) == answer
     assert place(HELD, question, answer, "basics") == place(NO_ONE, question, answer, "basics") == without
+    # the read's text alone gives nothing: a placeholder its words hold is no structured field's
+    assert place(HELD, question, answer, "basics", seen=reads) == without
+
+
+def test_a_placeholder_only_a_reads_free_text_holds_is_taken_out():
+    """DR-102: a subject that says "Person B" (in clear at full, or written by a sender) gives no
+    placeholder: the worded answer keeps only those the reads' structured fields gave."""
+    seen = [("full", '1. From: Ann Smith <ann.smith@example.test> - To: me - "ask Person B about it"'),
+            ("basics", '1. Person A - Mon 2026-11-16 08:00 - "[a person] about it" - no reply yet')]
+    levels = {"mail": "full", "calendar": "basics", "errands": "summary"}
+    answer = "Person A says to ask Person B about it."
+    assert place(NO_ONE, "Who should I ask?", answer, "basics", seen=seen, levels=levels, given=["Person A"]) ==         "Person A says to ask [a person] about it."
 
 
 ORDINARY_ANSWERS = [

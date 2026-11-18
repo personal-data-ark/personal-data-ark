@@ -4,6 +4,16 @@ The contract is versioned apart from the code. A version changes when the meanin
 of a requirement changes; wording fixes that change no meaning are noted as such
 and keep the version. Requirement numbers are never reused.
 
+## 0.1, amended before release (round 3 of the whole-system review, 2026-11-17)
+
+§7: a contact detail in a record's words below `full` reads as the fixed word of its kind, with no
+number and no owner (`[an email]`, `[a phone]`, `[an address]`, as is a detail of no one the store
+knows anywhere below `full`), no longer `[email of someone]` and `[phone 2 of someone]`: a number counted across a result's records told whether a detail one record's
+words held equalled another's, so anyone who could put a guess in a record could test it against the
+user's own words. Text in a record's words shaped like a placeholder (`Person B`) reads `[a person]`.
+PDA-24 still asks a contact placeholder; what it shows narrows. 0.1 has not been released, so the
+version stays 0.1 (draft); the conformance checks' contact pattern now takes the fixed words too.
+
 ## 0.1, amended before release (the user's decision of 2026-11-17, "item 6")
 
 The wording of `basics` changes: people appear as placeholders through a record's structured fields

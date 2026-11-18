@@ -25,4 +25,7 @@ create table if not exists silver.mail (
 -- as list mail until the sources' next run rebuilds silver from bronze, which sets it.
 alter table silver.mail add column if not exists list_mail boolean not null default true;
 alter table silver.mail alter column list_mail set default false;
+-- thread_proven came with the third round of the whole-system review (DR-101): an older store's rows count
+-- in no thread below full until the sources' next run rebuilds silver from bronze, which sets it.
+alter table silver.mail add column if not exists thread_proven boolean not null default false;
 create index if not exists mail_thread on silver.mail (thread_key, sent_at);

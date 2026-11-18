@@ -30,9 +30,11 @@ from __future__ import annotations
 import datetime as dt
 import json
 import secrets
+from collections import Counter
 
 from gateway import actions
 from gateway.placeholders import MARK
+from gateway.scrub import CONTACT_WORDS
 
 KIND_WORDS = {"person": "[a person]", "place": "[a place]", "organisation": "[an organisation]"}
 LIST_MOST = 100
@@ -61,6 +63,26 @@ def raise_card(conn, *, ticket: str, caller: str, contract: str, purpose: str | 
     return card
 
 
+def contact_names(items: list[dict]) -> list[str]:
+    """What names each held contact detail on a card and in a release: its placeholder, and, for a
+    fixed word (`[an email]`, DR-100) that its record holds more than once, which of them it is, in
+    order of appearance within that record alone (`[an email] (2 of 2 in this record)`). Each
+    occurrence is its own item, equal values or not, and nothing counts across records, so the names
+    never say whether two details are one."""
+    fixed = set(CONTACT_WORDS.values())
+    totals = Counter((item.get("record"), item["placeholder"]) for item in items if item["placeholder"] in fixed)
+    seen: Counter = Counter()
+    out = []
+    for item in items:
+        key = (item.get("record"), item["placeholder"])
+        if item["placeholder"] in fixed and totals[key] > 1:
+            seen[key] += 1
+            out.append(f"{item['placeholder']} ({seen[key]} of {totals[key]} in this record)")
+        else:
+            out.append(item["placeholder"])
+    return out
+
+
 def value(detail: str | None) -> list[dict]:
     """What would leave, from the ticket's stored detail: one item per record, `{record, text}`.
     The people and places of a level ticket from summary leave as placeholders given at release:
@@ -71,8 +93,9 @@ def value(detail: str | None) -> list[dict]:
     refs = held.get("refs") or []
     out = []
     if held.get("kind") == "contacts":
-        for item in held.get("contacts", []):
-            out.append({"record": item.get("record"), "text": f"{item['placeholder']}: {item['value']}"})
+        items = held.get("contacts", [])
+        for item, name in zip(items, contact_names(items)):
+            out.append({"record": item.get("record"), "text": f"{name}: {item['value']}"})
         return out
     for item in held.get("records", []):
         if "line" in item:

@@ -10,6 +10,43 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 3 fixes
+
+- **Below full, a contact detail in free text has no number and no owner** (DR-100, the operator's
+  decision): `[an email]`, `[a phone]`, `[an address]`, on the details and the worded path, so a page no
+  longer says whether a planted detail equals one in the user's own words (round 3b's HIGH 1: one counter
+  per page numbered `[address of someone]` against `[address 2 of someone]`). Each occurrence is held for
+  its own ticket; a card and a release tell a record's equal words apart within that record alone
+  (`[an email] (2 of 2 in this record)`). Structured fields keep their placeholders.
+- **Received copies are one message only when their headers agree** (DR-101): a stranger reusing a received
+  message's Message-ID is a row of its own, never hidden behind nor replacing the genuine message; a sent
+  message names only what had arrived when it was sent; below full a thread counts only the user's own
+  messages and those they answered by In-Reply-To (`silver.mail.thread_proven`, a new column the sources'
+  next run fills).
+- **Placeholder-shaped free text is no placeholder** (DR-102): `Person B`, `[email of Person B]`, `the user`
+  in a record's words read `[a person]`, and the worded answer keeps only placeholders the reads' structured
+  fields gave, never one a read's text holds.
+- **A disputed Message-ID is keyed alike for every received part** (DR-103, round 3c): no part keeps the
+  bare id by arriving first; messages sent at one moment are listed by a keyed hash of their own header
+  block (made at each start), never by their key, so page order, ticket record numbers and page
+  boundaries tell nothing; a sent message naming a disputed id is credited to the part whose subject and
+  References it matches, or to none, never by arrival; the placeholder-shaped pass runs after the contact
+  details (`jo@PLACE-UK.EXAMPLE` is `[an email]`).
+- **Open, pending the user's decision** (DR-104): a planted References root the user once answered still
+  counts in the thread size below full; held as an `xfail(strict=True)` test, recorded in T3.
+- **Reply to all** recorded as a residual (DR-75's Later note, the threat model's T3 and §4).
+- **The contract's §7** (v0.1, unpublished; docs/contract/CHANGELOG.md) names the fixed words; the
+  conformance contact pattern takes them.
+- **Tests changed**: `[email of someone]`, `[phone of someone]`, `[address of someone]` and the store-aware
+  path's `[phone]` now read `[an email]`, `[a phone]`, `[an address]`, and numbered free-text marks
+  (`[phone 2 of someone]`) are unnumbered, in `gateway/tests/test_scrub.py`, `test_outsider.py`,
+  `test_structured_only.py`, `test_question_words.py`, `test_log_retention.py`, `redteam/tests/test_life.py`
+  and, needing Docker, `test_adversarial.py`, `test_tickets.py`, `test_details.py`, `test_ask.py`,
+  `test_page_api.py`; held items carry no owner (`of` is null); `test_question_words.py` and
+  `test_structured_only.py` give the reads' structured placeholders (`given`) instead of taking them from a
+  read's text; `sources/tests/test_patterns.py`'s stranger copy of a sent id has its own header block and is
+  now a row of its own.
+
 ### Structured-only below full (item 6) and round 3 fixes
 
 - **Below full, free text is never read against the store** (DR-96, the user's decision of 2026-11-17): a

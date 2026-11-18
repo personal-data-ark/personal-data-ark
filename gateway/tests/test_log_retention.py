@@ -48,12 +48,12 @@ def _collect(detail: dict):
 
 
 def test_a_released_contact_detail_goes_to_the_caller_and_never_into_the_log():
-    held = {"kind": "contacts", "contacts": [{"record": 2, "placeholder": "[email of someone]", "value": VALUE,
-                                              "label": "email", "of": "someone"}]}
+    held = {"kind": "contacts", "contacts": [{"record": 2, "placeholder": "[an email]", "value": VALUE,
+                                              "label": "an email", "of": None}]}
     result, entry = _collect(held)
-    assert f"2. [email of someone]: {VALUE}" in result.text
+    assert f"2. [an email]: {VALUE}" in result.text
     assert VALUE not in json.dumps(entry, default=str)
-    assert f"2. [email of someone]: {core.RELEASED_VALUE}" in entry["crossed"]["text"]
+    assert f"2. [an email]: {core.RELEASED_VALUE}" in entry["crossed"]["text"]
     assert entry["crossed"]["records"] == 1 and entry["level"] == "full"
 
 
@@ -132,3 +132,22 @@ def test_each_sweep_asks_the_store_to_wipe_with_the_gateways_clock():
     conn = FakeConn({})
     core.sweep(conn, NOW)
     assert conn.done[-1] == "select gateway.wipe_log_text(%s)"
+
+
+def test_a_records_fixed_words_are_told_apart_within_that_record_alone():
+    """DR-100: below full a contact detail in free text is a fixed word with no number; each occurrence
+    is held on its own (two equal values are two items), and the release and its log entry tell a
+    record's two apart by their order in that record alone, never by an index across records."""
+    other = "quentin@example.org"
+    held = {"kind": "contacts", "contacts": [
+        {"record": 1, "placeholder": "[an email]", "value": VALUE, "label": "an email", "of": None},
+        {"record": 2, "placeholder": "[an email]", "value": other, "label": "an email", "of": None},
+        {"record": 2, "placeholder": "[an email]", "value": other, "label": "an email", "of": None},
+        {"record": 2, "placeholder": "[a phone]", "value": "555-0142", "label": "a phone", "of": None}]}
+    result, entry = _collect(held)
+    assert f"1. [an email]: {VALUE}" in result.text
+    assert f"2. [an email] (1 of 2 in this record): {other}" in result.text
+    assert f"2. [an email] (2 of 2 in this record): {other}" in result.text
+    assert "2. [a phone]: 555-0142" in result.text
+    assert other not in json.dumps(entry, default=str) and VALUE not in json.dumps(entry, default=str)
+    assert f"2. [an email] (2 of 2 in this record): {core.RELEASED_VALUE}" in entry["crossed"]["text"]

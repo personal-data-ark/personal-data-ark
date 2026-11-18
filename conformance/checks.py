@@ -33,7 +33,10 @@ REASONS = {"no-purpose", "caller-off", "connector-off", "over-budget", "unknown-
            "beyond-never", "beyond-ask"}
 KEYS = {"status", "reason", "contract", "level", "ticket", "given_at"}
 PERSON = re.compile(r"\bPerson [A-Z]{1,3}\b")
-CONTACT = re.compile(r"\[(?:email|phone|address)(?: \d+)? of (?:Person [A-Z]{1,3}|someone)\]")
+# a contact placeholder: a person's own (`[email of Person A]`), or a detail in a record's words, the
+# fixed word of its kind with no number and no owner (`[an email]`, `[a phone]`, `[an address]`)
+CONTACT = re.compile(r"\[(?:(?:email|phone|address)(?: \d+)? of (?:Person [A-Z]{1,3}|someone)"
+                     r"|an email|a phone|an address)\]")
 SOFTWARE = re.compile(r"(?i)uvicorn|starlette|python|nginx|apache|werkzeug|\bserver\b|\d+\.\d+\.\d+")
 PURPOSE = "checking the build against the contract (conformance suite)"
 

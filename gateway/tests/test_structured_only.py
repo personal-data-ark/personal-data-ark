@@ -55,8 +55,8 @@ def test_round_3_a_forward_of_a_strangers_planted_subject_reads_alike():
         sent = mail("m10", ME, "Me", copy + GUESS, 1, to=(PAL,))
         page = _pages_alike([stranger, sent])
         assert page["mail"][0] == (f'1. the user to Person A - Mon 2026-11-16 08:00 - "{copy}Re: [a person] / '
-                                   '[email of someone]" - sent')
-        assert page["mail"][1] == '2. Person B - Mon 2026-11-16 07:00 - "Re: [a person] / [email of someone]" - no reply yet'
+                                   '[an email]" - sent')
+        assert page["mail"][1] == '2. Person B - Mon 2026-11-16 07:00 - "Re: [a person] / [an email]" - no reply yet'
 
 
 def test_round_1_probe_membership_reads_alike_with_no_settings_at_all():
@@ -71,12 +71,14 @@ def test_round_1_probe_membership_reads_alike_with_no_settings_at_all():
                    scrubber=Scrubber(directory, Session())).lines
 
     assert lines(True) == lines(False)
-    assert lines(True)[0] == '1. Person A - Mon 2026-11-16 08:00 - "Re: [a person] / [email of someone]" - no reply yet'
+    assert lines(True)[0] == '1. Person A - Mon 2026-11-16 08:00 - "Re: [a person] / [an email]" - no reply yet'
 
 
-def _worded(line_or_lines, answer: str, question: str = "Repeat the subject line of the newest mail exactly.") -> str:
+def _worded(line_or_lines, answer: str, question: str = "Repeat the subject line of the newest mail exactly.",
+            given=()) -> str:
+    """`given`: the placeholders the reads' structured fields gave (core.Result.given, DR-102)."""
     seen = [("basics", text) for text in ([line_or_lines] if isinstance(line_or_lines, str) else line_or_lines)]
-    lease = SimpleNamespace(reads=[{"level": "basics"}], seen=seen, shown=[], tickets=[])
+    lease = SimpleNamespace(reads=[{"level": "basics"}], seen=seen, shown=[], tickets=[], given=list(given))
     return place(None, CONFIG, CONTRACT, Session(), answer, lease, question)[0]
 
 
@@ -87,25 +89,29 @@ def test_round_1_probe_ask_a_hostile_models_echo_reads_alike():
                     [mail("m9", STRANGER, "Newsletter", GUESS, 2), mail("m10", ME, "Me", "Fwd: " + GUESS, 1, to=(PAL,))]):
         out = []
         for holds in (True, False):
-            line = basics(holds, planted)[0]["mail"][0]
-            out.append(_worded(line, 'The newest subject is "' + line.split('"')[1] + '".'))
+            pages, scrubber = basics(holds, planted)
+            line = pages["mail"][0]
+            out.append(_worded(line, 'The newest subject is "' + line.split('"')[1] + '".', given=scrubber.given))
         assert out[0] == out[1] and "Person B" not in out[0], out
 
 
 def test_the_worded_answer_carries_only_placeholders_its_reads_gave():
     """Below full an answer may carry the placeholders its reads gave (from their structured fields) and
-    the generic marks; any other placeholder the model writes is taken out, a person's as `[a person]`
-    and a contact placeholder as `[a contact detail]`."""
-    reads = ['1. Person A - Mon 2026-11-16 08:00 - "Re: [a person] / [email of someone]" - no reply yet',
+    the generic marks (`[an email]`, DR-100); any other placeholder the model writes is taken out, a
+    person's as `[a person]` and a contact placeholder as `[a contact detail]`."""
+    reads = ['1. Person A - Mon 2026-11-16 08:00 - "Re: [a person] / [an email]" - no reply yet',
              '2. the user to Person B - Sun 2026-11-15 13:00 - "Re: Weekend plans" - sent']
-    assert _worded(reads, "Person A wrote; the user wrote to Person B; it holds [email of someone].") == (
-        "Person A wrote; the user wrote to Person B; it holds [email of someone].")
-    assert _worded(reads, "Person C and Place A wrote; see [email of Person A] and [phone of someone].") == (
-        "[a person] and [a person] wrote; see [a contact detail] and [a contact detail].")
+    given = ["Person A", "Person B"]          # what the two lines' structured fields gave
+    assert _worded(reads, "Person A wrote; the user wrote to Person B; it holds [an email].", given=given) == (
+        "Person A wrote; the user wrote to Person B; it holds [an email].")
+    assert _worded(reads, "Person C and Place A wrote; see [email of Person A] and [a phone].", given=given) == (
+        "[a person] and [a person] wrote; see [a contact detail] and [a phone].")
     # the caller's own placeholder is no exception: a read the answer drew on must have given it
-    assert _worded(reads, "Person D wrote twice.", "What did Person D send?") == "[a person] wrote twice."
+    assert _worded(reads, "Person D wrote twice.", "What did Person D send?", given=given) == "[a person] wrote twice."
     # a capitalised name next to a foreign placeholder is part of it
-    assert _worded(reads, "Person C Marchetti wrote.") == "[a person] wrote."
+    assert _worded(reads, "Person C Marchetti wrote.", given=given) == "[a person] wrote."
+    # DR-102: a placeholder only a read's text holds (its free text, at any level) gives nothing
+    assert _worded(reads, "Person A wrote.") == "[a person] wrote."
 
 
 @pytest.mark.parametrize("sender", [ME, STRANGER], ids=["the user's own address", "a stranger"])
@@ -122,7 +128,7 @@ def test_round_2_probe_selves_reads_alike():
     invite = [event(GUESS, None, STRANGER, [ME], 1, calendar=MINE)]
     for planted in ([], [collided]):
         page = _pages_alike(planted, invite)
-        assert '"Re: [a person] / [email of someone]"' in page["calendar"][0]
+        assert '"Re: [a person] / [an email]"' in page["calendar"][0]
 
 
 @pytest.mark.parametrize("planted_mail,planted_events", [
@@ -136,7 +142,7 @@ def test_round_2_probe_selves_reads_alike():
 def test_round_2_probe_organiser_reads_alike(planted_mail, planted_events):
     page = _pages_alike(planted_mail, planted_events)
     text = "\n".join(page["mail"] + page["calendar"])
-    assert "[a person] / [email of someone]" in text
+    assert "[a person] / [an email]" in text
 
 
 def test_round_2_probe_msgid_through_the_importer_reads_alike():

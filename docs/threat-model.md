@@ -193,8 +193,11 @@ user's decision of 2026-11-17, DR-96, after three review rounds each found a new
 outsider influences to be read against it: a planted subject, a Message-ID or ORGANIZER claim, a
 forward, reply or meeting response and a malformed From). A subject, an event's summary and place and
 an errand's title read the same whether the store holds anyone they name or not: a capitalised word
-that is no common word is `[a person]`, a contact detail a mark owned by no one (`[email of
-someone]`), held for a ticket as before. Placeholders that link to the store's people (`Person A`)
+that is no common word is `[a person]`, a contact detail the fixed word of its kind with no number
+and no owner (`[an email]`, `[a phone]`, `[an address]`, DR-100: a number counted across the page's
+records told whether a planted detail equalled one in the user's own words), each held for its own
+ticket, and text shaped like a placeholder or a mark (`Person B`, `[email of Person B]`, `the
+user`) `[a person]` (DR-102). Placeholders that link to the store's people (`Person A`)
 come only from structured fields: a message's sender and recipients and an event's people, as the
 importer resolved them into addresses, and the `person` selector at basics matches only those. So
 planting a guess in a mail, an invite, or words the user then forwards or answers tells nothing.
@@ -205,7 +208,10 @@ Message-ID, or the user's address as its From, is a sender's: its recipients are
 placed, and its sender is never the user); an event only in a calendar the settings mark as holding
 the user's own events (never by ORGANIZER, nor by having none), an invite's people counted, never
 placed; a From is kept only as exactly one well-formed address (DR-97); threads and "replied" come
-only from the user's own sent messages (DR-98).
+only from the user's own sent messages (DR-98), copies under one Message-ID are one message only when
+their headers agree, so a stranger reusing a received message's id neither hides nor replaces it, and
+below full a thread counts only the user's own messages and those they answered (DR-101). A worded
+answer below full keeps only the placeholders its reads' structured fields gave (DR-102).
 
 **Left over:** inference. A placeholder hides a name, not a pattern; enough
 headlines, times and counts can identify someone to a reader who already knows the
@@ -219,7 +225,16 @@ a malformed From until it is read again. A name written in lower case in any rec
 user's own included since DR-96, or whose capital is not its first letter (`d'Artagnan`), crosses as
 written, the same whether the store holds it or not (a word in a script without capitals is
 `[a person]`, round 2): keep a domain whose words name people in lower case at summary. A stranger the
-user answers can choose the thread root the user's reply is grouped under (DR-98).
+user answers can choose the thread root the user's reply is grouped under (DR-98); below full it adds
+nothing to the thread's size (DR-101). A stranger's mail can carry guessed addresses in its `To:`: if
+the user replies to all, the sent copy is the user's own and its recipients are placed against the
+store, so a held guess shows as its person's placeholder (this needs the user to act, and actually
+mails the guessed address; DR-75's and DR-96's recipients residual). A stranger who knows a received
+message's From, Date and Subject exactly can write a copy that merges with it (DR-101). Every received
+part under a disputed Message-ID is keyed alike and the page's order follows a keyed hash, never a key,
+so page order tells nothing (DR-103). **Open, pending the user's decision** (DR-104): a stranger's
+References root that the user once answered counts in the thread size below full once the user replies
+to the stranger, telling the stranger the user corresponded under that id.
 
 ### T4. The internet-facing connector
 
@@ -835,6 +850,10 @@ its signature; they see no content (the fixed words are encrypted to the device 
 - **The user's own approval.** A card approved without reading it releases its
   detail. Cards show exactly what would leave, but approval fatigue is real; keep
   levels low enough that cards stay rare.
+- **The user's own reply to all.** A stranger's mail can carry guessed addresses in
+  `To:`; a reply to all is the user's own sent mail, and its recipients are placed
+  against the data store, so a guess it holds shows as that person's placeholder at
+  basics (it needs the user to act, and the guess is actually mailed; T3, DR-100).
 - **What a caller's provider does with what crossed.** Once an answer leaves, it is
   under the outside AI provider's terms. The Ark controls what crosses, not what
   happens after.
@@ -858,7 +877,8 @@ its signature; they see no content (the fixed words are encrypted to the device 
   people in lower case at summary.
 - **What the scrubber cannot know.** Below full a record's words are placed by rules that know
   no one (DR-96): every capitalised word that is no common word is `[a person]`, every contact
-  detail and street a mark owned by no one, every long number `[number]`, and the rest of a
+  detail and street the fixed word of its kind with no number (`[an address]`, DR-100), text
+  shaped like a placeholder `[a person]` (DR-102), every long number `[number]`, and the rest of a
   clause after a credential word removed (DR-28). The store-aware scrubber (the people and
   streets the data store holds, in any case, joined, split, spaced out, with look-alike
   letters) now works only on the worded path, over the people a read at full showed (T2).

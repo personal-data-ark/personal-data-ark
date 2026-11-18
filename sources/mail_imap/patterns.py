@@ -5,9 +5,14 @@ Rules, in one place (the catalog says the same column by column):
 
 - **The message's key** is its Message-ID (the first `<...>` of the header), or, without one, the
   SHA-256 of its header block. The same message in two folders, or two mailboxes, is one row:
-  the copy in a sent folder is kept (its headers are the user's: a copy anywhere else, even under
-  the same Message-ID, is a sender's to write and never replaces them, DR-86), else the inbox's,
-  then the first by account, folder, UID.
+  copies under one Message-ID are one message only when their header blocks agree (the same
+  SHA-256, or the same From, Date and Subject, DR-101); of those the copy in a sent folder is kept
+  (its headers are the user's, DR-86), else the inbox's, then the first by account, folder, UID. A
+  copy that disagrees is a message of its own, never merged with nor replacing another (a sender
+  can write any Message-ID): the bare id stays with the sent folder's own copy alone, and every
+  received part is keyed alike, `<id>#<its header block's SHA-256>` (DR-103). A sent message
+  naming such an id is credited to the one part whose subject it quotes and whose References
+  are its own before the id, or to none; never by arrival.
 - **Direction**: `out` only for a row that is itself the copy in one of the account's sent folders
   (the folders the settings name as sent); `in` otherwise, whatever its From says (a sender can
   write the user's own address there, DR-86).
@@ -22,8 +27,11 @@ Rules, in one place (the catalog says the same column by column):
   its own key (headers the user's own client wrote). A received message joins a thread only
   through the user's own sent messages: the thread of a sent message that names it in its
   In-Reply-To or References, else that of a sent message it answers (its In-Reply-To, else its
-  References, last first); otherwise it is a thread of its own. `in_reply_to` is kept only when
-  it names a message the store holds.
+  References, last first); otherwise it is a thread of its own. A sent message names only what
+  had arrived when it was sent (DR-101). `in_reply_to` is kept only when it names a message the
+  store holds. **Below full** (`thread_proven`, DR-101) a thread counts only the user's own
+  messages and the received ones they answered by In-Reply-To (a sent copy's References repeat
+  the message answered, a sender's to write).
 - **Answered** (received messages only): the server's \\Answered flag, or a message the user sent
   that names it (In-Reply-To or References), or one the user sent in its thread dated after the
   message arrived (the server's arrival time, never the sender's Date).
@@ -45,7 +53,8 @@ from sources.mail_imap.bronze import read_sender
 
 UTC = dt.timezone.utc
 SILVER = ("message_key", "account", "folder", "direction", "from_address", "from_name", "to_addresses",
-          "cc_addresses", "subject", "sent_at", "thread_key", "in_reply_to", "answered", "sha256", "list_mail")
+          "cc_addresses", "subject", "sent_at", "thread_key", "in_reply_to", "answered", "sha256", "list_mail",
+          "thread_proven")
 GOLD = ("account", "correspondent", "week_start", "messages_in", "messages_out", "awaiting_reply",
         "last_in_at", "last_out_at")
 _ID = re.compile(r"<[^<>\s]+>")
@@ -75,6 +84,35 @@ def _sent_at(row: dict) -> dt.datetime:
     return when.astimezone(UTC)
 
 
+def _agree(a: dict, b: dict) -> bool:
+    """Whether two copies under one Message-ID are one message (DR-101): the same SHA-256 of their
+    header blocks, or the same From, Date and Subject (a From present)."""
+    if a["sha256"] == b["sha256"]:
+        return True
+    same = all((a.get(h) or "").strip() == (b.get(h) or "").strip() for h in ("header_from", "header_date", "subject"))
+    return same and bool((a.get("header_from") or "").strip())
+
+
+_REPLY_PREFIX = re.compile(r"^(?:\s*(?:re|fwd?|aw|sv|vs|antw)\s*(?:\[\d+\])?\s*:\s*)+", re.I)
+
+
+def _quoted(subject: str | None) -> str:
+    """A subject as a reply quotes it: the reply and forward prefixes off, spaces and case folded."""
+    return " ".join(_REPLY_PREFIX.sub("", subject or "").split()).casefold()
+
+
+def _credited(sent: dict, ref: str, parts: list[dict]) -> str | None:
+    """The key of the one received part, under an id several disagreeing messages carry, that a sent
+    message naming that id answers (DR-103): its subject is the one the sent message quotes, and its
+    own References are the sent message's References before the id; none when no part, or more
+    than one, matches."""
+    before = sent["_refs"][:sent["_refs"].index(ref)] if ref in sent["_refs"] else None
+    quoted = _quoted(sent["subject"])
+    matches = [p for p in parts if quoted and _quoted(p["subject"]) == quoted
+               and (before is None or p["_refs"] == before)]
+    return matches[0]["message_key"] if len(matches) == 1 else None
+
+
 def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict[str, set[str]]) -> list[dict]:
     """silver.mail from bronze rows. `sent_folders` and `own` (the user's addresses) by account;
     `own` is extended in place with every sender found in a sent folder."""
@@ -94,9 +132,32 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
         # The sent folder's own copy first: an outside copy carrying its Message-ID never wins (DR-86).
         return (not in_sent(r), r["folder"].upper() != "INBOX", r["account"], r["folder"], r["uid"])
 
-    rows = []
+    messages: list[tuple[str, list[dict]]] = []
+    split: dict[str, list[str]] = {}       # an id no part kept -> the keys of its received parts
     for key, copies in groups.items():
-        r = min(copies, key=rank)
+        # Copies under one Message-ID are one message only when their header blocks agree (DR-101):
+        # a sender can write any Message-ID, so a copy that disagrees is a message of its own.
+        parts: list[list[dict]] = []
+        for c in sorted(copies, key=rank):
+            part = next((p for p in parts if any(_agree(c, o) for o in p)), None)
+            if part is None:
+                parts.append([c])
+            else:
+                part.append(c)
+        if len(parts) > 1:
+            # The id stays with the sent folder's own copy alone; every received part is keyed alike,
+            # `<id>#<its header block's SHA-256>`, whichever arrived first (DR-103: a key that
+            # depended on the order of arrival told whether the store held the id).
+            first = next((p for p in parts if in_sent(p[0])), None)
+            messages += [(key if p is first else f"{key}#{p[0]['sha256']}", p) for p in parts]
+            if first is None:
+                split[key] = [f"{key}#{p[0]['sha256']}" for p in parts]
+        else:
+            messages.append((key, parts[0]))
+
+    rows = []
+    for key, copies in messages:
+        r = copies[0]
         name, addr = read_sender(r["header_from"])
         refs = _ID.findall(r["refs"] or "")
         parent = _first_id(r["in_reply_to"])
@@ -114,20 +175,40 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
     keys = {r["message_key"] for r in rows}
     # What the user's own sent messages prove (DR-98): each id one of them names (In-Reply-To or
     # References) -> that sent message's thread, and each sent message's own key -> its thread.
-    named_by_sent: dict[str, str] = {}
+    # A sent message names only what had arrived when it was sent (DR-101: its own Date, the user's
+    # client's, against the server's arrival time, as for "replied" below), so a message that came
+    # later under an id the user's mail names joins nothing and is replied by nothing.
+    naming: dict[str, list[tuple[dt.datetime, str]]] = {}
+    answering: dict[str, list[dt.datetime]] = {}        # by In-Reply-To alone: what the user answered
     sent_threads: dict[str, str] = {}
+    by_key = {r["message_key"]: r for r in rows}
     for r in sorted((r for r in rows if r["direction"] == "out"), key=lambda r: r["message_key"]):
         sent_threads[r["message_key"]] = r["thread_key"]
-        for ref in [r["in_reply_to"], *r["_refs"]]:
-            if ref:
-                named_by_sent.setdefault(ref, r["thread_key"])
+        for ref in dict.fromkeys(filter(None, [r["in_reply_to"], *r["_refs"]])):
+            # an id no part kept names the one part the sent message's own headers point to, or none
+            # (DR-103: never the part that arrived first)
+            target = _credited(r, ref, [by_key[k] for k in split[ref]]) if ref in split else ref
+            if target is None:
+                continue
+            naming.setdefault(target, []).append((r["sent_at"], r["thread_key"]))
+            if ref == r["in_reply_to"]:
+                answering.setdefault(target, []).append(r["sent_at"])
+
+    def named_by_sent(r) -> str | None:
+        return next((thread for at, thread in naming.get(r["message_key"], []) if at >= r["_arrived"]), None)
+
     for r in rows:
         if r["direction"] == "in":
             # a received message's own References and In-Reply-To are the sender's to write: they
             # can join it only to a message the user sent, never to anyone else's thread
             answers = [ref for ref in [r["in_reply_to"], *reversed(r["_refs"])] if ref in sent_threads]
-            r["thread_key"] = named_by_sent.get(r["message_key"]) or (
-                sent_threads[answers[0]] if answers else r["message_key"])
+            r["_named"] = named_by_sent(r)
+            r["thread_key"] = r["_named"] or (sent_threads[answers[0]] if answers else r["message_key"])
+            # below full a thread counts only the user's own messages and those they answered by
+            # In-Reply-To: a sent copy's References repeat the message answered, a sender's to write
+            r["thread_proven"] = any(at >= r["_arrived"] for at in answering.get(r["message_key"], []))
+        else:
+            r["_named"], r["thread_proven"] = None, True
     latest_out: dict[str, dt.datetime] = {}
     for r in rows:
         if r["in_reply_to"] not in keys:
@@ -140,12 +221,12 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
             # the user's own sent copy's date against when the message arrived (the server's), never
             # against the sender's Date, which a sender can set back to look answered
             later = latest_out.get(r["thread_key"])
-            r["answered"] = (r["answered"] or r["message_key"] in named_by_sent
+            r["answered"] = (r["answered"] or r["_named"] is not None
                              or (later is not None and later > r["_arrived"]))
         else:
             r["answered"] = False
     for r in rows:
-        del r["_refs"], r["_arrived"]
+        del r["_refs"], r["_arrived"], r["_named"]
     return sorted(rows, key=lambda r: r["message_key"])
 
 

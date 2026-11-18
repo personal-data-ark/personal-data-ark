@@ -133,13 +133,13 @@ def test_an_organisation_is_a_placeholder_unless_named_and_then_by_the_users_lab
 # --- contact details, places and numbers -----------------------------------------------------------------
 
 @pytest.mark.parametrize("text, expected", [
-    ("call tel:5550142", "call tel:[phone]"),
-    ("call 5550142 tonight", "call [phone] tonight"),
-    ("call 555-0142 tonight", "call [phone] tonight"),
-    ("call (555) 0142", "call [phone]"),
-    ("call 555 – 0142", "call [phone]"),
-    ("call ５５５０１４２", "call [phone]"),
-    ("write corisande(at)example.org", "write [email of someone]"),
+    ("call tel:5550142", "call tel:[a phone]"),
+    ("call 5550142 tonight", "call [a phone] tonight"),
+    ("call 555-0142 tonight", "call [a phone] tonight"),
+    ("call (555) 0142", "call [a phone]"),
+    ("call 555 – 0142", "call [a phone]"),
+    ("call ５５５０１４２", "call [a phone]"),
+    ("write corisande(at)example.org", "write [an email]"),
     ("write corisande.wrexham [at] example [dot] org", "write [email of Person A]"),
     ("write corisande.wrexham at example dot org", "write [email of Person A]"),
     ("write corisande.wrexham at example.org", "write [email of Person A]"),
@@ -185,7 +185,7 @@ def test_in_a_persons_record_an_address_is_theirs_and_each_held_detail_is_kept_f
 def test_an_email_is_labelled_by_its_own_owner_not_the_records(scrub):
     out = scrub.text("cc corisande.wrexham@example.org and stranger@elsewhere.example",
                      owner="tobiah.fellgate@example.net")
-    assert out == "cc [email of Person A] and [email of someone]"
+    assert out == "cc [email of Person A] and [an email]"
 
 
 # --- credentials -----------------------------------------------------------------------------------------
@@ -261,9 +261,9 @@ def test_normalising_drops_format_characters_and_folds_compatibility_forms():
 
 
 @pytest.mark.parametrize("text, expected", [
-    ("Call him (+1 415 555 0134) today.", "Call him ([phone]) today."),
-    ("(a note, +44 20 7946 0958) waits", "(a note, [phone]) waits"),
-    ("(+1 (415) 555-0134)", "([phone])"),
+    ("Call him (+1 415 555 0134) today.", "Call him ([a phone]) today."),
+    ("(a note, +44 20 7946 0958) waits", "(a note, [a phone]) waits"),
+    ("(+1 (415) 555-0134)", "([a phone])"),
     ("ref (x 1234 5678 9012 3456) kept apart", "ref (x [number]) kept apart"),
 ])
 def test_a_bracket_a_number_closes_stays_after_its_placeholder(scrub, text, expected):
@@ -363,5 +363,5 @@ def test_a_bare_street_reads_the_same_whether_the_store_names_it_or_not():
 def test_a_private_character_or_a_form_that_decodes_to_one_neither_splits_nor_stands_for_a_mark(scrub, inside):
     scrub.session.placeholder("person", "corisande.wrexham@example.org")
     assert scrub.text(f"Cori{inside}sande at 12 Lark{inside}field Close, call 555{inside}0142") == \
-        "Person A at Place A, call [phone]"
+        "Person A at Place A, call [a phone]"
     assert scrub.text(f"see {inside} tomorrow, {inside} 2026-11-20") == "see  tomorrow,  2026-11-20"

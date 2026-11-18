@@ -55,8 +55,9 @@ SHOWN = re.compile(r"\b(?:Person|Place|Organisation) [A-Z]{1,3}\b"
 SUMMARY_PLACEHOLDER = re.compile(r"\b(?i:(?P<kind>person|place|organi[sz]ation|org))"
                                  r"(?:[\s_.\-:#]+(?:[A-Z]{1,3}|[a-z])|[A-Z]{1,3})(?![A-Za-z])")
 SUMMARY_WORDS = {"person": "[a person]", "place": "[a place]"}     # else "[an organisation]"
-# Every contact placeholder, held or not: "[email of Person A]", "[email of someone]", "[phone]".
-CONTACT = re.compile(r"\[(?:email|phone|address)(?: \d+)?(?: of [^\]]{1,40})?\]")
+# Every contact placeholder, held or not: "[email of Person A]", "[email 2 of the user]", and the fixed
+# words of a detail no one in particular owns, "[an email]", "[a phone]", "[an address]" (DR-100).
+CONTACT = re.compile(r"\[(?:(?:email|phone|address)(?: \d+)?(?: of [^\]]{1,40})?|an email|a phone|an address)\]")
 # A word as the question and the answer hold it: letters of any script, no digits or joiners.
 WORD = re.compile(r"[^\W\d_]+")
 _PERSON_MARK = "\U0010fffd"                     # private use: a word of the question taken out
@@ -92,6 +93,9 @@ class Lease:
     # itself recorded them (core.Result.shown): the worded answer's scrubber knows these alone
     shown: list = field(default_factory=list)
     tickets: list = field(default_factory=list)     # tickets the reads raised (a card each)
+    # the placeholders the reads' structured fields gave (core.Result.given), never their free text's:
+    # the only ones a worded answer below full keeps (`placeholders_of`, DR-102)
+    given: list = field(default_factory=list)
     proposals: list = field(default_factory=list)   # chat alone: errands the assistant proposed
     actions: list = field(default_factory=list)     # chat alone: the action cards it raised (stage K)
     asked: str | None = None       # chat alone: the user's message that started this turn (an action card shows it)
@@ -536,12 +540,12 @@ def at_summary(text: str) -> tuple[str, int]:
     return text, n + m + k
 
 
-def placeholders_of(texts) -> frozenset:
-    """The placeholders some reads' texts hold as the gateway wrote them (`Person A`, `[email of
-    someone]`): below full since DR-96 a read's person, place and organisation placeholders come
-    from its structured fields alone (a sender, recipients, an event's people), its free text
-    giving only the generic marks."""
-    return frozenset(m.group() for text in texts for m in SHOWN.finditer(text or ""))
+def placeholders_of(given) -> frozenset:
+    """The placeholders a worded answer below full may keep: those the reads' structured fields gave
+    (a sender, recipients, an event's people: `Lease.given`, from `Scrubber.who`), never one their
+    free text holds (DR-102): a subject that says "Person B" gives no placeholder, whatever it
+    reads as (since DR-102 free text below full writes it `[a person]` anyway)."""
+    return frozenset(p for p in given or () if isinstance(p, str) and SHOWN.fullmatch(p))
 
 
 def _directory(config, shown: list, full_texts: list[str]) -> Directory:
@@ -597,7 +601,7 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         # 6"): below full those come from the reads' structured fields (a sender, recipients, an
         # event's people); any other is taken out, never kept as the caller or the model wrote it.
         answer, kept = mask_question(answer, question, keep_shown=not summary,
-                                     allowed=placeholders_of(text for _, text in seen))
+                                     allowed=placeholders_of(getattr(lease, "given", ())))
         answer = names_out(answer, kept, words_of(text for _, text in seen) | named_words(config))
         scrubber = Scrubber(_directory(config, list(getattr(lease, "shown", ()) or ()),
                                        [text for level, text in seen if level == "full"]), fork)

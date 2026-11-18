@@ -128,6 +128,7 @@ def _read(gateway, identity: str, lease, arguments: dict) -> str:
     lease.reads.append({"domain": str(args.get("domain"))[:20], "level": fields.get("level"),
                         "status": fields.get("status")})
     lease.seen.append((fields.get("level"), result.text))     # what the answer may say back (ask.place)
+    lease.given.extend(getattr(result, "given", ()))     # the placeholders its structured fields gave (DR-102)
     if fields.get("level") == "full":
         lease.shown.extend(result.shown)       # whom a read at full gave in clear: the scrubber's people (DR-39)
     if fields.get("ticket"):

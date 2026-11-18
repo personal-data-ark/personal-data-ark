@@ -126,6 +126,8 @@ class Result:
     fields: dict
     # a read at full: the people it showed in clear (layouts.Laid.shown); kept inside, never sent
     shown: list = field(default_factory=list)
+    # a read below full: the placeholders its structured fields gave (layouts.Laid.given); kept inside
+    given: list = field(default_factory=list)
 
     @property
     def status(self) -> str:
@@ -212,6 +214,8 @@ class Gateway:
         # held in memory alone, like the sessions it stands for, so an entry's map names no one once
         # this gateway has stopped.
         self._log_key = secrets.token_bytes(32)
+        # The key messages sent at the same moment are ordered by (DR-103), made anew at each start.
+        self._order_key = secrets.token_bytes(32)
 
     def log_ref(self, kind: str, key: str) -> str:
         """What the log keeps for a placeholder's key (an address, a place's street): its kind and a
@@ -382,7 +386,7 @@ class Gateway:
         entry.update(rule=f"{domain}: {allowed}, beyond {beyond}", level=given)
 
         zone = self.config.zone
-        found = (records.mail(conn, period, zone) if domain == "mail" else
+        found = (records.mail(conn, period, zone, self._order_key) if domain == "mail" else
                  records.calendar(conn, period, zone) if domain == "calendar" else records.errands(conn, period))
         directory = (records.directory(conn, self.config.named_organisations, self.config.own)
                      if (given != "summary" or person or rank(asked) > rank(given)) else None)
@@ -441,6 +445,8 @@ class Gateway:
                               ticket=ticket)
         if given == "full":
             result.shown = list(laid.shown)
+        else:
+            result.given = list(laid.given)
         return result
 
     # --- get_answer -------------------------------------------------------------------------------
@@ -464,11 +470,16 @@ class Gateway:
         out = release(held, fork)
         level = held.get("level") if held.get("kind") == "level" else "full"
         lines, kept = [], []
-        for item in out.get("contacts") or out.get("records") or []:
+        items = out.get("contacts") or out.get("records") or []
+        # a fixed word a record holds more than once is told apart within that record alone (DR-100)
+        names = cards.contact_names([i for i in items if "placeholder" in i])
+        named = iter(names)
+        for item in items:
             if "placeholder" in item:
-                text = f"{item['placeholder']}: {item['value']}"
+                name = next(named)
+                text = f"{name}: {item['value']}"
                 # the log keeps that it crossed, to whom and under which placeholder, never the value (DR-77)
-                kept.append(f"{item.get('record')}. {item['placeholder']}: {RELEASED_VALUE}")
+                kept.append(f"{item.get('record')}. {name}: {RELEASED_VALUE}")
             elif "line" in item:
                 text = item["line"]
             else:

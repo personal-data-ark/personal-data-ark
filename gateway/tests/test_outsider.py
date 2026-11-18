@@ -92,17 +92,17 @@ def test_a_planted_subject_reads_alike_whether_the_store_holds_the_person_or_not
     line = held["mail"][0]
     assert line.startswith("1. Person A - ") and "Person B" not in line and "the user" not in line.split(" - ", 1)[1]
     assert "zofia" not in line.lower().replace("z o f i a", "") or "Z o f i a" in subject
-    # the contact details it holds are held alike, owned by no one
+    # the contact details it holds are held alike, owned by no one (no owner at all since DR-100)
     assert [h["placeholder"] for h in held_scrub.held if h["record"] == 1] == \
         [h["placeholder"] for h in unheld_scrub.held if h["record"] == 1]
-    assert all(h["of"] == "someone" for h in held_scrub.held if h["record"] == 1)
+    assert all(h["of"] is None for h in held_scrub.held if h["record"] == 1)
 
 
 def test_the_reviewers_probe_reads_alike():
     """The attacker lens's probe: one planted mail, a guessed name and address in its subject."""
     planted = [mail("m9", STRANGER, "Newsletter", "Re: Marchetti / zofia.marchetti@else.example", 1)]
     assert basics(True, planted)[0]["mail"][0] == basics(False, planted)[0]["mail"][0] == (
-        '1. Person A - Mon 2026-11-16 08:00 - "Re: [a person] / [email of someone]" - no reply yet')
+        '1. Person A - Mon 2026-11-16 08:00 - "Re: [a person] / [an email]" - no reply yet')
 
 
 def test_a_planted_invite_reads_alike_and_its_people_are_counted():
@@ -111,7 +111,7 @@ def test_a_planted_invite_reads_alike_and_its_people_are_counted():
     held, _ = basics(True, planted_events=invite)
     unheld, _ = basics(False, planted_events=invite)
     assert held["calendar"][0] == unheld["calendar"][0]
-    assert held["calendar"][0].endswith('"Lunch with [a person]" at [address of someone] - with 4 others')
+    assert held["calendar"][0].endswith('"Lunch with [a person]" at [an address] - with 4 others')
     # the user's own lunch: its words read against no one since DR-96, its person shown by the attendee
     assert '"Lunch with [a person]"' in held["calendar"][1] and held["calendar"][1].endswith("with Person A")
 
@@ -174,16 +174,17 @@ def test_outsider_words_rules():
     scrub = Scrubber(directory, Session())
     text = scrub.outsider("Your Larkspur Utilities bill: call +44 20 7946 0958 or 555-0142, "
                           "write billing@larkspur.example; password: hunter2; Meet Ann O'Brien-Smith at 9 Mill Lane")
-    assert text == ("Your Larkspur Utilities bill: call [phone of someone] or [phone 2 of someone], "
-                    "write [email of someone]; password: [removed]; Meet [a person] at [address of someone]")
-    assert scrub.removed == 1 and scrub.contacts == 4 and all(h["of"] == "someone" for h in scrub.held)
+    # a contact detail is the fixed word of its kind, with no number and no owner (DR-100)
+    assert text == ("Your Larkspur Utilities bill: call [a phone] or [a phone], "
+                    "write [an email]; password: [removed]; Meet [a person] at [an address]")
+    assert scrub.removed == 1 and scrub.contacts == 4 and all(h["of"] is None for h in scrub.held)
     assert scrub.outsider("Meet Ann O'Brien-Smith at 9 Mill Lane on 2026-10-05") == (
-        "Meet [a person] at [address of someone] on 2026-10-05")
+        "Meet [a person] at [an address] on 2026-10-05")
     assert scrub.outsider("Invoice 482913 for October") == "Invoice [number] for October"
-    # an outsider's details are numbered on their own text alone, never after the store side's
+    # a detail is never numbered, after the store side's or another record's (DR-100)
     other = Scrubber(directory, Session())
     other.text("ring 555-0142")
-    assert other.outsider("ring 555-0199") == "ring [phone of someone]"
+    assert other.outsider("ring 555-0199") == "ring [a phone]"
 
 
 def test_an_outsiders_name_never_hides_the_users_ordinary_words():
@@ -230,7 +231,7 @@ def test_a_received_copy_from_the_users_own_address_with_planted_recipients_read
     planted = mail("m9", ME, "Me", GUESS, 1, to=(HELD[1], STAND_IN[1]), folder="INBOX")
     planted["direction"] = "in"
     line = _alike([planted])
-    assert line.startswith("1. the user - ") and "[a person] / [email of someone]" in line
+    assert line.startswith("1. the user - ") and "[a person] / [an email]" in line
 
 
 def test_a_stranger_the_importer_once_called_out_is_never_the_user():
@@ -241,7 +242,7 @@ def test_a_stranger_the_importer_once_called_out_is_never_the_user():
     invite = [event(GUESS, None, STRANGER, [ME], 1, calendar=MINE)]
     for planted in ([], [collided]):
         line = _alike(planted, invite, "calendar")
-        assert '"Re: [a person] / [email of someone]"' in line and line.endswith("with 1 other")
+        assert '"Re: [a person] / [an email]"' in line and line.endswith("with 1 other")
     _, _, directory = store(True, [collided], invite)
     assert STRANGER not in directory.selves
 
@@ -252,7 +253,7 @@ def test_an_invite_is_never_the_users_by_its_organiser(organizer):
     user's own events is an outsider's, whatever ORGANIZER says or when it says nothing."""
     invite = [event(GUESS, "Pellmore", organizer, [ME, STRANGER], 1)]
     line = _alike(planted_events=invite, domain="calendar")
-    assert '"Re: [a person] / [email of someone]" at [a person] - with 1 other' in line
+    assert '"Re: [a person] / [an email]" at [a person] - with 1 other' in line
 
 
 def test_an_invites_attendee_is_never_a_correspondent():
@@ -260,7 +261,7 @@ def test_an_invites_attendee_is_never_a_correspondent():
     the attendee's later mail is an outsider's."""
     invite = [event("Catch up", None, ME, [STRANGER], 1)]
     line = _alike([mail("m9", STRANGER, "Newsletter", GUESS, 1)], invite)
-    assert '"Re: [a person] / [email of someone]"' in line
+    assert '"Re: [a person] / [an email]"' in line
     assert STRANGER not in store(True, [], invite)[2].correspondents
 
 
@@ -278,7 +279,7 @@ def test_list_mail_is_an_outsiders_even_from_a_correspondent():
     listed = mail("m9", STRANGER, "Garden Club", GUESS, 1)
     listed["list_mail"] = True
     line = _alike([wrote, listed])
-    assert '"Re: [a person] / [email of someone]"' in line
+    assert '"Re: [a person] / [an email]"' in line
     _, _, directory = store(True, [wrote, listed])
     assert STRANGER in directory.correspondents and not directory.own_mail(listed)
 
@@ -290,7 +291,7 @@ def test_list_mail_is_an_outsiders_even_from_a_correspondent():
 def test_a_role_or_a_lists_own_address_is_never_a_correspondent(role):
     wrote = mail("m8", ME, "Me", "Re: your order", 5, to=(role,))
     line = _alike([wrote, mail("m9", role, "Shop", GUESS, 1)])
-    assert '"Re: [a person] / [email of someone]"' in line
+    assert '"Re: [a person] / [an email]"' in line
     assert role not in store(True, [wrote])[2].correspondents
 
 
@@ -352,3 +353,87 @@ def test_a_header_block_whose_list_mail_is_unknown_is_list_mail():
     for list_mail, named in ((None, False), (True, False), (False, True)):
         directory = Directory.from_rows(mail=mails, headers=[dict(block, list_mail=list_mail)], events=[])
         assert ("zofia.marchetti@else.example" in directory.people) is named, list_mail
+
+
+def test_round_3b_probe_numbering_a_planted_detail_never_compares_with_the_users():
+    """Round 3b's HIGH 1 (DR-100): a stranger's planted address or email on the user's page read the same
+    whether the user's own event or subject held the same value or another; free-text marks carry no
+    number to compare."""
+    def calendar(users_place):
+        events = [event("Physio", users_place, ME, [], 1, calendar=MINE),
+                  event("Coffee?", "14 Fernhill Road", STRANGER, [ME], 2)]
+        d = Directory.from_rows(mail=[mail("m1", ME, "Me", "hi", 5, to=(PAL,))], headers=[], events=events, own=OWN)
+        return lay("calendar", "basics", events, 1, period=None, zone=UTC, today=NOW.date(), directory=d,
+                   scrubber=Scrubber(d, Session())).lines
+
+    def mailbox(real):
+        rows = [mail("m2", STRANGER, "S", "About zofia.marchetti@else.example", 1),
+                mail("m1", ME, "Me", f"Fwd: invoice for {real}", 2, to=(PAL,))]
+        d = Directory.from_rows(mail=rows, headers=[], events=[], own=OWN)
+        return lay("mail", "basics", sorted(rows, key=lambda r: r["sent_at"]), 1, period=None, zone=UTC,
+                   today=NOW.date(), directory=d, scrubber=Scrubber(d, Session())).lines
+
+    assert calendar("14 Fernhill Road") == calendar("3 Larch Close")
+    assert '"Coffee?" at [an address]' in calendar("14 Fernhill Road")[1]
+    assert mailbox("zofia.marchetti@else.example") == mailbox("quentin@else.example")
+    assert '"About [an email]"' in mailbox("quentin@else.example")[1]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Re: Person B / [email of Person B] / the user", "Re: [a person] / [a person] / [a person]"),
+    ("Organisation A invoice", "[a person] invoice"),
+    ("Lunch w Place A", "Lunch w [a person]"),
+    ("PERSON B", "[a person]"),
+    ("Fwd: Person  B and Person C", "Fwd: [a person] and [a person]"),
+    ("Person AB", "[a person]"),
+    ("Person B's notes", "[a person]'s notes"),
+    ("PersonB wrote", "[a person] wrote"),
+    ("see [phone 2 of Person A] or [an email]", "see [a person] or [a person]"),
+    ("[a person] said hi", "[a person] said hi"),
+    ("Personal note on the Place", "Personal note on the Place"),
+])
+def test_round_3b_probe_words_placeholder_shaped_free_text_is_no_placeholder(text, expected):
+    """Round 3b's LOW 3 (DR-102): below full, free text shaped like a placeholder or a mark the gateway
+    writes is `[a person]`, never kept as one the gateway gave."""
+    assert Scrubber(Directory({}), Session()).words(text) == expected
+
+
+def test_below_full_a_threads_size_is_what_the_users_own_mail_proves():
+    """DR-101: below full the line gives the thread's proven size (`thread_proven_size`), at full the
+    store's own count; a row without the proven count shows no thread below full."""
+    row = dict(mail("m1", STRANGER, "S", "hello", 1), thread_size=3, thread_proven_size=2)
+    d = Directory.from_rows(mail=[row], headers=[], events=[], own=OWN)
+
+    def line(level, r):
+        return lay("mail", level, [r], 1, period=None, zone=UTC, today=NOW.date(), directory=d,
+                   scrubber=Scrubber(d, Session())).lines[0]
+    assert line("basics", row).endswith("(2 in the thread)") and line("full", row).endswith("(3 in the thread)")
+    assert "in the thread" not in line("basics", dict(row, thread_proven_size=1))
+    assert "in the thread" not in line("basics", {k: v for k, v in row.items() if k != "thread_proven_size"})
+
+
+@pytest.mark.parametrize("text", ["write to jo.bloggs@PLACE-UK.EXAMPLE today", "write to jo.bloggs@PERSON-AB.EXAMPLE",
+                                  "mail ORGANISATION.AB@x.example"])
+def test_round_3c_probe_shaped_an_address_shaped_like_a_placeholder_is_still_an_email(text):
+    """Round 3c's LOW 4 (DR-103): the placeholder-shaped pass runs after the contact details, so an email
+    whose domain or local part looks like a placeholder is `[an email]`, held for its ticket, and no part
+    of it crosses."""
+    scrub = Scrubber(Directory({}), Session())
+    out = scrub.words(text)
+    assert "[an email]" in out and "@" not in out and "[a person]" not in out
+    assert [h["placeholder"] for h in scrub.held] == ["[an email]"]
+
+
+def test_messages_sent_at_one_moment_are_ordered_by_a_keyed_hash_never_their_key():
+    """DR-103: newest first; at the same moment by a keyed hash of each row's own header block, so the
+    order never follows a Message-ID or whether another message under it is held."""
+    from gateway.records import in_mail_order
+    at = NOW
+    rows = [{"message_key": "<a@x>", "sha256": "1" * 64, "sent_at": at},
+            {"message_key": "<a@x>#" + "2" * 64, "sha256": "2" * 64, "sent_at": at},
+            {"message_key": "<z@x>", "sha256": "3" * 64, "sent_at": at + dt.timedelta(minutes=1)}]
+    for key in (b"k" * 32, b"j" * 32):
+        ordered = in_mail_order(rows, key)
+        assert ordered[0]["message_key"] == "<z@x>"
+        renamed = in_mail_order([dict(r, message_key=f"<{i}@y>") for i, r in enumerate(rows)], key)
+        assert [r["sha256"] for r in renamed] == [r["sha256"] for r in ordered], "the key plays no part"

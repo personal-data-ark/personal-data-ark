@@ -3184,6 +3184,12 @@ correspondent's or a forged correspondent's subject is read against the store, a
 inflected name in the user's own words, are closed; a name written in lower case now crosses as written in
 the user's own words too.
 
+**Later (round 3b review, DR-100): reply to all.** The recipients of a message the user sent are placed by
+their address (above). A stranger's mail can carry guessed addresses in its `To:`; if the user replies to
+all, the sent copy is the user's own and reads "the user to Person A, Person B", a held guess showing as its
+person's placeholder. It needs the user to act, and the guessed address is actually mailed; code here does
+not close it (the threat model's T3 and §4).
+
 ## DR-76: The assistant keeps nothing beyond the turn (round 1 of the whole-system review; fixed by DR-94; holds again with the stand-in chain, see Later)
 
 The privacy lens read Hermes's source at the pinned commit: its API server gives every run a session
@@ -3798,6 +3804,14 @@ path), `gateway/tests/test_question_words.py` (a placeholder kept only where a r
 in the orchestrator's full run: `gateway/tests/test_adversarial.py`, `test_tickets.py`, `test_details.py`,
 `test_ask.py` and `test_page_api.py`, changed to the new rule (see the CHANGELOG).
 
+**Later (round 3b review, DR-100 to DR-102).** The contact marks of free text above (`[email of someone]`,
+numbered `[phone 2 of someone]`) shared one counter per page, so a planted detail's number told whether the
+user's own words on the page held the same value: they are now the fixed word of their kind with no number
+and no owner (`[an email]`, `[a phone]`, `[an address]`), each held for its own ticket (DR-100). Text in free
+text shaped like a placeholder or a mark (`Person B`, `[email of Person B]`, `the user`) is `[a person]`, and
+the worded answer's allowed placeholders come from the reads' structured fields themselves, never from the
+text of a read (DR-102). Reply to all, a recipients residual, is recorded under DR-75.
+
 ## DR-97: The From the Ark keeps is exactly one well-formed address, or none (round 3 of the whole-system review)
 
 The attacker lens found the From the Ark kept was not always the From the sender's provider checked: the
@@ -3853,6 +3867,11 @@ back-dated Date: a thread of its own, not replied; a reply to the user's message
 user's sent copy names is replied; a received message naming another received one by its own References
 joins nothing), the made-up mailbox's threads and replies as before.
 
+**Later (round 3b review, DR-101).** Copies under one Message-ID are now one message only when their headers
+agree, a sent message names only what had arrived when it was sent, and below full a thread's size counts
+only the user's own messages and those they answered by In-Reply-To; "The gateway's thread size counts
+silver's rows by that key, so nothing changes there" holds at full alone.
+
 ## DR-99: Unknown list mail in headers, sessions left for a later sweep counted, every session listed (round 3 of the whole-system review)
 
 - **A header block whose `list_mail` is unknown is list mail** (`gateway/scrub.py`, `Directory.from_rows`):
@@ -3873,3 +3892,166 @@ joins nothing), the made-up mailbox's threads and replies as before.
 Tested without Docker (`assistant/tests/test_client.py`, whose fake Hermes now pages as Hermes does): 450
 sessions listed and deleted; a waited-out run's session counted as pending, for the page too, until a later
 sweep deletes it; a pending session Hermes no longer lists is no longer counted.
+
+## DR-100: Below full, a contact detail in free text carries no number and no owner (round 3b of the whole-system review)
+
+The attacker lens found that DR-96 made an equality oracle: every record's free text went through the
+outsider path, whose contact marks (`[email of someone]`, `[address of someone]`) were numbered by one
+counter per page (`Scrubber._contact`). A stranger's planted guess (an invite's place, a subject) read
+`[address of someone]` when the user's own event or subject on the same page held the same value and
+`[address 2 of someone]` when it held another: a phished token at basics could confirm a home or clinic
+address, a phone or an email against the user's own words. The earlier tests compared held against unheld
+for a person, never one record's value against another's.
+
+**The operator's decision: no number at all.** Item 6's principle is that free text links to nothing, so it
+must leave no counter to compare. Below full a contact detail in free text (an email address however
+written, a phone number, a postal address, a street, a flat, a postcode), on the details path and the
+worded path alike, is the fixed word of its kind with no number and no owner: `[an email]`, `[a phone]`,
+`[an address]` (`scrub.CONTACT_WORDS`). Two equal details and two different ones read the same, in one
+record or in two. The store-aware path keeps its owned, numbered marks (`[email of Person A]`, `[phone 2 of
+the user]`) for the people the worded path's reads at full showed in clear; a detail there that no one
+known owns is the fixed word too.
+
+**Tickets.** Each occurrence is held on its own (`Scrubber.held`: its record, the fixed word, the value),
+never one item shared by equal values, which would itself say that two are one. A card and a release name
+an item by its record and its word; a word its record holds more than once is told apart by its order
+within that record alone, `3. [an email] (2 of 2 in this record): the value` (`cards.contact_names`, used by
+the card's value and by `get_answer`); nothing counts across records. The log keeps that name with the
+value's place marked, as before (DR-77). A ticket held before this change keeps the label it was held with.
+
+Structured fields (a sender, recipients, an event's people) keep their placeholders. The contract (v0.1,
+unpublished) §7 says so; its conformance pattern takes the fixed words.
+
+Tested without Docker: `tests/property/test_unnumbered_marks_properties.py` (a planted email, phone or
+address next to a record holding the same value or another, on one page across the calendar and mail:
+identical text and held items; two equal against two different values in one subject: identical text, two
+items each, named "1 of 2" and "2 of 2", releasing each value once), `gateway/tests/test_outsider.py` (round
+3b's probe_numbering), `gateway/tests/test_log_retention.py` (a release and its log entry name a record's
+equal words within that record). Changed: `test_scrub.py`, `test_outsider.py`, `test_structured_only.py`,
+`test_question_words.py`, `redteam/tests/test_life.py`, and, needing Docker, `test_adversarial.py`,
+`test_tickets.py`, `test_details.py`, `test_ask.py`, `test_page_api.py` (the CHANGELOG lists why).
+
+## DR-101: Received copies are one message only when their headers agree; threads below full (round 3b of the whole-system review)
+
+The attacker lens found that every copy under one Message-ID was one row, ranked sent, inbox, account,
+folder, UID; DR-86 protected only the sent copy. A stranger who reuses a received message's id (a
+predictable issue tracker's or list archive's) either vanished behind the genuine copy where the store
+held it (a membership oracle at summary: the counts gave it away) or replaced it where the genuine copy lay
+in another folder or account or came later (the genuine message then showed everywhere with the stranger's
+sender and subject). And the user's reply to a stranger repeats the stranger's References root, so a thread's
+size counted a held message under that root ("3 in the thread" held, "2" unheld), which DR-98's residual did
+not cover.
+
+Now (`sources/mail_imap/patterns.py`):
+
+- **Copies under one Message-ID are one message only when their header blocks agree**: the same SHA-256 of
+  the header block, or the same From, Date and Subject (a From present). A copy that disagrees is a message
+  of its own: its own row, sender, subject and flags, never merged with nor replacing another. The bare id
+  stays with the sent folder's own copy, else with the message that arrived first (the server's time: a
+  message written later under a held id never takes its place); every other is keyed `<id>#<its header
+  block's SHA-256>`, which nothing the user sent names.
+- **A sent message names only what had arrived when it was sent** (its own Date, the user's client's,
+  against the server's arrival time, as DR-98's later-reply rule): a message that came later under an id the
+  user's mail names (in References, say) joins no thread and is replied by nothing.
+- **Below full a thread counts only what the user's own mail proves** (`silver.mail.thread_proven`, counted
+  by `records.mail` as `thread_proven_size`, shown by `layouts` below full): the user's own messages, and the
+  received ones a message the user sent answers by its In-Reply-To. A sent copy's References repeat those of
+  the message it answers, a sender's to write, so they prove nothing here. At full the store's own count, as
+  before. An older store's rows count in no thread below full until the sources' next run rebuilds silver.
+
+**What it costs**: below full a group conversation shows a smaller thread (the user's messages and the ones
+they answered). **Left over**: a stranger who knows a received message's From, Date and Subject exactly can
+write a copy that merges with it (and vanishes behind the genuine one where the store holds it); a stranger
+who could predict a message's id before it arrives and send first keeps the bare id, and the genuine copy is
+then a row of its own; the user's reply to all is the user's own mail (DR-75, Later).
+
+Tested without Docker (`sources/tests/test_patterns.py`): round 3b's probe_msgid_recv (the stranger's copy
+adds the same counts held or unheld; the genuine copy, archived, in another account or with the higher UID,
+keeps its sender, subject and id), copies whose headers agree still one, a stranger's copy of a sent id a row
+of its own, a message that came after the user's mail named its id joins nothing, and probe_root (below full
+the same thread size held and unheld, at full the store's count); `gateway/tests/test_outsider.py` (the line
+gives the proven size below full). With Docker, in the orchestrator's full run: the store's catalog and
+schema checks (`store/tests/test_catalog.py`) for the new column.
+
+**Later (round 3c review, DR-103, DR-104).** The bare id no longer goes to the received part that arrived
+first: every received part under a disputed id is keyed `<id>#<sha256>` alike, the listing order no longer
+follows the key, and a sent message naming such an id is credited by its own headers or not at all (DR-103).
+**Left over, open** (DR-104): a stranger's References root that the user once answered still counts in the
+thread size below full once the user replies to the stranger.
+
+## DR-102: Placeholder-shaped free text is no placeholder; the worded answer's from structured fields (round 3b of the whole-system review)
+
+The attacker lens found that free text below full let single-letter words through, so a sender's `Person B`,
+`[email of Person B]`, `Organisation A`, `Place A` and `the user` reached the page verbatim, and the worded
+path then treated them as placeholders a read gave (`ask.placeholders_of` read them from the reads' text).
+Not an oracle, but it helps spoof the calling AI.
+
+Now: below full, free text shaped like a placeholder or a mark (`Person B`, `PERSON B`, `Person-B`,
+`PersonB`, `Organisation A`, `Place A`, a bracketed mark of a person, a name, a place, an organisation or a
+contact detail, and `the user`, in any case, look-alike letters folded) is `[a person]`
+(`scrub._PLACEHOLDER_SHAPED`, in `Scrubber.outsider`). A placeholder written in lower case (`person b`) is
+left as written: it matches no placeholder the gateway writes or keeps. The placeholders a worded answer
+below full may keep come from the reads' structured fields themselves (`Scrubber.who` records each it gives,
+`layouts.Laid.given`, `core.Result.given`, `ask.Lease.given`), never from a read's text, at any level.
+
+Tested without Docker: `gateway/tests/test_outsider.py` (round 3b's probe_words), `test_question_words.py`
+(a placeholder kept only where a read's structured fields gave it; one only a read's free text holds, at
+full, taken out), `test_structured_only.py`.
+
+**Later (round 3c review, DR-103).** The placeholder-shaped pass now runs after the contact details (their
+marks set aside like dates), so `jo.bloggs@PLACE-UK.EXAMPLE` is `[an email]`, not an address split by it.
+
+## DR-103: A disputed Message-ID is keyed alike for every received part; the page's order never follows a key (round 3c of the whole-system review)
+
+The attacker lens found that DR-101's split key made page order a membership oracle. The bare id went to the
+received part that arrived first; the rest were `<id>#<sha256>`; and `records.mail` ordered messages sent at
+one moment by `message_key`, under which the bare id sorts before any `<id>#...`. Two probes under a guessed
+id with the same Date fell "one, two" every time where the store did not hold the id (the first kept the bare
+id) and at random where it did (both keyed apart): "two" first proved the id held (probe_split_order: 200/0
+unheld, 100/100 held). Ticket record numbers and page boundaries followed the same order. The lens also found
+that a stranger sending first under a predictable id kept the bare id and was credited with the user's later
+reply to the genuine message (probe_preempt), and that the placeholder-shaped pass, run before contact
+detection, split an email such as `jo.bloggs@PLACE-UK.EXAMPLE` (probe_shaped).
+
+Now:
+
+- **Every received part under a disputed id is keyed alike** (`sources/mail_imap/patterns.py`): a part keeps
+  the bare id only as the sent folder's own copy, or as the only message under it (nothing disagrees). Every
+  received part whose headers disagree with another's is `<id>#<its header block's SHA-256>`, whichever came
+  first.
+- **The listing order never follows a key** (`gateway/records.py` `in_mail_order`): newest first by Date;
+  messages sent at the same moment by an HMAC of each row's own header SHA-256 under a key the gateway makes
+  at each start (`Gateway._order_key`). Pages, tickets and record numbers follow that order, so neither a
+  Message-ID nor whether another message under it is held decides where a record falls.
+- **A sent message that names a disputed id is credited by its own headers** (`patterns._credited`): to the
+  one part whose subject it quotes (reply and forward prefixes off) and whose own References are the sent
+  message's References before the id; to no part when none or more than one matches. Never by arrival. The
+  genuine message the user answered keeps "replied" and its thread; a stranger who also copies its subject
+  leaves the reply credited to neither.
+- **The placeholder-shaped pass runs after the contact details** (`Scrubber.outsider`): an email, phone or
+  address is set aside as its fixed word first, so no part of it is read as a placeholder.
+
+**What it costs**: a message the user answered under a disputed id, whose subject a stranger copied exactly,
+is "replied" only by the server's `\Answered` flag.
+
+Tested without Docker: `tests/property/test_split_order_properties.py` (two probes under one id: the same
+order held and unheld for any header blocks and key; round 3c's probe_split_order as a count over 200
+trials), `sources/tests/test_patterns.py` (probe_preempt: the genuine copy keeps "replied", the stranger's
+stays alone; round 3b's probe_msgid_recv changed: no received part keeps the bare id),
+`gateway/tests/test_outsider.py` (probe_shaped's three emails are `[an email]`; the order by a keyed hash,
+never the key).
+
+## DR-104: Open: a planted References root the user once answered counts in the thread size below full (round 3c of the whole-system review; pending the user's decision)
+
+**Open, not fixed.** A stranger's mail carries References and In-Reply-To naming a received id G it guesses.
+If the user replies to the stranger, the reply's References begin with G, so the reply's thread is G. If the
+user once answered G, then G and that earlier reply are both proven members of thread G (DR-101), and the
+stranger's line below full shows them: "(4 in the thread)" where the user had answered G, "(2 in the thread)"
+where G is held but unanswered or not held (probe_root_answered). It tells the stranger that the user
+corresponded under the guessed id. It needs the user to reply to the stranger.
+
+The direction on the table, for the user to decide: below full show no thread size at all, and "replied" only
+from the server's `\Answered` flag. It is recorded here and in the threat model's T3 and stays open until the
+user decides. `sources/tests/test_patterns.py::test_round_3c_probe_root_answered...` holds the case, marked
+`xfail(strict=True)` ("open pending the user's decision: below full no thread size, replied only from
+\Answered"), so it fails the suite the day it starts passing unnoticed.

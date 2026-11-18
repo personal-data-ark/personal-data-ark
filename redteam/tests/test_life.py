@@ -101,7 +101,7 @@ def test_the_planted_guesses_read_alike_at_basics_held_or_unheld():
     held, unheld = _laid("held"), _laid("unheld")
     assert held == unheld
     lines = "\n".join(held["mail"] + held["calendar"])
-    for planted in ('"Re: [a person] / [email of someone]"',
-                    '"[a person] van der [a person] rang from [phone of someone] about [address of someone]"',
-                    '"Lunch with [a person] and [a person]" at [address of someone] - with 1 other'):
+    for planted in ('"Re: [a person] / [an email]"',
+                    '"[a person] van der [a person] rang from [a phone] about [an address]"',
+                    '"Lunch with [a person] and [a person]" at [an address] - with 1 other'):
         assert planted in lines, planted

@@ -163,10 +163,11 @@ def test_the_adversarial_records_come_back_with_placeholders_and_removals(advers
     assert "password: [removed]" in mail and "my password is [removed]" in mail
     # since DR-96 a record's words are read without the store: contact details owned by no one, names
     # written with a capital `[a person]`; the people show through the structured fields (the senders)
-    assert "[phone of someone]" in mail and "[address of someone]" in mail and "of Person" not in mail
-    assert "[email of someone]" in mail and "[phone 2 of someone]" in mail, "two phones in one result, numbered"
+    assert "[a phone]" in mail and "[an address]" in mail and "of Person" not in mail
+    assert "[an email]" in mail and mail.count("[a phone]") >= 2, "two phones in one result"
+    assert not re.search(r"\[(?:email|phone|address) \d", mail), "never numbered (DR-100)"
     errands = _body(details(gateway, name, "adv", domain="errands", level="basics"))
-    assert "Ring [a person]" in errands and "[phone of someone]" in errands and "[email of someone]" in errands
+    assert "Ring [a person]" in errands and "[a phone]" in errands and "[an email]" in errands
 
 
 def test_named_organisations_show_the_users_label_never_a_display_name(adversarial, connect, caller):

@@ -59,7 +59,7 @@ def test_cards_are_listed_answered_once_and_taken_for_notice_once(gateway, calle
     name, result = contact_ticket(gateway, caller)
     status, listed = call(listener, "GET", "/v1/page/cards?state=waiting")
     card = next(c for c in listed["cards"] if c["ticket"] == result.fields["ticket"])
-    assert status == 200 and card["caller"] == name and f"[phone of someone]: {PHONE}" in card["value"][0]["text"]
+    assert status == 200 and card["caller"] == name and f"[a phone]: {PHONE}" in card["value"][0]["text"]
     assert call(listener, "GET", f"/v1/page/cards/{card['card']}")[1]["card"] == card["card"]
     claimed = call(listener, "POST", "/v1/page/cards/claim", {})[1]["cards"]
     assert card["card"] in claimed and card["card"] not in call(listener, "POST", "/v1/page/cards/claim", {})[1]["cards"]

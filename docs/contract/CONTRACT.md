@@ -158,10 +158,12 @@ Organisations and public places are not placeholders' business and may appear by
 name. Placeholders read `Person A`, `Place A` (A to Z, then AA, AB and on), and,
 for contact details, `[email of Person A]`, `[phone of Person A]`,
 `[address of Person A]` (a second detail of the same kind and person in one result
-`[phone 2 of Person A]`; an email address of no one the store knows
-`[email of someone]`). A name or a contact detail in a record's words below `full`,
-which a build places without asking the data store, reads `[a person]` or as a contact
-placeholder of no one (`[email of someone]`, `[phone of someone]`, `[address of someone]`).
+`[phone 2 of Person A]`; a detail of no one the store knows `[an email]`, `[a phone]`,
+`[an address]`, with no number). A name or a contact detail in a record's words below `full`,
+which a build places without asking the data store, reads `[a person]` or as the fixed
+word of its kind with no number and no owner (`[an email]`, `[a phone]`, `[an address]`),
+so a result never says whether two details in records' words are one; text in a record's
+words shaped like a placeholder (`Person B`, `[email of Person B]`) reads `[a person]`.
 
 - **PDA-23** (outside) Below `full`, every person and personal place in a result
   appears as a placeholder (its own, or `[a person]` in a record's words), never by its

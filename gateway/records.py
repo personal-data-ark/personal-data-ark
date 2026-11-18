@@ -7,7 +7,10 @@ data layer). The gateway only reads these tables."""
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import hmac
 import re
+import secrets
 
 from gateway.periods import Period
 from gateway.scrub import Directory, Own, fold, normalise
@@ -20,16 +23,35 @@ def _rows(conn, sql: str, params=()) -> list[dict]:
     return [dict(zip(names, r)) for r in cur.fetchall()]
 
 
-def mail(conn, period: Period, zone) -> list[dict]:
-    """Messages sent in the period, newest first, each with its thread's size in the store."""
+# The key messages sent at the same moment are ordered by when no key is given: made at each start.
+_ORDER_KEY = secrets.token_bytes(32)
+
+
+def in_mail_order(rows: list[dict], key: bytes | None = None) -> list[dict]:
+    """Newest first; messages sent at the same moment by a keyed hash of each row's own header block
+    (its SHA-256, under a key made at each start of the gateway), never by its key: a Message-ID, or
+    whether another message under it is held, never decides where a record falls on a page, in a
+    ticket or between pages (DR-103)."""
+    key = key or _ORDER_KEY
+
+    def tie(r: dict) -> str:
+        return hmac.new(key, str(r.get("sha256") or "").encode("utf-8"), hashlib.sha256).hexdigest()
+    return sorted(rows, key=lambda r: (-r["sent_at"].timestamp(), tie(r)))
+
+
+def mail(conn, period: Period, zone, order_key: bytes | None = None) -> list[dict]:
+    """Messages sent in the period, newest first (`in_mail_order`), each with its thread's size in the
+    store, and the size below full: the thread's rows the user's own account proves (`thread_proven`:
+    the user's own messages and those they answered by In-Reply-To, DR-101)."""
     start, end = period.bounds(zone)
-    return _rows(conn, """
+    return in_mail_order(_rows(conn, """
         select m.message_key, m.direction, m.folder, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
-               m.subject, m.sent_at, m.answered, m.thread_key, m.list_mail,
-               (select count(*) from silver.mail t where t.thread_key = m.thread_key) as thread_size
+               m.subject, m.sent_at, m.answered, m.thread_key, m.list_mail, m.sha256,
+               (select count(*) from silver.mail t where t.thread_key = m.thread_key) as thread_size,
+               (select count(*) from silver.mail t where t.thread_key = m.thread_key and t.thread_proven)
+                   as thread_proven_size
           from silver.mail m
-         where m.sent_at >= %s and m.sent_at < %s
-         order by m.sent_at desc, m.message_key""", (start, end))
+         where m.sent_at >= %s and m.sent_at < %s""", (start, end)), order_key)
 
 
 def calendar(conn, period: Period, zone) -> list[dict]:

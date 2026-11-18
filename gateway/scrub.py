@@ -77,6 +77,20 @@ SHARED_NAME = "[a name]"
 A_PERSON = "[a person]"         # a capitalised word of an outsider's text (DR-75), as the worded path's
 USER = "the user"
 SOMEONE = "someone"
+# A contact detail no one in particular owns (in free text below full, and an unknown one on the worded
+# path): the fixed word of its kind, with no number, so no two details ever compare (DR-100).
+CONTACT_WORDS = {"email": "[an email]", "phone": "[a phone]", "address": "[an address]"}
+# Free text shaped like a placeholder or a mark the gateway writes ("Person B", "Organisation A",
+# "[email of Person B]", "the user"): below full it is `[a person]`, never read as one the gateway gave
+# (DR-102). A kind written apart from its letters in any case ("PERSON B", "person-B"), or joined to
+# them in its own capitals ("PersonB"); a bracketed mark of a person, a name, a place, an organisation
+# or a contact detail; and "the user".
+_PLACEHOLDER_SHAPED = re.compile(
+    r"\b(?:(?i:person|place|organi[sz]ation)[\s_.\-:#]+[A-Z]{1,3}|(?:Person|Place|Organi[sz]ation)[A-Z]{1,3})"
+    r"(?![A-Za-z])"
+    r"|\[\s*(?i:(?:(?:an?|the)\s+)?(?:email|phone|address|contact\s+detail|person|name|place|organi[sz]ation)"
+    r"(?:\s+\d+)?(?:\s+of\s+[^\[\]]{1,40})?)\s*\]"
+    r"|\b(?i:the\s+user)\b")
 
 # --- normalising and folding --------------------------------------------------------------------------
 
@@ -1048,6 +1062,9 @@ class Scrubber:
         # each contact detail held back: its record, placeholder and value, and what labels it in
         # whichever session collects it (`layouts.release`): its label and its owner's (kind, key)
         self.held: list[dict] = []
+        # the placeholders this result's structured fields gave (`who`): the only ones a worded
+        # answer drawing on it may keep (`ask.placeholders_of`, DR-102); never one of free text
+        self.given: list[str] = []
         self.record: int | None = None
         self._numbers: dict[tuple[str, str | None], list[str]] = {}
 
@@ -1058,12 +1075,16 @@ class Scrubber:
                           "of": list(ref) if ref else owner})
         return placeholder
 
-    def _contact(self, what: str, owner: str | None, value: str, same: str | None = None,
-                 outsider: bool = False) -> str:
+    def _contact(self, what: str, owner: str | None, value: str, same: str | None = None) -> str:
         """`[phone of Person A]`; a second phone of theirs in this answer `[phone 2 of Person A]`
-        (`same`: what makes two spellings one detail, such as the address an email is). An
-        outsider's details are counted apart (`outsider`), so their numbers hang on their own text alone."""
-        seen = self._numbers.setdefault((what, owner, outsider), [])
+        (`same`: what makes two spellings one detail, such as the address an email is). A detail no
+        one in particular owns (no owner, or `someone`: every one in free text below full) is the
+        fixed word of its kind (`[a phone]`), with no number and no owner, each occurrence held on its
+        own: the text never says whether two details, in one record or in two, are one (DR-100)."""
+        if owner is None or owner == SOMEONE:
+            word = CONTACT_WORDS[what]
+            return self._hold(word, value, word[1:-1], None)
+        seen = self._numbers.setdefault((what, owner), [])
         key = same or fold_key(value) or value
         if key not in seen:
             seen.append(key)
@@ -1084,8 +1105,14 @@ class Scrubber:
             domain = person.key.split("@", 1)[1]
             label = self.directory.label(domain)
             shown = self.text(label) if label else ""
-            return shown or self.session.placeholder("organisation", domain)
-        return self.session.placeholder("person", person.key)
+            return shown or self._given(self.session.placeholder("organisation", domain))
+        return self._given(self.session.placeholder("person", person.key))
+
+    def _given(self, placeholder: str) -> str:
+        """A placeholder a structured field gave: the worded answer may say it back (DR-102)."""
+        if placeholder not in self.given:
+            self.given.append(placeholder)
+        return placeholder
 
     def owner(self, address: str | None) -> str | None:
         """The placeholder of the person whose record this is, if a person's."""
@@ -1103,7 +1130,8 @@ class Scrubber:
 
     def text(self, value: str | None, owner: str | None = None, marks: bool = False) -> str:
         """The store-aware path: credentials removed, contact details and places as placeholders
-        (phones and addresses owned by `owner`'s person, when there is one), other numbers
+        (phones and addresses owned by `owner`'s person, when there is one; a detail no one known
+        owns is the fixed word of its kind, `[an email]`, `[a phone]`, DR-100), other numbers
         `[number]`, names the directory knows as placeholders. Never a record's free text below full
         (DR-96: that is `words`); the worded path's answer, whose directory holds only the people its
         reads at full showed (`Directory.of_shown`), and a named organisation's label."""
@@ -1203,11 +1231,12 @@ class Scrubber:
         free text, the user's side's too: `words`), placed
         without asking the store, so they read the same whether it holds anyone they name or not:
         credentials removed, other numbers as in `text`; every email address (a link carrying one,
-        written out or encoded), phone number and postal address a contact placeholder with no owner
-        (`[email of someone]`, `[phone of someone]`, `[address of someone]`), held as any other; and
-        every word written with a capital that is not a COMMON word nor a word of a named
-        organisation's label `[a person]` (words next to each other one). Never a person's or a
-        place's placeholder, and never "the user"."""
+        written out or encoded), phone number and postal address the fixed word of its kind, with no
+        number and no owner (`[an email]`, `[a phone]`, `[an address]`, DR-100), each held on its own;
+        text shaped like a placeholder or a mark (`Person B`, `[email of Person B]`, `the user`)
+        `[a person]` (DR-102); and every word written with a capital that is not a COMMON word nor a
+        word of a named organisation's label `[a person]` (words next to each other one). Never a
+        person's or a place's placeholder, and never "the user"."""
         if not value:
             return ""
         text, n = without_credentials(without_private(normalise(value)))
@@ -1220,7 +1249,9 @@ class Scrubber:
             return chr(0xF0000 + len(kept) - 1)
 
         def contact(what: str, value: str, same: str | None = None) -> str:
-            return self._contact(what, SOMEONE, value, same, outsider=True)
+            # the mark set aside like a date, so no later pass reads it
+            kept.append(self._contact(what, None, value, same))
+            return chr(0xF0000 + len(kept) - 1)
 
         def link(m: _Found, text: str) -> str:
             found = EMAIL.search(fold(unquote(m.group()).casefold()))
@@ -1253,6 +1284,10 @@ class Scrubber:
         text = _sub(PHONE, text, phone)
         text = _sub(DIGIT_GROUPS, text, _keep_or_number)
         text = _sub(DIGIT_RUN, text, _run)
+        # text shaped like a placeholder or a mark ("Person B", "[email of Person B]", "the user") is
+        # no placeholder the gateway gave (DR-102); after the contact details (DR-103), so an address
+        # such as jo@PLACE-UK.EXAMPLE is still an email, never split by it
+        text = _sub(_PLACEHOLDER_SHAPED, text, lambda m, t: A_PERSON)
         text = re.sub("[\U000F0000-\U000FFFFD]", lambda m: kept[ord(m.group()) - 0xF0000], text)
         common = COMMON | self.directory.label_words
 

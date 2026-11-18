@@ -87,7 +87,10 @@ datasets:
         description: >
           The message's key, its Message-ID (the first <...> of the header) or, without one, the
           SHA-256 of its header block. A message in two mailboxes is one row, under the first
-          account by name.
+          account by name. Copies under one Message-ID are one row only when their header blocks
+          agree (the same SHA-256, or the same From, Date and Subject); a copy that disagrees is a
+          row of its own keyed `<id>#<its header block's SHA-256>`, and the bare id stays with the
+          sent folder's own copy alone; every received part is keyed so, whichever came first (DR-101, DR-103).
       - name: account
         description: The mailbox's short name.
       - name: folder
@@ -139,6 +142,12 @@ datasets:
           Whether its kept copy came through a mailing list or from a bulk sender (bronze's
           list_mail; unknown counts as list mail). Such a message is never read as a
           correspondent's (DR-88).
+      - name: thread_proven
+        description: >
+          Whether the row counts in its thread below full (DR-101): a message the user sent, or a
+          received one a message the user sent answers by its In-Reply-To and that arrived before it
+          (the server's times). A sent copy's References repeat those of the message it answers, a
+          sender's to write, so they prove nothing here.
 
   - id: gold.mail_patterns
     kind: table

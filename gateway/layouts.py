@@ -40,6 +40,9 @@ class Laid:
     # at full: each person the page showed in clear, (address, name shown, is the user): the read's
     # own record of whom it gave, which a worded answer's scrubber knows alone (ask.place, DR-39)
     shown: list = field(default_factory=list)
+    # below full: the placeholders the page's structured fields gave (`Scrubber.given`), the only ones a
+    # worded answer drawing on it may keep (DR-102)
+    given: list = field(default_factory=list)
 
 
 def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
@@ -154,7 +157,10 @@ class Lines:
 
     def mail(self, r: dict) -> dict:
         f = {}
-        thread = f" ({r['thread_size']} in the thread)" if r["thread_size"] > 1 else ""
+        # below full a thread counts only the rows the user's own account proves (DR-101): a planted
+        # References root, or a message under an id the user's mail names, adds nothing
+        size = r["thread_size"] if self.level == "full" else r.get("thread_proven_size", 1)
+        thread = f" ({size} in the thread)" if size > 1 else ""
         if self.level == "full":
             f["from"] = self.who(r["from_address"], r["from_name"])
             f["to"] = _people(r["to_addresses"], self.who, 10) or "nobody"
@@ -272,7 +278,8 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
         body.append(f"Page {page} is past the last ({pages} pages, {len(records)} records).")
     return Laid(body, records=len(chosen), total=len(records),
                 removed=lines.removed + (scrubber.removed if scrubber else 0),
-                contacts=scrubber.contacts if scrubber else 0, shown=lines.shown)
+                contacts=scrubber.contacts if scrubber else 0, shown=lines.shown,
+                given=list(scrubber.given) if scrubber else [])
 
 
 def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, *, zone, today: dt.date,
@@ -296,7 +303,9 @@ def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, 
     more = Lines(asked, directory, None, zone, today)
     for i, r in enumerate(chosen):
         was, now = shown.fields(domain, r), more.fields(domain, r)
-        added = {k: v for k, v in now.items() if was.get(k) != v}
+        # A line's own `when` and `state` are the page, never what full adds (since DR-101 a thread's
+        # size below full counts proven rows alone, so `state` may read otherwise at full: still not held).
+        added = {k: v for k, v in now.items() if k not in ("when", "state") and was.get(k) != v}
         if added:
             out.append({"record": first + i, "fields": added})
     return out, []

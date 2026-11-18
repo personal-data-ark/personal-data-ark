@@ -150,11 +150,14 @@ def test_a_strangers_copy_carrying_a_sent_message_id_never_replaces_the_sent_cop
     rows = [row(mid, "Sent", "Me <me@home.example>", "stranger@evil.example", "Mon, 16 Nov 2026 08:00:00 +0000"),
             row(mid, "INBOX", "Stranger <stranger@evil.example>", "zofia.marchetti@else.example, me@home.example",
                 "Mon, 16 Nov 2026 08:00:00 +0000")]
+    rows[1]["sha256"] = "1" * 64            # its own header block (DR-101: so a message of its own)
     own: dict[str, set[str]] = {}
     for order in (rows, rows[::-1]):
-        [kept] = patterns.silver_rows([dict(r) for r in order], {"a": {"Sent"}}, own)
+        silver = {r["message_key"]: r for r in patterns.silver_rows([dict(r) for r in order], {"a": {"Sent"}}, own)}
+        kept = silver[mid]
         assert (kept["folder"], kept["direction"], kept["from_address"], kept["to_addresses"]) == (
             "Sent", "out", "me@home.example", ["stranger@evil.example"])
+        assert silver[f"{mid}#{'1' * 64}"]["direction"] == "in", "the stranger's copy is never the user's"
     assert own == {"a": {"me@home.example"}}, "the stranger is never one of the user's own addresses"
 
 
@@ -294,3 +297,131 @@ def test_a_received_message_joins_a_thread_through_the_users_own_sent_messages()
     got = _thread(rows)
     assert got["<2@x>"] == ("<1@x>", False), "it answers the user's message: in its thread, not yet replied"
     assert got["<3@x>"] == ("<3@x>", True) and got["<4@x>"][0] == "<3@x>"
+
+
+# --- round 3b (DR-101): copies merged only when their headers agree; threads below full -----------------
+
+MID = "<acme/secret-repo/issues/1@tracker.example>"
+
+
+def _copy(mid, folder, sender, subject, uid, minute, account="a", refs=None, parent=None):
+    return {"account": account, "folder": folder, "uid": uid, "message_id": mid, "in_reply_to": parent,
+            "refs": refs, "header_from": sender, "header_to": "me@home.example", "header_cc": None,
+            "header_date": f"Mon, 16 Nov 2026 08:{minute:02d}:00 +0000", "subject": subject,
+            "received_at": dt.datetime(2026, 11, 16, 8, minute, tzinfo=UTC), "flags": [],
+            "sha256": f"{uid:02d}{folder}{account}".ljust(64, "0")[:64], "list_mail": False}
+
+
+BASE = _copy("<x1@home.example>", "INBOX", "Ann <ann@else.example>", "hello", 5, 0)
+GENUINE = _copy(MID, "INBOX", "Tracker <notifications@tracker.example>", "[acme/secret-repo] Rotate keys (#1)", 10, 10)
+ATTACK = _copy(MID, "INBOX", "Stranger <stranger@evil.example>", "Quick question", 50, 50)
+
+
+def _gold(rows):
+    own: dict[str, set[str]] = {}
+    silver = patterns.silver_rows([dict(r) for r in rows], {"a": {"Sent"}}, own)
+    return silver, {(g["correspondent"], g["messages_in"], g["awaiting_reply"])
+                    for g in patterns.gold_rows(silver, own, ZoneInfo("UTC"))}
+
+
+def test_round_3b_probe_msgid_recv_a_strangers_reused_id_never_merges_with_a_received_message():
+    """Round 3b's MEDIUM 2: a stranger's mail reusing a received message's Message-ID shows alike whether
+    the store holds that message or not (the same counts added), and the genuine copy keeps its own
+    sender and subject wherever it lies and whichever copy has the lower UID (round 3b; since DR-103 both
+    keyed apart alike)."""
+    for held in ([BASE, GENUINE], [BASE]):
+        silver_before, before = _gold(held)
+        silver_after, after = _gold(held + [ATTACK])
+        assert after - before == {("stranger@evil.example", 1, 1)} and len(silver_after) == len(silver_before) + 1
+    for genuine in (dict(GENUINE, folder="Archive"), dict(GENUINE, account="b"), dict(GENUINE, uid=60)):
+        silver, _ = _gold([BASE, dict(ATTACK, uid=20), genuine])
+        by_sender = {r["from_address"]: r for r in silver}
+        assert by_sender["notifications@tracker.example"]["subject"] == GENUINE["subject"]
+        # DR-103: no received part keeps the bare id, whichever arrived first
+        assert by_sender["notifications@tracker.example"]["message_key"] == f"{MID}#{genuine['sha256']}"
+        assert by_sender["stranger@evil.example"]["subject"] == "Quick question"
+        assert by_sender["stranger@evil.example"]["message_key"] == f"{MID}#{ATTACK['sha256']}"
+
+
+def test_copies_whose_headers_agree_are_still_one_message():
+    same_block = dict(GENUINE, folder="Archive", uid=11)                       # the same header block
+    same_headers = dict(GENUINE, account="b", uid=12, sha256="f" * 64)      # the same From, Date and Subject
+    silver, _ = _gold([GENUINE, same_block, same_headers])
+    assert [(r["message_key"], r["folder"]) for r in silver] == [(MID, "INBOX")]
+
+
+def test_a_strangers_copy_of_a_sent_id_is_a_message_of_its_own_and_the_sent_copy_keeps_the_id():
+    sent = _copy(MID, "Sent", "Me <me@home.example>", "Re: plans", 3, 55)
+    silver, _ = _gold([sent, ATTACK])
+    assert {(r["message_key"], r["direction"], r["from_address"]) for r in silver} == {
+        (MID, "out", "me@home.example"), (f"{MID}#{ATTACK['sha256']}", "in", "stranger@evil.example")}
+
+
+def test_a_message_that_came_after_the_users_mail_named_its_id_joins_nothing():
+    """DR-101: the user's sent mail names an id (a tracker's root, in its References); a stranger's mail
+    that came later under that id, the genuine message not held, is a thread of its own, not replied."""
+    reply = _copy("<r1@home.example>", "Sent", "Me <me@home.example>", "Re: [acme] (#1)", 4, 20,
+                  refs=f"{MID} <c2@tracker.example>", parent="<c2@tracker.example>")
+    silver, _ = _gold([reply, ATTACK])
+    stranger = next(r for r in silver if r["from_address"] == "stranger@evil.example")
+    assert (stranger["message_key"], stranger["thread_key"], stranger["answered"]) == (MID, MID, False)
+    assert stranger["thread_proven"] is False
+
+
+def test_round_3b_probe_root_below_full_a_thread_counts_only_what_the_users_mail_proves():
+    """Round 3b's probe_root: the user's reply to a stranger repeats the stranger's References root; at
+    full the thread counts a held message under that root, below full only the user's reply and the
+    message it answers by In-Reply-To, held or not."""
+    att = _copy("<s1@evil.example>", "INBOX", "Stranger <stranger@evil.example>", "Quick question", 51, 51, refs=MID)
+    reply = _copy("<r1@home.example>", "Sent", "Me <me@home.example>", "Re: Quick question", 3, 55,
+                  refs=f"{MID} <s1@evil.example>", parent="<s1@evil.example>")
+    sizes = {}
+    for label, rows in (("held", [GENUINE, att, reply]), ("unheld", [att, reply])):
+        silver, _ = _gold(rows)
+        thread = next(r["thread_key"] for r in silver if r["message_key"] == "<r1@home.example>")
+        sizes[label] = (sum(r["thread_key"] == thread for r in silver),
+                        sum(r["thread_key"] == thread and r["thread_proven"] for r in silver))
+    assert sizes == {"held": (3, 2), "unheld": (2, 2)}, "below full alike; at full the store's own count"
+
+
+# --- round 3c (DR-103, DR-104) ---------------------------------------------------------------------------
+
+def test_round_3c_probe_preempt_a_stranger_sending_first_is_never_credited_with_the_users_reply():
+    """Round 3c's LOW 3: a stranger's mail arrives first under a predictable id; the user's later reply to
+    the genuine message is credited to the part whose subject it quotes, never to the first to arrive.
+    The genuine copy keeps its "replied" and its proven thread; the stranger's stays alone."""
+    mid = "<acme/secret-repo/issues/7@tracker.example>"
+    stranger = _copy(mid, "INBOX", "x <x@evil.example>", "one", 40, 0)
+    genuine = _copy(mid, "INBOX", "Tracker <notifications@tracker.example>", "[acme/secret-repo] Leak (#7)", 41, 5)
+    reply = _copy("<r1@home.example>", "Sent", "Me <me@home.example>", "Re: [acme/secret-repo] Leak (#7)", 7, 40,
+                  refs=mid, parent=mid)
+    silver, _ = _gold([stranger, genuine, reply])
+    by_sender = {r["from_address"]: r for r in silver}
+    g, s = by_sender["notifications@tracker.example"], by_sender["x@evil.example"]
+    assert (g["answered"], g["thread_proven"], g["thread_key"]) == (True, True, mid)
+    assert (s["answered"], s["thread_proven"], s["thread_key"]) == (False, False, s["message_key"])
+    assert g["message_key"] != mid and s["message_key"] != mid, "no received part keeps the bare id"
+    # a stranger who also copies the subject leaves the reply credited to neither
+    twin = dict(stranger, subject=genuine["subject"])
+    silver, _ = _gold([twin, genuine, reply])
+    assert not any(r["answered"] for r in silver if r["direction"] == "in")
+
+
+@pytest.mark.xfail(strict=True, reason="open pending the user's decision: below full no thread size, "
+                                       "replied only from \\Answered")
+def test_round_3c_probe_root_answered_a_planted_root_the_user_answered_shows_in_the_thread_size():
+    """Round 3c's MEDIUM 2 (DR-104, open): a stranger plants a received id G the user once answered as its
+    References root; the user's reply to the stranger takes root G, and the stranger's line below full
+    counts G's proven conversation. Not fixed: it waits for the user's decision."""
+    g = "<g-123@clinic.example>"
+    rows = {"g": _copy(g, "INBOX", "Clinic <desk@clinic.example>", "results", 1, 1),
+            "r0": _copy("<r0@home.example>", "Sent", "Me <me@home.example>", "Re: results", 2, 2, refs=g, parent=g),
+            "a": _copy("<a1@evil.example>", "INBOX", "x <x@evil.example>", "quick one", 3, 30, refs=g, parent=g),
+            "r": _copy("<r1@home.example>", "Sent", "Me <me@home.example>", "Re: quick one", 4, 40,
+                       refs=f"{g} <a1@evil.example>", parent="<a1@evil.example>")}
+
+    def proven_size(keys):
+        silver, _ = _gold([rows[k] for k in keys])
+        me = next(x for x in silver if x["from_address"] == "x@evil.example")
+        return sum(1 for x in silver if x["thread_key"] == me["thread_key"] and x["thread_proven"])
+    assert proven_size(["g", "r0", "a", "r"]) == proven_size(["g", "a", "r"]) == proven_size(["a", "r"])
