@@ -89,8 +89,11 @@ _PLACEHOLDER_SHAPED = re.compile(
     r"\b(?:(?i:person|place|organi[sz]ation)[\s_.\-:#]+[A-Z]{1,3}|(?:Person|Place|Organi[sz]ation)[A-Z]{1,3})"
     r"(?![A-Za-z])"
     r"|\[\s*(?i:(?:(?:an?|the)\s+)?(?:email|phone|address|contact\s+detail|person|name|place|organi[sz]ation)"
-    r"(?:\s+\d+)?(?:\s+of\s+[^\[\]]{1,40})?)\s*\]"
+    r"(?:\s+\d+)?(?:\s+of\s+[^\[\]]{1,40}|\s*[^\[\]]{0,40}?[\U000F0000-\U000FFFFD][^\[\]]{0,40})?)\s*\]"
     r"|\b(?i:the\s+user)\b")
+# A detail `Scrubber.outsider` set aside while later passes run (a contact detail's mark, a date): a
+# private-use character standing for it, which no record can hold (`without_private`).
+_SET_ASIDE = re.compile("[\U000F0000-\U000FFFFD]")
 
 # --- normalising and folding --------------------------------------------------------------------------
 
@@ -1243,6 +1246,7 @@ class Scrubber:
         self.removed += n
         text = PERCENT.sub(lambda m: without_private(unquote(m.group())).replace(chr(0xFFFD), ""), text)
         kept: list[str] = []
+        marks: list[str] = []          # the set-aside characters of the contact details held
 
         def aside(m: _Found, text: str) -> str:
             kept.append(m.group())
@@ -1251,7 +1255,8 @@ class Scrubber:
         def contact(what: str, value: str, same: str | None = None) -> str:
             # the mark set aside like a date, so no later pass reads it
             kept.append(self._contact(what, None, value, same))
-            return chr(0xF0000 + len(kept) - 1)
+            marks.append(chr(0xF0000 + len(kept) - 1))
+            return marks[-1]
 
         def link(m: _Found, text: str) -> str:
             found = EMAIL.search(fold(unquote(m.group()).casefold()))
@@ -1287,8 +1292,15 @@ class Scrubber:
         # text shaped like a placeholder or a mark ("Person B", "[email of Person B]", "the user") is
         # no placeholder the gateway gave (DR-102); after the contact details (DR-103), so an address
         # such as jo@PLACE-UK.EXAMPLE is still an email, never split by it
-        text = _sub(_PLACEHOLDER_SHAPED, text, lambda m, t: A_PERSON)
-        text = re.sub("[\U000F0000-\U000FFFFD]", lambda m: kept[ord(m.group()) - 0xF0000], text)
+        # A shape that holds a detail set aside ("[email of jo@x.example]", "[an email jo@x.example]")
+        # keeps it after its `[a person]`: a held detail always shows its mark, and no mark is ever
+        # left inside a bracket shaped like another (round 3d's LOW 4).
+        text = _sub(_PLACEHOLDER_SHAPED, text,
+                    lambda m, t: A_PERSON + "".join(" " + c for c in _SET_ASIDE.findall(m.group())))
+        lost = [c for c in marks if c not in text]
+        if lost:                                       # never: each pass keeps what it is handed
+            text += "".join(" " + c for c in lost)
+        text = _SET_ASIDE.sub(lambda m: kept[ord(m.group()) - 0xF0000], text)
         common = COMMON | self.directory.label_words
 
         def name(m: re.Match) -> str:

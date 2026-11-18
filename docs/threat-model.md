@@ -207,11 +207,17 @@ depth: a message is the user's only as the sent folder's own copy (a copy elsewh
 Message-ID, or the user's address as its From, is a sender's: its recipients are counted, never
 placed, and its sender is never the user); an event only in a calendar the settings mark as holding
 the user's own events (never by ORGANIZER, nor by having none), an invite's people counted, never
-placed; a From is kept only as exactly one well-formed address (DR-97); threads and "replied" come
-only from the user's own sent messages (DR-98), copies under one Message-ID are one message only when
-their headers agree, so a stranger reusing a received message's id neither hides nor replaces it, and
-below full a thread counts only the user's own messages and those they answered (DR-101). A worded
-answer below full keeps only the placeholders its reads' structured fields gave (DR-102).
+placed; a From is kept only as exactly one well-formed address (DR-97); copies under one Message-ID
+are one message only when their headers agree, so a stranger reusing a received message's id neither
+hides nor replaces it (DR-101). **Below full, mail shows no thread, and "replied" and every "no reply
+yet" count come only from the server's `\Answered` flag**, which the user's own mail client sets: no
+Message-ID, References or In-Reply-To a sender writes moves any count, order, page, ticket or line a
+caller sees at basics or summary (the user's decision of 2026-11-18, DR-104, after rounds 3c and 3d each
+found another route through those headers: a planted References root the user once answered counted in
+a stranger's thread size, a message under a root the user's thread names joined it, the user's reply to
+a probe was credited otherwise where its id was held, and a copied subject unset "replied"; at full,
+the threads and "replied" the user's own sent messages prove, DR-98, DR-101, DR-103). A worded answer below full keeps only the placeholders its
+reads' structured fields gave (DR-102).
 
 **Left over:** inference. A placeholder hides a name, not a pattern; enough
 headlines, times and counts can identify someone to a reader who already knows the
@@ -225,16 +231,16 @@ a malformed From until it is read again. A name written in lower case in any rec
 user's own included since DR-96, or whose capital is not its first letter (`d'Artagnan`), crosses as
 written, the same whether the store holds it or not (a word in a script without capitals is
 `[a person]`, round 2): keep a domain whose words name people in lower case at summary. A stranger the
-user answers can choose the thread root the user's reply is grouped under (DR-98); below full it adds
-nothing to the thread's size (DR-101). A stranger's mail can carry guessed addresses in its `To:`: if
+user answers can choose the thread root the user's reply is grouped under at full (DR-98); below full no
+thread is shown (DR-104). A stranger's mail can carry guessed addresses in its `To:`: if
 the user replies to all, the sent copy is the user's own and its recipients are placed against the
 store, so a held guess shows as its person's placeholder (this needs the user to act, and actually
 mails the guessed address; DR-75's and DR-96's recipients residual). A stranger who knows a received
 message's From, Date and Subject exactly can write a copy that merges with it (DR-101). Every received
 part under a disputed Message-ID is keyed alike and the page's order follows a keyed hash, never a key,
-so page order tells nothing (DR-103). **Open, pending the user's decision** (DR-104): a stranger's
-References root that the user once answered counts in the thread size below full once the user replies
-to the stranger, telling the stranger the user corresponded under that id.
+so page order tells nothing (DR-103). Below full a mail app that does not set `\Answered` leaves an
+answered message "no reply yet", and whoever can set flags in the user's mail account decides "replied"
+there (DR-104).
 
 ### T4. The internet-facing connector
 
@@ -854,6 +860,10 @@ its signature; they see no content (the fixed words are encrypted to the device 
   `To:`; a reply to all is the user's own sent mail, and its recipients are placed
   against the data store, so a guess it holds shows as that person's placeholder at
   basics (it needs the user to act, and the guess is actually mailed; T3, DR-100).
+- **"Replied" as the user's mail account keeps it.** Below full a message reads "replied", and leaves
+  the "no reply yet" count, only where the server's `\Answered` flag is set (DR-104): the Ark infers no
+  reply from headers a sender writes, so a mail app that does not set the flag leaves answered mail
+  "no reply yet" there, and anyone who can set flags in the account decides it.
 - **What a caller's provider does with what crossed.** Once an answer leaves, it is
   under the outside AI provider's terms. The Ark controls what crosses, not what
   happens after.

@@ -60,7 +60,7 @@ def day(args) -> int:
             store.down()
     report.write()
     print(report.text())
-    return 0 if report.summary()["failed"] == 0 else 1
+    return 0 if report.clean() else 1
 
 
 def main(argv: list[str] | None = None) -> int:

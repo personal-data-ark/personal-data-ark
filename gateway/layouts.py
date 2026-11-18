@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 from gateway import periods
 from gateway.placeholders import Deferred, Session, fill
-from gateway.records import one_line, overdue
+from gateway.records import at_level, one_line, overdue
 from gateway.scrub import Directory, Scrubber, full_text
 
 PAGE = 20
@@ -157,9 +157,8 @@ class Lines:
 
     def mail(self, r: dict) -> dict:
         f = {}
-        # below full a thread counts only the rows the user's own account proves (DR-101): a planted
-        # References root, or a message under an id the user's mail names, adds nothing
-        size = r["thread_size"] if self.level == "full" else r.get("thread_proven_size", 1)
+        # a thread's size only where the record carries one: at full alone (`records.at_level`, DR-104)
+        size = r.get("thread_size") or 1
         thread = f" ({size} in the thread)" if size > 1 else ""
         if self.level == "full":
             f["from"] = self.who(r["from_address"], r["from_name"])
@@ -261,7 +260,10 @@ class Lines:
 
 def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone, today: dt.date,
         directory: Directory, scrubber: Scrubber) -> Laid:
-    """The body of a result: the records of a page at a level (records already chosen)."""
+    """The body of a result: the records of a page at a level (records already chosen), each as the
+    level reads it (`records.at_level`: below full a message has no thread and "replied" is the
+    server's flag alone, DR-104)."""
+    records = at_level(domain, level, records)
     if level == "summary":
         return SUMMARY[domain](records, period, zone, today)
     chosen, first, pages = paged(records, page)
@@ -296,15 +298,16 @@ def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, 
     if given == "summary":
         deferred = Deferred()
         lines = Lines(asked, directory, Scrubber(directory, deferred), zone, today)
-        for i, r in enumerate(chosen):
+        for i, r in enumerate(at_level(domain, asked, chosen)):
             out.append({"record": first + i, "line": lines.line(domain, lines.fields(domain, r))})
         return out, list(deferred.refs)
     shown = Lines(given, directory, Scrubber(directory, session.fork()), zone, today)   # thrown away
     more = Lines(asked, directory, None, zone, today)
-    for i, r in enumerate(chosen):
-        was, now = shown.fields(domain, r), more.fields(domain, r)
-        # A line's own `when` and `state` are the page, never what full adds (since DR-101 a thread's
-        # size below full counts proven rows alone, so `state` may read otherwise at full: still not held).
+    for i, (r, r_asked) in enumerate(zip(at_level(domain, given, chosen), at_level(domain, asked, chosen))):
+        was, now = shown.fields(domain, r), more.fields(domain, r_asked)
+        # A line's own `when` and `state` are the page, never what full adds (since DR-104 below full has
+        # no thread and "replied" is the server's flag alone, so `state` may read otherwise at full: still
+        # not held).
         added = {k: v for k, v in now.items() if k not in ("when", "state") and was.get(k) != v}
         if added:
             out.append({"record": first + i, "fields": added})

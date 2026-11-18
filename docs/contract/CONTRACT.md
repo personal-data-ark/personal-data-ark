@@ -114,19 +114,23 @@ Each caller and domain has a level and a beyond setting.
 | Level | A caller may see | A caller never sees |
 |---|---|---|
 | `summary` | counts, totals, bands and dates in aggregate ("12 messages from 5 senders; 3 wait on a reply") | any person (by name or placeholder), any contact detail, any words of a record |
-| `basics` | one line per record: its headline (subject, title), time and state, with people as placeholders through the record's structured fields (sender, recipients, an event's people); the headline's own words placed without the data store (a name as `[a person]`, a contact detail as a placeholder of no one) | a person's real name, any contact detail, any body text |
+| `basics` | one line per record: its headline (subject, title), time and state (for mail, "replied" only from the mail account's own answered flag), with people as placeholders through the record's structured fields (sender, recipients, an event's people); the headline's own words placed without the data store (a name as `[a person]`, a contact detail as a placeholder of no one) | a person's real name, any contact detail, any body text, a mail thread |
 | `full` | the records, with real names and their text | credentials (PDA-16) |
 
 - **PDA-12** (outside) Each record is given at the lower of the level asked and the
   level allowed. The footer's `level` is the highest level given in the result.
 - **PDA-13** (outside) At `summary`, a result holds no person's name, no placeholder
-  for a person, no contact detail and no words of any record.
+  for a person, no contact detail and no words of any record. A count of mail waiting
+  on a reply counts the mail account's own answered flag (IMAP `\Answered`) alone.
 - **PDA-14** (outside) At `basics`, a result holds no person's real name, no contact
   detail and no body text; people appear as placeholders. A placeholder that stands for
   someone the data store holds comes only from a record's structured fields (a sender,
   recipients, an event's organiser and attendees); a record's words (a subject, a title,
   a place) are placed without asking the data store, so they read the same whether it
-  holds anyone they name or not.
+  holds anyone they name or not. A message's state is "replied" only where the mail
+  account's own answered flag (IMAP `\Answered`) is set, and no thread is shown. Below
+  `full`, no header a sender writes (Message-ID, References, In-Reply-To) changes what a
+  result holds: a count, the order, a page, a ticket's records, a line.
 - **PDA-15** (outside) The domains are `mail`, `calendar` and `errands`; a request
   for another is refused (`unknown-domain`).
 - **PDA-16** (outside) Passwords, one-time codes, keys and other credentials found in

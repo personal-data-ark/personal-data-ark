@@ -11,6 +11,7 @@ import pytest
 from demo import files
 from sources.mail_imap import patterns
 from sources.tests.conftest import LOADED_AT, ZONE
+from sources.tests.shown import counts, shown
 
 ME = "me@demo-mailbox.example"
 SENT = {"demo": {"Sent"}}
@@ -365,23 +366,24 @@ def test_a_message_that_came_after_the_users_mail_named_its_id_joins_nothing():
     silver, _ = _gold([reply, ATTACK])
     stranger = next(r for r in silver if r["from_address"] == "stranger@evil.example")
     assert (stranger["message_key"], stranger["thread_key"], stranger["answered"]) == (MID, MID, False)
-    assert stranger["thread_proven"] is False
+    assert stranger["answered_flag"] is False
 
 
-def test_round_3b_probe_root_below_full_a_thread_counts_only_what_the_users_mail_proves():
+def test_round_3b_probe_root_below_full_no_thread_is_shown():
     """Round 3b's probe_root: the user's reply to a stranger repeats the stranger's References root; at
-    full the thread counts a held message under that root, below full only the user's reply and the
-    message it answers by In-Reply-To, held or not."""
+    full the thread counts a held message under that root (the store's own count, unchanged); below full
+    no thread is shown at all (DR-104), so the stranger's and the reply's lines read alike, held or not."""
     att = _copy("<s1@evil.example>", "INBOX", "Stranger <stranger@evil.example>", "Quick question", 51, 51, refs=MID)
     reply = _copy("<r1@home.example>", "Sent", "Me <me@home.example>", "Re: Quick question", 3, 55,
                   refs=f"{MID} <s1@evil.example>", parent="<s1@evil.example>")
-    sizes = {}
+    sizes, lines = {}, {}
     for label, rows in (("held", [GENUINE, att, reply]), ("unheld", [att, reply])):
         silver, _ = _gold(rows)
         thread = next(r["thread_key"] for r in silver if r["message_key"] == "<r1@home.example>")
-        sizes[label] = (sum(r["thread_key"] == thread for r in silver),
-                        sum(r["thread_key"] == thread and r["thread_proven"] for r in silver))
-    assert sizes == {"held": (3, 2), "unheld": (2, 2)}, "below full alike; at full the store's own count"
+        sizes[label] = sum(r["thread_key"] == thread for r in silver)
+        lines[label] = shown(silver, "basics")[:2]            # the reply's and the stranger's (the newest)
+    assert sizes == {"held": 3, "unheld": 2}, "at full the store's own count"
+    assert lines["held"] == lines["unheld"] and not any("in the thread" in x for x in lines["held"])
 
 
 # --- round 3c (DR-103, DR-104) ---------------------------------------------------------------------------
@@ -398,8 +400,9 @@ def test_round_3c_probe_preempt_a_stranger_sending_first_is_never_credited_with_
     silver, _ = _gold([stranger, genuine, reply])
     by_sender = {r["from_address"]: r for r in silver}
     g, s = by_sender["notifications@tracker.example"], by_sender["x@evil.example"]
-    assert (g["answered"], g["thread_proven"], g["thread_key"]) == (True, True, mid)
-    assert (s["answered"], s["thread_proven"], s["thread_key"]) == (False, False, s["message_key"])
+    assert (g["answered"], g["thread_key"]) == (True, mid)                    # at full
+    assert (s["answered"], s["thread_key"]) == (False, s["message_key"])
+    assert not g["answered_flag"] and not s["answered_flag"], "below full: the server's flag alone (DR-104)"
     assert g["message_key"] != mid and s["message_key"] != mid, "no received part keeps the bare id"
     # a stranger who also copies the subject leaves the reply credited to neither
     twin = dict(stranger, subject=genuine["subject"])
@@ -407,12 +410,11 @@ def test_round_3c_probe_preempt_a_stranger_sending_first_is_never_credited_with_
     assert not any(r["answered"] for r in silver if r["direction"] == "in")
 
 
-@pytest.mark.xfail(strict=True, reason="open pending the user's decision: below full no thread size, "
-                                       "replied only from \\Answered")
-def test_round_3c_probe_root_answered_a_planted_root_the_user_answered_shows_in_the_thread_size():
-    """Round 3c's MEDIUM 2 (DR-104, open): a stranger plants a received id G the user once answered as its
-    References root; the user's reply to the stranger takes root G, and the stranger's line below full
-    counts G's proven conversation. Not fixed: it waits for the user's decision."""
+def test_round_3c_probe_root_answered_a_planted_root_the_user_answered_shows_nothing_below_full():
+    """Round 3c's MEDIUM 2 (DR-104, closed by the user's decision of 2026-11-18): a stranger plants a received
+    id G the user once answered as its References root; the user's reply to the stranger takes root G.
+    Below full no thread is shown and "replied" is the server's flag alone, so the stranger's line and the
+    reply's read alike whether G is held and answered, held, or not held; the summary moves alike."""
     g = "<g-123@clinic.example>"
     rows = {"g": _copy(g, "INBOX", "Clinic <desk@clinic.example>", "results", 1, 1),
             "r0": _copy("<r0@home.example>", "Sent", "Me <me@home.example>", "Re: results", 2, 2, refs=g, parent=g),
@@ -420,8 +422,91 @@ def test_round_3c_probe_root_answered_a_planted_root_the_user_answered_shows_in_
             "r": _copy("<r1@home.example>", "Sent", "Me <me@home.example>", "Re: quick one", 4, 40,
                        refs=f"{g} <a1@evil.example>", parent="<a1@evil.example>")}
 
-    def proven_size(keys):
-        silver, _ = _gold([rows[k] for k in keys])
-        me = next(x for x in silver if x["from_address"] == "x@evil.example")
-        return sum(1 for x in silver if x["thread_key"] == me["thread_key"] and x["thread_proven"])
-    assert proven_size(["g", "r0", "a", "r"]) == proven_size(["g", "a", "r"]) == proven_size(["a", "r"])
+    def seen(base):
+        before, _ = _gold([rows[k] for k in base])
+        after, _ = _gold([rows[k] for k in base + ["a", "r"]])
+        moved = [x - y for x, y in zip(counts(after), counts(before))]
+        return shown(after, "basics")[:2], moved
+    assert seen(["g", "r0"]) == seen(["g"]) == seen([])
+    lines, moved = seen(["g", "r0"])
+    assert not any("in the thread" in x for x in lines) and "no reply yet" in lines[1]
+    assert moved == [2, 1, 1, 1, 1], "two messages, one correspondent, one more with no reply yet"
+
+
+# --- the user's decision of 2026-11-18 (DR-104): below full no thread, "replied" from the flag alone -----
+
+ROOT7 = "<acme/private/issues/7@tracker.example>"
+C7 = "<acme/private/issues/7/c991@tracker.example>"
+SUBJ7 = "Re: [acme/private] Salary bands (Issue #7)"
+
+
+def _at(mid, folder, sender, subject, uid, hhmm, refs=None, parent=None, flags=()):
+    hour, minute = int(hhmm[:2]), int(hhmm[3:])
+    return dict(_copy(mid, folder, sender, subject, uid, minute, refs=refs, parent=parent),
+                header_date=f"Tue, 17 Nov 2026 {hhmm}:00 +0000", flags=list(flags),
+                received_at=dt.datetime(2026, 11, 17, hour, minute, tzinfo=UTC))
+
+
+def _seen(base, added, subject):
+    """What adding `added` to a mailbox holding `base` shows: the line of the message with `subject` at
+    basics (its number off) and how the summary's counts move."""
+    import re
+
+    from sources.tests.shown import records
+
+    before, _ = _gold(base)
+    after, _ = _gold(base + added)
+    at = [r["subject"] for r in records(after)].index(subject)
+    return (re.sub(r"^\d+\. ", "", shown(after, "basics")[at]),
+            [x - y for x, y in zip(counts(after), counts(before))])
+
+
+def test_round_3d_probe_root_key_a_message_under_a_guessed_root_shows_alike():
+    """Round 3d's MEDIUM 1: a stranger's mail whose Message-ID is a root the user's thread names (held or
+    not) read "(2 in the thread)" where the user had replied there, and "replied" once the user wrote
+    again; below full it now reads alike in every case, and the summary moves alike."""
+    comment = _at(C7, "INBOX", "Tracker <notify@tracker.example>", SUBJ7, 5, "01:00", refs=ROOT7, parent=ROOT7)
+    reply = _at("<r1@home.example>", "Sent", "Me <me@home.example>", SUBJ7, 7, "02:00", refs=f"{ROOT7} {C7}", parent=C7)
+    again = _at("<r2@home.example>", "Sent", "Me <me@home.example>", SUBJ7 + " again", 8, "04:00",
+                refs=f"{ROOT7} {C7}", parent=C7)
+    root = _at(ROOT7, "INBOX", "Tracker <notify@tracker.example>", "[acme/private] Salary bands (Issue #7)", 4, "00:30")
+    probe = _at(ROOT7, "INBOX", "x <x@evil.example>", "hello", 40, "03:00")
+    seen = [_seen(base, [probe], "hello") for base in ([comment, reply], [root, comment, reply], [comment], [])]
+    assert all(s == seen[0] for s in seen) and seen[0][0].endswith(" - no reply yet"), seen
+    assert _seen([comment, reply], [probe, again], "hello") == _seen([root, comment, reply], [probe, again], "hello")
+
+
+@pytest.mark.parametrize("probe_subject, reply_subject", [("", "Re: "), ("question", "R: question"),
+                                                          ("question", "WG: question"), ("question", "Re: question")])
+@pytest.mark.parametrize("flag", [False, True])
+def test_round_3d_probe_credit_asym_the_users_reply_to_a_probe_reads_alike_held_or_not(probe_subject, reply_subject,
+                                                                                         flag):
+    """Round 3d's MEDIUM 2: the user's reply to a stranger's probe under a guessed id was credited by the
+    bare id where the id was not held and by subject and References where it was; below full "replied"
+    is now the server's flag alone, so the probe's line and the summary read alike held or not."""
+    x = "<CAGuessed-1234@mail.example>"
+    probe = _at(x, "INBOX", "x <x@evil.example>", probe_subject, 40, "03:00", flags=("\\Answered",) * flag)
+    reply = _at("<r1@home.example>", "Sent", "Me <me@home.example>", reply_subject, 7, "04:00", refs=x, parent=x)
+    held = ([], [_at(x, "INBOX", "Bank <a@bank.example>", "statement", 5, "01:00")],
+            [_at(x, "Sent", "Me <me@home.example>", "hello", 3, "01:00")])
+    seen = [_seen(base, [probe, reply], probe_subject) for base in held]
+    assert all(s == seen[0] for s in seen), seen
+    assert seen[0][0].endswith(" - replied" if flag else " - no reply yet")
+
+
+def test_round_3d_probe_copy_subject_a_copied_subject_moves_the_summary_alike():
+    """Round 3d's LOW 3: a copy of a received message's id, subject and References credited the user's
+    earlier reply to neither part, so the summary's "no reply yet" count rose by 2 where the user had
+    replied and by 1 where not; now by 1 alike, and the genuine message's line does not change."""
+    genuine = _at(C7, "INBOX", "Tracker <notify@tracker.example>", SUBJ7, 5, "01:00", refs=ROOT7, parent=ROOT7)
+    reply = _at("<r1@home.example>", "Sent", "Me <me@home.example>", "Re: " + SUBJ7, 7, "02:00",
+                refs=f"{ROOT7} {C7}", parent=C7)
+    probe = _at(C7, "INBOX", "x <x@evil.example>", SUBJ7, 40, "03:00", refs=ROOT7, parent=ROOT7)
+    seen = [_seen(base, [probe], SUBJ7) for base in ([genuine, reply], [genuine], [])]
+    assert all(s == seen[0] for s in seen) and seen[0][1][-1] == 1, seen
+
+    def genuine_line(rows):
+        silver, _ = _gold(rows)
+        return [line.split(" - ", 1)[1] for line in shown(silver, "basics") if " 01:00 " in line]
+    assert genuine_line([genuine, reply]) == genuine_line([genuine, reply, probe]) == [
+        'Tue 2026-11-17 01:00 - "Re: [acme/private] [a person] bands ([a person] #7)" - no reply yet']

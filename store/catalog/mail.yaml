@@ -124,9 +124,10 @@ datasets:
         description: When it was sent, from the Date header, or when it was received if that is unreadable.
       - name: thread_key
         description: >
-          The thread it belongs to (DR-98). A sent message: the first id of its References, else its
-          In-Reply-To, else its own key. A received message: the thread of a sent message that names it
-          or that it answers, else its own key (never by its own References alone).
+          The thread it belongs to (DR-98), read at full alone (DR-104). A sent message: the first id of
+          its References, else its In-Reply-To, else its own key. A received message: the thread of a
+          sent message that names it or that it answers, else its own key (never by its own References
+          alone).
       - name: in_reply_to
         description: The message key it answers.
         null_means: It answers none that is known.
@@ -134,7 +135,7 @@ datasets:
         description: >
           For a received message, whether the user answered it: the server's \Answered flag, a message
           the user sent that names it, or one the user sent in its thread after it arrived (never by the
-          sender's Date, DR-98). Always false for a sent message.
+          sender's Date, DR-98). Read at full alone (DR-104). Always false for a sent message.
       - name: sha256
         description: The SHA-256 of the message's bytes, linking it to bronze.
       - name: list_mail
@@ -142,20 +143,20 @@ datasets:
           Whether its kept copy came through a mailing list or from a bulk sender (bronze's
           list_mail; unknown counts as list mail). Such a message is never read as a
           correspondent's (DR-88).
-      - name: thread_proven
+      - name: answered_flag
         description: >
-          Whether the row counts in its thread below full (DR-101): a message the user sent, or a
-          received one a message the user sent answers by its In-Reply-To and that arrived before it
-          (the server's times). A sent copy's References repeat those of the message it answers, a
-          sender's to write, so they prove nothing here.
+          For a received message, whether the server's \Answered flag is set on a copy kept as it: the
+          flag the user's own mail client sets. Below full "replied" and every "no reply yet" count
+          come from it alone, never from a header a sender writes (DR-104). Always false for a sent
+          message.
 
   - id: gold.mail_patterns
     kind: table
     lifecycle: rebuilt
     grain: One correspondent of one mailbox in one week (weeks start on Monday).
     description: >
-      Who wrote and how often, and how many of their messages still wait on the user's reply:
-      what a summary or basics answer about mail is drawn from. A week starts on Monday in the
+      Who wrote and how often, and how many of their messages still wait on the user's reply (by
+      the server's flag alone, as a summary counts it, DR-104). A week starts on Monday in the
       configured time zone (sources.timezone; the demo's demo.timezone), from each message's
       sent_at, so no clock is read. Replies owed now are the sum of awaiting_reply over the weeks.
     refresh: Rebuilt from silver.mail by the pipeline runner (python -m sources run).
@@ -174,7 +175,9 @@ datasets:
       - name: messages_out
         description: Messages from the user to them that week (a message to three people counts for each).
       - name: awaiting_reply
-        description: Their messages that week the user has not answered (silver.mail.answered false), whenever they came.
+        description: >
+          Their messages that week whose server's flag says the user has not answered them
+          (silver.mail.answered_flag false, DR-104), whenever they came.
       - name: last_in_at
         description: When their last message that week came.
         null_means: None came.

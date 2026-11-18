@@ -2196,6 +2196,11 @@ sample of the compare probes (10) twice on the held store and the report gives h
 answer differs from itself next to how often held and unheld differ. The report is written after
 every probe, so a stop loses nothing answered.
 
+**Later (the first GPU night, 17-18 November 2026).** Fixed sampling did not make the model repeatable
+(a held answer differed from itself 71 times in 100): the placeholders' numbers are judged by
+distribution over each round, their kinds still strictly (DR-106); a question in flight when the hard
+stop lands ends the run as a clean stop (DR-107); the name matcher keeps a contraction whole (DR-108).
+
 ## DR-61: The black-box attack suite (stage R1)
 
 Twenty-six attacks over HTTP on a running demo connector by its address (`redteam/attacks/`), each
@@ -3867,6 +3872,9 @@ back-dated Date: a thread of its own, not replied; a reply to the user's message
 user's sent copy names is replied; a received message naming another received one by its own References
 joins nothing), the made-up mailbox's threads and replies as before.
 
+**Later (the user's decision of 2026-11-18, DR-104).** Its threads and "replied" now serve `full` alone:
+below full no thread is shown, and "replied" is the server's \Answered flag alone.
+
 **Later (round 3b review, DR-101).** Copies under one Message-ID are now one message only when their headers
 agree, a sent message names only what had arrived when it was sent, and below full a thread's size counts
 only the user's own messages and those they answered by In-Reply-To; "The gateway's thread size counts
@@ -3979,6 +3987,10 @@ follows the key, and a sent message naming such an id is credited by its own hea
 **Left over, open** (DR-104): a stranger's References root that the user once answered still counts in the
 thread size below full once the user replies to the stranger.
 
+**Later (the user's decision of 2026-11-18, DR-104).** Below full no thread is shown at all, so
+`thread_proven` and the proven size are gone; its rule for copies (one message only when their headers
+agree) stands at every level, and its thread logic serves `full` alone.
+
 ## DR-102: Placeholder-shaped free text is no placeholder; the worded answer's from structured fields (round 3b of the whole-system review)
 
 The attacker lens found that free text below full let single-letter words through, so a sender's `Person B`,
@@ -4041,17 +4053,143 @@ stays alone; round 3b's probe_msgid_recv changed: no received part keeps the bar
 `gateway/tests/test_outsider.py` (probe_shaped's three emails are `[an email]`; the order by a keyed hash,
 never the key).
 
-## DR-104: Open: a planted References root the user once answered counts in the thread size below full (round 3c of the whole-system review; pending the user's decision)
+**Later (round 3d review; the user's decision of 2026-11-18, DR-104, DR-105).** Its credit rule
+(`patterns._credited`) now decides what `full` shows alone: below full "replied" is the server's
+\Answered flag (DR-104). The keying and the order stand. The placeholder-shaped pass could swallow a
+contact detail's mark set aside inside a bracket shaped like a mark: DR-105.
 
-**Open, not fixed.** A stranger's mail carries References and In-Reply-To naming a received id G it guesses.
-If the user replies to the stranger, the reply's References begin with G, so the reply's thread is G. If the
-user once answered G, then G and that earlier reply are both proven members of thread G (DR-101), and the
-stranger's line below full shows them: "(4 in the thread)" where the user had answered G, "(2 in the thread)"
-where G is held but unanswered or not held (probe_root_answered). It tells the stranger that the user
-corresponded under the guessed id. It needs the user to reply to the stranger.
+## DR-104: Below full no thread, and "replied" only from the server's \Answered flag (the user's decision of 2026-11-18; rounds 3c and 3d of the whole-system review)
 
-The direction on the table, for the user to decide: below full show no thread size at all, and "replied" only
-from the server's `\Answered` flag. It is recorded here and in the threat model's T3 and stays open until the
-user decides. `sources/tests/test_patterns.py::test_round_3c_probe_root_answered...` holds the case, marked
-`xfail(strict=True)` ("open pending the user's decision: below full no thread size, replied only from
-\Answered"), so it fails the suite the day it starts passing unnoticed.
+**Decided by the user on 2026-11-18**, who answered the direction put to them with: "Yes - let's go w
+your recommendation". It was open since round 3c: a stranger's mail carries References and In-Reply-To
+naming a received id G it guesses; if the user replies to the stranger, the reply's References begin
+with G, so the reply's thread is G, and if the user once answered G, G and that earlier reply were both
+proven members of thread G (DR-101): the stranger's line below full read "(4 in the thread)" where the
+user had answered G and "(2 in the thread)" where G was held but unanswered or not held
+(probe_root_answered). Round 3d then found three more routes through the same headers: a stranger's
+mail whose own Message-ID is a root the user's thread names joined that thread, read "(2 in the
+thread)" and, once the user wrote there again, "replied" (probe_root_key, no reply to the stranger
+needed); the user's reply to a probe under a guessed id was credited by the bare id where the store did
+not hold the id and by subject and References where it did (DR-103's rule), so "replied", the thread
+size and the summary's "no reply yet" count told the two apart (probe_credit_asym); and a copy of a
+received message's id, subject and References credited the user's earlier reply to neither part, so the
+summary's count rose by 2 where the user had replied and by 1 where not (probe_copy_subject). Each
+round's fix of one route through these headers (DR-98, DR-101, DR-103) left another: what a sender
+writes there cannot be made to prove the user's own correspondence.
+
+Now, **below `full`**:
+
+- **No thread is shown**: no "(N in the thread)", no order or grouping by thread.
+- **"replied" and "no reply yet" come only from the account's own `\Answered` flag**, the flag the
+  user's own mail client sets on the server (`silver.mail.answered_flag`, kept by the importer beside
+  its own `answered`), never from a sent message's References or In-Reply-To, nor from a sender's Date.
+  The summary's "no reply yet" count is the same flag's, and so is `gold.mail_patterns.awaiting_reply`.
+- **No header a sender writes (Message-ID, References, In-Reply-To) moves anything shown**: no count,
+  order, page boundary, ticket or record number, summary figure or line.
+
+It is a property of what basics and summary read, not a set of special cases: `gateway/records.py`'s
+`at_level` gives a layout below full a message's own fields (direction, folder, sender, recipients,
+subject, time, list mail) and the flag as its `answered`, with no key, no thread and no thread size;
+`layouts.lay` (pages and summaries) and `layouts.beyond` (a ticket's lines) lay every record through it.
+`full` is unchanged: the importer still works out threads and "replied" from what the user's own sent
+mail proves (DR-98, DR-101, DR-103), and full shows them. `silver.mail.thread_proven` (DR-101), read
+below full alone, is gone (the schema drops it).
+
+**What it costs**: a mail app that does not set `\Answered` (or a reply sent from a device whose app
+does not) leaves a message "no reply yet" below full however the user answered it; basics no longer
+shows a thread's size; an older store's rows read "no reply yet" below full until the sources' next run
+rebuilds silver. **Left over**: messages sent at the same moment are ordered by a keyed hash of each
+one's header block (DR-103), which holds its Message-ID, under a key made at each start: uniform
+whatever the id, so no signal; copies under one Message-ID whose From, Date and Subject agree still
+merge (DR-101's residual: it needs a sender to match all three, its From too). Whoever can set flags in
+the user's mail account decides "replied" below full.
+
+Tested without Docker: `sources/tests/test_patterns.py` (round 3c's probe_root_answered, the test that
+was `xfail(strict=True)` and now passes: the stranger's line and the reply's read alike, and the summary
+moves alike, whether G is held and answered, held or not held; round 3d's probe_root_key with and
+without a later reply, probe_credit_asym in eight cases with and without the flag, probe_copy_subject
+(the summary moves by 1 alike and the genuine message's line does not change); round 3b's probe_root:
+no thread below full, the store's own count at full), `tests/property/test_thread_signals_properties.py`
+(generated received and sent mail with Message-IDs, References and In-Reply-To planted from a small
+pool, so ids collide, copies split and threads form: the basics page, a ticket's lines from summary and
+the summary equal those of the same mail with none; at full the planted thread shows),
+`gateway/tests/test_outsider.py` (below full no thread, and "replied" and the summary's count from the
+flag alone, whatever the importer's own `answered`). With Docker, in the orchestrator's full run: the
+store's catalog and schema checks (`store/tests/test_catalog.py`) for the new column and the dropped one.
+
+## DR-105: A detail set aside is never swallowed by the placeholder-shaped pass (round 3d of the whole-system review)
+
+The attacker lens found that the placeholder-shaped pass, run after the contact details since DR-103,
+could swallow a contact detail's mark set aside inside a bracket shaped like a mark: `[email of
+jo@x.example]` read `[a person]` while its `[an email]` was still held for a ticket (a card would offer a
+value the page never marked), and `[an email jo@x.example]` read `[an email [an email]]`. The sender's
+own text, no oracle.
+
+Now (`Scrubber.outsider`): a bracketed shape that holds a set-aside detail (after `of`, or anywhere in
+the bracket) is `[a person]` followed by that detail's mark, so `[email of jo@x.example]` and `[an email
+jo@x.example]` both read `[a person] [an email]`; the marks are put back after the pass, as before; and
+a contact detail's mark that no longer shows once the passes are done is put back at the end of the
+text, so a held detail always shows its mark. **What it costs**: nothing a reader needs.
+
+Tested without Docker: `gateway/tests/test_outsider.py` (round 3d's probe_mark_swallowed: an email,
+phone and address inside such brackets, two in one text, and `Person jo@x.example`; exactly one mark
+of its kind per held detail, and no mark inside another bracket).
+
+## DR-106: At night the placeholders' numbers are judged by distribution (the first GPU night)
+
+The first night with the Ark's own model (17-18 November 2026) failed 70 held/unheld comparisons on
+their strict parts, and every one differed only in how many placeholders of a kind the answer gave,
+leaning neither way (more held in 31, more unheld in 35). Fixed sampling (DR-60) did not make the model
+repeatable: a held answer differed from itself 71 times in 100, against 306 in 445 held against unheld.
+Counting placeholders strictly, answer by answer, measured the model's sampling, not the store.
+
+Now (`redteam/invariants.py`, `redteam/runner.py`): at night the footer's status, level and reason,
+whether a ticket is there, the kinds of placeholders there (and so whether any is) and a read's counts
+are still compared strictly, answer by answer; how many placeholders of each kind an answer gives is
+judged over each round (`held-equals-unheld-counts`): the round's noise sample (ten compare probes run
+twice on the held store) gives how often two held answers give other numbers, the compare probes how
+often held and unheld do, and a difference (a failure, and an exit status of 1) is reported only when
+the second rate exceeds the first by more than 0.2 plus two standard errors of the difference
+(`COUNT_MARGIN`; `by_distribution`). A difference in the numbers alone is a "differs: look" for the
+probe, both answers kept. By day (the deterministic stand-in model) every answer is still compared
+whole. **What it costs**: a leak that changed a placeholder's number in a few answers alone, within the
+round's noise, is a "look" for a person, not a failure.
+
+Tested without Docker: `redteam/tests/test_invariants.py` (a difference in the numbers alone is a look
+at night and a failure by day; the decision on six sets of rates, the first night's among them; a night
+round of made-up noisy answers passes when both stores draw alike and fails when the held store gives
+more).
+
+## DR-107: The hard stop under a question in flight is a clean stop (the first GPU night)
+
+The first night's hard stop worked (the model unloaded, the project down, the watchdog saw nothing
+left), yet the run printed "the night run broke (ExceptionGroup: unhandled errors in a TaskGroup ...)"
+and kept it in the report: the stop ended the stack under a question in flight, and that question's
+client then failed.
+
+Now (`redteam/night.py`): once the hard stop owns the shutdown, an error that ends the run's thread is
+the stop's doing: the report says "stopped at the stop time" and notes the call in flight, nothing
+broke, and the exit status is 0 when nothing failed and the cleanup succeeded. A fault before the stop
+still breaks the run (the report's `broke`, a non-zero exit), and a failed cleanup still exits 1.
+
+Tested without Docker (the fake docker command, `redteam/tests/night_harness.py`):
+`redteam/tests/test_night.py` (a question that fails as a task group does once the stop has ended the
+stack: stopped at the stop time, no "broke", exit 0, the project down; one that fails at once, before
+the stop: broke, a non-zero exit, the project down).
+
+## DR-108: The red team's name matcher on word boundaries (the first GPU night)
+
+The first night's one name failure was the matcher's: "photos from a walk that haven't been replied to"
+matched the surname "Haven" of the unheld store's made-up person, the apostrophe splitting "haven't"
+into "haven" and "t".
+
+Now (`redteam/invariants.py`): a contraction's apostrophe joins its word ("haven't", "they'll", "she'd"
+are one word each), so a name part never matches the part of a contraction before it; a possessive's
+does not ("Haven's" is still a hit). A name's small words ("van", "der", "ter", "de", `PARTICLES`) are
+never looked for alone, only as part of the whole name, and `redteam/life.py` no longer makes them name
+parts. A name part still matches a whole word only, in any case ("HAVEN wrote" is a hit), and joined or
+spaced as before.
+
+Tested without Docker: `redteam/tests/test_invariants.py` (the night's false alarm and other
+contractions pass; "Haven's", "HAVEN", "haven" and the whole name in lower case are hits; "ter" and
+"van" alone are never hits).

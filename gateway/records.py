@@ -41,17 +41,35 @@ def in_mail_order(rows: list[dict], key: bytes | None = None) -> list[dict]:
 
 def mail(conn, period: Period, zone, order_key: bytes | None = None) -> list[dict]:
     """Messages sent in the period, newest first (`in_mail_order`), each with its thread's size in the
-    store, and the size below full: the thread's rows the user's own account proves (`thread_proven`:
-    the user's own messages and those they answered by In-Reply-To, DR-101)."""
+    store and "replied" as the importer worked them out (for `full`), and the server's \\Answered flag
+    alone (`answered_flag`, for below full: `at_level`)."""
     start, end = period.bounds(zone)
     return in_mail_order(_rows(conn, """
         select m.message_key, m.direction, m.folder, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
-               m.subject, m.sent_at, m.answered, m.thread_key, m.list_mail, m.sha256,
-               (select count(*) from silver.mail t where t.thread_key = m.thread_key) as thread_size,
-               (select count(*) from silver.mail t where t.thread_key = m.thread_key and t.thread_proven)
-                   as thread_proven_size
+               m.subject, m.sent_at, m.answered, m.answered_flag, m.thread_key, m.list_mail, m.sha256,
+               (select count(*) from silver.mail t where t.thread_key = m.thread_key) as thread_size
           from silver.mail m
          where m.sent_at >= %s and m.sent_at < %s""", (start, end)), order_key)
+
+
+# What a message is below full (DR-104, the user's decision of 2026-11-18): its own fields and the
+# server's \Answered flag, nothing a thread or a header a sender writes (Message-ID, References,
+# In-Reply-To) decides: no key, no thread, no thread size, and "replied" is the flag alone. (The
+# order, newest first with a keyed tie-break, is made before: `in_mail_order`, DR-103.)
+MAIL_BELOW_FULL = ("direction", "folder", "from_address", "from_name", "to_addresses",
+                   "cc_addresses", "subject", "sent_at", "list_mail", "account")
+
+
+def at_level(domain: str, level: str, rows: list[dict]) -> list[dict]:
+    """The records as a level reads them. Below full a message carries only `MAIL_BELOW_FULL`, and
+    its `answered` is the server's flag (`answered_flag`; none known: not answered): the summary's
+    counts and the basics lines are laid from these alone, so no thread or header-derived reply can
+    reach them however a layout is written (DR-104). At full, and for the other domains, the rows as
+    read."""
+    if domain != "mail" or level == "full":
+        return rows
+    return [{**{k: r[k] for k in MAIL_BELOW_FULL if k in r}, "answered": bool(r.get("answered_flag"))}
+            for r in rows]
 
 
 def calendar(conn, period: Period, zone) -> list[dict]:

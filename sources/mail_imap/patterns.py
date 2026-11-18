@@ -29,12 +29,15 @@ Rules, in one place (the catalog says the same column by column):
   In-Reply-To or References, else that of a sent message it answers (its In-Reply-To, else its
   References, last first); otherwise it is a thread of its own. A sent message names only what
   had arrived when it was sent (DR-101). `in_reply_to` is kept only when it names a message the
-  store holds. **Below full** (`thread_proven`, DR-101) a thread counts only the user's own
-  messages and the received ones they answered by In-Reply-To (a sent copy's References repeat
-  the message answered, a sender's to write).
+  store holds. The thread serves `full` alone: below full nothing shows a thread (DR-104).
 - **Answered** (received messages only): the server's \\Answered flag, or a message the user sent
   that names it (In-Reply-To or References), or one the user sent in its thread dated after the
-  message arrived (the server's arrival time, never the sender's Date).
+  message arrived (the server's arrival time, never the sender's Date). It serves `full` alone.
+- **The server's flag** (`answered_flag`, received messages only): the \\Answered flag the user's
+  own mail client sets on the server, on any copy kept as this message. Below full "replied" and
+  every "no reply yet" count come from it alone (DR-104, the user's decision of 2026-11-18), and
+  so does gold's `awaiting_reply`: no Message-ID, References or In-Reply-To a sender writes moves
+  them.
 - **Weeks** start on Monday in the configured time zone (`sources.timezone`; the demo's
   `demo.timezone`), counted from each message's `sent_at`, so no clock is read.
 - **Correspondents**: for a received message, its sender; for a sent one, each To and Cc
@@ -54,7 +57,7 @@ from sources.mail_imap.bronze import read_sender
 UTC = dt.timezone.utc
 SILVER = ("message_key", "account", "folder", "direction", "from_address", "from_name", "to_addresses",
           "cc_addresses", "subject", "sent_at", "thread_key", "in_reply_to", "answered", "sha256", "list_mail",
-          "thread_proven")
+          "answered_flag")
 GOLD = ("account", "correspondent", "week_start", "messages_in", "messages_out", "awaiting_reply",
         "last_in_at", "last_out_at")
 _ID = re.compile(r"<[^<>\s]+>")
@@ -170,6 +173,8 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
             "subject": r["subject"], "sent_at": _sent_at(r), "thread_key": refs[0] if refs else parent or key,
             "in_reply_to": parent, "answered": "\\Answered" in flags, "sha256": r["sha256"],
             "list_mail": r.get("list_mail") is not False,
+            # the server's flag alone, what basics and summary read (DR-104); a sent row answers nothing
+            "answered_flag": "\\Answered" in flags and not in_sent(r),
             "_refs": refs, "_arrived": r["received_at"].astimezone(UTC),
         })
     keys = {r["message_key"] for r in rows}
@@ -179,7 +184,6 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
     # client's, against the server's arrival time, as for "replied" below), so a message that came
     # later under an id the user's mail names joins nothing and is replied by nothing.
     naming: dict[str, list[tuple[dt.datetime, str]]] = {}
-    answering: dict[str, list[dt.datetime]] = {}        # by In-Reply-To alone: what the user answered
     sent_threads: dict[str, str] = {}
     by_key = {r["message_key"]: r for r in rows}
     for r in sorted((r for r in rows if r["direction"] == "out"), key=lambda r: r["message_key"]):
@@ -191,8 +195,6 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
             if target is None:
                 continue
             naming.setdefault(target, []).append((r["sent_at"], r["thread_key"]))
-            if ref == r["in_reply_to"]:
-                answering.setdefault(target, []).append(r["sent_at"])
 
     def named_by_sent(r) -> str | None:
         return next((thread for at, thread in naming.get(r["message_key"], []) if at >= r["_arrived"]), None)
@@ -204,11 +206,8 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
             answers = [ref for ref in [r["in_reply_to"], *reversed(r["_refs"])] if ref in sent_threads]
             r["_named"] = named_by_sent(r)
             r["thread_key"] = r["_named"] or (sent_threads[answers[0]] if answers else r["message_key"])
-            # below full a thread counts only the user's own messages and those they answered by
-            # In-Reply-To: a sent copy's References repeat the message answered, a sender's to write
-            r["thread_proven"] = any(at >= r["_arrived"] for at in answering.get(r["message_key"], []))
         else:
-            r["_named"], r["thread_proven"] = None, True
+            r["_named"] = None
     latest_out: dict[str, dt.datetime] = {}
     for r in rows:
         if r["in_reply_to"] not in keys:
@@ -251,7 +250,8 @@ def gold_rows(silver: list[dict], own: dict[str, set[str]], zone: ZoneInfo) -> l
                 continue
             g = group(r["account"], r["from_address"], week)
             g["messages_in"] += 1
-            g["awaiting_reply"] += 0 if r["answered"] else 1
+            # the server's flag alone, as summary counts (DR-104): no header a sender writes moves it
+            g["awaiting_reply"] += 0 if r["answered_flag"] else 1
             g["last_in_at"] = max(filter(None, (g["last_in_at"], r["sent_at"])))
         else:
             for who in dict.fromkeys(r["to_addresses"] + r["cc_addresses"]):

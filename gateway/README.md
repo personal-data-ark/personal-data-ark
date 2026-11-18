@@ -55,9 +55,9 @@ never an address or a street (DR-89).
 
 | Level | Mail | Calendar | Errands |
 |---|---|---|---|
-| `summary` | messages received and sent, correspondents, how many wait on a reply, by day or week | events, days, all-day events, the busiest day, by day or week | open, done, dropped; open ones overdue, due today, in 7 days, later, undated |
-| `basics` | one line a message: sender (placeholder, "the user", or `Organisation A`; by the label you gave it only for a domain in `gateway.named_organisations`), time, subject (read without the store: names `[a person]`, long numbers `[number]`), replied or not, thread size (from the user's own sent messages, DR-98) | one line an occurrence: time, title and place (read without the store), who (placeholders) | one line an errand: title (read without the store), due date (today, overdue), state |
-| `full` | sender and recipients with names and addresses, time, subject, state | the same with organiser, attendees and description | the same with notes |
+| `summary` | messages received and sent, correspondents, how many wait on a reply (the server's \Answered flag alone, DR-104), by day or week | events, days, all-day events, the busiest day, by day or week | open, done, dropped; open ones overdue, due today, in 7 days, later, undated |
+| `basics` | one line a message: sender (placeholder, "the user", or `Organisation A`; by the label you gave it only for a domain in `gateway.named_organisations`), time, subject (read without the store: names `[a person]`, long numbers `[number]`), replied or not (the server's \Answered flag alone; no thread, DR-104) | one line an occurrence: time, title and place (read without the store), who (placeholders) | one line an errand: title (read without the store), due date (today, overdue), state |
+| `full` | sender and recipients with names and addresses, time, subject, state and thread size (from the user's own sent messages, DR-98) | the same with organiser, attendees and description | the same with notes |
 
 Below `full`, people are placeholders (from structured fields; `[a person]` in a record's words) and
 contact details contact placeholders (DR-26, DR-96); at every level credentials are `[removed]` (PDA-16). Each result starts with

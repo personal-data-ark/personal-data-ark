@@ -10,6 +10,33 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### No thread signals below full (DR-104, the user's decision) and harness fixes
+
+- **Below full, mail shows no thread, and "replied" comes from the server's `\Answered` flag alone**
+  (DR-104, decided by the user on 2026-11-18): no "(N in the thread)", and "replied", "no reply yet" and
+  the summary's count only from the flag the user's own mail client sets (`silver.mail.answered_flag`, a
+  new column the sources' next run fills; `gold.mail_patterns.awaiting_reply` counts it too), so no
+  Message-ID, References or In-Reply-To a sender writes moves any count, order, page, ticket or line at
+  basics or summary. A property of what they read (`records.at_level`, laid by `layouts.lay` and
+  `layouts.beyond`), not special cases; `full` is unchanged. `silver.mail.thread_proven` (DR-101) is
+  dropped. Closes round 3c's open MEDIUM 2 and round 3d's MEDIUM 1, MEDIUM 2 and LOW 3. Cost: a mail
+  app that does not set `\Answered` shows "no reply yet" below full.
+- **A detail set aside is never swallowed by the placeholder-shaped pass** (DR-105, round 3d's LOW 4):
+  `[email of jo@x.example]` reads `[a person] [an email]`, never `[a person]` with its email still held.
+- **The red team at night** (the first GPU night's three harness lows): the placeholders' numbers are
+  judged by distribution over each round against its own held-against-held noise, their kinds strictly
+  (DR-106); a question in flight when the hard stop lands is a clean stop, exit 0 once cleaned up
+  (DR-107); the name matcher keeps a contraction whole ("haven't" is not the surname "Haven") and never
+  looks for a name's small words ("van", "ter") alone (DR-108).
+- **The contract** (v0.1, unpublished; docs/contract/CHANGELOG.md): §5's basics, PDA-13 and PDA-14 say
+  what mail below full shows; README's levels table, `gateway/README.md` and the connector example lose
+  the thread size below full.
+- **Tests changed**: `sources/tests/test_patterns.py` (the DR-104 test is no longer `xfail`; round 3b's
+  probe_root and round 3c's probe_preempt check the flag and the shown lines instead of `thread_proven`),
+  `gateway/tests/test_outsider.py` (DR-101's proven-size test replaced by DR-104's), and
+  `redteam/tests/test_invariants.py` (a placeholder-number difference alone is no longer a strict night
+  failure: the case now differs in whether a placeholder is there).
+
 ### Round 3 fixes
 
 - **Below full, a contact detail in free text has no number and no owner** (DR-100, the operator's

@@ -6,6 +6,7 @@ on the worded path; the store's own side is read as before. Made-up data only, n
 from __future__ import annotations
 
 import datetime as dt
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -398,18 +399,28 @@ def test_round_3b_probe_words_placeholder_shaped_free_text_is_no_placeholder(tex
     assert Scrubber(Directory({}), Session()).words(text) == expected
 
 
-def test_below_full_a_threads_size_is_what_the_users_own_mail_proves():
-    """DR-101: below full the line gives the thread's proven size (`thread_proven_size`), at full the
-    store's own count; a row without the proven count shows no thread below full."""
-    row = dict(mail("m1", STRANGER, "S", "hello", 1), thread_size=3, thread_proven_size=2)
+def test_below_full_no_thread_and_replied_only_from_the_servers_flag():
+    """DR-104 (the user's decision of 2026-11-18; it replaces DR-101's proven size): below full a line
+    shows no thread at all, and "replied" only where the server's \\Answered flag is set, whatever the
+    importer's own `answered` says; at full the store's own count and "replied" as before. The summary's
+    "no reply yet" count follows the flag alone too."""
+    row = dict(mail("m1", STRANGER, "S", "hello", 1), thread_size=3, answered=True, answered_flag=False)
     d = Directory.from_rows(mail=[row], headers=[], events=[], own=OWN)
 
     def line(level, r):
         return lay("mail", level, [r], 1, period=None, zone=UTC, today=NOW.date(), directory=d,
                    scrubber=Scrubber(d, Session())).lines[0]
-    assert line("basics", row).endswith("(2 in the thread)") and line("full", row).endswith("(3 in the thread)")
-    assert "in the thread" not in line("basics", dict(row, thread_proven_size=1))
-    assert "in the thread" not in line("basics", {k: v for k, v in row.items() if k != "thread_proven_size"})
+
+    def waiting(r):
+        period = SimpleNamespace(days=lambda: 1)
+        laid = lay("mail", "summary", [r], 1, period=period, zone=UTC, today=NOW.date(), directory=d, scrubber=None)
+        return laid.lines[1]
+    assert line("full", row).endswith(" - replied (3 in the thread)")
+    assert line("basics", row).endswith(" - no reply yet"), "no thread, and the importer's own reply unread"
+    assert line("basics", dict(row, answered=False, answered_flag=True)).endswith(" - replied")
+    assert line("basics", {k: v for k, v in row.items() if k != "answered_flag"}).endswith(" - no reply yet")
+    assert waiting(row).endswith("1 received messages have no reply yet.")
+    assert waiting(dict(row, answered=False, answered_flag=True)).endswith("0 received messages have no reply yet.")
 
 
 @pytest.mark.parametrize("text", ["write to jo.bloggs@PLACE-UK.EXAMPLE today", "write to jo.bloggs@PERSON-AB.EXAMPLE",
@@ -422,6 +433,27 @@ def test_round_3c_probe_shaped_an_address_shaped_like_a_placeholder_is_still_an_
     out = scrub.words(text)
     assert "[an email]" in out and "@" not in out and "[a person]" not in out
     assert [h["placeholder"] for h in scrub.held] == ["[an email]"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("[email of jo@x.example]", "[a person] [an email]"),
+    ("[an email jo@x.example]", "[a person] [an email]"),
+    ("[an email jo@x.example and more]", "[a person] [an email]"),
+    ("[a phone +44 20 7946 0958]", "[a person] [a phone]"),
+    ("[address of 10 Downing Street]", "[a person] [an address]"),
+    ("[email of jo@x.example] and [email of al@y.example]", "[a person] [an email] and [a person] [an email]"),
+    ("Person jo@x.example", "Person [an email]")])
+def test_round_3d_probe_mark_swallowed_a_held_detail_always_shows_its_mark(text, expected):
+    """Round 3d's LOW 4: the placeholder-shaped pass swallowed a contact detail's mark set aside inside a
+    bracket shaped like a mark (`[email of jo@x.example]` read `[a person]` while its `[an email]` was
+    still held for a ticket), or left it inside one (`[an email [an email]]`). Now the mark follows the
+    `[a person]` that stands for the shape: exactly one mark of its kind per held detail, never nested."""
+    scrub = Scrubber(Directory({}), Session())
+    out = scrub.words(text)
+    assert out == expected
+    held = [h["placeholder"] for h in scrub.held]
+    assert sorted(held) == sorted(m for m in re.findall(r"\[an email\]|\[a phone\]|\[an address\]", out))
+    assert not re.search(r"\[[^\[\]]*\[", out), "no mark inside another bracket"
 
 
 def test_messages_sent_at_one_moment_are_ordered_by_a_keyed_hash_never_their_key():

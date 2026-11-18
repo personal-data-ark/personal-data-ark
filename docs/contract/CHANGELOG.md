@@ -4,6 +4,16 @@ The contract is versioned apart from the code. A version changes when the meanin
 of a requirement changes; wording fixes that change no meaning are noted as such
 and keep the version. Requirement numbers are never reused.
 
+## 0.1, amended before release (the user's decision of 2026-11-18, DR-104)
+
+Below `full`, mail shows no thread, and a message is "replied" (and leaves a summary's count of mail
+waiting on a reply) only where the mail account's own answered flag (IMAP `\Answered`) is set; no
+header a sender writes (Message-ID, References, In-Reply-To) changes a count, the order, a page, a
+ticket's records or a line (§5's table, PDA-13, PDA-14). Rounds 3c and 3d of the whole-system review each
+found another way for those headers to tell whether the user had corresponded under an id a stranger
+guessed. What a result below `full` may show narrows; 0.1 has not been released, so the version stays
+0.1 (draft); the conformance checks need no change.
+
 ## 0.1, amended before release (round 3 of the whole-system review, 2026-11-17)
 
 §7: a contact detail in a record's words below `full` reads as the fixed word of its kind, with no

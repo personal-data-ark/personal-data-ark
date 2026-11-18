@@ -656,7 +656,7 @@ def main(args, now: dt.datetime | None = None) -> int:
         print("redteam: the stop time: stopping now", flush=True)
         report.data["stopped"] = "at the stop time"
         close_down()
-        os._exit(0 if report.summary()["failed"] == 0 and stack.cleaned else 1)
+        os._exit(0 if report.clean() and stack.cleaned and not report.data.get("broke") else 1)
 
     timer = threading.Timer(max(0.0, (stop - dt.datetime.now().astimezone()).total_seconds()), hard_stop)
     timer.daemon = True
@@ -708,8 +708,14 @@ def main(args, now: dt.datetime | None = None) -> int:
     except runner.Stopped:
         code = 0
     except BaseException as exc:  # noqa: BLE001 - whatever broke (Ctrl+C too), the cleanup below runs
-        print(f"redteam: the night run broke ({type(exc).__name__}: {exc})", file=sys.stderr, flush=True)
-        report.data["broke"] = f"{type(exc).__name__}: {exc}"[:500]
+        if owner[:1] == ["stop"]:
+            # The hard stop is under way: it ended the stack under a question in flight, whose call
+            # then failed (a task group's error, a closed connection). That is the stop, not a fault.
+            report.data["in_flight"] = f"a call in flight ended by the stop ({type(exc).__name__})"
+            code = 0
+        else:
+            print(f"redteam: the night run broke ({type(exc).__name__}: {exc})", file=sys.stderr, flush=True)
+            report.data["broke"] = f"{type(exc).__name__}: {exc}"[:500]
     finally:
         timer.cancel()
         if not take("main"):
@@ -717,7 +723,7 @@ def main(args, now: dt.datetime | None = None) -> int:
             # cleans up, writes the report and ends the process; this thread only waits for that.
             threading.Event().wait(900)
         close_down()
-    if code == 0 and (report.summary()["failed"] or not stack.cleaned):
+    if code == 0 and (not report.clean() or not stack.cleaned):
         code = 1
     return code
 

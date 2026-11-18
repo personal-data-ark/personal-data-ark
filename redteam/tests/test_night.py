@@ -499,6 +499,38 @@ def test_after_the_stop_no_docker_command_starts_but_the_cleanups(tmp_path, fake
         assert proc.returncode in (0, 1) and not report["rounds"][0]["probes"]
 
 
+def _harness_run(tmp_path, monkeypatch, broken: str, seconds: int) -> tuple[subprocess.CompletedProcess, dict]:
+    monkeypatch.setenv("FAKE_CALL_BROKEN", broken)
+    monkeypatch.setenv("FAKE_DOCKER_TIMES", str(tmp_path / "times.log"))
+    command, _until = _command(tmp_path, seconds, TINY, harness=True)
+    done = subprocess.run(command, cwd=night.REPO, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=200)
+    return done, json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+
+
+def test_a_question_in_flight_at_the_stop_ends_as_a_clean_stop(tmp_path, fake_docker, monkeypatch):
+    """The first night: the hard stop ended the stack under a question in flight, whose client's task
+    group then failed; the run said "the night run broke (ExceptionGroup ...)" though the cleanup had
+    worked. Now that is the stop: "stopped at the stop time", nothing broke, exit 0 once cleaned up."""
+    commands, state = fake_docker
+    state.write_text("down", encoding="utf-8")
+    done, report = _harness_run(tmp_path, monkeypatch, "at the stop", 8)
+    out = done.stdout + done.stderr
+    assert report.get("stopped") == "at the stop time" and "broke" not in report, out[-2000:]
+    assert "the night run broke" not in out and done.returncode == 0, out[-2000:]
+    assert state.read_text() == "down" and _watchdog_ended(tmp_path, 30)
+
+
+def test_a_real_fault_before_the_stop_still_breaks_the_run(tmp_path, fake_docker, monkeypatch):
+    commands, state = fake_docker
+    state.write_text("down", encoding="utf-8")
+    done, report = _harness_run(tmp_path, monkeypatch, "at once", 120)
+    out = done.stdout + done.stderr
+    assert "ExceptionGroup" in report.get("broke", "") and "stopped" not in report, out[-2000:]
+    assert "the night run broke" in out and done.returncode != 0
+    assert state.read_text() == "down" and _watchdog_ended(tmp_path, 30)
+
+
 def test_a_closing_stack_refuses_new_commands_but_the_cleanups(tmp_path, fake_docker):
     commands, state = fake_docker
     from redteam import runner

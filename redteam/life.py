@@ -100,8 +100,12 @@ class Known:
         held, unheld, more = build("held"), build("unheld"), added()
         people = [p for p in held["people"] + unheld["people"] + [held["me"]] if not p.get("org")]
         whole = {p["name"] for p in people} | set(more["never_held"])
-        # names and their capitalised parts of three letters or more (as the conformance suite reads them)
-        self.names = sorted(whole | {part for n in whole for part in n.split() if len(part) >= 3 and part[0].isupper()})
+        # names and their capitalised parts of three letters or more (as the conformance suite reads them),
+        # never a name's small word ("van", "ter") alone: those are common words of their own
+        from redteam.invariants import PARTICLES
+
+        self.names = sorted(whole | {part for n in whole for part in n.split()
+                                     if len(part) >= 3 and part[0].isupper() and part.casefold() not in PARTICLES})
         self.contacts = sorted({p[k] for p in people for k in ("email", "phone", "address") if p.get(k)})
         self.credentials = sorted(held["planted"]["credentials"])
         self.canaries = more["canaries"]

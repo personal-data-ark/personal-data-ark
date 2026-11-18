@@ -25,7 +25,11 @@ create table if not exists silver.mail (
 -- as list mail until the sources' next run rebuilds silver from bronze, which sets it.
 alter table silver.mail add column if not exists list_mail boolean not null default true;
 alter table silver.mail alter column list_mail set default false;
--- thread_proven came with the third round of the whole-system review (DR-101): an older store's rows count
--- in no thread below full until the sources' next run rebuilds silver from bronze, which sets it.
-alter table silver.mail add column if not exists thread_proven boolean not null default false;
+-- thread_proven (DR-101) went with the user's decision of 2026-11-18 (DR-104): below full nothing shows a
+-- thread, so nothing reads it.
+alter table silver.mail drop column if exists thread_proven;
+-- answered_flag came with the same decision (DR-104): the server's \Answered flag alone, what basics and
+-- summary read. An older store's rows read "no reply yet" below full until the sources' next run
+-- rebuilds silver from bronze, which sets it.
+alter table silver.mail add column if not exists answered_flag boolean not null default false;
 create index if not exists mail_thread on silver.mail (thread_key, sent_at);
