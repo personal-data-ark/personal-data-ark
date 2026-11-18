@@ -4361,10 +4361,16 @@ Now (`pda/upgrade.py`, `python -m pda.upgrade TAG`; `scripts/upgrade-live.ps1` a
   `deploy/services.local.yaml`, `secrets/`, the names file), moved there once; the development
   checkout then holds none, and its tests and demo use `pda-test` and the made-up life.
 
+**Since DR-125 and DR-126**: the host side (`python -m action_agent host`, `register-prepare` and the
+other commands of the live Ark on this machine) runs from the copy and its `.venv` too; nothing runs the
+live project, its store or the host side from a checkout while a copy is in use; a copy without its
+`settings.yaml` and `deploy/.env` is refused but by `--prepare`; the steps are now fetch, check, checkout,
+build, migrate, start (healthy), with a rollback at each.
+
 **What the user does once** (deploy/README.md, "The live copy"): tag and push the commit live now, `python
 -m pda.upgrade <tag> --prepare`, move the private files into the copy (a move keeps their locks), make
 its `.venv`, `python -m pda.settings env --write` and `secure-secrets --check` there, then run the
-command; after that each upgrade is the command with a newer tag. **What it costs**: a release needs a
+command, then start the host side from the copy; after that each upgrade is the command with a newer tag. **What it costs**: a release needs a
 tag pushed to `origin`; a fix reaches the live stack only when someone tags it and runs the command.
 **Left over**: the tag is trusted as the remote gives it (no signature is checked); the command uses the
 checkout's own `pda/upgrade.py`, not the tag's.
@@ -4401,3 +4407,155 @@ Tested without Docker: `gateway/tests/test_all_day.py` (an all-day birthday, a t
 all-day event and two around the November DST change, read day by day for five weeks in UTC+13, UTC-10,
 UTC, America/Los_Angeles and UTC+14: each on its own dates alone; a week's read, its summary's counts and
 its basics lines agree; the reviewer's case in UTC-7, the birthday on the 30th, never the 29th).
+
+## DR-125: The live copy carries everything: nothing runs the live Ark from a checkout (round 4 of the whole-system review)
+
+After DR-118's move the development checkout held no `settings.yaml` and no `deploy/.env`, and every
+default there still named the project `pda` with the example's demo passwords (round 4's infrastructure
+MEDIUM 1): `python -m store migrate` in the checkout read the example settings, saw no own data, and set
+the live store's superuser and every role to the published demo passwords through `docker compose -p pda
+exec store` (probe_migrate_example: all five, rc 0); `pda.upgrade` on a copy without the private files did
+the same and then recreated `pda` on the made-up life; `scripts/demo.sh` in the moved checkout recreated
+live `pda`. The host side (`python -m action_agent host`, `register-prepare`) still ran from the checkout,
+where it found no secrets, made a new door token and pinned whatever page key it was shown (crypto-auth
+LOW 1). Fixed at every layer:
+
+- **The signal** (`pda/release.py`): a release copy in use is a folder whose **own** git config (`--local`)
+  holds `pda.release = true`, the mark only `pda.upgrade` gives, found at `PDA_RELEASE_DIR` when it is set,
+  else at the copy `pda.upgrade` recorded in the checkout's shared git folder (`<git common dir>/
+  pda-release-copy`, written at each move, so a worktree of the checkout finds it too, and a copy made with
+  `--release` elsewhere), else at `<checkout>-live` beside the checkout or beside a worktree's main
+  checkout (DR-118's default, for a copy made before the record). Chosen over `docker compose ls` because it
+  needs no Docker and holds while the stack is down; over a file in the checkout because no checkout
+  writes the copy's git config. A folder that is itself a release copy is never refused.
+- **The checkout may not run the live project.** While a copy is in use, from any other folder:
+  `python -m store migrate` (without `--test`), `python -m pda.settings demo-only` (exit 1), and
+  `scripts/demo.sh` and `demo.ps1` in project `pda` (start, `--down` and `--wipe`: `python -m pda.release
+  check demo` first) are refused before any compose call; the demo does not move to a project of its own
+  (it would take the live stack's ports), it refuses, and `--standin` (the tests' project) still runs.
+  deploy/README.md's repo-relative `docker compose ... up -d` lines are run from the copy.
+- **The store knows it holds your data.** Its database is marked (`alter database <store> set
+  pda.own_data = 'on'`) by `store/initdb/20_roles.sh` alone, at the first start or the first migrate whose
+  settings say your own data (`PDA_STORE_OWN_DATA=1`, from `own_data`); nothing unmarks it. A database's
+  setting may be set or reset by its owner alone, the superuser, which no service connects as; the script
+  reads it from `pg_db_role_setting` (never a session's value, `PGOPTIONS` unset). On a marked store, or
+  when the settings say your own data, the script refuses every password (the superuser's, each role's)
+  that is one of the example's, which migrate hands it (`PDA_STORE_DEMO_PASSWORDS`) from the example file
+  whatever settings are in use, and refuses a migrate that hands no list; migrate runs that check alone
+  first (`PDA_STORE_CHECK_ONLY=1`), before any schema file. This mark is not stage D's comment on the
+  user's database (which every store carries, the made-up life's too, to tell its two databases apart): it
+  says the store serves your own data. **An existing live store is marked by its next correct migrate** (from the release copy, whose settings say your own data: the first upgrade does it).
+- **`pda.upgrade` refuses a copy without `settings.yaml` and `deploy/.env`** (a new folder under
+  `--release` too), except with `--prepare`, which makes or moves the copy and stops, and says which of
+  the private files the checkout still holds. It does not move them itself: the live stack still runs from
+  the checkout until the next step, and a move by hand keeps their locks.
+- **The host side runs from the copy.** `host`, `register-prepare`, `stage-seed`, `netcheck`,
+  `secure-secrets` and `seed` (not an elevated build's `seed --config`) are refused in a checkout while a
+  copy is in use; in a release copy without `secrets/`, `host`, `netcheck`, `stage-seed` and `seed` are
+  refused, so a door token is never made afresh nor the page's key pinned anew by a missing folder. Run
+  them with the copy's `.venv`, from the copy.
+- **The live images have a tag of their own**: every image the Ark builds is `pda-*:${PDA_IMAGE_TAG}`,
+  `0.1-dev` in a checkout and for the tests' project, `<project>-live` in a release copy (`pda.settings env
+  --write` there, and `pda.upgrade` hands it), so the demo, the conformance suite and `pda-test` never
+  re-tag what the live project runs (round 4's infrastructure LOW 1).
+
+**What the user does once**: deploy/README.md, "The live copy". **What it costs**: the development checkout
+cannot run its demo in `pda` while a copy is in use (`--standin` still runs); a migrate run by hand on the
+live store must come from the copy. **Left over**: a clone the user makes elsewhere by hand, with no
+record and no copy beside it, is not recognised as a checkout; the store's own refusal still holds there.
+
+Tested without Docker: `pda/tests/test_release.py` (the signal: by its own mark, never a global one, the
+record, a worktree; probe_migrate_example's scenario refused before any docker call; migrate hands the
+example list and the mark; `demo-only`, `demo.sh` (start, `--down`, `--down --wipe`) and `demo.ps1 -Down`
+refused; each host-side command refused in a checkout, and in a copy without `secrets/`; and a release
+copy of this repository's files: its compose bind mounts and env files, the host side's code, secrets and
+settings, the scheduled tasks' registration as `register-prepare` writes it (generated, never registered)
+and the page's build all name the copy, never the checkout), `store/tests/test_own_mark.py` (the init
+script with a stand-in psql: a marked store refuses each example password, a missing list, and the probe's
+whole set before any change; own settings mark the store; the made-up life is never marked; nothing
+resets the mark; and, with Docker, no service's role may set or reset it), `store/tests/test_compose.py`
+(every Ark image by its tag).
+
+## DR-126: `pda.upgrade` rolls back cleanly, and a release's schema keeps the previous release working (round 4)
+
+Round 4 found the gaps in DR-118's rollback (infrastructure LOW 2, privacy LOW 3) and its hygiene
+(crypto-auth LOW 2 and INFO). Now:
+
+- **Order**: fetch, check, checkout, then **build** (the page into `web/app/build/page-next`, never the
+  folder served, then the images), then **migrate**, then swap the page in and **start**. A failed build
+  leaves the store and the running stack as they were.
+- **Rollback**: any failure from the build on (a failed command, `subprocess.TimeoutExpired`, a command not
+  there, any other error) puts the copy back at its old tag and the old page back; a failed start also
+  builds and starts the old stack again from the copy at the old tag, waiting for it, and the message says
+  which happened (back up, or not, with what to run). A copy never checked out says that nothing was there
+  before. The first move's failed start never restarts the old checkout (its private files are in the copy
+  now) and says so. Never a traceback.
+- **The schema rule (chosen)**: a migrated store may be left under the previous tag's code (a failed start
+  after migrate brings it back), so **a release's schema keeps the previous release's code working**: add,
+  never drop or rename what the previous release reads; a drop waits a release. A test lists every
+  removal in `store/schema/` with why (today: `thread_proven`, dropped before any tag).
+- **Healthy, not just started**: `up -d --wait --wait-timeout 600`: a crash-looping stack is a failure.
+- **Hygiene**: a URL's user and password (an http(s) URL's user is often a token) are taken out of what is
+  printed and of every error, with a warning; the copy's stored `origin` is the URL without them, and a
+  credential URL is used for its fetch alone. Every git call runs as Part K's reads (`--no-pager`, `-c
+  core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`, no prompt; `--no-ext-diff --no-textconv` on a diff). The
+  mark is read with `--local` alone. A copy that would inherit a loose access list (on Windows, a folder at
+  a drive's root: `C:\Ark` gives `C:\Ark-live`) is locked as the secrets folder is (`pda/secret_files.py`:
+  you, SYSTEM and the Administrators; what is inside inherits that) before the clone fills it, an existing
+  one at its next run; one that stays loose is refused (and a new one removed).
+
+**What it costs**: a schema change that drops something takes two releases. **Left over**: a store migrated
+by a release whose schema broke the rule is left under the old code by a failed start; the test catches
+the drop, not every change of meaning.
+
+Tested without Docker: `pda/tests/test_upgrade.py` (a stand-in docker that can fail the build, fail or
+stall `up`: each rolls back as said; the images built before migrate, `up --wait`, the live tag; the page
+built into its own folder and swapped in whole, swapped back after a failed start; a credential URL never
+printed nor stored; every git call hardened; a global mark refused; a loose folder locked first, refused
+when it stays loose; the schema rule).
+
+## DR-127: A split series' key is no UID; a differing master keeps the user's overrides; an all-day event sorts at its date (round 4)
+
+Three calendar findings of round 4:
+
+- **The split key could be planted** (attacker LOW 1): DR-116 keyed an organiser's series `<uid>#<sha256 of
+  the organiser>[:16]`, a string anyone can compute, and a UID may hold `#`. A stranger who forced the split
+  and planted a UID equal to the user's key joined the user's series: its cancellation took the user's
+  occurrence, its master replaced the user's four (probe_uid_collide). Now the keys join their parts with
+  control characters (`\x1f` by organiser, `\x1e` by copy, `ics.BY_ORGANISER`, `ics.BY_COPY`), which the
+  parser takes out of every line, so no UID in a file can hold one: the plant adds the same held and
+  unheld, and the user's series stays whole, with an organiser or none.
+- **A differing master dropped the user's overrides** (privacy LOW 2): a stranger's master under the user's
+  UID with the series' own organiser (here none) split the user's master by its bytes, and the user's own
+  overrides followed no master: the cancelled occurrence came back, the moved one showed twice
+  (probe_split_master). Now a copy split by its bytes belongs to its series (`ics.series_of`), and the
+  series' overrides apply to each of its masters; an override touches a master only where that master has
+  the occurrence it names. **Left over** (DR-116's): a stranger's master that forges the series' organiser
+  (or none, where it has none) and repeats an occurrence the user overrode loses that occurrence too.
+- **An all-day event sorted as a UTC instant** (attacker LOW 2): `in_order` read an all-day event's stored
+  midnight UTC as a moment, so west of UTC Monday's birthday sorted before Sunday evening
+  (probe_allday_order). One rule end to end now: bronze keeps the date (the flag and midnight UTC, DR-119),
+  `pipeline.event_occurrences` lists it by its dates, and the order (`records.in_order` with the user's
+  zone, which `records.calendar` passes; the layouts' `in_day_order`, stable, for whatever order they are
+  handed) puts it at its date's start in the user's zone: first among its day's events, after the day
+  before's.
+
+Tested without Docker: `sources/tests/test_calendar.py` (the crafted UID with `#` and with each separator
+spelled out, cancelling and replacing, with an organiser and without; no UID keeps a separator;
+probe_split_master's series with no organiser and another), `gateway/tests/test_all_day.py` (in five zones:
+`in_order` with the zone, `in_day_order`, the layout handed the UTC order, and `records.calendar` itself).
+
+## DR-128: At summary, the count of correspondents is part of T3's forged-sender residual (round 4)
+
+Round 4's privacy LOW 1: the mail summary's "N correspondents wrote" counts distinct From addresses, so a
+stranger's message From a guessed address raises it by one where that address did not write in the period
+and by none where it did: a caller who reads summary before and after the stranger's mail learns whether
+that person wrote (probe_summary_senders, 2 to 2 against 2 to 3). It needs a forged From that passes the
+user's mail provider's checks, which T3 already names for the sender's placement.
+
+**Kept, and named** in docs/threat-model.md (T3): the contract's own summary is "counts, totals, bands and
+dates in aggregate", its example "12 messages from 5 senders" (CONTRACT.md §5), and the gateway's summary
+row names correspondents; removing the figure changes what summary promises, and a band would still
+answer at its edges (a stranger who fills the count to a band's edge with addresses of its own reads the
+crossing). Neither was done. What limits it is the mail provider's sender checks (SPF, DKIM and DMARC
+enforced): a From they reject never reaches the store.

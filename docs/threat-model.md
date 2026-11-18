@@ -226,7 +226,10 @@ refused where a domain is at summary, and at basics matches only what the line s
 so it cannot turn counts into one person's counts or reveal whose name a note holds. A
 message's sender (and the recipients of one the user sent) is placed by its address: an outsider
 whose forged sender passes the user's mail provider's checks is placed as the address it forged (its
-words, since DR-96, never meet the store); a bronze row read before DR-97 may keep the first address of
+words, since DR-96, never meet the store), and is counted as that address: at summary the count of
+correspondents who wrote rises by one where the forged address had not written in the period and by none
+where it had, so a caller who reads summary before and after learns whether that person wrote (DR-128;
+the contract's summary keeps its count of senders, and a band would still answer at its edges); a bronze row read before DR-97 may keep the first address of
 a malformed From until it is read again. A name written in lower case in any record's words, the
 user's own included since DR-96, or whose capital is not its first letter (`d'Artagnan`), crosses as
 written, the same whether the store holds it or not (a word in a script without capitals is

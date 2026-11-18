@@ -69,6 +69,12 @@ if [ -z "$py" ]; then
     fi
 fi
 
+# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
+# demo neither starts, recreates nor takes it down from here (DR-125); --standin (the tests' project) still runs.
+if [ "$project" = pda ] && ! "$py" -m pda.release check demo; then
+    exit 1
+fi
+
 envfile=""
 if [ "$project" = pda-test ]; then
     # The tests' project on its own store subnet (DR-63), as the conformance suite runs it.

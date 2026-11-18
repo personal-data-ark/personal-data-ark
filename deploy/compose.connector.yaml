@@ -31,7 +31,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/connector.Dockerfile
-    image: pda-connector:0.1-dev
+    image: pda-connector:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on:
       gateway: {condition: service_healthy}
     command: ["python", "-m", "connector", "serve",

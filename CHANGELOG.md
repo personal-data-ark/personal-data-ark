@@ -10,6 +10,40 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 4 fixes: the live copy carries everything
+
+- **Nothing runs the live Ark from a checkout** (DR-125, round 4's infrastructure MEDIUM 1): after the move
+  onto a release copy, `python -m store migrate` in the checkout read the example settings and set the
+  live store's superuser and every role to the published demo passwords; `pda.upgrade` on a copy without
+  its private files did the same and recreated `pda` on the made-up life; `scripts/demo.sh` recreated
+  live `pda`. Now, while a release copy is in use (its own git config marks it; found at
+  `PDA_RELEASE_DIR`, the copy `pda.upgrade` recorded, or `<checkout>-live`), migrate, `pda.settings
+  demo-only`, the demo in `pda` (start, `--down`, `--wipe`) and the host side are refused from any other
+  folder; `pda.upgrade` refuses a copy without `settings.yaml` and `deploy/.env` but with `--prepare`; and
+  the store marks itself as holding your own data (`pda.own_data`) and then refuses every example
+  password, whatever settings a migrate reads. **Your live store is marked by its next migrate from the
+  copy** (the next upgrade does it).
+- **The host side runs from the copy** (DR-125, crypto-auth LOW 1): `action_agent host`, `register-prepare`
+  and the other host commands run from the release copy and its `.venv`; refused in a checkout while a
+  copy is in use, and the host side refuses a copy without its `secrets/` rather than make a door token
+  or pin the page's key anew. deploy/README.md's "The live copy" and action_agent/README.md say so.
+- **`pda.upgrade` rolls back cleanly** (DR-126): the page and the images are built before migrate (the
+  page into a folder of its own, swapped in whole); the start waits for healthy services; any failure or
+  time-out puts the copy and its page back and, after a failed start, brings the old stack up again, and
+  says which. A release's schema keeps the previous release's code working (a test lists every removal).
+  A URL's credential is never printed nor stored; git runs hardened; the mark is read from the copy's own
+  config; a copy at a drive's root is locked first.
+- **The live images have their own tag** (DR-125, infrastructure LOW 1): `pda-*:<project>-live` in a
+  release copy, `0.1-dev` in a checkout, so the demo, conformance and `pda-test` never re-tag them.
+- **Calendar** (DR-127): a split series' key joins its parts with control characters no UID can hold, so
+  a stranger can no longer plant the user's key as a UID (attacker LOW 1); a differing master under the
+  user's UID keeps the user's own cancelled and moved occurrences (privacy LOW 2); an all-day event sorts
+  at its date's start in the user's zone, first among its day's events (attacker LOW 2).
+- **The summary's count of correspondents** (DR-128, privacy LOW 1) is named in the threat model as part of
+  T3's forged-sender residual; kept, as the contract's summary names it.
+- **Once, to move your live stack**: deploy/README.md, "The live copy" (`--prepare`, move the private
+  files, `env --write` in the copy, the command, then the host side from the copy).
+
 ### Round 3e fixes and a pinned live copy
 
 - **Every listing in one order, never by a word** (DR-115, round 3e's privacy MEDIUM 1): below full the

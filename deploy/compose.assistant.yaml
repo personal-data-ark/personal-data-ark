@@ -37,7 +37,7 @@ services:
   # Writes the two profiles (config.yaml, SOUL.md) from the names file and the settings' model: no
   # network, the gateway's image (Python and PyYAML), a read-only root and no capabilities, then exits.
   assistant-setup:
-    image: pda-gateway:0.1-dev
+    image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
     user: "0"
     network_mode: none
     read_only: true
@@ -59,7 +59,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/assistant.Dockerfile
-    image: pda-assistant:0.1-dev
+    image: pda-assistant:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on: &assistant-needs
       gateway: {condition: service_healthy}
       assistant-setup: {condition: service_completed_successfully}
@@ -87,7 +87,7 @@ services:
     restart: unless-stopped
 
   assistant-ask:
-    image: pda-assistant:0.1-dev
+    image: pda-assistant:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on: *assistant-needs
     environment:
       PDA_ASSISTANT_ROLE: ask
@@ -108,7 +108,7 @@ services:
   # everything else: one profile taken over cannot replace the other's model in the shared volume.
   # The gateway's image (Python), the door alone mounted, no capabilities, a read-only root.
   model-door:
-    image: pda-gateway:0.1-dev
+    image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on:
       ollama: {condition: service_started}
     command: ["python", "/door/model_door.py", "7430", "ollama-backend", "7430"]

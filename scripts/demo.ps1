@@ -69,6 +69,13 @@ if (-not (Test-Path -LiteralPath $py)) {
     }
 }
 
+# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
+# demo neither starts, recreates nor takes it down from here (DR-125); -Standin (the tests' project) still runs.
+if ($project -eq 'pda') {
+    & $py -m pda.release check demo
+    if ($LASTEXITCODE -ne 0) { throw 'demo: refused here: the live Ark runs from its release copy (above)' }
+}
+
 $envArgs = @()
 $envFile = $null
 if ($project -eq 'pda-test') {

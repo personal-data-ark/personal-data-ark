@@ -42,6 +42,9 @@ docker compose -f deploy/compose.yaml up -d                   # the data store, 
 docker compose -f deploy/compose.yaml --profile demo up -d    # and the made-up life in store_demo
 ```
 
+Once your live stack runs from its release copy ("The live copy", below), run every `docker compose` line
+of this file from the copy's folder, never from a development checkout: the project `pda` is the copy's.
+
 Images are pinned by exact version and digest (`postgres:17.11-alpine`,
 `python:3.12.16-slim`, `tailscale/tailscale:v1.104.4`). The sources' image (`pda-sources:0.1-dev`)
 and the page server's (`pda-page:0.1-dev`) are built from the pinned Python image and the pinned
@@ -184,11 +187,11 @@ machine). The host side's door token and act-link token are new at each of its s
 
 ## The live copy
 
-**Your live stack runs from a copy of its own, at a tag** (DR-118). Run from a development checkout, the
-live project would take whatever that checkout holds at its next restart: the compose files mount the
-code (`../gateway`, `../sources`, `../web`...) from beside them, so a merge, a branch you are trying or
-a half-made edit would reach your data untested. The **release copy** is a clone of its own, checked
-out at a tag (never a branch), that nothing but one command changes:
+**Your live stack runs from a copy of its own, at a tag** (DR-118, DR-125, DR-126). Run from a development
+checkout, the live project would take whatever that checkout holds at its next restart: the compose files
+mount the code (`../gateway`, `../sources`, `../web`...) from beside them, so a merge, a branch you are
+trying or a half-made edit would reach your data untested. The **release copy** is a clone of its own,
+checked out at a tag (never a branch), that nothing but one command changes:
 
 ```sh
 sh scripts/upgrade-live.sh v0.2.0                                 # Linux, macOS, Git Bash
@@ -199,41 +202,60 @@ powershell -ExecutionPolicy Bypass -File scripts\upgrade-live.ps1 v0.2.0   # Win
 ```
 
 run from your development checkout (`python -m pda.upgrade --help` for every option). In order it:
-(1) fetches the tags into the release copy (`<checkout>-live` beside the checkout, or `--release DIR`;
-a tag moved upstream since the copy fetched it is refused); (2) refuses a name that is no tag (a
-branch, a commit) and a copy with any change of its own (`git status`; your private files are
-gitignored, so they never count); (3) checks the tag out; (4) runs `python -m store migrate` from the
-copy (with its own `.venv` when it has one); (5) builds the page (`npm ci`, `npm run build` in
-`web/app`) and the images; (6) starts the live project from the copy's compose files, the same ones
-it runs with now (`docker compose ls`; `--file compose.push.yaml` and so on to name them); and (7)
-prints the CHANGELOG between the old tag and the new. If migrate or the page's build fails, nothing
-restarts and the copy goes back to the tag it was at. The images hold only the pinned packages: the
-code stays mounted read-only from the copy, so the code a container runs is exactly the tag's files,
-and an image is rebuilt only when its Dockerfile or lock changes. `--dry-run` says what it would do.
+(1) fetches the tags into the release copy (`<checkout>-live` beside the checkout, the copy it moved last,
+or `--release DIR`; a tag moved upstream since the copy fetched it is refused); (2) refuses a name that is
+no tag (a branch, a commit), a copy with any change of its own (`git status`; your private files are
+gitignored, so they never count), and a copy without its `settings.yaml` and `deploy/.env` (it would run
+the example's demo passwords); (3) checks the tag out; (4) builds the page (`npm ci`, `npm run build` in
+`web/app`, into a folder of its own) and the images (tagged `<project>-live`, which no checkout's build
+uses); (5) runs `python -m store migrate` from the copy (with its own `.venv` when it has one); (6) swaps
+the built page in and starts the live project from the copy's compose files, the same ones it runs with
+now (`docker compose ls`; `--file compose.push.yaml` and so on to name them), waiting until its services
+are healthy; and (7) prints the CHANGELOG between the old tag and the new. **If anything fails** from (4)
+on, the copy goes back to the tag it was at, with its page; if the start failed, the old stack is built and
+started again from it; the message says which (and what to run if the old stack did not come back). A
+failed build changes neither the store nor the running stack. The images hold only the pinned packages:
+the code stays mounted read-only from the copy, so the code a container runs is exactly the tag's files.
+A copy at a drive's root (`C:\Ark` gives `C:\Ark-live`) would inherit the root's access list: the command
+locks it to you, SYSTEM and the Administrators first, as `secure-secrets` locks `secrets/`. A URL with a
+user or password in it is used for its fetch alone, never printed nor kept. `--dry-run` says what it
+would do.
 
 **Moving your live stack onto its copy, once** (your stack runs from this checkout today):
 
 1. Tag the commit you run now and push the tag (`git tag -a v0.1.0 -m v0.1.0 <commit>`, `git push
    origin v0.1.0`): the copy takes tags from `origin` alone.
-2. `python -m pda.upgrade v0.1.0 --prepare`: makes the copy (`<checkout>-live`, in your profile like the
-   checkout) at the tag, and stops there: nothing migrated or restarted.
+2. From the checkout: `scripts/upgrade-live.ps1 v0.1.0 --prepare` (or `.sh`): makes the copy
+   (`<checkout>-live`, or `--release DIR`: a folder in your profile if your checkout is at a drive's root)
+   at the tag, records it for the checkout, and stops there: nothing built, migrated or restarted. It
+   names the private files the checkout still holds.
 3. **Move** (never copy: a move keeps the files' locks) your private files from the checkout into the
    same places in the copy: `settings.yaml`, `deploy/.env`, `deploy/services.local.yaml`, `secrets/`, and
    your names file if `PDA_NAMES_FILE` names one there. In the copy, make its `.venv` (`python -m venv
    .venv`, then the pinned requirements as in "Install") and run `.venv/Scripts/python -m pda.settings
-   env --write` (it writes `deploy/.env` again with the copy's paths) and `.venv/Scripts/python -m
-   action_agent secure-secrets --check`.
-4. From the checkout: `scripts/upgrade-live.ps1 v0.1.0` (or `.sh`). It migrates, builds and restarts
-   `pda` from the copy. `docker compose ls` then names the copy's compose files; check each container
-   still reads its secrets (above, "Where to clone, and your secrets").
-5. Anything you set up that names the checkout's folder for the live stack (a shortcut, your own
-   scheduled start) names the copy now. The checkout keeps the tests' project (`pda-test`) and the
-   demo's made-up life; never start `pda` from it again.
+   env --write` (it writes `deploy/.env` again with the copy's paths and the live images' tag) and
+   `.venv/Scripts/python -m action_agent secure-secrets --check`.
+4. Stop the host side if it runs (its window, Ctrl+C). From the checkout: `scripts/upgrade-live.ps1
+   v0.1.0` (or `.sh`). It builds, migrates (which marks the store as holding your own data, DR-125) and
+   restarts `pda` from the copy. `docker compose ls` then names the copy's compose files; check each
+   container still reads its secrets (above, "Where to clone, and your secrets").
+5. **The host side runs from the copy now**: in the copy's folder, with the copy's `.venv`, start
+   `.venv\Scripts\python -m action_agent host` (action_agent/README.md step 4), and run `register-prepare`
+   there when the VM's tasks need it (step 5). Anything else you set up that names the checkout's folder
+   for the live stack (a shortcut, your own scheduled start) names the copy now.
+
+**After the move, the checkout never runs the live Ark.** The project `pda`, its store and the host side
+are the copy's: from the checkout (or any worktree of it) `python -m store migrate`, `scripts/demo.sh`
+and `demo.ps1` in `pda` (start, `--down`, `--wipe`), `python -m pda.settings demo-only` and the host
+side's commands are refused, and say so. The checkout keeps the tests' project (`pda-test`: `--test`,
+`--standin`, the conformance suite). Every `docker compose ... -f deploy/...` line in this file is run
+**from the copy's folder** (`cd` there first), never the checkout's. On the store's side, a store marked as
+yours refuses the example's demo passwords whatever settings a migrate reads.
 
 **Upgrading after**: tag the commit you want live, push the tag, run `scripts/upgrade-live.ps1 <tag>`,
 and read what it prints: an entry that asks for a step of yours (a new secret, a setting) says so there.
 Going back is the same command with the older tag (migrate adds what that tag's schema needs; it
-never drops your data).
+never drops your data, and a release's schema keeps the previous release's code working, DR-126).
 
 ## Settings
 
@@ -303,6 +325,7 @@ Docker ranges).
 
 **Upgrading an install from before Part J3** (the user runs it once; the volumes are kept):
 
+    cd <your release copy>                          # or this checkout, before the live copy
     docker compose -p pda down
     python -m pda.settings env --write
     docker compose -f deploy/compose.yaml up -d      # with the overrides you use, as before
@@ -315,7 +338,7 @@ compose makes a network again when its options change.
 `sources-real` service of an opt-in override, the only way a source gets a route out:
 
 ```sh
-docker compose -f deploy/compose.yaml -f deploy/compose.real-sources.yaml up -d
+docker compose -f deploy/compose.yaml -f deploy/compose.real-sources.yaml up -d   # from the release copy
 ```
 
 It adds that one service, on the internal `store` network and a second, ordinary network

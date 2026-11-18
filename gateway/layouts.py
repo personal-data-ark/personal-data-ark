@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 from gateway import periods
 from gateway.placeholders import Deferred, Session, fill
-from gateway.records import at_level, one_line, overdue
+from gateway.records import at_level, in_day_order, one_line, overdue
 from gateway.scrub import Directory, Scrubber, full_text
 
 PAGE = 20
@@ -264,6 +264,8 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     level reads it (`records.at_level`: below full a message has no thread and "replied" is the
     server's flag alone, DR-104)."""
     records = at_level(domain, level, records)
+    if domain == "calendar":
+        records = in_day_order(records, zone)      # an all-day event at its date's start (DR-127)
     if level == "summary":
         return SUMMARY[domain](records, period, zone, today)
     chosen, first, pages = paged(records, page)
@@ -293,6 +295,8 @@ def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, 
     From basics to full: for each record only the fields full adds or shows otherwise (names,
     addresses, notes, descriptions), never the rest of the page again; nothing is laid out on the
     session itself. Credentials stay removed (PDA-16)."""
+    if domain == "calendar":
+        records = in_day_order(records, zone)      # as `lay` pages them (DR-127)
     chosen, first, _ = paged(records, page)
     out = []
     if given == "summary":

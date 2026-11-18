@@ -39,6 +39,43 @@ done
 : "${PDA_STORE_GATEWAY_PASSWORD:?data store: no password for the gateway role (store.roles in settings.yaml)}"
 : "${PDA_STORE_PAGE_DEV_PASSWORD:?data store: no password for the development page role (store.roles in settings.yaml)}"
 
+# The store holds your own data (DR-125): its database `$POSTGRES_DB` is marked (`pda.own_data = on`, a
+# setting of that database that its owner, the superuser, alone may set or reset; no service's role can) by
+# this script alone, when the first start or `python -m store migrate` says the settings serve your own data
+# (PDA_STORE_OWN_DATA=1), and never unmarked. On a marked store, or when the settings say your own data, no
+# role's password nor the superuser's may be one of the example's demo passwords (PDA_STORE_DEMO_PASSWORDS,
+# handed by migrate), whatever the settings in use say: a migrate run with the example's settings (a checkout
+# after the live stack moved) is refused here before any password changes. A marked store whose migrate hands
+# no such list is refused too.
+unset PGOPTIONS
+marked=$(psql -v ON_ERROR_STOP=1 -qtA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select exists (select from pg_db_role_setting s
+    join pg_database d on d.oid = s.setdatabase where d.datname = current_database() and s.setrole = 0
+    and 'pda.own_data=on' = any(s.setconfig))")
+own="${PDA_STORE_OWN_DATA:-0}"
+if [ "$marked" = t ] || [ "$own" = 1 ]; then
+    demo_passwords="${PDA_STORE_DEMO_PASSWORDS:-}"
+    if [ -z "$demo_passwords" ] && [ "$marked" = t ]; then
+        echo "data store: refused: this store holds your own data, and this migrate handed no list of the example's" >&2
+        echo "data store: passwords to refuse: run \`python -m store migrate\` from the Ark's own release copy" >&2
+        exit 1
+    fi
+    for pair in "store.password:${PDA_STORE_SUPERUSER_PASSWORD:-}" "sources:$PDA_STORE_SOURCES_PASSWORD"                 "page:$PDA_STORE_PAGE_PASSWORD" "gateway:$PDA_STORE_GATEWAY_PASSWORD" "page_dev:$PDA_STORE_PAGE_DEV_PASSWORD"; do
+        given="${pair#*:}"
+        for demo_password in $demo_passwords; do
+            if [ -n "$given" ] && [ "$given" = "$demo_password" ]; then
+                echo "data store: refused: this store holds your own data, and the ${pair%%:*} password handed is one of the" >&2
+                echo "data store: example's demo passwords, which every clone shares; no password was changed. Run migrate from the" >&2
+                echo "data store: Ark's own release copy, with its settings.yaml (deploy/README.md, \"The live copy\")" >&2
+                exit 1
+            fi
+        done
+    done
+fi
+# `python -m store migrate` runs this check alone first (PDA_STORE_CHECK_ONLY=1), before any schema file.
+if [ "${PDA_STORE_CHECK_ONLY:-0}" = 1 ]; then
+    exit 0
+fi
+
 # A password never goes on psql's command line, where another process could read it: psql reads it
 # from its own environment (\getenv), set for that one command alone.
 role() {  # name password: made when missing, its password the settings', never a superuser
@@ -108,4 +145,13 @@ if [ -n "${PDA_STORE_SUPERUSER_PASSWORD:-}" ]; then
 select format('alter role %I password %L', :'name', :'pass') \gexec
 SQL
     echo "data store: the superuser's password set from the settings"
+fi
+
+# Marked once the settings say your own data (the first start, or the next migrate of a store made before
+# the mark): kept for good.
+if [ "$own" = 1 ] && [ "$marked" != t ]; then
+    psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d postgres -v database="$POSTGRES_DB" <<'SQL'
+alter database :"database" set pda.own_data = 'on';
+SQL
+    echo "data store: $POSTGRES_DB marked as holding your own data"
 fi

@@ -68,9 +68,16 @@ own data (errands live nowhere else). Two non-destructive steps instead, each sa
 #    newer stage no longer keeps (silver's, which the sources make again from bronze: DR-104's
 #    thread_proven), and the services' roles (DR-32) with the passwords of your settings:
 python -m store migrate                 # runs the schema files and the roles' script inside the store's own container
+#    (from the release copy once your live stack runs from one: a checkout is refused then, DR-125)
 # 2. A store made before stage D lacks the user's store mark; give it once (one line, no data touched):
 docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "comment on database store is 'personal-data-ark: the user''s own database'"
 ```
+
+**A store that holds your own data is marked so** (DR-125): its database's setting `pda.own_data`, set by
+the init script alone, at the first start or the first migrate whose settings say your own data (an
+existing store: its next migrate from the release copy), and never reset; only the superuser may change
+it. On a marked store, migrate refuses every one of the example's demo passwords, whatever settings it
+reads, before it applies anything.
 
 `migrate` applies `store/schema/*.sql` to both databases with `docker compose exec` (no port
 needed); the schema files are idempotent and add a column that came later with `alter table

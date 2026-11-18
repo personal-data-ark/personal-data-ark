@@ -278,7 +278,8 @@ def _event_occurrences(e: dict, overrides: dict, window_end: dt.datetime, window
     except recur.Unsupported:
         warnings.append("an event's recurrence rule is not served: it counts once, at its start")
         starts = [start]
-    skip = overrides.get((e["calendar"], e["uid"]), set()) | {ics.key_of(x) for x in e["exdates"]}
+    # the series' overrides, also for a master split apart from a differing copy (ics.series_of, DR-127)
+    skip = overrides.get((e["calendar"], ics.series_of(e["uid"])), set()) | {ics.key_of(x) for x in e["exdates"]}
     skip_utc = set(e["exdates"])
     out = []
     for s in starts:
@@ -297,7 +298,7 @@ def occurrences(events: list[dict], window_end: dt.datetime, warnings: list[str]
     overrides: dict[tuple[str, str], set[str]] = {}
     for e in events:
         if e["recurrence_id"]:
-            overrides.setdefault((e["calendar"], e["uid"]), set()).add(e["recurrence_id"])
+            overrides.setdefault((e["calendar"], ics.series_of(e["uid"])), set()).add(e["recurrence_id"])
     out = []
     for e in events:
         try:
@@ -331,7 +332,7 @@ def event_occurrences(events: list[dict], window_start: dt.datetime, window_end:
     overrides: dict[tuple[str, str], set[str]] = {}
     for e in events:
         if e["recurrence_id"]:
-            overrides.setdefault((e["calendar"], e["uid"]), set()).add(e["recurrence_id"])
+            overrides.setdefault((e["calendar"], ics.series_of(e["uid"])), set()).add(e["recurrence_id"])
     out = []
     for e in events:
         try:

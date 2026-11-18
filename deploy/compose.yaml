@@ -26,6 +26,8 @@ services:
       POSTGRES_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
       POSTGRES_DB: ${PDA_STORE_DATABASE:-store}
       PDA_DEMO_DATABASE: ${PDA_DEMO_DATABASE:-store_demo}
+      # 1 when the settings serve your own data: the first start marks the store so (DR-125)
+      PDA_STORE_OWN_DATA: ${PDA_STORE_OWN_DATA:-0}
       # Each service's own role (DR-32), made by the init (store/initdb/20_roles.sh) and by
       # `python -m store migrate`; the demo's made-up passwords, changed with the one above.
       PDA_STORE_SOURCES_USER: ${PDA_STORE_SOURCES_USER:-pda_sources}
@@ -157,7 +159,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/sources.Dockerfile
-    image: pda-sources:0.1-dev
+    image: pda-sources:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on:
       store: {condition: service_healthy}
       demo-load: {condition: service_completed_successfully}
@@ -203,7 +205,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/page.Dockerfile
-    image: pda-page:0.1-dev
+    image: pda-page:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on:
       store: {condition: service_healthy}
     environment:
@@ -266,7 +268,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/gateway.Dockerfile
-    image: pda-gateway:0.1-dev
+    image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on:
       store: {condition: service_healthy}
     environment:

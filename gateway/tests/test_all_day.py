@@ -93,3 +93,37 @@ def test_the_birthday_read_west_of_utc_is_on_the_30th_not_the_29th():
     assert "Birthday" not in [r["summary"] for r in _read(dt.date(2026, 11, 29), dt.date(2026, 11, 29), zone)]
     on_30 = [r["summary"] for r in _read(dt.date(2026, 11, 30), dt.date(2026, 11, 30), zone)]
     assert "Birthday" in on_30 and "Lunch" in on_30
+
+
+def _timed(summary: str, start: dt.datetime, hours: int = 1) -> dict:
+    return {"calendar": "home", "summary": summary, "location": None, "description": None, "organizer": None,
+            "attendees": [], "start": start.astimezone(UTC), "end": (start + dt.timedelta(hours=hours)).astimezone(UTC),
+            "all_day": False, "moved": False, "recurring": False}
+
+
+@pytest.mark.parametrize("name", ZONES)
+def test_an_all_day_event_is_listed_at_its_dates_start(name):
+    """DR-127 (round 4, attacker L2, probe_allday_order): one rule end to end. The 30th's birthday is listed
+    first among the 30th's events and after the 29th's, in every zone: by `records.calendar` (its order, with
+    the zone), by `in_order` given the zone, and by the layouts whatever order they are handed."""
+    zone = ZoneInfo(name)
+    period = Period(dt.date(2026, 11, 29), dt.date(2026, 11, 30), "two days")
+    evening = _timed("Sunday evening", dt.datetime(2026, 11, 29, 18, 0, tzinfo=zone))
+    late = _timed("Sunday late", dt.datetime(2026, 11, 29, 23, 30, tzinfo=zone), hours=0)
+    morning = _timed("Monday breakfast", dt.datetime(2026, 11, 30, 0, 30, tzinfo=zone))
+    birthday = next(r for r in _read(period.first, period.last, zone) if r["summary"] == "Birthday")
+    wanted = ["Sunday evening", "Sunday late", "Birthday", "Monday breakfast"]
+    rows = [morning, birthday, late, evening]
+    assert [r["summary"] for r in records.in_order(rows, when="start", end="end", ident=lambda r: r["summary"],
+                                                   zone=zone)] == wanted
+    assert [r["summary"] for r in records.in_day_order(rows, zone)] == wanted
+    utc_order = records.in_order(rows, when="start", end="end", ident=lambda r: r["summary"])
+    directory = Directory.from_rows(mail=[], headers=[], events=rows, texts=[], own=Own(calendars=frozenset({"home"})))
+    lines = lay("calendar", "basics", utc_order, 1, period=period, zone=zone, today=period.first, directory=directory,
+                scrubber=Scrubber(directory, Session())).lines
+    shown = [next(w for w in wanted if f'"{w}"' in line) for line in lines if line[:1].isdigit()]
+    assert shown == wanted, lines
+    # what records.calendar lists, read whole: the 30th's all-day events before its lunch, after the 29th's
+    found = [r["summary"] for r in _read(period.first, period.last, zone)]
+    assert "Lunch" not in found or found.index("Birthday") < found.index("Lunch")   # Lunch is the 1st east of +12
+    assert found.index("Trip") < found.index("Birthday")

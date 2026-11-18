@@ -25,7 +25,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/sources.Dockerfile
-    image: pda-sources:0.1-dev
+    image: pda-sources:${PDA_IMAGE_TAG:-0.1-dev}
     depends_on:
       store: {condition: service_healthy}
     environment:

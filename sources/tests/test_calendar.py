@@ -191,3 +191,82 @@ def test_the_series_own_override_and_an_identical_copy_still_count():
     occ = _occurrences(_SERIES + own_move + _SERIES)
     assert ("standup", "2026-11-30T15:00:00+00:00") in occ and ("standup", "2026-11-30T10:00:00+00:00") not in occ
     assert len(occ) == 4
+
+
+# --- DR-127: a split series' key is no UID a stranger can plant; a differing master keeps the user's overrides ---
+
+def _tag(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _user_series(org: str) -> str:
+    line = f"ORGANIZER:mailto:{org}\r\n" if org else ""
+    return _SERIES.replace("ORGANIZER:mailto:me@home.example\r\n", line)
+
+
+_FORCE_SPLIT = ("BEGIN:VEVENT\r\nUID:weekly-1@home.example\r\nDTSTART:20200101T100000Z\r\nDTEND:20200101T110000Z\r\n"
+                "STATUS:CANCELLED\r\nSUMMARY:x\r\nORGANIZER:mailto:x@evil.example\r\nEND:VEVENT\r\n")
+
+
+def _crafted(org: str, kind: str, separator: str = "#") -> str:
+    """Round 4's probe_uid_collide: a UID spelled as the user's split series' key (the old `<uid>#<hash>`, or
+    with any separator a file can carry)."""
+    uid = f"weekly-1@home.example{separator}{_tag(org)}"
+    if kind == "cancel":
+        return (f"BEGIN:VEVENT\r\nUID:{uid}\r\nRECURRENCE-ID:20261123T100000Z\r\nDTSTART:20261123T100000Z\r\n"
+                "DTEND:20261123T110000Z\r\nSTATUS:CANCELLED\r\nSUMMARY:x\r\nORGANIZER:mailto:x@evil.example\r\nEND:VEVENT\r\n")
+    return (f"BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:20261201T100000Z\r\nDTEND:20261201T110000Z\r\n"
+            "SUMMARY:hello\r\nORGANIZER:mailto:x@evil.example\r\nEND:VEVENT\r\n")
+
+
+@pytest.mark.parametrize("org", ["me@home.example", ""], ids=["organiser", "no-organiser"])
+@pytest.mark.parametrize("kind", ["cancel", "master"])
+@pytest.mark.parametrize("separator", ["#", "\x1f", "\x1e", "\x1f"], ids=["hash", "us", "rs", "escaped"])
+def test_a_uid_spelled_as_a_split_key_never_joins_the_users_series(org, kind, separator):
+    """Round 4, attacker L1: a stranger forced the split (any VEVENT of its own under the user's UID) and
+    planted a UID equal to the user's series' key: its cancellation took the user's occurrence, its master
+    replaced the user's four. Now the key's separators are control characters no UID in a file can hold
+    (the parser takes them out of every line): the plant adds the same held and unheld, and the user's
+    series stays whole, with an organiser or none."""
+    series = _user_series(org)
+    planted = _FORCE_SPLIT + _crafted(org, kind, separator)
+    alone, held, unheld = _occurrences(series), _occurrences(series + planted), _occurrences(planted)
+    assert sorted(set(held) - set(alone)) == unheld, "the plant adds the same held and unheld"
+    assert set(alone) <= set(held) and len([o for o in held if o[0] == "standup"]) == 4
+
+
+def test_no_uid_in_a_file_holds_a_key_separator():
+    body = ("BEGIN:VEVENT\r\nUID:a\x1fb\x1ec\r\nDTSTART:20261120T090000Z\r\nSUMMARY:x\r\nEND:VEVENT\r\n")
+    rows = ics.parse(("BEGIN:VCALENDAR\r\n" + body + "END:VCALENDAR\r\n").encode(), "main", "UTC", _NOW).rows
+    assert [r["uid"] for r in rows] == ["abc"]
+    assert ics.series_of("u\x1ftag\x1esha") == "u\x1ftag" and ics.series_of("u") == "u"
+
+
+_CLINIC = "guessable-123@clinic.example"
+
+
+def _clinic(summary: str, start: str, extra: str = "") -> str:
+    return (f"BEGIN:VEVENT\r\nUID:{_CLINIC}\r\nDTSTART:{start}\r\nDTEND:{start[:9]}100000Z\r\n"
+            f"SUMMARY:{summary}\r\n{extra}END:VEVENT\r\n")
+
+
+# The user's weekly Physio with its own cancelled (27th) and moved (4th, to 08:00) occurrences, no organiser.
+_USER_PHYSIO = (_clinic("Physio", "20261120T090000Z", "RRULE:FREQ=WEEKLY\r\n")
+                + _clinic("Physio", "20261127T090000Z", "RECURRENCE-ID:20261127T090000Z\r\nSTATUS:CANCELLED\r\n")
+                + _clinic("Physio", "20261204T080000Z", "RECURRENCE-ID:20261204T090000Z\r\n"))
+
+
+@pytest.mark.parametrize("organiser", ["", "ORGANIZER:mailto:x@evil.example\r\n"], ids=["none", "another"])
+def test_a_differing_master_never_un_cancels_nor_doubles_the_users_overrides(organiser):
+    """Round 4, privacy L2 (probe_split_master): a stranger's differing master under the user's UID split the
+    user's master, and the user's own overrides followed no master: the cancelled occurrence came back and
+    the moved one showed twice. The series' overrides now apply to each master split from it."""
+    probe = _clinic("Probe", "20261122T100000Z", organiser)
+    alone, held, unheld = _occurrences(_USER_PHYSIO), _occurrences(_USER_PHYSIO + probe), _occurrences(probe)
+    physio = [when for name, when in held if name == "Physio"]
+    assert "2026-11-27T09:00:00+00:00" not in physio, "the cancelled occurrence stays cancelled"
+    assert physio.count("2026-12-04T08:00:00+00:00") == 1 and "2026-12-04T09:00:00+00:00" not in physio
+    assert set(alone) <= set(held) and sorted(set(held) - set(alone)) == unheld
+    assert [o for o in held if o[0] == "Physio"] == [o for o in alone if o[0] == "Physio"]

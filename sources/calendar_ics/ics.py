@@ -164,19 +164,35 @@ def _tag(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+# The keys of a series split apart (DR-116, DR-127) join their parts with control characters: `logical_lines`
+# takes every control character but the tab out of every line, so no UID in a file can hold one, and no
+# stranger can plant a UID equal to another series' key, however computable its hash.
+BY_ORGANISER = "\x1f"   # <uid> BY_ORGANISER <a hash of the organiser>: one organiser's series under a shared UID
+BY_COPY = "\x1e"        # <series> BY_COPY <a hash of the VEVENT>: one of the differing copies of one occurrence
+
+
+def series_of(uid: str) -> str:
+    """The series a stored UID belongs to: a differing copy (`BY_COPY`) belongs to the series it was split
+    from, whose own overrides it keeps (DR-127)."""
+    return uid.split(BY_COPY, 1)[0]
+
+
 def _series(rows: list[dict], warnings: list[str]) -> list[dict]:
     """A stranger's VEVENT under a UID the calendar holds is an event of its own (DR-116, as DR-101
     for mail): it never replaces, moves or cancels another.
 
     - One series is one UID under one ORGANIZER (none counts as one): where the VEVENTs under a UID
-      name more than one, each organiser's are keyed apart (`<uid>#<a hash of the organiser>`), so a
-      RECURRENCE-ID override, a cancellation or a higher SEQUENCE from another organiser touches only
-      its own.
+      name more than one, each organiser's are keyed apart (`<uid>` BY_ORGANISER `<a hash of the
+      organiser>`), so a RECURRENCE-ID override, a cancellation or a higher SEQUENCE from another
+      organiser touches only its own.
     - Within a series, VEVENTs for one occurrence (the master, or one RECURRENCE-ID) are one only when
-      they are the same bytes; any that differ each stand as an event of their own
-      (`<uid>#<a hash of the VEVENT>`), whatever their SEQUENCE: none replaces another. Overrides of a
-      series whose master is so split follow no master: each stands for itself.
-    A UID none of this touches keeps its bare UID."""
+      they are the same bytes; any that differ each stand as an event of their own (`<series>` BY_COPY
+      `<a hash of the VEVENT>`), whatever their SEQUENCE: none replaces another. The series' overrides
+      still apply to each of its masters so split (`series_of`; an override touches a master only where
+      that master has the occurrence it names), so a differing master never brings back a cancelled
+      occurrence of the user's nor shows a moved one twice (DR-127).
+    A UID none of this touches keeps its bare UID. The separators are control characters no UID in a
+    file can hold, so a key is never a UID a stranger could plant (DR-127)."""
     by_uid: dict[str, list[dict]] = {}
     for r in rows:
         by_uid.setdefault(r["uid"], []).append(r)
@@ -187,7 +203,7 @@ def _series(rows: list[dict], warnings: list[str]) -> list[dict]:
             warnings.append("events of more than one organiser share a UID: each organiser's stand apart")
         for org in sorted(organisers):
             series = [r for r in group if organiser_of(r) == org]
-            base = uid if len(organisers) == 1 else f"{uid}#{_tag(org)}"
+            base = uid if len(organisers) == 1 else f"{uid}{BY_ORGANISER}{_tag(org)}"
             by_rid: dict[str, dict[str, dict]] = {}
             for r in series:
                 by_rid.setdefault(r["recurrence_id"], {}).setdefault(r["sha256"], r)
@@ -197,7 +213,7 @@ def _series(rows: list[dict], warnings: list[str]) -> list[dict]:
                     continue
                 warnings.append("an event appears twice, differently: each stands as an event of its own")
                 for sha, r in copies.items():
-                    out.append({**r, "uid": f"{base}#{sha[:16]}"})
+                    out.append({**r, "uid": f"{base}{BY_COPY}{sha[:16]}"})
     return out
 
 

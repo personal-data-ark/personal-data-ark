@@ -88,8 +88,11 @@ its firewall rules, folder and marker follow `vm_name`.
 3. **Hyper-V on**, if it is not: in Windows PowerShell as administrator (a window opened as step 5 (b)
    says, signed in as the administrator, without a profile),
    `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All`, then restart.
-4. **Start the host side** (an ordinary PowerShell window, in the repository's folder, left open):
-   once first, `.venv\Scripts\python -m action_agent secure-secrets` (as you, not as administrator: it
+4. **Start the host side** (an ordinary PowerShell window, in the repository's folder, left open; once
+   your live stack runs from its release copy, deploy/README.md's "The live copy", **in the copy's folder
+   with the copy's `.venv`**, never the development checkout's: there the host side and `register-prepare`
+   refuse while a copy is in use, and in a copy without its `secrets/` folder the host side refuses rather
+   than make a new door token or pin the page's key anew, DR-125): once first, `.venv\Scripts\python -m action_agent secure-secrets` (as you, not as administrator: it
    locks the checkout's `secrets/` folder and every file in it to you, SYSTEM and the Administrators, and
    says what it changed; a checkout at a drive's root otherwise lets every account signed in to this
    machine change them, DR-70; then check the containers as "S6 through the real VM" step 2 says), then
@@ -116,7 +119,8 @@ its firewall rules, folder and marker follow `vm_name`.
    administrator behind UAC prompts**, open the elevated window from that account, as below: good
    hygiene there, not a boundary (the end of this step).
 
-   **(a) As your daily account, in an ordinary window**, in your checkout:
+   **(a) As your daily account, in an ordinary window**, in your checkout (the release copy, once your live
+   stack runs from one, DR-125; "your checkout" below is that copy then):
 
        .venv\Scripts\python -m action_agent register-prepare
 
@@ -165,7 +169,8 @@ its firewall rules, folder and marker follow `vm_name`.
    (installed for all users) runs with no system or global configuration and no hooks, so nothing of
    any account's git configuration runs. Anything another account slipped in before the lock (it would
    be that account's) stops the scripts later. Your daily account never writes this copy;
-   `register-prepare` and the host side keep running from your checkout.
+   `register-prepare` and the host side keep running from your checkout, or from the release copy and
+   its `.venv` once your live stack runs from one (DR-125): the commit is then the copy's tag.
 
    **(c) The build, from the copy**, in the same window:
 

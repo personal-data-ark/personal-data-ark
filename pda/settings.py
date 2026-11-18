@@ -12,7 +12,8 @@ variable PDA_SETTINGS may name another file.
     python -m pda.settings env --write            the same, into deploy/.env (gitignored), and the
                                                   settings without a password into deploy/services.local.yaml
     python -m pda.settings demo-only              exit 0 when no setting says the Ark serves or reads your
-                                                  own data (own mode, your accounts); 1 when one does
+                                                  own data (own mode, your accounts); 1 when one does, or
+                                                  when this is a checkout while a release copy is in use
     python -m pda.settings projects               the live and the tests' compose projects (project=,
                                                   test_project=), checked: what the tests' runners use
 """
@@ -31,6 +32,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from pda import release
 
 REPO = Path(__file__).resolve().parent.parent
 EXAMPLE_FILE = REPO / "settings.example.yaml"
@@ -748,6 +751,8 @@ class Settings:
             "PDA_STORE_PASSWORD": st["password"],
             "PDA_STORE_DATABASE": st["database"],
             "PDA_DEMO_DATABASE": st["demo_database"],
+            # The store's first start marks it as holding your own data when the settings say so (DR-125)
+            "PDA_STORE_OWN_DATA": "1" if own_data(self) and not test else "0",
             "PDA_STORE_PORT": str(self.data["ports"]["store_test" if test else "store_dev"]),
             # The `store` network's fixed subnet and its reserved first address (DR-63): the tests' own
             "PDA_STORE_SUBNET": str(store_subnet(st["test_subnet" if test else "subnet"])[0]),
@@ -761,6 +766,9 @@ class Settings:
             "PDA_SOURCES_INTERVAL": str(self.data["sources"]["interval_minutes"]),
             "PDA_SETTINGS_FILE": self.file_for_compose(),
             "PDA_ASSISTANT_MODEL": self.data["assistant"]["model"],
+            # The Ark's own images: `<project>-live` in a release copy, so a checkout's builds (the demo, the
+            # tests, the conformance suite: 0.1-dev) never re-tag what the live project runs (DR-125)
+            "PDA_IMAGE_TAG": (None if test else release.image_tag(REPO, self.data["compose"]["project"])) or "0.1-dev",
             # null: the Funnel sidecar's address once the tailnet is set (stage I), else one no one reaches
             "PDA_CONNECTOR_PUBLIC_URL": self.connector_public_url() or NO_PUBLIC_URL,
             "PDA_CONNECTOR_HOSTNAME": self.data["tunnel"]["connector_hostname"],
@@ -894,6 +902,12 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return 2
     if args.command == "demo-only":
+        # A checkout while a release copy is in use: the live project is the copy's, whatever the example
+        # settings read here say (round 4, infrastructure M1; DR-125).
+        moved = release.refusal("settings: demo-only")
+        if moved:
+            print(moved, file=sys.stderr)
+            return 1
         own = own_data(settings)
         if own:
             print(f"settings: this Ark holds your own data ({', '.join(own)}), not the made-up life alone "

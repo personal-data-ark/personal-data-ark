@@ -65,3 +65,11 @@ def _made_up_program_data(tmp_path_factory, monkeypatch):
     # (action_agent/tests: guard.ps1, GUARD_PRELUDE), whose ProgramData is this one; one that would ask for
     # this machine's while this variable is set stops instead (common.ps1 Get-ArkProgramData), and its test fails.
     monkeypatch.setenv("PDA_TEST_PROGRAM_DATA", str(root))
+
+
+@pytest.fixture(autouse=True)
+def _no_release_copy(tmp_path_factory, monkeypatch):
+    """No test sees this machine's release copy (DR-118, DR-125): PDA_RELEASE_DIR names a folder that is not
+    there, so a checkout's commands (the demo, migrate, the host side) are not refused because the live Ark
+    moved; a test of the refusal sets its own."""
+    monkeypatch.setenv("PDA_RELEASE_DIR", str(tmp_path_factory.getbasetemp() / "no-release-copy"))

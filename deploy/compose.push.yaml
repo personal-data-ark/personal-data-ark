@@ -19,7 +19,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/push.Dockerfile
-    image: pda-push:0.1-dev
+    image: pda-push:${PDA_IMAGE_TAG:-0.1-dev}
     environment:
       PDA_PUSH_CONTACT: ${PDA_PUSH_CONTACT:?set push.contact in settings.yaml, then run python -m pda.settings env --write}
     command: ["python", "-m", "push", "serve", "--names", "/src/names.yaml"]

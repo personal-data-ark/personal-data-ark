@@ -421,7 +421,8 @@ def test_the_gateway_is_internal_with_no_port_and_its_local_listener_inside():
     command = gateway["command"]
     assert command[command.index("--page-bind") + 1] == "gateway-for-page"
     assert gateway["tmpfs"] == ["/run/pda-gateway:uid=10001,gid=10001,mode=0700", "/tmp"], "the token: its user alone"
-    assert gateway["image"] == "pda-gateway:0.1-dev" and gateway["build"]["dockerfile"] == "deploy/gateway.Dockerfile"
+    # the live images by their own tag (DR-125): 0.1-dev in a checkout, <project>-live in a release copy
+    assert gateway["image"] == "pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}" and gateway["build"]["dockerfile"] == "deploy/gateway.Dockerfile"
     for override in (DEV, PAGE_DEV):
         assert "gateway" not in override["services"], "no override publishes the gateway"
 
@@ -658,3 +659,17 @@ def test_the_demos_sources_and_fake_mail_are_hardened(name, memory, caps):
     assert service["security_opt"] == ["no-new-privileges:true"] and service["read_only"] is True, name
     assert "/tmp" in service["tmpfs"] and service["mem_limit"] == memory, name
     assert 0 < float(service["cpus"]) <= 1 and 0 < service["pids_limit"] <= 128, name
+
+
+def test_the_live_images_have_a_tag_no_checkouts_build_uses():
+    """Round 4, infrastructure L1: builds in a checkout (the demo, conformance, pda-test) re-tagged the images
+    the live project runs. Every image the Ark builds is tagged by PDA_IMAGE_TAG: 0.1-dev in a checkout and for
+    the tests' project, `<project>-live` in a release copy (pda.upgrade hands it too)."""
+    for path in DEPLOY.glob("compose*.yaml"):
+        for image in re.findall(r"image: (pda-[a-z-]+:\S+)", path.read_text(encoding="utf-8")):
+            assert image.endswith(":${PDA_IMAGE_TAG:-0.1-dev}"), (path.name, image)
+    example = settings.load(settings.EXAMPLE_FILE)
+    assert example.compose_env()["PDA_IMAGE_TAG"] == "0.1-dev" == example.compose_env(test=True)["PDA_IMAGE_TAG"]
+    from pda import release
+
+    assert release.image_tag.__wrapped__(DEPLOY.parent, "pda") is None, "a checkout is no release copy"

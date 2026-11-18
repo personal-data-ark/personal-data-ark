@@ -36,8 +36,17 @@ def _stamp(value) -> float:
     return dt.datetime.combine(value, dt.time(), dt.timezone.utc).timestamp()
 
 
+def _moment(r: dict, field: str, zone) -> object:
+    """A record's date or moment as the order reads it: an all-day event's (`all_day`, kept at midnight UTC)
+    is its date, at that date's start in `zone`, never the UTC instant (DR-119, DR-127)."""
+    value = r.get(field)
+    if zone is not None and r.get("all_day") and isinstance(value, dt.datetime):
+        return dt.datetime.combine(value.astimezone(dt.timezone.utc).date(), dt.time(), zone)
+    return value
+
+
 def in_order(rows: list[dict], *, when: str, ident, end: str | None = None, newest_first: bool = False,
-             first=None, key: bytes | None = None) -> list[dict]:
+             first=None, key: bytes | None = None, zone=None) -> list[dict]:
     """The one order every listing of records follows, at every level (DR-103, DR-115): by the
     record's date (`when`; none: last), then its end where it has one (`end`), then a keyed hash
     (HMAC-SHA-256, under a key made at each start of the gateway) of the record's own stable id
@@ -45,12 +54,13 @@ def in_order(rows: list[dict], *, when: str, ident, end: str | None = None, newe
     a UID as text): records that differ only in what a sender wrote never move another record, so
     no page, page boundary, record number or ticket tells a reader how another record's hidden words
     compare with words a stranger chose. `first` (optional) ranks a record before its date (an
-    errand's state)."""
+    errand's state). With `zone`, an all-day event sorts at its date's start there: before that day's
+    timed events and after the day before's (DR-127)."""
     key = key or _ORDER_KEY
     sign = -1 if newest_first else 1
 
     def at(r: dict, field: str | None) -> float:
-        value = _stamp(r.get(field)) if field else 0.0
+        value = _stamp(_moment(r, field, zone)) if field else 0.0
         return value if value == _LAST else sign * value
 
     def tie(r: dict) -> str:
@@ -117,7 +127,14 @@ def calendar(conn, period: Period, zone, order_key: bytes | None = None) -> list
                     "recurring": bool(e["rrule"]), "key": f"{e['calendar']}/{e['uid']}/{begins.isoformat()}"})
         # the VEVENT's own bytes (their hash: one row per distinct VEVENT, DR-116), then the occurrence
         ids[id(out[-1])] = f"{e['calendar']}\0{e.get('sha256') or e['uid']}\0{e['recurrence_id']}\0{begins.isoformat()}"
-    return in_order(out, when="start", end="end", ident=lambda r: ids[id(r)], key=order_key)
+    return in_order(out, when="start", end="end", ident=lambda r: ids[id(r)], key=order_key, zone=zone)
+
+
+def in_day_order(rows: list[dict], zone) -> list[dict]:
+    """Calendar records as a page lists them (`gateway.layouts`): the order they came in (`calendar`'s, by
+    `in_order`), with each all-day event at its date's start in `zone` (DR-127). Stable: rows `calendar`
+    ordered with the same zone keep their order exactly."""
+    return sorted(rows, key=lambda r: (_stamp(_moment(r, "start", zone)), _stamp(_moment(r, "end", zone))))
 
 
 _STATES = {"open": 0, "done": 1}

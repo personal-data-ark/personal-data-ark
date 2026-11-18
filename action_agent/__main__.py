@@ -33,6 +33,10 @@
         not locked (exit 0 all locked, 1 not). The host side refuses to start, and refuses to trust a
         pinned key or a token, while another account could change them (Part K's second fix round, M2)
 
+Once the live Ark runs from its release copy (deploy/README.md, "The live copy"), host, register-prepare,
+stage-seed, netcheck, secure-secrets and seed run from the copy and its .venv: from a development checkout
+they are refused, and in a copy without its secrets/ folder the host side is refused (DR-125).
+
 The scripts that change Hyper-V are action_agent/vm/build.ps1 (as administrator, once) and
 action_agent/vm/vm.ps1 (start, stop, rebuild, state: the controller runs it).
 """
@@ -51,6 +55,28 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TOKEN_FILE = REPO / "secrets" / "door.token"
 HANDED_FILE = REPO / "secrets" / "door-handed.txt"
+
+
+# What runs as the live Ark on this machine (DR-125): from the release copy alone, once one is in use.
+LIVE_COMMANDS = frozenset({"host", "register-prepare", "stage-seed", "netcheck", "secure-secrets", "seed"})
+# What reads or makes the host side's secrets: refused in a release copy without its secrets/ folder.
+SECRET_COMMANDS = frozenset({"host", "netcheck", "stage-seed", "seed"})
+
+
+def where_problem(command: str, repo: Path = REPO) -> str | None:
+    """Why `command` may not run from `repo`, or None: a development checkout while the live Ark runs from
+    its release copy (the host side would find no secrets there and make a new door token, pin the page's
+    approval key afresh, and run the checkout's code), or a release copy whose secrets/ was not moved in."""
+    from pda import release
+
+    moved = release.refusal(command, repo)
+    if moved:
+        return moved
+    if command in SECRET_COMMANDS and release.is_release(repo) and not (repo / "secrets").is_dir():
+        return (f"{command}: refused: this release copy ({repo}) has no secrets/ folder. Move the live stack's "
+                "secrets/ from the checkout into it (deploy/README.md, \"The live copy\", step 3): it is never made "
+                "afresh here, which would make a new door token and pin the page's approval key anew")
+    return None
 
 
 def _host(args) -> int:
@@ -201,6 +227,13 @@ def main(argv: list[str] | None = None) -> int:
     secure_p.add_argument("--folder", help=argparse.SUPPRESS)        # the tests' own folder, never the checkout's
     args = parser.parse_args(argv)
 
+    # An elevated build's own commands (seed --config, from the administrator's copy) and the tests' folder
+    # (secure-secrets --folder) are not the live Ark's.
+    if args.command in LIVE_COMMANDS and not getattr(args, "config", None) and not getattr(args, "folder", None):
+        problem = where_problem(args.command)
+        if problem:
+            print(problem)
+            return 2
     if args.command == "vm-config":
         from action_agent import config
 
