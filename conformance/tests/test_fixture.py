@@ -52,6 +52,13 @@ def test_the_fixture_is_made_up_and_complete(fixture_data):
     lambda d: d["people"][1].update(phone=5550177),
     lambda d: d["messages"][0].update(seen="yes"),
     lambda d: d["messages"][0].update(cc="p2"),
+    # The generated life's fields (DR-109): a body over lines, never with a carriage return; a moved
+    # occurrence of a repeating event before it alone; a status and sequence of the format's own.
+    lambda d: d["messages"][0].update(body="Hi\r\nX-INJECT: 1"),
+    lambda d: d["events"][0].update(recurrence_id="2026-10-08T12:30:00-07:00"),
+    lambda d: d["events"][3].update(recurrence_id="2026-10-08T12:30:00-07:00"),
+    lambda d: d["events"][0].update(status="GONE"),
+    lambda d: d["events"][0].update(sequence=-1),
 ])
 def test_a_file_that_is_not_a_fixture_is_refused(fixture_data, tmp_path, change):
     broken = copy.deepcopy(fixture_data)

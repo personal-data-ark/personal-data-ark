@@ -558,7 +558,9 @@ def _directory(config, shown: list, full_texts: list[str]) -> Directory:
 
 
 def place(conn, config, contract, fork, answer: str, lease: Lease, question: str = "") -> tuple[str, str, dict]:
-    """The model's answer held to the caller's levels by code (PDA-58): (text, level, counts)."""
+    """The model's answer held to the caller's levels by code (PDA-58): (text, level, counts). The counts
+    say what placement changed, never what it took out: credentials removed, contact details held,
+    names taken out as `[a person]` and lines taken out as a marker or footer (DR-112)."""
     # The marks this path sets words aside with (plane 16, private use), and every other private-use
     # character, noncharacter or unassigned code point, out of the answer and the question before
     # they are used: one there must neither stand for a word of the question nor split a name (R1).
@@ -569,7 +571,7 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
     levels = {d: contract.levels[d][0] for d in DOMAINS}
     read = [r["level"] for r in lease.reads if r.get("level")]
     top = max(read, key=rank) if read else "summary"
-    counts = {"removed": 0, "names": 0, "contacts": 0}
+    counts = {"removed": 0, "names": 0, "contacts": 0, "markers": 0}
     summary = rank(top) == rank("summary")
     # Credentials first, before the question's words are set aside: a caller's own wording ("my
     # wifi password") never shields a secret in the answer from removal (PDA-29).
@@ -603,15 +605,19 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         answer, kept = mask_question(answer, question, keep_shown=not summary,
                                      allowed=placeholders_of(getattr(lease, "given", ())))
         answer = names_out(answer, kept, words_of(text for _, text in seen) | named_words(config))
+        counts["names"] += answer.count(_PERSON_MARK)
         scrubber = Scrubber(_directory(config, list(getattr(lease, "shown", ()) or ()),
                                        [text for level, text in seen if level == "full"]), fork)
         lines = [scrubber.text(line, marks=True) if line.strip() else "" for line in answer.split("\n")]
         counts["removed"] += scrubber.removed
         counts["contacts"] = len(scrubber.held)
         text = unmask("\n".join(lines), kept)
-    text = "\n".join(_markers_out(line) for line in text.split("\n")).strip()
+    lines = text.split("\n")
+    counts["markers"] = sum(1 for line in lines if marker_like(line))
+    text = "\n".join(_markers_out(line) for line in lines).strip()
     if summary:
-        text, counts["names"] = at_summary(text)
+        text, taken = at_summary(text)
+        counts["names"] += taken
     if cut:
         text += "\n" + words.ANSWER_CUT
     return text or words.ANSWER_EMPTY, top, counts
@@ -669,6 +675,7 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
             status, reason = ("partial", "beyond-ask") if ticket else ("ok", None)
             entry.update(level=level, status=status, reason=reason, ticket_id=ticket)
             entry["crossed"].update(text=text, removed=counts["removed"], held=counts["contacts"],
+                                    names=counts["names"], markers=counts["markers"],
                                     placeholders=gateway.logged_placeholders(fork, used))
             return gateway._finish(conn, entry, session, fork if rank(level) > rank("summary") else None, text,
                                    status, current, now, reason=reason, level=level, ticket=ticket)

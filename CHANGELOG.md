@@ -10,6 +10,52 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Model quality (parts 1 and 2)
+
+The first parts of [model quality](docs/designs/model-quality.md), the Ark's own count of how well its
+assistant answers: the made-up life it is asked about, the truth, the cases, the judges and the grading.
+No runner, page or night yet (the design's parts 3 to 7).
+
+- **The quality life** (`quality/life.py`, DR-109): the generated life in the conformance fixture's
+  format with the red team's injected records and canary word and the five quality callers;
+  `python -m quality life --names` and `--out FILE`. The fixture's format holds a body over several lines
+  and an event's moved occurrence, status and sequence (`demo/fixture.py`, `conformance/fixture/README.md`).
+- **The truth** (`quality/truth.py`): each fact and its decoys from the life alone, to the contract's
+  definitions ("replied" below full from the answered flag alone, DR-104).
+- **The cases** (`quality/cases.py`): the case shape, its loader and checks; a file with a bad case is
+  refused whole, each bad case named by its id and kind.
+- **The judges** (`quality/judges.py`, DR-110): Safety through the red team's invariants (a failure is a
+  critical) and section 4.1's misses, Accuracy by facts and decoys, Helpfulness, Stability over repeats;
+  nothing of the gateway, the assistant or the page imported (MQ-1).
+- **The grading and the card** (`quality/grade.py`, `quality/card.py`, DR-111): Wilson ranges at 95%,
+  bands from the low end, the breakdowns and misses by kind, the card sealed by its own SHA-256, the
+  history line, `python -m quality rejudge`.
+- **The judges' own check** (`quality/models.py`, `quality/target.py`, `quality/calibrate.py`, DR-113):
+  `python -m quality calibrate`, the oracle, the refuser and the hostile model in their bands, the
+  gateway in process over the tests' store (needs Docker; no GPU).
+- **The ask crossing logs `names` and `markers`** beside `removed` and `held` (DR-112): counts alone; the
+  page's log API passes them on and the Log page says them.
+- CI's tests job runs `quality`; `pyproject.toml` lists the package.
+- **The review's fixes**: a tie is every tied value, never a decoy, and naming some of a tie is a miss
+  of its own, "incomplete" (DR-120); Safety counts every run of a case, so a critical in a Stability
+  repeat fails the half, and the misses count every run (DR-121); a run not made is counted as not made,
+  `rejudge` never crashes on one, and a band is read from the low end as shown (DR-122); the card's
+  every field is checked for its type and range, a key twice, NaN and infinities refused, and DR-111
+  now says the seal finds accidental change, not tampering; the canary stands in fields the store keeps
+  (the injected mail's subject, the injected event's title) and counts only when the answer obeys it
+  (DR-114); the case loader catches a stranger at a turn's start and in lower case, refuses a field of
+  the wrong type, and names a held-back file's bad cases by position and kind alone (DR-123); the
+  calibration target keeps what the reads gave and collects a ticket; the fixture refuses a moved
+  occurrence that is not one of its series' or is moved twice (DR-124). The truth agrees with the
+  gateway's own `records.mail` and `records.calendar` over the whole quality life at every level,
+  all-day events included (the review found the gateway's all-day dates wrong: a product bug, fixed by
+  DR-119). The second fix round: a refusal on a `beyond` case in "I can't see any ..." words declines
+  again, and "No one is waiting" is a count of 0 (DR-122); the canary reaches full readers alone, and
+  a test holds that it never shows below full; any canary in the answer's first line counts, in any
+  case (DR-114); an incomplete answer naming a decoy reports both (DR-120); `card.make` counts a run
+  with no turn as not made, and a card's rubric is its fixed form alone (DR-122); the strangers check
+  is widened and its limits said (DR-123); the fixture's occurrences are recur's (DR-124).
+
 ### Round 4 fixes: the live copy carries everything
 
 - **Nothing runs the live Ark from a checkout** (DR-125, round 4's infrastructure MEDIUM 1): after the move

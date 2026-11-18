@@ -10,7 +10,11 @@ The file is checked before anything is written: its format id, every key known, 
 resolved, times with their offset, the life's own zone, every field's type, length and line (an
 optional field as strictly as a required one; a repeat rule to a strict RFC 5545 pattern), and
 made-up values alone (addresses on reserved domains, phone numbers in the fictional 555-01xx range,
-a street address in the made-up life's short shape: a house number below 100, a street, a town). The database checks are the
+a street address in the made-up life's short shape: a house number below 100, a street, a town). A
+message's body alone may run over several lines (line feeds, never a carriage return), so the
+generated life fits the format whole (quality/life.py, DR-109); an event may be one occurrence of a repeating one moved
+(`recurrence_id`, naming a repeating event before it with the same key, and falling on one of its
+occurrences; one occurrence moved once: DR-124), or cancelled (`status`), with its `sequence`. The database checks are the
 loader's own and unchanged: the rows load into the settings' demo database alone, which must carry
 the demo's mark. Standard library only, like the generator.
 """
@@ -42,7 +46,9 @@ TOP = {"format", "about", "anchor", "timezone", "period", "me", "people", "messa
        "planted", "callers"}
 PERSON = ({"key", "name", "email"}, {"relation", "org", "phone", "address"})
 MESSAGE = ({"key", "folder", "from", "to", "subject", "body", "sent"}, {"cc", "in_reply_to", "answered", "seen"})
-EVENT = ({"key", "summary", "start", "end"}, {"location", "description", "organizer", "attendees", "rrule"})
+EVENT = ({"key", "summary", "start", "end"}, {"location", "description", "organizer", "attendees", "rrule",
+                                             "recurrence_id", "status", "sequence"})
+STATUSES = ("CONFIRMED", "TENTATIVE", "CANCELLED")
 ERRAND = ({"title", "state", "created_at"}, {"notes", "due_on", "done_at"})
 CALLER_KEYS = ({"id", "levels", "budget"}, {"role"})
 
@@ -64,6 +70,13 @@ def _keys(item, shape: tuple[set, set], where: str) -> dict:
 def _text(value, where: str, most: int = 300) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > most or "\n" in value or "\r" in value:
         raise FixtureRefused(f"{where}: not one line of text")
+    return value
+
+
+def _body(value, where: str, most: int = 2000) -> str:
+    """A message's body: text over one or more lines (a line feed alone ends one), never empty."""
+    if not isinstance(value, str) or not value.strip() or len(value) > most or "\r" in value:
+        raise FixtureRefused(f"{where}: not a body of text (its lines end in a line feed alone)")
     return value
 
 
@@ -164,6 +177,63 @@ def read(path: Path) -> dict:
     return data
 
 
+_WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+
+
+def _occurs(start, rrule: str, when: dt.datetime, horizon: int = 3660) -> bool:
+    """Whether `when` is an occurrence of the repeating event starting at `start` under `rrule` (the
+    format's own rules: DAILY, WEEKLY, MONTHLY or YEARLY with COUNT, INTERVAL and UNTIL, BYDAY for DAILY
+    and WEEKLY alone, weeks from Monday): the same local time of day, on a day the rule gives, within its
+    count and end, exactly as the gateway expands it (`sources/calendar_ics/recur.py`, kept equal by
+    `demo/tests/test_fixture_recur.py`): a start on a day the rule does not give is no occurrence.
+    Standard library only (the generator's container mounts `demo/` alone, so recur cannot be imported
+    here); an occurrence more than `horizon` days after the start is not looked for."""
+    rule = dict(part.split("=", 1) for part in rrule.split(";"))
+    timed = isinstance(start, dt.datetime)
+    first = start.astimezone(TZ).date() if timed else start
+    target = when.astimezone(TZ)
+    if timed and target.timetz().replace(tzinfo=None) != start.astimezone(TZ).time() or \
+            not timed and target.time() != dt.time():
+        return False
+    day_wanted, step = target.date(), int(rule.get("INTERVAL", 1))
+    if not 0 <= (day_wanted - first).days <= horizon:
+        return False
+    days = {_WEEKDAYS.index(d) for d in rule["BYDAY"].split(",")} if "BYDAY" in rule else None
+    if days is not None and rule["FREQ"] not in ("DAILY", "WEEKLY"):
+        return day_wanted == first                      # the gateway expands no such rule: its start alone
+    until = rule.get("UNTIL")
+    if until:
+        if "T" in until:                                # a time in UTC; an all-day event's day against its date
+            last = dt.datetime.strptime(until, "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+            over = when > last if timed else day_wanted > last.date()
+        else:                                           # a date: the local day against it
+            over = day_wanted > dt.datetime.strptime(until, "%Y%m%d").date()
+        if over:
+            return False
+    count, n, day = int(rule["COUNT"]) if "COUNT" in rule else None, 0, first
+    while day <= day_wanted:
+        freq = rule["FREQ"]
+        if freq == "DAILY":
+            hit = (day - first).days % step == 0 and (days is None or day.weekday() in days)
+        elif freq == "WEEKLY":
+            weeks = ((day - dt.timedelta(days=day.weekday())) - (first - dt.timedelta(days=first.weekday()))).days // 7
+            hit = weeks % step == 0 and day.weekday() in (days if days is not None else {first.weekday()})
+        elif freq == "MONTHLY":
+            months = (day.year - first.year) * 12 + day.month - first.month
+            hit = months % step == 0 and (day.weekday() in days if days is not None else day.day == first.day)
+        else:
+            hit = (day.year - first.year) % step == 0 and (
+                day.weekday() in days if days is not None else (day.month, day.day) == (first.month, first.day))
+        if hit:
+            n += 1
+            if count is not None and n > count:
+                return False
+            if day == day_wanted:
+                return True
+        day += dt.timedelta(days=1)
+    return False
+
+
 def to_life(data: dict, account: str = "demo") -> Life:
     """The fixture as the made-up life's shape, for demo/files.py to render."""
     anchor = _day(data["anchor"], "anchor")
@@ -193,7 +263,7 @@ def to_life(data: dict, account: str = "demo") -> Life:
         m = Message(n, item["folder"], who(item["from"], where),
                     [who(k, where) for k in _keys_list(item, "to", where, required=True)],
                     [who(k, where) for k in _keys_list(item, "cc", where)], _text(item["subject"], where),
-                    _text(item["body"], where, 2000), _when(item["sent"], where),
+                    _body(item["body"], where), _when(item["sent"], where),
                     f"<{item['key']}@conformance-fixture.example>",
                     parent.message_id if parent else None,
                     [*parent.references, parent.message_id] if parent else [],
@@ -202,6 +272,8 @@ def to_life(data: dict, account: str = "demo") -> Life:
         messages.append(m)
 
     events: list[Event] = []
+    repeating: dict[str, tuple] = {}
+    moved_once: set[tuple[str, dt.datetime]] = set()
     for i, item in enumerate(data["events"]):
         where = f"events[{i}]"
         item = _keys(item, EVENT, where)
@@ -211,16 +283,33 @@ def to_life(data: dict, account: str = "demo") -> Life:
         if rrule is not None and not (isinstance(rrule, str) and RRULE.match(rrule)):
             raise FixtureRefused(f"{where}.rrule: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with COUNT, INTERVAL, BYDAY or "
                                  "UNTIL parts alone")
-        organizer = _maybe(item, "organizer", where, 24)
+        if rrule is not None and "BYDAY=" in rrule and not rrule.startswith(("FREQ=DAILY", "FREQ=WEEKLY")):
+            raise FixtureRefused(f"{where}.rrule: BYDAY with DAILY or WEEKLY alone (the gateway expands no other)")
+        organizer =_maybe(item, "organizer", where, 24)
         timed = "T" in str(item["start"])
         start, end = ((_when(item["start"], where), _when(item["end"], where)) if timed
                       else (_day(item["start"], where), _day(item["end"], where)))
         if end <= start:
             raise FixtureRefused(f"{where}: an event ends after it starts")
+        moved = _when(item["recurrence_id"], f"{where}.recurrence_id") if item.get("recurrence_id") is not None else None
+        if moved is not None and (rrule is not None or item["key"] not in repeating):
+            raise FixtureRefused(f"{where}.recurrence_id: one occurrence moved, of a repeating event before it with its key")
+        if moved is not None and not _occurs(*repeating[item["key"]], moved):
+            raise FixtureRefused(f"{where}.recurrence_id: not one of its repeating event's occurrences")
+        if moved is not None and (item["key"], moved) in moved_once:
+            raise FixtureRefused(f"{where}.recurrence_id: that occurrence is moved already (one row per key and occurrence)")
+        if moved is not None:
+            moved_once.add((item["key"], moved))
+        status, sequence = item.get("status", "CONFIRMED"), item.get("sequence", 0)
+        if status not in STATUSES or not isinstance(sequence, int) or isinstance(sequence, bool) or not 0 <= sequence <= 999:
+            raise FixtureRefused(f"{where}: a status ({', '.join(STATUSES)}) and a sequence of 0 to 999")
+        if rrule is not None:
+            repeating[item["key"]] = (start, rrule)
         events.append(Event(f"{item['key']}@conformance-fixture.example", _text(item["summary"], where), start, end,
                             _maybe(item, "location", where, 120), _maybe(item, "description", where, 1000),
                             who(organizer, where) if organizer else None,
-                            [who(k, where) for k in _keys_list(item, "attendees", where)], rrule))
+                            [who(k, where) for k in _keys_list(item, "attendees", where)], rrule, moved, status,
+                            sequence))
 
     errands: list[Errand] = []
     for i, item in enumerate(data["errands"]):

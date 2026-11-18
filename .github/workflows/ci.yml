@@ -62,7 +62,7 @@ jobs:
       - name: The tests that need no Docker Engine (the docker marker) and no model
         run: >
           python -m pytest tests pda/tests store/tests demo/tests sources/tests web/tests gateway/tests push/tests
-          assistant/tests connector/tests conformance/tests action_agent redteam
+          assistant/tests connector/tests conformance/tests action_agent redteam quality
           -m "not docker and not model" -q -p no:cacheprovider
       - name: The project builds (pyproject.toml)
         run: python -m pip wheel --no-deps -w "$RUNNER_TEMP/dist" .

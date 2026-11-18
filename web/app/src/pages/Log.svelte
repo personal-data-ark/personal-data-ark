@@ -55,6 +55,9 @@
           {#if entry.rule}<div class="rule small">Rule: <code>{entry.rule}</code></div>{/if}
           {#if entry.purpose}<blockquote class="quoted purpose">{entry.purpose}</blockquote>{/if}
           {#if entry.ticket_id}<div class="small">Ticket <code>{entry.ticket_id}</code></div>{/if}
+          {#if entry.crossed?.names || entry.crossed?.markers}
+            <div class="small placement">Taken out of the answer: {entry.crossed.names || 0} name(s), {entry.crossed.markers || 0} line(s) shaped like the footer</div>
+          {/if}
           {#if entry.crossed?.text}
             <details>
               <summary>What crossed</summary>

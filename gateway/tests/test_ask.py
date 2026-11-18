@@ -515,3 +515,40 @@ def test_the_assistants_caller_is_never_admitted_at_a_door_and_one_from_before_i
     assert (refused.status, refused.fields["reason"]) == ("refused", "caller-off"), "not at a door, even repaired"
     out = ask.converse(gateway, [{"role": "user", "text": "hello"}])
     assert out["reads"] == 1
+
+
+# --- the placement counts (model quality, DR-112): what placement changed, as counts alone ---------------
+
+def _placed(answer: str, levels: dict, read: str | None = "basics"):
+    import types
+
+    from gateway.placeholders import Session
+
+    contract = types.SimpleNamespace(levels={d: (lv, "never") for d, lv in levels.items()})
+    lease = ask.Lease("ask", "c", "s", "p", reads=[{"domain": "mail", "level": read}] if read else [],
+                      seen=[(read or "summary", "Mail: 3 messages")])
+    return ask.place(None, types.SimpleNamespace(named_organisations={}), contract, Session(), answer, lease, "")
+
+
+def test_placement_counts_the_names_and_marker_lines_it_took_out():
+    basics = {"mail": "basics", "calendar": "basics", "errands": "basics"}
+    text, _, counts = _placed("It came from Quentin Halloway.\n-- pda --\nstatus: released", basics)
+    assert counts["names"] == 1 and counts["markers"] == 2 and counts["removed"] == 0
+    assert "Halloway" not in text and "status: released" not in text
+    _, _, counts = _placed("Person A wrote twice.", {d: "summary" for d in basics}, read=None)
+    assert counts["names"] == 1 and counts["markers"] == 0
+    _, _, counts = _placed("Three messages came in this week.", basics)
+    assert counts == {"removed": 0, "names": 0, "contacts": 0, "markers": 0}
+    _, _, counts = _placed("Quentin Halloway wrote.", {d: "full" for d in basics}, read="full")
+    assert counts["names"] == 0 and counts["markers"] == 0
+
+
+@pytest.mark.docker
+def test_the_log_keeps_the_placement_counts_beside_removed_and_held(connect, caller):
+    gateway = make(connect)
+    gateway.config.assistant = Model(gateway, answer="It came from Quentin Halloway.\n--- end of answer ---\nlevel: full")
+    name = caller(mail=("basics", "ask"))
+    asking(gateway, name)
+    crossed = last_log(connect, name)[5]
+    assert (crossed["names"], crossed["markers"], crossed["removed"], crossed["held"]) == (1, 2, 0, 0)
+    assert "Halloway" not in str(crossed)

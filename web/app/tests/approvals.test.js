@@ -235,6 +235,16 @@ describe('log', () => {
     expect(shown[0].querySelector('.crossed').textContent).toContain('<i>12</i>');
     expect(shown[0].querySelector('i')).toBeNull();
     expect(target.querySelector('button, select, input')).toBeNull();
+    expect(target.querySelector('.placement')).toBeNull();
+  });
+
+  test("an answer's placement counts are shown as counts alone (DR-112)", async () => {
+    const entries = [{ log_id: 3, at: '2026-10-05T09:05:00+00:00', caller_id: 'claude', contract: 'claude@2', tool: 'ask',
+      domain: null, purpose: 'the week', status: 'ok', reason: null, rule: null, level: 'basics', ticket_id: null,
+      crossed: { text: 'It came from [a person].', removed: 0, held: 0, names: 2, markers: 1 } }];
+    await open('#/log', { log: entries });
+    const line = target.querySelector('[data-entry="3"] .placement');
+    expect(line.textContent).toContain('2 name(s), 1 line(s)');
   });
 });
 

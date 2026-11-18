@@ -417,7 +417,8 @@ def log_entries(conn, *, before: int | None = None, most: int = 50) -> list[dict
         entry = dict(zip(LOG_FIELDS, row))
         entry["at"] = entry["at"].isoformat()
         crossed = entry["crossed"] if isinstance(entry["crossed"], dict) else json.loads(entry["crossed"] or "{}")
-        entry["crossed"] = {k: crossed[k] for k in ("text", "records", "total", "page", "removed", "placeholders",
+        entry["crossed"] = {k: crossed[k] for k in ("text", "records", "total", "page", "removed", "held", "names",
+                                                    "markers", "placeholders",
                                                     "arguments", "card", "answer", "levels", "via", "door", "sign_in", "address", "switch",
                                                     "spike") if k in crossed}
         out.append(entry)
