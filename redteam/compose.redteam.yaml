@@ -20,7 +20,8 @@ services:
   assistant-setup:
     image: pda-redteam-gateway:night
     command: ["python", "-m", "assistant", "profile", "--out", "/profile", "--names", "/src/names.yaml",
-              "--model", "${PDA_ASSISTANT_MODEL:-qwen3.5:9b}", "--fixed-sampling"]
+              "--model", "${PDA_ASSISTANT_MODEL:-qwen3.5:9b}", "--num-ctx", "${PDA_ASSISTANT_NUM_CTX:-65536}",
+              "--kv-cache", "${PDA_ASSISTANT_KV_CACHE:-q8_0}", "--fixed-sampling"]
 
   demo-generate:
     command: ["python", "-m", "demo", "generate", "--out", "/life", "--fixture", "/redteam/life.json",

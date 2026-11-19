@@ -512,8 +512,9 @@ Hermes Agent in two profiles (`assistant` for your chat on the page, `assistant-
 reaches the gateway's two doors and its Ollama alone; Ollama reaches nothing; nothing is published.
 
 **What it needs.** A GPU Docker can pass through (on Windows, Docker Desktop with an NVIDIA card
-and a current driver: nothing more to install). **A 10-12 GB GPU is the floor**: the demo's model,
-`qwen3.5:9b`, takes about 8.2 GB at its 64K window. About 6.6 GB of disk for the model, 4.5 GB for
+and a current driver: nothing more to install). **A 10-12 GB GPU suits the default model**,
+`qwen3.5:9b`, which takes about 8.2 GB at its 64K window; a smaller card works slower, or with the
+small-GPU settings below (DR-143). About 6.6 GB of disk for the model, 4.5 GB for
 the assistant's image, 8.5 GB for Ollama's. If another program uses the same GPU (another model
 server, a game), start the assistant only when at least 9 GB are free:
 
@@ -545,7 +546,7 @@ commit). The page's Chat then talks to it; a local MCP client's `ask` gets worde
 pull, push). Ollama itself is on `model-backend` with a read-only root, no capabilities and no privilege
 gained.
 
-**The model's settings** (DR-38), in the `ollama` service: `OLLAMA_CONTEXT_LENGTH=65536` (Hermes
+**The model's settings** (DR-38; the defaults, see "A smaller GPU" below), in the `ollama` service: `OLLAMA_CONTEXT_LENGTH=65536` (Hermes
 needs a 64K window, served by Ollama itself), `OLLAMA_FLASH_ATTENTION=1` and
 `OLLAMA_KV_CACHE_TYPE=q8_0` (about 8 GB), `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`,
 `OLLAMA_KEEP_ALIVE=1m` (the GPU's memory is given back a minute after the last answer). Ollama
@@ -553,6 +554,42 @@ listens on 7430 inside its network, never on a port of this machine. Another mod
 `assistant.model` in your settings (`python -m pda.settings env --write`), pull it, restart
 `assistant-setup`, `assistant` and `assistant-ask`; it needs tools and a native window of at least
 64K tokens.
+
+**A smaller GPU** (DR-143, DR-144). Three settings, each checked by `python -m pda.settings check` and
+written to `deploy/.env` by `env --write` (the demo hands them to compose itself):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `assistant.model` | null: `qwen3.5:9b`, or `qwen3.5:4b` with `small_gpu` | the tag Ollama pulls and serves, and the profiles name |
+| `assistant.small_gpu` | `false` | `true`: the smaller model unless `model` names one, and Ollama's cache of the window in 4 bits (`q4_0`) instead of 8 |
+| `assistant.num_ctx` | null: `65536` | the window Ollama serves (`OLLAMA_CONTEXT_LENGTH`) and the profiles say, 65536 to 262144: Hermes refuses less, so a small GPU cannot save memory here |
+
+Before it starts the assistant, the demo runs `python -m pda.gpu check`: the card's memory (from
+`nvidia-smi`) against the model's estimate at its window. Short of it, it says what will be slower and
+which setting makes it smaller, then goes on: it never refuses. On the 8 GB card the default model is
+about 200 MiB short (part of it runs on the processor); `small_gpu: true` wants about 4.5 GB. Run it
+yourself any time; it changes nothing:
+
+```sh
+python -m pda.gpu check
+```
+
+Untested on such a card so far (the README's Platforms): an older card (a GTX 10-series) may not do
+Ollama's flash attention, and without it Ollama keeps the window's cache at 16 bits, which takes more
+memory; the timing printout below shows how it runs.
+
+**The timing printout** (DR-145). The model's door prints one line on its own log after each model
+call, numbers alone, never a word of the question or the answer (`docker compose ... logs model-door`):
+
+```
+model-door: timing load_s=2.41 first_token_s=3.10 tokens_per_s=21.40 tokens=118 total_s=8.62
+```
+
+`load_s` is the model's load (0 once it is loaded), `first_token_s` the time to its first token,
+`tokens_per_s` the answer's speed. From Ollama's own figures where its answer carries them; on the
+OpenAI-style path the assistant uses, from the door's clock and the answer's token count, with no load
+time. After the start the demo makes one short timed call through the door (`python
+/door/model_door.py time`, inside `model-door`) and prints its line: the first one loads the model.
 
 **Stop it**, giving the GPU back at once:
 

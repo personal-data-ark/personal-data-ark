@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent.parent
 # The command's name in pda.release's list, and the module whose main() parses it.
 MAINS = {
     "action_agent": "action_agent.__main__", "assistant": "assistant.__main__", "connector": "connector.__main__",
-    "demo": "demo.__main__", "gateway": "gateway.__main__", "pda.release": "pda.release",
+    "demo": "demo.__main__", "gateway": "gateway.__main__", "pda.release": "pda.release", "pda.gpu": "pda.gpu",
     "pda.settings": "pda.settings", "push": "push.__main__", "quality": "quality.__main__",
     "redteam": "redteam.__main__", "sources": "sources.__main__", "store": "store.__main__", "web": "web.__main__",
 }

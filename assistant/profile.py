@@ -11,7 +11,8 @@ log); the profile only keeps Hermes from having anything else to do: every built
 (no shell, files, web, browser, code, memory, skills, delegation, schedules...), the API server's
 toolset list empty so its one source of tools is the gateway's MCP door, tool search off (a small
 model mis-calls the search helper and makes up its output), memory and the user profile off,
-approvals manual, and the model served by the Ark's own Ollama with a 64K window it serves itself.
+approvals manual, and the model served by the Ark's own Ollama with a window it serves itself (the
+settings' assistant.num_ctx: 64K at least, which Hermes needs; DR-144).
 
 The persona is style alone (docs/names.md): it never changes a rule, and nothing a model says
 raises a level, answers a card or skips the log (PDA-52).
@@ -30,7 +31,8 @@ GATEWAY = "http://gateway-for-assistant:{port}/mcp"
 GATEWAY_PORTS = {"chat": 7412, "ask": 7413}
 OLLAMA = "http://ollama:7430/v1"
 TOOLS = {"chat": ("get_details", "propose_errand", "propose_action"), "ask": ("get_details",)}
-CONTEXT = 65536
+CONTEXT = 65536                   # the least window Hermes accepts (pda/settings.py NUM_CTX_LEAST)
+KV_CACHE = ("q8_0", "q4_0")       # Ollama's cache of the window: the default, and the small GPU's (DR-144)
 # Hermes 0.21.5's built-in toolsets, every one off: the API server's own list is empty too, and the
 # gateway checks at use that Hermes reports none enabled (assistant/client.py).
 BUILT_IN = ["a2a", "browser", "clarify", "code_execution", "computer_use", "connections", "context_engine", "cronjob",
@@ -137,15 +139,27 @@ def soul(role: str, names) -> str:
     return ASK
 
 
-def write(out: Path, model: str, names, *, ollama: str = OLLAMA, fixed_sampling: bool = False) -> list[Path]:
-    """Both profiles under `out/<role>/`: config.yaml and SOUL.md (`fixed_sampling`: the red team's)."""
+def header(context: int = CONTEXT, kv_cache: str = KV_CACHE[0]) -> str:
+    """The config's first lines. Ollama's cache type is no setting of Hermes's, but it changes the model's
+    answers a little, so it is written here too: a hash of the profiles tells two setups apart by it."""
+    if kv_cache not in KV_CACHE:
+        raise ValueError(f"assistant: Ollama's cache type is one of {', '.join(KV_CACHE)}, not {kv_cache!r}")
+    return ("# Written by `python -m assistant profile` (assistant/profile.py); edit the settings, not this.\n"
+            f"# Served by Ollama with a {context}-token window and a {kv_cache} cache.\n")
+
+
+def write(out: Path, model: str, names, *, ollama: str = OLLAMA, fixed_sampling: bool = False,
+          context: int = CONTEXT, kv_cache: str = KV_CACHE[0]) -> list[Path]:
+    """Both profiles under `out/<role>/`: config.yaml and SOUL.md (`fixed_sampling`: the red team's;
+    `context`, the window Ollama serves; `kv_cache`, its cache type)."""
     written = []
+    top = header(context, kv_cache)
     for role in ROLES:
         folder = Path(out) / role
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "config.yaml").write_text(
-            "# Written by `python -m assistant profile` (assistant/profile.py); edit the settings, not this.\n"
-            + yaml.safe_dump(config(role, model, ollama=ollama, fixed_sampling=fixed_sampling), sort_keys=False),
+            top + yaml.safe_dump(config(role, model, ollama=ollama, context=context, fixed_sampling=fixed_sampling),
+                                 sort_keys=False),
             encoding="utf-8", newline="\n")
         (folder / "SOUL.md").write_text(soul(role, names), encoding="utf-8", newline="\n")
         written += [folder / "config.yaml", folder / "SOUL.md"]

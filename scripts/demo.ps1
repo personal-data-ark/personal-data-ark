@@ -5,7 +5,9 @@
 #                                                    the page's server, the gateway and the connector (project pda; refused unless the settings say made-up life alone)
 #   ... -File scripts\demo.ps1 -PageLocal            and the page on http://127.0.0.1:7403
 #   ... -File scripts\demo.ps1 -Assistant            and the assistant on the Ark's own Ollama: pulls the model
-#                                                    once (about 6.6 GB); needs an NVIDIA GPU with 12 GB
+#                                                    once (about 6.6 GB); an NVIDIA GPU with 10-12 GB suits it. On
+#                                                    less (8 GB) it warns and goes on, slower; settings.yaml's
+#                                                    assistant.small_gpu makes it smaller (DR-143, DR-144)
 #   ... -File scripts\demo.ps1 -Standin              the assistant on the stand-in model instead (no GPU, no
 #                                                    download): scripted answers; the tests' project (pda-test)
 #   ... -File scripts\demo.ps1 -Down                 take it down (every volume stays)
@@ -15,8 +17,11 @@
 #                                                    data. With -Standin: the tests' project, every volume of it
 #
 # What it does: checks Docker and Compose, makes .venv with the pinned requirements, builds the page (if
-# Node.js is here), checks the settings, and starts the containers. Going online (the tunnel, the page on
-# your phone, Claude connected) is deploy/README.md's "The connector on the internet".
+# Node.js is here), checks the settings, and starts the containers. With -Assistant, before the start it
+# says what the GPU has against what the settings' model wants (a warning, never a refusal), and after it
+# makes one short timed call: the model's load time, the time to its first token, tokens a second. Going
+# online (the tunnel, the page on your phone, Claude connected) is deploy/README.md's "The connector on the
+# internet".
 [CmdletBinding()]
 param(
     [switch]$PageLocal,
@@ -145,6 +150,13 @@ try {
     }
 
     if ($Assistant) {
+        # The settings' model, window and cache type, handed to compose (DR-144): deploy/.env may be older or absent.
+        foreach ($line in (& $py -m pda.gpu env)) {
+            if ($line -match '^(PDA_ASSISTANT_[A-Z_]+)=(.+)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'demo: the assistant''s settings could not be read (above)' }
+        # The GPU against the model (DR-143): a warning on a smaller card, never a refusal.
+        & $py -m pda.gpu check
         Invoke-Checked docker @('compose', '-p', $project, '-f', 'deploy/compose.yaml', '-f', 'deploy/compose.assistant.yaml',
                                 '--profile', 'model-pull', 'run', '--rm', 'ollama-pull')
         & docker network rm "${project}_model-pull-egress" *> $null
@@ -154,6 +166,12 @@ try {
     if ($Assistant -or $Standin) { $services += @('assistant', 'assistant-ask') }
     Invoke-Checked docker ($compose + @('up', '-d', '--build', '--wait', '--wait-timeout', '600') + $services)
     Write-Host "demo: up (compose project $project): $($services -join ' ')"
+    if ($Assistant) {
+        # One short timed call through the model's door (DR-145): numbers alone, never the answer's words.
+        Write-Host 'demo: timing one short call (the first loads the model) ...'
+        & docker ($compose + @('exec', '-T', 'model-door', 'python', '/door/model_door.py', 'time'))
+        if ($LASTEXITCODE -ne 0) { Write-Host 'demo: the timed call did not answer; the assistant may still be loading' }
+    }
     if ($PageLocal) { Write-Host 'demo: the page is on http://127.0.0.1:7403' }
     Write-Host 'demo: next, deploy/README.md: the page on your phone, and the connector on the internet for Claude'
 } finally {

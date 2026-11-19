@@ -94,3 +94,38 @@ def test_both_assistant_containers_mount_the_tmpfs_for_hermes_state():
         options = set(mounts[0].split(":", 1)[1].split(","))
         assert {"noexec", "nosuid", "nodev", "mode=0700", "uid=10001", "gid=10001"} <= options, (name, options)
         assert any(o.startswith("size=") for o in options)
+
+
+# --- a smaller GPU (DR-144) ------------------------------------------------------------------------------------
+
+def test_the_window_and_the_cache_type_reach_the_profiles(tmp_path):
+    """The settings' window is the one the profiles say (Ollama serves the same); the cache type, no setting
+    of Hermes's, is in the config's header, so a hash of the profiles tells the setups apart."""
+    out = tmp_path / "p"
+    assert main(["profile", "--out", str(out), "--names", str(REPO / "names.example.yaml"), "--model", "qwen3.5:4b",
+                 "--num-ctx", "98304", "--kv-cache", "q4_0"]) == 0
+    for role in profile.ROLES:
+        text = (out / role / "config.yaml").read_text(encoding="utf-8")
+        assert text.splitlines()[1] == "# Served by Ollama with a 98304-token window and a q4_0 cache."
+        model = yaml.safe_load(text)["model"]
+        assert model["default"] == "qwen3.5:4b" and model["context_length"] == 98304 == model["ollama_num_ctx"]
+    assert profile.header() != profile.header(kv_cache="q4_0") != profile.header(98304, "q4_0")
+
+
+def test_the_defaults_come_from_the_settings(tmp_path, monkeypatch):
+    settings_file = tmp_path / "settings.yaml"
+    settings_file.write_text("assistant:\n  small_gpu: true\n", encoding="utf-8")
+    monkeypatch.setenv("PDA_SETTINGS", str(settings_file))
+    out = tmp_path / "p"
+    assert main(["profile", "--out", str(out), "--names", str(REPO / "names.example.yaml")]) == 0
+    text = (out / "chat" / "config.yaml").read_text(encoding="utf-8")
+    assert "a 65536-token window and a q4_0 cache" in text and yaml.safe_load(text)["model"]["default"] == "qwen3.5:4b"
+
+
+@pytest.mark.parametrize("args", [["--num-ctx", "4096"], ["--num-ctx", "300000"], ["--kv-cache", "f16"],
+                                  ["--kv-cache", "q4_0; rm"]])
+def test_a_window_or_cache_type_out_of_bounds_is_refused(tmp_path, args):
+    assert main(["profile", "--out", str(tmp_path), "--model", "qwen3.5:9b", *args]) == 2
+    assert not any(tmp_path.iterdir())
+    with pytest.raises(ValueError):
+        profile.header(kv_cache="f16")

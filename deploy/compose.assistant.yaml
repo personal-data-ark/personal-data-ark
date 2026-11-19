@@ -41,7 +41,8 @@ services:
       assistant:
         aliases: [gateway-for-assistant]
 
-  # Writes the two profiles (config.yaml, SOUL.md) from the names file and the settings' model: no
+  # Writes the two profiles (config.yaml, SOUL.md) from the names file and the settings' model, window
+  # and cache type (DR-144: `python -m pda.settings env --write`, or the demo, hands them over): no
   # network, the gateway's image (Python and PyYAML), a read-only root and no capabilities, then exits.
   assistant-setup:
     image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
@@ -54,7 +55,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     working_dir: /src
     command: ["python", "-m", "assistant", "profile", "--out", "/profile", "--names", "/src/names.yaml",
-              "--model", "${PDA_ASSISTANT_MODEL:-qwen3.5:9b}"]
+              "--model", "${PDA_ASSISTANT_MODEL:-qwen3.5:9b}", "--num-ctx", "${PDA_ASSISTANT_NUM_CTX:-65536}",
+              "--kv-cache", "${PDA_ASSISTANT_KV_CACHE:-q8_0}"]
     volumes:
       - ../pda:/src/pda:ro
       - ../assistant:/src/assistant:ro
@@ -125,13 +127,18 @@ services:
   # profiles reach `ollama:7430` as before. It passes the model calls (chat, generate, the model list
   # and a model's details) and refuses Ollama's admin API (create, copy, delete, pull, push) and
   # everything else: one profile taken over cannot replace the other's model in the shared volume.
-  # The gateway's image (Python), the door alone mounted, no capabilities, a read-only root.
+  # The gateway's image (Python), the door alone mounted, no capabilities, a read-only root. It prints
+  # each model call's timing to its own log, numbers alone (DR-145); the demo's one timed call
+  # (`python /door/model_door.py time`) reads the settings' model and window from its environment.
   model-door:
     image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on:
       ollama: {condition: service_started}
     command: ["python", "/door/model_door.py", "7430", "ollama-backend", "7430"]
+    environment:
+      PDA_ASSISTANT_MODEL: ${PDA_ASSISTANT_MODEL:-qwen3.5:9b}
+      PDA_ASSISTANT_NUM_CTX: ${PDA_ASSISTANT_NUM_CTX:-65536}
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -149,8 +156,9 @@ services:
     restart: unless-stopped
 
   # The model server: the window served by Ollama itself (Hermes refuses one under 64K, and Ollama's
-  # OpenAI-style endpoint ignores a client's own), one model and one request at a time, flash
-  # attention and an 8-bit cache to keep it near 8 GB of GPU memory, unloaded a minute after use.
+  # OpenAI-style endpoint ignores a client's own; the settings' assistant.num_ctx, 65536 by default),
+  # one model and one request at a time, flash attention and an 8-bit cache to keep it near 8 GB of
+  # GPU memory (4-bit with assistant.small_gpu, DR-144), unloaded a minute after use.
   # Behind the model's door, on `model-backend` alone (DR-78): no capabilities, no privilege gained, a
   # read-only root with its models' volume and a tmpfs. Still the image's root user: the models' volume
   # is root's (a user of its own would need the volume handed over first). The named exception to the
@@ -160,9 +168,9 @@ services:
     logging: *logging
     environment: &ollama-env
       OLLAMA_HOST: 0.0.0.0:7430
-      OLLAMA_CONTEXT_LENGTH: "65536"
+      OLLAMA_CONTEXT_LENGTH: ${PDA_ASSISTANT_NUM_CTX:-65536}
       OLLAMA_FLASH_ATTENTION: "1"
-      OLLAMA_KV_CACHE_TYPE: q8_0
+      OLLAMA_KV_CACHE_TYPE: ${PDA_ASSISTANT_KV_CACHE:-q8_0}
       OLLAMA_KEEP_ALIVE: 1m
       OLLAMA_MAX_LOADED_MODELS: "1"
       OLLAMA_NUM_PARALLEL: "1"

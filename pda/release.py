@@ -395,6 +395,10 @@ COMMANDS: dict[str, dict[str, Rule]] = {
     "pda.release": {
         "check": _live("the check itself: scripts/demo.sh and demo.ps1 ask it before -p pda"),
     },
+    "pda.gpu": {
+        "check": _allowed("read-only: says the GPU's memory against the settings' model (DR-143)"),
+        "env": _allowed("read-only: prints the assistant's model, window and cache type from the settings"),
+    },
     "pda.settings": {
         "check": _allowed("read-only: validates the settings file"),
         "env": _live("prints, or writes into deploy/.env (--write), the values a compose call of the live "

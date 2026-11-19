@@ -22,7 +22,8 @@ Each is a `config.yaml` and a `SOUL.md` written from the settings and the names 
 - every built-in toolset of Hermes off and the API server's toolset list empty, so the gateway's
   MCP door is its one source of tools (only the tools named above); tool search off; memory and
   the user profile off; approvals manual;
-- the model from the Ark's Ollama (`http://ollama:7430/v1`) with the 64K window Ollama serves, and
+- the model from the Ark's Ollama (`http://ollama:7430/v1`) with the window Ollama serves (the
+  settings' `assistant.num_ctx`, 64K at least; its cache type in the config's header, DR-144), and
   no thinking (`agent.reasoning_effort: none`: a turn ending in reasoning alone gives no answer);
 - the chat's persona from the names file (`assistant.name`, `assistant.persona`): style alone. The
   rules are the gateway's code: nothing a model says raises a level, answers a card or skips the
@@ -64,7 +65,9 @@ counted there too until a sweep removes it (`pending_deletes`, DR-99).
 ## Run it
 
 See [deploy/README.md, "The assistant"](../deploy/README.md#the-assistant): pull the model once,
-then add `deploy/compose.assistant.yaml` to the compose command. A 10-12 GB GPU is the floor.
+then add `deploy/compose.assistant.yaml` to the compose command. A 10-12 GB GPU suits the default
+model; on 8 GB, `assistant.small_gpu: true` (deploy/README.md, "A smaller GPU"). The model's door prints
+each call's timing on its log, numbers alone (DR-145).
 
 ## Tests
 

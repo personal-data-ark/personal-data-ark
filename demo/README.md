@@ -98,8 +98,8 @@ data. Nothing in it is real, and the demo never touches anyone's real accounts.
 
 ## What you will need
 
-Windows 11 with Docker Desktop (the tested platform), a GPU with 12 GB of
-memory for the demo's local model, a Tailscale account for the tunnel and the
+Windows 11 with Docker Desktop (the tested platform), a GPU with 10-12 GB of
+memory for the demo's local model (8 GB works slower, or smaller with `assistant.small_gpu`), a Tailscale account for the tunnel and the
 page, and a Claude plan that allows custom connectors. On Linux the core runs and
 CI's Linux job checks it on every push; the action agent there, and macOS, come later
 (the README's Platforms).

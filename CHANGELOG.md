@@ -10,6 +10,23 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### A smaller GPU
+
+The assistant on a card with less memory than its default model wants (8 GB, like a GTX 1080).
+
+- **The 8 GB rule** (DR-143): `demo.ps1 -Assistant` and `demo.sh --assistant` say the GPU against the
+  settings' model before the pull (`python -m pda.gpu check`, from `nvidia-smi`) and, short of it, warn
+  what will be slower and which setting makes it smaller, then go on: never a refusal.
+- **The settings** (DR-144): `assistant.small_gpu` (the smaller `qwen3.5:4b` and a 4-bit cache),
+  `assistant.num_ctx` (the window, 65536 to 262144: Hermes refuses less) and `assistant.model` null for
+  the default (`qwen3.5:9b`, unchanged): checked, written by `env --write`, handed to Ollama and the
+  profiles' setup; the demo hands them over itself. The red team's and model quality's nights keep their
+  own fixed setup (the defaults). The profiles' header names
+  the window and the cache type.
+- **The timing printout** (DR-145): the model's door prints each model call's load time, time to the first
+  token and tokens a second on its own log, numbers alone; the demo prints one timed call after the start.
+- **The README's platform table** (DR-146): Windows 10 Pro with a GTX 1080 (8 GB), untested until run.
+
 ### Round 8 fixes (infrastructure)
 
 - **A sidecar reaches its target by address** (DR-137, round 8's infrastructure MEDIUM): while the connector

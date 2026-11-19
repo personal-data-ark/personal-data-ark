@@ -533,8 +533,8 @@ def test_the_assistant_is_internal_and_its_model_pull_the_one_way_out():
     for name in ("ollama", "ollama-pull"):
         assert PINNED.match(s[name]["image"]), name
     assert s["ollama"]["environment"] == {
-        "OLLAMA_HOST": "0.0.0.0:7430", "OLLAMA_CONTEXT_LENGTH": "65536", "OLLAMA_FLASH_ATTENTION": "1",
-        "OLLAMA_KV_CACHE_TYPE": "q8_0", "OLLAMA_KEEP_ALIVE": "1m", "OLLAMA_MAX_LOADED_MODELS": "1",
+        "OLLAMA_HOST": "0.0.0.0:7430", "OLLAMA_CONTEXT_LENGTH": "${PDA_ASSISTANT_NUM_CTX:-65536}",
+        "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "${PDA_ASSISTANT_KV_CACHE:-q8_0}", "OLLAMA_KEEP_ALIVE": "1m", "OLLAMA_MAX_LOADED_MODELS": "1",
         "OLLAMA_NUM_PARALLEL": "1"}
     dockerfile = (DEPLOY / "assistant.Dockerfile").read_text(encoding="utf-8")
     assert all(PINNED.match(b) for b in re.findall(r"^FROM\s+(\S+)", dockerfile, re.M))

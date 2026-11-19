@@ -149,8 +149,9 @@ starts the data store with the made-up life, the sources, the page's server, the
 connector (compose project `pda`). It is for a clone that serves the made-up life alone: it refuses to start
 when your settings say the Ark holds your own data, since in `pda` it would recreate your services without
 their tunnel, push and page sidecars. `--page-local` (`-PageLocal`) also puts the page on
-`http://127.0.0.1:7403`; `--assistant` adds the local assistant (it pulls the model once, about 6.6 GB,
-and needs an NVIDIA GPU with 12 GB); `--standin` runs the assistant on a scripted stand-in model
+`http://127.0.0.1:7403`; `--assistant` adds the local assistant (it pulls the model once, about 6.6 GB;
+an NVIDIA GPU with 10-12 GB suits it, and on a smaller one it warns and goes on: see "A smaller GPU"
+below); `--standin` runs the assistant on a scripted stand-in model
 instead (no GPU, no download, in the tests' project); `--down` takes it down and keeps every volume;
 `--down --wipe` also removes the made-up life's own volumes (`demo-life`, `demo-ca`, `demo-tls`) and nothing
 else: never the store's data or another volume of the Ark, and it refuses when your settings say the Ark
@@ -175,7 +176,22 @@ with a newer tag (deploy/README.md, "The live copy", DR-118).
 | **Linux with Docker Engine** | the core (store, sources, page, gateway, connector, the assistant on the stand-in model), checked by CI's Linux job on every push: the containers come up, each is shown from inside to reach neither the machine nor the internet, a made-up question is answered through the gateway, and the conformance suite and the walk-through pass |
 | Linux, the action agent | not available: its VM scripts are Hyper-V's (Windows) |
 | Linux, the GPU | documented, untested: the NVIDIA Container Toolkit, then `--assistant` as on Windows |
+| **Windows 10, an 8 GB card (a GTX 1080, say)** (the small-GPU setup: `assistant.small_gpu: true`) | **untested**: built for it, not yet run on one (DR-143 to DR-146) |
 | macOS | untested |
+
+**A smaller GPU.** The assistant's default model wants about 8.2 GB of GPU memory at its window. On a
+card with less (8 GB, like a GTX 1080), `--assistant` (`-Assistant`) says so before it starts and goes on:
+Ollama runs the part that does not fit on the processor, so the model loads and answers slower. For a
+smaller, faster setup put this in `settings.yaml`:
+
+```yaml
+assistant:
+  small_gpu: true      # qwen3.5:4b (about 4.5 GB) and a 4-bit cache; its answers less careful
+```
+
+`assistant.model` names any other tag of Ollama's library, and `assistant.num_ctx` the window (65536 at
+least, which the assistant needs). After the start, the demo prints one timed call: the model's load time,
+the time to its first token and tokens a second (deploy/README.md, "The assistant").
 
 **A fresh clone serves the made-up life.** The example settings (`settings.example.yaml`, and the
 compose file's defaults, which equal them) set `gateway.mode` and `page.mode` to `demo`: with no

@@ -6,7 +6,8 @@
 #                                      the connector (compose project `pda`; refused unless the settings say made-up life alone)
 #   sh scripts/demo.sh --page-local    and the page on http://127.0.0.1:7403 (deploy/compose.page-dev.yaml)
 #   sh scripts/demo.sh --assistant     and the assistant on the Ark's own Ollama: pulls the model once
-#                                      (about 6.6 GB) and needs an NVIDIA GPU with 12 GB (deploy/README.md)
+#                                      (about 6.6 GB); an NVIDIA GPU with 10-12 GB suits it. On less (8 GB)
+#                                      it warns and goes on, slower; assistant.small_gpu makes it smaller
 #   sh scripts/demo.sh --standin       the assistant on the stand-in model instead (no GPU, no download):
 #                                      scripted answers, for CI and a look; the tests' project (`pda-test`)
 #   sh scripts/demo.sh --down          take it down (every volume stays)
@@ -16,8 +17,10 @@
 #                                      the tests' project, every volume of it
 #
 # What it does: checks Docker and Compose, makes .venv with the pinned requirements, builds the page
-# (if Node.js is here), checks the settings, and starts the containers. Going online (the tunnel, the
-# page on your phone, Claude connected) is deploy/README.md's "The connector on the internet".
+# (if Node.js is here), checks the settings, and starts the containers. With --assistant: the GPU
+# against the settings' model first (a warning, never a refusal), one short timed call after. Going
+# online (the tunnel, the page on your phone, Claude connected) is deploy/README.md's "The connector on
+# the internet".
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -40,7 +43,7 @@ for arg in "$@"; do
         --standin) assistant=standin; standin=1; project=pda-test ;;
         --down) down=1 ;;
         --wipe) wipe=1 ;;
-        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
         *) echo "demo: unknown option $arg (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -148,6 +151,14 @@ else
 fi
 
 if [ "$assistant" = model ]; then
+    # The settings' model, window and cache type, handed to compose (DR-144): deploy/.env may be older or absent.
+    assistant_env=$("$py" -m pda.gpu env) || { echo "demo: the assistant's settings could not be read (above)" >&2; exit 1; }
+    assistant_env=$(printf '%s\n' "$assistant_env" | tr -d '\r')     # Windows' Python ends its lines with CR LF
+    for line in $assistant_env; do
+        case "$line" in PDA_ASSISTANT_*=?*) export "$line" ;; esac
+    done
+    # The GPU against the model (DR-143): a warning on a smaller card, never a refusal.
+    "$py" -m pda.gpu check || true
     docker compose -p "$project" -f deploy/compose.yaml -f deploy/compose.assistant.yaml --profile model-pull run --rm ollama-pull
     docker network rm "${project}_model-pull-egress" >/dev/null 2>&1 || true
 fi
@@ -157,5 +168,11 @@ services="gateway connector sources page"
 # shellcheck disable=SC2086
 compose up -d --build --wait --wait-timeout 600 $services
 echo "demo: up (compose project $project): $services"
+if [ "$assistant" = model ]; then
+    # One short timed call through the model's door (DR-145): numbers alone, never the answer's words.
+    echo "demo: timing one short call (the first loads the model) ..."
+    compose exec -T model-door python /door/model_door.py time ||
+        echo "demo: the timed call did not answer; the assistant may still be loading"
+fi
 case "$files" in *page-dev*) echo "demo: the page is on http://127.0.0.1:7403" ;; esac
 echo "demo: next, deploy/README.md: the page on your phone, and the connector on the internet for Claude"

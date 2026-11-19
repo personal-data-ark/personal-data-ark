@@ -144,9 +144,19 @@ gateway:
 #   budget: {requests: N, minutes: M}, N requests per M minutes; default 500 a day
 assistant:
   # The local model the assistant runs on (deploy/compose.assistant.yaml), pulled once into the
-  # Ark's own Ollama by the model-pull profile. The demo's: about 6.6 GB to download, 8.2 GB of
-  # GPU memory at its 64K window (a 10-12 GB GPU is the floor; deploy/README.md, "The assistant").
-  model: qwen3.5:9b
+  # Ark's own Ollama by the model-pull profile: a tag of Ollama's library, like qwen3.5:9b. null:
+  # the default, qwen3.5:9b (about 6.6 GB to download, 8.2 GB of GPU memory at its 64K window;
+  # a 10-12 GB GPU suits it), or qwen3.5:4b with small_gpu below (deploy/README.md, "The assistant").
+  model: null
+  # A GPU with less memory than the default model wants (8 GB, like a GTX 1080; DR-143, DR-144).
+  # true: the smaller model qwen3.5:4b unless `model` names another (about 3.4 GB to download, about
+  # 4.5 GB of GPU memory: faster on such a card, its answers less careful), and Ollama's cache of the
+  # window in 4 bits instead of 8 (about half a GB less). The window itself stays (num_ctx).
+  small_gpu: false
+  # The window, in tokens, Ollama serves the model with and the assistant's profiles say. null:
+  # 65536, the least the assistant's Hermes accepts (it refuses a smaller one), so a small GPU
+  # cannot go lower; a larger one (up to 262144) takes more GPU memory.
+  num_ctx: null
 
 # The action agent's VM (stage J, DR-50 to DR-54): a Hyper-V VM on Windows 11 Pro, built once by
 # action_agent/vm/build.ps1 (as administrator), on an internal switch of its own with no NAT, its

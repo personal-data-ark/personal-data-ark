@@ -835,7 +835,7 @@ Chosen over a narrow write tool because it keeps the page's server the one write
 and the user in the loop for every change a model suggests (PDA-52), at no cost to S3: "pick up
 dry cleaning, Friday" by chat is one message and one tap.
 
-## DR-38: The model's settings and the GPU
+## DR-38: The model's settings and the GPU (amended by DR-143, DR-144)
 
 The demo's model is `qwen3.5:9b` (settings `assistant.model`), served with the window Hermes needs
 from Ollama itself: `OLLAMA_CONTEXT_LENGTH=65536` (Hermes refuses a smaller window, and Ollama's
@@ -851,7 +851,8 @@ there are. Tried on the real model (`-m model`): the chat read the errands and a
 proposed "Pick up dry cleaning" for 2026-10-09, and `ask` read mail at basics and answered with
 placeholders, the planted instruction quoted and not followed; across runs the model sometimes
 skipped a tool call (answering without reading, or saying it proposed without proposing), so
-the tests check what the gateway holds every time and the model's part once. **A 10-12 GB GPU is the floor**; on a card
+the tests check what the gateway holds every time and the model's part once. **A 10-12 GB GPU is the floor** (now: suits
+the default model; a smaller card warns and goes on, and `assistant.small_gpu` makes it smaller: DR-143, DR-144); on a card
 shared with another model, start the assistant only when at least 9 GB are free
 (`nvidia-smi --query-gpu=memory.free --format=csv,noheader`). Ollama listens on 7430 inside its
 network (the Ark's range), never on a port of the machine. Without a GPU Docker can pass through,
@@ -5215,3 +5216,87 @@ Tested without Docker: `connector/tests/test_guard.py::test_a_flood_of_refusals_
 `...::test_the_tally_writes_its_totals_at_most_once_a_minute`, `store/tests/test_compose.py::test_every_service_has_bounded_logs`,
 `...::test_every_long_running_service_has_memory_cpu_and_process_limits` (every service with a restart policy
 but Ollama).
+
+## DR-143: On a GPU smaller than the model wants, the demo warns and goes on (a smaller GPU)
+
+A common card has 8 GB (a GTX 1080, say), less than the 8.2 GB the default model takes at its
+window (DR-38). The demo had no GPU check of its own (only the model's test skips under 9 GB free), but
+its words said a 12 GB GPU was needed, which reads as a refusal. Now `demo.ps1 -Assistant` and
+`demo.sh --assistant` run `python -m pda.gpu check` before the model's pull: the card's memory from
+`nvidia-smi` (the largest card's total and free MiB) against the settings' model's estimate at its
+window and cache type. The rule:
+
+- **enough** (total and free at least the estimate): said, and the demo goes on;
+- **short** (total under the estimate, as 8 GB is for the default model, about 200 MiB short): a warning
+  naming what will be slower (Ollama runs the part that does not fit on the processor; "much slower"
+  past 1.5 GB short) and which setting makes it smaller (`assistant.small_gpu: true`, or with it set,
+  a smaller `assistant.model`; a larger `num_ctx` named too), then the demo goes on;
+- **busy** (the card is large enough, too little free): a warning that another program uses it;
+- **no card** (no `nvidia-smi`, or it fails): a warning that the model would run on the processor if
+  at all, naming the stand-in.
+
+It never refuses and always exits 0: whether a slower model is worth it is the user's call, and the
+timing printout (DR-145) shows the cost. The estimates are a small table (`pda/gpu.py`): the default's
+measured (7.4 GB of weights and buffers plus 1 GB of 8-bit cache at 65536 tokens), the small model's an
+estimate (4 GB plus 1 GB) until tried; the cache part scales with the window and halves at 4 bits. A
+model not in the table gets no estimate, only the card and the timing. Tested with a stand-in
+`nvidia-smi` saying 8 GB, 6 GB and 24 GB, and none, first on PATH (the real one never reached), and the
+two demo scripts run through with a fake docker.
+
+## DR-144: The assistant's window, model and small-GPU switch are settings (a smaller GPU)
+
+Three settings under `assistant`, validated by `python -m pda.settings check`, written to `deploy/.env`
+by `env --write` as `PDA_ASSISTANT_MODEL`, `PDA_ASSISTANT_NUM_CTX` and `PDA_ASSISTANT_KV_CACHE`, and
+handed to compose by the demo itself (`python -m pda.gpu env`, since `deploy/.env` may be older or absent):
+
+- `assistant.model`, null by default: `qwen3.5:9b` (the default, unchanged), or `qwen3.5:4b` with
+  `small_gpu`; a tag named is kept whatever the switch. The settings fill the null in, so every reader
+  of the user's stack (the profiles, compose) gets the model in use. The red team's night and model
+  quality's night run their own fixed setup (the default model, window and cache) whatever these say: their
+  rounds and cards compare against one setup, and a small-GPU night is a choice for a later revision.
+- `assistant.small_gpu`, false by default: true picks the smaller model (about 3.4 GB to download, about
+  4.5 GB of GPU memory, its answers less careful) and Ollama's cache of the window in 4 bits (`q4_0`) instead
+  of 8, about half a GB less.
+- `assistant.num_ctx`, null by default: 65536. Ollama serves it (`OLLAMA_CONTEXT_LENGTH`) and the
+  profiles say it (`context_length`, `ollama_num_ctx`). From 65536 to 262144 (the default model's
+  longest): Hermes refuses a window under 64K, and Ollama's OpenAI-style endpoint ignores a client's own,
+  so the window cannot go lower for a small GPU; the switch keeps it at the floor rather than make an
+  assistant that does not start.
+
+The model's door passes bodies as they came, so a call's tag and `num_ctx` reach Ollama untouched (a
+test holds it). The cache type is no setting of Hermes's, but it changes the answers a little: the
+profiles' `config.yaml` names it, with the window, in its header, so a hash of the profiles (model
+quality's setup has the model's tag and the profiles) tells the two setups apart, provided it hashes the
+profiles as written, header included (a hash of the parsed YAML would lose it). The red team's
+compose override reads the two values with the defaults behind them, but its night hands it none of the
+settings, so it runs the defaults (above). Chosen over a profile file of several settings: one
+switch is what the 8 GB card needs, and each value stays a setting of its own for anyone who needs
+another.
+
+## DR-145: Each model call's timing, numbers alone (a smaller GPU)
+
+On a small card the question is how slow. The model's door, the one place every model call and its
+answer pass, prints one line on its own log after each answered chat or generate call:
+
+    model-door: timing load_s=2.41 first_token_s=3.10 tokens_per_s=21.40 tokens=118 total_s=8.62
+
+From Ollama's own figures when its answer carries them (`load_duration`, `prompt_eval_duration`,
+`eval_count`, `eval_duration`, its own API: the time to the first token is the load and the prompt's
+reading); else, as on the OpenAI-style path Hermes uses, from the door's clock (the first streamed piece,
+the end) and the answer's `usage`, or its streamed pieces counted, with no load time. Only the numbers
+of the last object that holds figures are read (the last 64 KB of a stream, kept in memory); a value
+that is not a finite number of 0 or more is left out. The line is fixed words and numbers: never a word
+of the question or the answer, never in what a caller sees (the bytes passed on are unchanged), never in
+the gateway's log or the page. After the start, the demo makes one short timed call through the door
+(`python /door/model_door.py time`, Ollama's own generate API with the settings' model and window, a
+made-up prompt whose answer is not shown) and prints its line: the first call loads the model, so it
+shows the load time. A failure there is said and the demo goes on.
+
+## DR-146: The small-GPU setup is listed, untested until run (a smaller GPU)
+
+The README's platform table has a row for the small-GPU setup: Windows 10 Pro, a GTX 1080 with 8 GB,
+`assistant.small_gpu: true`, marked untested. Nothing here ran a model or a GPU. The user's run on that
+PC settles what the build could not: the small model's estimate (DR-143's table), whether Ollama's
+pinned image still runs on a card of that age and does its flash attention there (without it Ollama
+keeps the cache at 16 bits, more memory), Docker Desktop's GPU on Windows 10, and the speeds the timing
+printout gives. The row is then updated with what was found.

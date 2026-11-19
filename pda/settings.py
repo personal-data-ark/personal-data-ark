@@ -48,6 +48,14 @@ START = {"level": "summary", "beyond": "ask"}  # PDA-11: a caller not listed sta
 CALLER_KINDS = ("outside", "local")             # the assistant (stage G) is the gateway's own, not set here
 RESERVED_CALLERS = ("assistant",)               # the gateway's own caller for the user's chat (DR-35)
 MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}(?::[a-z0-9][a-z0-9._-]{0,63})?$")
+# The assistant's model and its window (DR-38, DR-144): `assistant.model` null takes the default, or the
+# small GPU's with `assistant.small_gpu`; `assistant.num_ctx` null takes the window Hermes needs at least
+# (it refuses a smaller one), up to the demo model's own longest.
+DEFAULT_MODEL = "qwen3.5:9b"
+SMALL_GPU_MODEL = "qwen3.5:4b"
+NUM_CTX_LEAST = 65536
+NUM_CTX_MOST = 262144
+KV_CACHE = {False: "q8_0", True: "q4_0"}       # Ollama's cache of the window: 8-bit, or 4-bit on a small GPU
 BUDGET = {"requests": 500, "minutes": 1440}     # a caller's budget unless set: 500 requests a day
 GATEWAY_MODES = ("own", "demo")
 POSTGRES_PORT = 5432  # refused for every ports.* value: it is very likely another database's
@@ -412,9 +420,7 @@ def _validate(s: dict) -> None:
     _validate_action_agent(s["action_agent"], s)
     _validate_store_subnets(s)
 
-    model = s["assistant"]["model"]
-    _need(isinstance(model, str) and bool(MODEL_NAME.match(model)), "assistant.model",
-          "must be a model's name in Ollama's library, like qwen3.5:9b")
+    _validate_assistant(s["assistant"])
 
     d = s["demo"]
     _need(isinstance(d["seed"], int) and not isinstance(d["seed"], bool) and d["seed"] >= 0, "demo.seed",
@@ -431,6 +437,30 @@ def _validate(s: dict) -> None:
     _need(isinstance(d["account"], str) and bool(_HOST.match(d["account"])), "demo.account",
           "must be a short lower-case name")
     _need(_is_zone(d["timezone"]), "demo.timezone", "must be an IANA time zone name")
+
+
+def _validate_assistant(a: dict) -> None:
+    """The assistant's model, its window and the small GPU's switch (DR-144); null values take their
+    defaults here, so every reader of the settings gets the model and the window in use."""
+    _need(isinstance(a["small_gpu"], bool), "assistant.small_gpu", "must be true or false")
+    if a["model"] is None:
+        a["model"] = SMALL_GPU_MODEL if a["small_gpu"] else DEFAULT_MODEL
+    model = a["model"]
+    _need(isinstance(model, str) and bool(MODEL_NAME.match(model)), "assistant.model",
+          "must be a model's name in Ollama's library, like qwen3.5:9b (or null: the default)")
+    if a["num_ctx"] is None:
+        a["num_ctx"] = NUM_CTX_LEAST
+    _need(_whole(a["num_ctx"], NUM_CTX_LEAST, NUM_CTX_MOST), "assistant.num_ctx",
+          f"must be a whole number of tokens from {NUM_CTX_LEAST} (the assistant's Hermes refuses a smaller "
+          f"window) to {NUM_CTX_MOST}, or null: {NUM_CTX_LEAST}")
+
+
+def assistant_env(data: dict) -> dict[str, str]:
+    """What the assistant's compose file reads of the settings (deploy/compose.assistant.yaml): the model,
+    the window Ollama serves and the profiles say, and Ollama's cache type (4-bit on a small GPU)."""
+    a = data["assistant"]
+    return {"PDA_ASSISTANT_MODEL": a["model"], "PDA_ASSISTANT_NUM_CTX": str(a["num_ctx"]),
+            "PDA_ASSISTANT_KV_CACHE": KV_CACHE[a["small_gpu"]]}
 
 
 def _date_or_none(value, key: str):
@@ -774,7 +804,7 @@ class Settings:
             "PDA_DEMO_TIMEZONE": d["timezone"],
             "PDA_SOURCES_INTERVAL": str(self.data["sources"]["interval_minutes"]),
             "PDA_SETTINGS_FILE": self.file_for_compose(),
-            "PDA_ASSISTANT_MODEL": self.data["assistant"]["model"],
+            **assistant_env(self.data),
             # The Ark's own images: `<project>-live` in a release copy, so a checkout's builds (the demo, the
             # tests, the conformance suite: 0.1-dev) never re-tag what the live project runs (DR-125)
             "PDA_IMAGE_TAG": (None if test else _live_tag(self.data["compose"]["project"])) or "0.1-dev",
