@@ -39,6 +39,39 @@ here names the contract version a code release implements.
 - **Docs**: the certificate-log advice names `tunnel.page_hostname` and `tunnel.connector_hostname`;
   threat-model §4 names the model's door's timing lines; a zero or subnormal model timing never raises.
 
+### Model quality (parts 3 to 5)
+
+The runner, the split and the canary of [model quality](docs/designs/model-quality.md). No real pool of
+cases yet: writing it is the user's step (Part 4.2), so `quality/cases/` holds no tuning half and no lock.
+
+- **The night's machinery shared** (`pda/nightstack.py`, `pda/procs.py`, DR-147): the window, the stack, the
+  watchdog and its lock and the hard stop moved out of `redteam/night.py`, behaviour unchanged.
+- **The quality night** (`python -m quality night --half tuning|heldback --until HH:MM [--canary auto|skip]
+  [--day]`, DR-148 to DR-150): the quality stack (`quality/compose.quality.yaml`), the canary first when the
+  setup is pending, the half's first runs and Stability's repeats, the results after every run, the card and
+  the history line (what changed in the setup marked); no card from a stop or too many runs not made; by day
+  every card `machinery`. The assistant's image carries its Hermes commit as a label (rebuild it once); the
+  night refuses to start without it, never building it. A second night on the same day keeps both cards.
+- **The night's target** (DR-149, DR-150): the chat's waits read from `pda/deadlines.py` (past the gateway's
+  worst case), a busy chat (409) a run not made, every command the night's own (the stop and the watchdog
+  can end it), sessions named by a salted hash; the profiles hashed as written, their header with them.
+- **The split** (`python -m quality split AUTHOR_FILE`, `--spend`, DR-151): the tuning half, the held-back
+  half in the private folder (the new setting `quality.private_dir`, refused inside a git work tree), the lock
+  with its tripwires. A pool whose near-duplicate groups collapse, or whose halves are not within one case in
+  every stratum and profile, is refused.
+- **Two readings, then spent** (DR-154): a held-back night shows runs made and not made alone until its half
+  is whole; then the reading is counted (in the private manifest and the lock, which must agree), and only
+  then its grades and its card. A night cut short spends no reading and shows no grade; a held-back half is
+  never read by day (`--day --half heldback` is refused).
+- **The canary** (`quality/canary.py`, DR-152): its 24 cases, the pass rule, the sealed verdict record, the
+  accepted setups; `quality/accepted.json` and its CI test: a change of `HERMES_PIN` or `assistant.model`, or
+  of the defaults the canary started from (`before_the_canary`, frozen in `quality/tests/test_accepted.py`),
+  fails the test until a passing record for the new pair is committed. CI checks a record's shape and seal,
+  not its truth, and review guards the test file itself.
+- **The shared night** (DR-153): `python -m redteam night --canary auto|skip` runs a pending canary first,
+  under the same stop. A canary that breaks is said and counted in the report, what it started is taken down,
+  and the red team's rounds go on.
+
 ### A smaller GPU
 
 The assistant on a card with less memory than its default model wants (8 GB, like a GTX 1080).

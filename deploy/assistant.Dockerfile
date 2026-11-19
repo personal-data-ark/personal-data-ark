@@ -22,4 +22,7 @@ RUN curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/${HE
         || (tail -n 40 /tmp/install.log; exit 1)) \
     && rm -f /tmp/install.sh /tmp/install.log \
     && hermes --version
+# The Hermes commit as a label, read by model quality's night (quality/night.py): a new commit makes the
+# setup pending until a canary passes on it (DR-152). Last, so the layers above keep their cache.
+LABEL org.personal-data-ark.hermes="${HERMES_PIN}"
 CMD ["bash", "/src/assistant/start.sh"]

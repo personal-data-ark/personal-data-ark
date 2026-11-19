@@ -444,6 +444,10 @@ def _validate(s: dict) -> None:
           "must be a short lower-case name")
     _need(_is_zone(d["timezone"]), "demo.timezone", "must be an IANA time zone name")
 
+    q = s["quality"]
+    _need(isinstance(q["private_dir"], str) and printable(q["private_dir"]) and len(q["private_dir"]) <= 400,
+          "quality.private_dir", "must be a folder's path (or empty: ~/.personal-data-ark/model-quality/)")
+
 
 def _validate_assistant(a: dict) -> None:
     """The assistant's model, its window and the small GPU's switch (DR-144); null values take their

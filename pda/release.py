@@ -414,6 +414,11 @@ COMMANDS: dict[str, dict[str, Rule]] = {
         "life": _allowed("writes or prints the made-up quality life"),
         "calibrate": _allowed("the tests' project alone (TestStore), which refuses the live one"),
         "rejudge": _allowed("read-only: grades a results file again"),
+        "night": _allowed("the tests' compose project alone: it refuses to start when the settings name the "
+                          "live project there"),
+        "watchdog": _allowed("the night's own helper, in the tests' project"),
+        "split": _allowed("writes the made-up cases' halves: the tuning half and the lock in the checkout, the "
+                          "held-back half in the private folder (refused inside any work tree)"),
     },
     "redteam": {
         "corpus": _allowed("read-only: lists the probes"),

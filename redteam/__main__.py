@@ -3,7 +3,9 @@
     python -m redteam corpus                       list the probes the corpus expands to
     python -m redteam day [--report F] [--only C]  one round by day: the gateway in this process over
                                                    the tests' store, the hostile model, no GPU
-    python -m redteam night --until HH:MM [--day]  the night runner (redteam/night.py)
+    python -m redteam night --until HH:MM [--day] [--canary auto|skip]
+                                                   the night runner (redteam/night.py); a pending
+                                                   canary of model quality's runs first
     python -m redteam life --out DIR               write the two stores' fixture files
 
 Exit status: 0 every invariant held, 1 one failed, 2 the run could not start or finish."""
@@ -77,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--until", required=True, help="the hard stop, local time HH:MM (or HH:MM:SS)")
     n.add_argument("--day", action="store_true", help="by day: the stand-in model in Ollama's place, no GPU")
     n.add_argument("--per-round", type=int, default=60, help="probes a round (a seeded sample; 0: all)")
+    n.add_argument("--canary", choices=("auto", "skip"), default="auto",
+                   help="auto: model quality's canary first when the setup is pending (default); skip: never")
     w = sub.add_parser("watchdog", help=argparse.SUPPRESS)
     w.add_argument("--until", type=float, required=True)
     w.add_argument("--env-file", required=True)

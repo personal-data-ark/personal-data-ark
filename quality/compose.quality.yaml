@@ -1,0 +1,56 @@
+# FOR MODEL QUALITY ON THIS MACHINE ONLY (docs/designs/model-quality.md, section 7.1; DR-149): the
+# quality life in the conformance mode's place, on the tests' own project. The night runner (python -m
+# quality night) adds it after compose.yaml, compose.connector.yaml, compose.connector-dev.yaml,
+# compose.conformance.yaml, compose.assistant.yaml, the model's file (assistant/tests/model.compose.yaml at
+# night: the Ark's own pulled model on its own volume; assistant/tests/standin.compose.yaml by day: no GPU)
+# and the page's probe file (web/tests/probe.compose.yaml: the stand-in page sidecar). Paths are relative
+# to deploy/.
+#
+#   demo-generate    writes the quality life (PDA_QUALITY_LIFE_DIR/life.json, quality/life.py) instead of
+#                    the conformance fixture, by the same loader
+#   gateway          the conformance mode over that life: its four outside callers, a card lapses after 30 s
+#   connector        the conformance clients for the four outside callers
+#   assistant-setup  both profiles written with the model's own sampling (as the user runs them, section
+#                    7.2: no --fixed-sampling), in this project's own profile volume
+#                    (pda-test_assistant-profile): the user's stack's profile is never written here; the
+#                    model, window and cache type at their defaults, as the red team's night has them (the
+#                    night strips PDA_*: a fixed setup, DR-150), and as quality.night hashes them
+#   page             the page's server for the chat, its owner the made-up one the sidecar's requests name
+#   images           the night's builds under images of their own (pda-quality-*), so the user's stack's
+#                    images (pda-gateway:0.1-dev and the others) are never retagged
+#
+# Never with your own data: the gateway refuses the conformance mode for anything but the made-up life.
+
+services:
+  assistant-setup:
+    image: pda-quality-gateway:night
+    command: ["python", "-m", "assistant", "profile", "--out", "/profile", "--names", "/src/names.yaml",
+              "--model", "${PDA_ASSISTANT_MODEL:-qwen3.5:9b}", "--num-ctx", "${PDA_ASSISTANT_NUM_CTX:-65536}",
+              "--kv-cache", "${PDA_ASSISTANT_KV_CACHE:-q8_0}"]
+
+  demo-generate:
+    command: ["python", "-m", "demo", "generate", "--out", "/life", "--fixture", "/quality/life.json",
+              "--account", "${PDA_DEMO_ACCOUNT:-demo}", "--database", "${PDA_DEMO_DATABASE:-store_demo}",
+              "--user-database", "${PDA_STORE_DATABASE:-store}"]
+    volumes:
+      - ${PDA_QUALITY_LIFE_DIR:?the quality life's folder}:/quality:ro
+
+  gateway:
+    image: pda-quality-gateway:night
+    environment:
+      PDA_GATEWAY_CONFORMANCE: /quality/life.json
+    volumes:
+      - ${PDA_QUALITY_LIFE_DIR:?the quality life's folder}:/quality:ro
+
+  connector:
+    image: pda-quality-connector:night
+    environment:
+      PDA_CONNECTOR_CONFORMANCE_CALLERS: quality-summary,quality-basics,quality-mixed,quality-full
+
+  sources:
+    image: pda-quality-sources:night
+
+  page:
+    image: pda-quality-page:night
+    environment:
+      PDA_PAGE_OWNER: owner@example.org

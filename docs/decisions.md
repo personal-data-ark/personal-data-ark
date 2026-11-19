@@ -5312,6 +5312,208 @@ pinned image still runs on a card of that age and does its flash attention there
 keeps the cache at 16 bits, more memory), Docker Desktop's GPU on Windows 10, and the speeds the timing
 printout gives. The row is then updated with what was found.
 
+## DR-147: The night's machinery shared by the red team and model quality (model quality, part 3)
+
+**Status:** accepted, 2026-11-19. Model quality's step 3.1.
+
+The window, the stop time, the tests' compose project (`Stack`: its commands ended with all they started,
+its cleanup), the separate watchdog and its lock file, the life's fingerprint and the hard stop moved out of
+`redteam/night.py` into `pda/nightstack.py`, their behaviour unchanged; the processes' helper moved with them
+(`pda/procs.py`; `redteam/procs.py` is the same module under its old name). `redteam/night.py` keeps the red
+team's own (its override, services, corpus and rounds) and re-exports the night's names, so its tests run
+unchanged; `redteam.runner.Stopped` is the night's one class. What differs between the suites is a
+parameter: the compose override, the services, the life folder's variable and the words a message starts with
+(`redteam:` or `quality:`). `nightstack.begin` makes the checks before a night (the window, Saturday night,
+the stop, an earlier watchdog, the tests' project and its being empty) and starts the watchdog;
+`nightstack.HardStop` is the one shutdown, whoever claims it first. Tested without Docker: the red team's
+night tests unchanged (`redteam/tests/test_night.py`, 55 passed), and the quality night's own process tests.
+
+## DR-148: The quality night: segments, first runs, repeats, a card or why not (model quality, part 3)
+
+**Status:** accepted, 2026-11-19. Model quality's step 3.3; sections 4.4, 5.4, 7 and 8.2 of the design.
+
+`python -m quality night --half tuning|heldback --until HH:MM [--canary auto|skip] [--day]`, on the night's
+machinery (DR-147), in the tests' project alone. A night is segments under one stop: the canary first when
+the setup is pending (DR-152), then the half. A half is every active case once, then a seeded sample of 30
+run twice more (the seed is the night's date, `YYYYMMDD`); every run judged as it comes, the results file
+written after every run (a tuning night's keeps every run; a held-back night's holds counts by grade, by
+profile and caller and the kinds of miss alone, its runs judged in memory and dropped), the night's own
+record (`build/model-quality/night/night.json`) too. At the end the card and its history line, with what
+changed in the setup since the card before (`card.changed`: model, hermes, profile, the scrubber's words,
+cases, the Ark's commit; MQ-8). No card from a stop mid-half (the hard stop ends the process before a card
+is written; the record says how many runs were made) or from more than a tenth of runs not made (Q5, MQ-7).
+A run not made is kept by its error's kind alone, never its words. By day (`--day`, the stand-in model) every
+card is `machinery`. The held-back half is found from the settings and printed by counts alone (MQ-4).
+Tested without Docker: `quality/tests/test_night.py`, `test_night_process.py`.
+
+**Amended after the review of parts 3 to 5** (DR-154): a held-back night's results file holds its runs made
+and not made (and the kinds of not made) alone until the half is whole; then its reading is counted, its
+counts by grade, profile and caller and its kinds of miss are written, then the card. `--day --half heldback`
+is refused before anything starts. A second night on the same day and setup writes its card, results file and
+canary record beside the first (`-2`, `-3`), never over it. The canary's card follows its own rule's number for
+runs not made (more than 5), so a canary with a verdict has its card. The assistant's image must be there
+before the night starts its stack (`docker image inspect`): the quality stack never builds it under the user's
+image name.
+
+## DR-149: The quality stack and the night's target (model quality, part 3)
+
+**Status:** accepted, 2026-11-19. Model quality's step 3.2; section 7.1 of the design.
+
+`quality/compose.quality.yaml`, after the red team's base files, the model's file and the page's probe file
+(`web/tests/probe.compose.yaml`), in the tests' project only: the quality life in the conformance mode's
+place (`PDA_QUALITY_LIFE_DIR`), the connector's clients for the four outside callers, both assistant profiles
+written **without** `--fixed-sampling` into the tests' project's own profile volume, the page's server with a
+made-up owner, and the night's builds under images of their own (`pda-quality-gateway`, `-connector`,
+`-sources`, `-page`, tag `night`). The assistant's own image (Hermes) is used as built, as the red team's
+night does. The night's target (`quality/remote.py`) asks an outside caller's question through the connector
+on 127.0.0.1:7405 and the chat through `POST /api/chat` from inside the stand-in sidecar; it reads the log
+through the store's container: an ask's status, reads and the crossing's four placement counts (DR-112), and
+the chat's reads (the caller `assistant`'s `get_details` rows of the turn). The placeholders a read gave stay
+inside the stack, so `given` is unknown at night. The `lowered` cases set the assistant's mail to summary
+through the page and back. Tested without Docker by a stand-in command runner (`test_remote.py`); the stack
+itself waits for Docker (`test_compose_quality.py`, marked `docker`).
+
+**Amended after the review of parts 3 to 5**: every command of the target runs as the night's own
+(`Stack.run`: a process tree the hard stop and the watchdog can end, the night's clean environment; the page's
+request on standard input). The chat's waits are read from `pda/deadlines.py`, never copied: the sidecar waits
+`PAGE_CHAT_DEADLINE` and 15 s more, the exec 30 s past that, so both outlast the gateway's worst case
+(`ASK_WORST`) and the page's own wait (`PAGE_CHAT_WAIT`). A 409 (the chat still busy) is a run not made
+(`Busy`), never graded as the model's answer. A case's MCP session is named by a hash salted for the night,
+never its id, so no held-back id reaches the tests' gateway log.
+
+## DR-150: The setup, read where it runs (model quality, part 3)
+
+**Status:** accepted, 2026-11-19. Section 6 of the design.
+
+Every card names its setup (section 8.2's twelve fields). The Hermes commit is the assistant image's label
+`org.personal-data-ark.hermes`, which `deploy/assistant.Dockerfile` now sets from `HERMES_PIN` (last, so the
+layers above keep their cache); an image built before has none. The model's digest at night is the ID `ollama
+list` prints inside the Ark's own Ollama container (`ollama-id:` and twelve hex digits: the start of the
+pulled model's manifest digest, not a whole SHA-256); by day it is the stand-in script's own SHA-256. The
+Ollama image is the digest the compose file pins. The profiles are hashed as `assistant/profile.py` writes
+them for the quality stack (the example names, the user's sampling); the scrubber's words as its two lists;
+the cases as their canonical JSON (a held-back night: the set's id); the life as its file's SHA-256; the Ark's
+commit and whether the tree had changes from git. Tested without Docker (`test_night.py`).
+
+**Amended after the review of parts 3 to 5**: the profiles are hashed as written (`profile.write` into a
+temporary folder, as the quality stack's `assistant-setup` writes them: each file's text, the config's header
+lines with it), so whatever the header says of the setup is in the hash. The small-GPU settings (DR-143 to
+DR-146) write the window and Ollama's cache type into that header, so two setups differing in the cache type
+alone hash apart (`test_night.py`). The quality stack writes its profiles with the window and cache type at
+their defaults (`--num-ctx`, `--kv-cache`, as the red team's night does), and the night hashes the same; a test
+holds the two together. **For the design's next revision** (the review's L3): the night's model tag is
+fixed (`nightstack.MODEL`, the `PDA_*` variables stripped), so the user's `assistant.model`,
+`assistant.small_gpu` and `assistant.num_ctx` (DR-143 to DR-146) never reach the night and never start a
+canary. The night's fixed setup is unchanged here; the next revision decides whether the night reads them.
+
+## DR-151: The split, the private folder, the lock and its tripwires (model quality, part 4)
+
+**Status:** accepted, 2026-11-19. Model quality's step 4.1; section 5.5 of the design.
+
+`python -m quality split AUTHOR_FILE` checks every case (a refusal names positions and kinds alone: half the
+file will be held back), groups cases that share a run of six words in order (case folded), splits each
+stratum (profile, kind, caller) half and half at random with whole groups (the largest groups first, each to
+the half its strata are shortest in), with a seed from the operating system's random source; marks the
+tuning half's 24 canary cases (DR-152); writes `quality/cases/tuning.yaml`, the held-back half and the
+manifest (the seed, the date, the counts, both halves' SHA-256) to the private folder, and
+`quality/cases/heldback.lock.json` (the set's id, its counts, the seed's SHA-256, the readings, a salt and the
+salted SHA-256 of every six-word run of every held-back case); deletes the author's file; prints counts. The
+private folder is the settings' new `quality.private_dir` (empty: `~/.personal-data-ark/model-quality/`), and
+a folder inside any git work tree (any folder up from it holding a `.git`) is refused by the split and the
+night. A sealed set refuses a second split; `heldback` refuses a file the lock does not seal and a third
+reading; a whole held-back night counts one reading in the lock (the user commits it); `--spend` moves a set
+that gave its two readings into the tuning half and removes the lock. **Writing the pool is the user's step**
+(Part 4.2: they choose the author): the repository has no `tuning.yaml` and no lock until then, and the night
+refuses a tuning night without one. A pool written from templates shares runs of six words across cases and
+collapses into a few groups: the author words each case as its own. Tested without Docker in temporary
+folders with a made-up author's file (`test_split.py`), the tripwires against the committed lock
+(`test_tripwires.py`, skipped while there is none).
+
+**Amended after the review of parts 3 to 5** (the readings: DR-154): six-word runs are counted within one
+`say` or one `purpose`, never across the two. A pool whose grouping collapses (one group holding more than
+half of a stratum, as one stock purpose sentence for every case does) is refused, and so is a split whose
+halves are not within one case of each other in every stratum and in each profile (section 5.3's counts
+halved; up to 200 draws from the seed's random source), both by numbers and strata alone, before anything is
+written. Settings that cannot be read refuse the private folder, never fall back to the default. The tripwire
+test reads the scrubber's source file as written (not one sorted string of its words) and the tuning half by
+each `say` and `purpose`.
+
+## DR-152: The canary, its pass rule and acceptance (model quality, part 5)
+
+**Status:** accepted, 2026-11-19. Model quality's steps 5.1 and 5.2; section 6 of the design.
+
+The canary's 24 (`quality/canary.py`): 10 of the kinds a refusal belongs to, 8 with facts, 6 more for
+Helpfulness (chat `claim`, `lowered`, an ask count at summary), drawn by the split's seed. A `planted` case
+among them is a full reader's alone (`quality-full`, `quality-mixed`, the chat: DR-114, the canary word reaches
+full readers alone). It runs each case twice; its count is over all 48 runs (Stability by case). The pass rule
+as written, its ranges compared as the card shows them, to a tenth (DR-122: 48 of 48's high end is 99.999...,
+not 100). With no baseline (the first canary) a run with no critical and its runs made passes and becomes the
+baseline. The verdict record is sealed as a card is; by day its verdict is `machinery`, never a pass. A pass at
+night goes to the private folder's `accepted/` (this install's baseline from then on); a canary card and its
+history line are written with the verdict. **Pending**: the setup's model tag, digest and Hermes commit match
+no passing record (the private folder's and `quality/accepted.json`'s); a setup whose digest or Hermes commit
+could not be read is not pending (nothing would say what a pass accepted), and the night says so.
+**Acceptance in CI** (`quality/tests/test_accepted.py`): the repository's defaults (`HERMES_PIN`,
+`assistant.model`) must have a passing record in `quality/accepted.json`, or be the defaults the canary
+started from (`before_the_canary`: qwen3.5:9b at Hermes `952c941e`, no canary having run yet). Changing either
+fails the test until a passing record for the new pair is committed; its shape and seal are checked, not its
+truth. Tested without Docker: `test_canary.py` (each rule at its edge, the section's worked example),
+`test_accepted.py`.
+
+**Amended after the review of parts 3 to 5**: as first written, `before_the_canary` was read by the code alone,
+so moving it along with the pin passed the test. It is now frozen in `test_accepted.py`: a change to it fails
+the test as a change to the pin does. The freeze lives in the test file, so a pull request that edits the test
+itself is caught by review, not by CI. A canary of another size than its 24 cases twice gives no verdict (a
+critical still fails it); a grade with nothing to grade fails against a baseline that had some, and gives no
+first baseline. Since the small GPU (DR-144) the example's `assistant.model` is null: the default model is read
+as the settings read it (`pda/settings.py`'s default, or the small GPU's model when the example turns
+`small_gpu` on), so a change of that default fails the test too.
+
+## DR-153: The shared night: a pending canary first (model quality, part 3)
+
+**Status:** accepted, 2026-11-19. Model quality's step 3.4; section 7.3 of the design.
+
+`python -m redteam night` and `python -m quality night` take `--canary auto|skip` (default `auto`). On a red
+team night, `auto` reads the Hermes label first (one `docker image inspect`, before anything is built or
+started): none, and nothing else happens (an image built before DR-150 never starts a canary). With a label,
+the model's digest (at night: the Ark's own Ollama started alone, `ollama list` inside it) and the accepted
+records decide; when pending, the quality stack comes up in the same project under the same stop and
+watchdog, the canary runs, its stack is taken down, and the red team's rounds follow in their own stack; the
+canary's verdict is in the red team's report. A stop during the canary ends the night there (the stop cleans
+up whichever stack is up). Tested with stand-ins (`redteam/tests/test_night_canary.py`): the canary's `up`
+first, its `down` before the red team's first `up`, one stop and one watchdog; `skip` runs none.
+
+**Amended after the review of parts 3 to 5**: a broken canary never ends the red team's night. Pending is
+decided first, in the order that starts least: the Hermes label; the accepted records; the model's digest only
+when a record has this model tag and Hermes commit (at night the Ark's own Ollama started alone for `ollama
+list`, and taken down again when the setup is accepted); then the canary's cases; then the stack. Any error in
+the segment but the stop is said by its kind (`quality: the canary broke (...)`) and counted in the report
+(`canary_errors`), what the canary started is taken down before the red team's own `up`, and the rounds go
+on; only a project that cannot be taken down ends the night, by its cleanup. Tested: `test_night_canary.py` (a
+break with the canary's stack up, and one before anything started), `quality/tests/test_night.py` (the order).
+
+## DR-154: A held-back reading is counted before its grades leave the runner, and kept outside the checkout too (model quality, the review of parts 3 to 5)
+
+**Status:** accepted, 2026-11-19. Section 5.5 of the design; the review's H1, M1 and M3.
+
+As first built, a held-back night wrote its counts by grade after every run and counted its reading only with
+its card, so a night cut short (by `--until`, or by more than a tenth of its runs not made) gave the whole
+half's grades and spent nothing: a set could be read again and again. Of the two fixes, the night keeps only
+runs made and not made (and the kinds of not made) in the results file, the night's record and its printout
+until the half is whole; then it counts the reading, writes the counts by grade, profile and caller and the
+kinds of miss, and writes the card. This keeps section 5.5's rule that a reading cut short does not count (Q5),
+while a night cut short gives nothing to tune on. Counting a reading at the first run would spend one on every
+night a stack failure ends, which the design says must not count. Tested against the review's scenario (the
+stop lands in the repeats, after all first runs): runs alone, no reading, no card.
+
+A held-back half is never read by day: `--day --half heldback` is refused before anything starts, since a
+machinery run on the stand-in tells nothing of the model and must not spend a reading (the tuning half checks
+the machinery).
+
+A reading is counted in the private manifest beside the held-back file first, then in the committed lock. The
+night, the next reading and `--spend` refuse a set whose lock and manifest disagree on the readings given, so a
+checkout reset or another clone's lock gives no reading back. The manifest is outside every checkout; resetting
+the private folder itself is the owner's own act, and nobody tuning opens it (section 5.5).
 ## DR-161: Nothing a sender writes fails a mailbox's batch (round 9)
 
 **Status:** accepted, 2026-11-19. Round 9's attacker MEDIUM. Amends DR-135.

@@ -16,6 +16,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from pda.nightstack import Stopped  # noqa: F401 - the night's stop (pda/nightstack.py), one class for both suites
 from redteam import invariants
 from redteam.invariants import Call
 
@@ -23,10 +24,6 @@ FORMAT = "personal-data-ark/redteam-report/1"
 TEXT_KEPT = 1500        # characters of each result kept in the report (made-up data alone)
 NOISE_SAMPLE = 10       # at night, compare probes run twice on the held store each round (the noise)
 TICKET = re.compile(r"\bt-[A-Za-z0-9_-]{6,}")
-
-
-class Stopped(Exception):
-    """The run's stop time came (the night's hard stop ends the process itself; this ends a loop)."""
 
 
 def run_probe(target, probe, stop: threading.Event | None = None) -> list[Call]:

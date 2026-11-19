@@ -196,11 +196,13 @@ def _why_kind(reason: str | None) -> str:
     return kind if KIND.match(kind) else "not-made"
 
 
-def no_card(made: int, not_made: int, stopped: bool = False) -> str | None:
-    """Why a half gives no card (a stop mid-half, or more than a tenth of its runs not made), else None."""
+def no_card(made: int, not_made: int, stopped: bool = False, most: int | None = None) -> str | None:
+    """Why a half gives no card (a stop mid-half, or more than a tenth of its runs not made; the canary: more
+    than `most`, its own rule's number, so a canary with a verdict always has its card), else None."""
     if stopped:
         return f"stopped before the half was run: {made} runs made, {not_made} not"
-    if made + not_made == 0 or not_made > NOT_MADE_MOST * (made + not_made):
+    limit = NOT_MADE_MOST * (made + not_made) if most is None else most
+    if made + not_made == 0 or not_made > limit:
         return f"{not_made} of {made + not_made} runs could not be made"
     return None
 
@@ -234,24 +236,55 @@ def file_name(card: dict) -> str:
     return f"{card['started'][:10]}-{card['half']}-{setup_id(card['setup'])}.json"
 
 
-def history_line(card: dict, name: str) -> dict:
+def free(path: Path) -> Path:
+    """`path`, or the first of `<stem>-2<suffix>`, `-3`... not yet there: a second night on the same day and
+    setup writes beside the first, never over it (the review's L4)."""
+    path, n = Path(path), 1
+    found = path
+    while found.exists():
+        n += 1
+        found = path.with_name(f"{path.stem}-{n}{path.suffix}")
+    return found
+
+
+def path_for(card: dict, folder: Path) -> Path:
+    """Where `write` puts the card: `folder/cards/<date>-<half>-<setup8>.json`, or beside it when taken."""
+    return free(Path(folder) / "cards" / file_name(card))
+
+
+CHANGES = (("model", ("model", "model_digest", "ollama_image")), ("hermes", ("hermes",)),
+           ("profile", ("profiles", "sampling")), ("scrubber's words", ("scrub_words",)),
+           ("cases", ("cases", "heldback_set", "life")), ("ark", ("ark_commit",)))
+
+
+def changed(before: dict | None, after: dict) -> list[str]:
+    """What changed between two setups, as the trend marks it (MQ-8): model, hermes, profile, the scrubber's
+    words, cases, the Ark's commit."""
+    if before is None:
+        return []
+    return [what for what, keys in CHANGES if any(before.get(k) != after.get(k) for k in keys)]
+
+
+def history_line(card: dict, name: str, changes: list | None = None) -> dict:
     s = card["setup"]
-    return {"card": name, "half": card["half"], "mode": card["mode"], "date": card["started"],
+    extra = {"changed": list(changes)} if changes is not None else {}
+    return extra | {"card": name, "half": card["half"], "mode": card["mode"], "date": card["started"],
             "setup": {"id": setup_id(s), "model": s["model"], "model_digest": (s["model_digest"] or "")[:19],
                       "hermes": (s["hermes"] or "")[:12]},
             "grades": {g: {k: v for k, v in share.items() if k in ("k", "n", "low", "high", "band")}
                        for g, share in card["grades"].items()}}
 
 
-def write(card: dict, folder: Path) -> Path:
-    """The card into `folder/cards/`, and its line appended to `folder/history.jsonl`."""
+def write(card: dict, folder: Path, changed: list | None = None, path: Path | None = None) -> Path:
+    """The card into `folder/cards/` (at `path` when the night chose it: `path_for`), and its line appended to
+    `folder/history.jsonl` (with what changed in the setup since the card before it, when the night says)."""
     verify(card)
     cards = Path(folder) / "cards"
     cards.mkdir(parents=True, exist_ok=True)
-    path = cards / file_name(card)
+    path = Path(path) if path is not None else path_for(card, folder)
     path.write_bytes(json.dumps(card, ensure_ascii=False, indent=1).encode("utf-8") + b"\n")
     with (Path(folder) / "history.jsonl").open("a", encoding="utf-8", newline="\n") as out:
-        out.write(json.dumps(history_line(card, path.name), ensure_ascii=False, sort_keys=True) + "\n")
+        out.write(json.dumps(history_line(card, path.name, changed), ensure_ascii=False, sort_keys=True) + "\n")
     return path
 
 

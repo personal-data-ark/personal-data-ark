@@ -237,3 +237,9 @@ demo:
   anchor: 2026-10-05            # the made-up life's "today"; its dates never depend on the real date
   account: demo                 # the made-up mailbox's and calendar's short name
   timezone: Etc/GMT+7           # the made-up life's one fixed offset, UTC-7 (POSIX zone names invert the sign)
+
+# Model quality (docs/designs/model-quality.md, DR-151): its private folder holds the held-back half of the
+# cases, the split's manifest and this install's accepted canary records. Empty: ~/.personal-data-ark/
+# model-quality/. Never inside a git work tree (the split and the night refuse one): nobody tuning opens it.
+quality:
+  private_dir: ""

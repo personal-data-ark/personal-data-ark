@@ -1,7 +1,8 @@
 # Model quality: the Ark's own count of how well its assistant answers (design)
 
-**Status: a design, not built.** Written 2026-11-18 on branch `design/model-quality`. Nothing here is
-in the code yet; the build steps (section 11) say what each part adds and when it is done. A stage of
+**Status: a design; parts 1 to 5 built (the real pool of cases is the user's step, 4.2).** Written
+2026-11-18 on branch `design/model-quality`; the build steps (section 11) say what each part adds and when it
+is done, and section 14 what the parts as built changed. A stage of
 its own when the [roadmap](../roadmap.md) takes it (proposed: **R2**, beside R1's red team, before
 the launch).
 
@@ -879,6 +880,41 @@ Proposals, numbered when they are recorded in `docs/decisions.md`:
   night passes not-made runs among `judged`.
 - The two Docker-marked tests (`test_calibrate.py`: calibration in the tests' store; the canary through
   the real gateway, read by the chat at full) wait for a night with Docker.
+
+**Parked after parts 3 to 5 as built** (where main and the design differ; for the design's next revision):
+- The model's digest is the ID `ollama list` prints (`ollama-id:` and 12 hex digits, the start of the
+  manifest digest), not a whole `sha256:` (DR-150); by day the stand-in script's own SHA-256.
+- The night's own images are the gateway's, the connector's, the sources' and the page's (`pda-quality-*`);
+  the assistant's (Hermes) image is used as built, as the red team's night does (DR-149). Its Hermes label
+  needs one rebuild of that image; until then the setup is not read whole and no canary is pending (DR-153).
+- `quality/accepted.json` holds `before_the_canary` (the defaults no canary has run on yet) beside its records:
+  the design's CI rule has no record to start from (DR-152).
+- The canary's ranges are compared as the card shows them, to a tenth (DR-122); the first canary, with no
+  baseline, passes on no critical and its runs made, and becomes the baseline (DR-152).
+- The canary's `planted` cases are full readers' alone (DR-114), in the canary's draw.
+- At night the reads' placeholders stay inside the stack: a run's `given` is unknown (DR-149).
+- A held-back card's "readings left" is in the lock, not on the card (the card's keys are fixed, DR-111).
+- The night's commands are on `pda.release`'s list (DR-130): `quality night`, `split` and `watchdog`, allowed
+  (the tests' project, the private folder outside every checkout).
+- Section 5.5's six-word groups collapse a templated pool into a few groups: the author words each case as
+  its own (DR-151). The split now refuses such a pool, and any split not within one case of half in every
+  stratum and profile; runs are counted within one `say` or one `purpose`.
+
+**Parked after the review of parts 3 to 5** (for the design's next revision):
+- Section 5.5's "a reading that was cut short does not count" now holds by the results file: a held-back
+  night shows runs made and not made alone until its half is whole, then counts its reading (in the private
+  manifest and the lock), then writes its grades and card (DR-154). Section 7.4 should say a held-back half
+  is never read by day (`--day --half heldback` is refused).
+- **The night's model and the small GPU's settings** (the review's L3): the night's model tag is fixed
+  (`nightstack.MODEL`, the `PDA_*` variables stripped), so the user's `assistant.model`,
+  `assistant.small_gpu` and `assistant.num_ctx` (main's DR-143 to DR-146) never reach the night and never
+  start a canary. Sections 6 and 7.2 should decide whether the night reads them (the model's tag, the window,
+  Ollama's cache type), and so whether a change of them is a pending setup. The profiles' hash already covers
+  whatever `assistant/profile.py` writes in the config's header (DR-150).
+- Section 6's canary is 24 cases twice: one of another size gives no verdict, and a grade with nothing
+  graded never passes or becomes a baseline (DR-152). `before_the_canary` is frozen in the CI test.
+- Section 7.3: a canary that breaks is said, counted and taken down, and the red team's night goes on; its
+  pending is decided before the cases are loaded or the Ollama started where it can be (DR-153).
 
 ## 15. Out of scope
 
