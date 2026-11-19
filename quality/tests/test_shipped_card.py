@@ -25,12 +25,14 @@ def _passes(folder) -> None:
     assert problems == [], problems
 
 
-def test_a_card_on_an_earlier_setup_passes_marked_and_fails_unmarked(tmp_path, capsys):
+def test_a_card_on_an_earlier_setup_passes_marked_and_fails_unmarked(tmp_path, capsys, monkeypatch):
     """M3: after a change of HERMES_PIN, the shipped card passes once `python -m quality ship --earlier` has marked
-    it, and fails unmarked (here on a made-up night shipped under the earlier pin, against today's repository)."""
+    it, and fails unmarked (here on a made-up night shipped under the earlier pin, against today's repository: a
+    stand-in with the real defaults and the made-up tuning half the card ran, round 10)."""
     from quality.__main__ import main
-    from quality.tests.test_ship import _repo, _setup, made_up_runs, night
+    from quality.tests.test_ship import _repo, _setup, made_up_runs, make_repo, night
 
+    monkeypatch.setattr(ship, "REPO", make_repo(tmp_path / "today"))
     earlier = _repo(tmp_path, "e" * 40)
     made = made_up_runs()
     demo = tmp_path / "demo"

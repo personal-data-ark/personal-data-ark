@@ -14,7 +14,10 @@ counts, each half's SHA-256, the readings given) to the **private folder** (the 
 `quality.private_dir`), which is refused inside any git work tree; `quality/cases/heldback.lock.json`
 (committed) holds the held-back file's SHA-256 (the set's id), its counts, the seed's SHA-256, the readings
 given and the **tripwires** (a salted SHA-256 of every six-word run of every held-back case: the salt is in
-the lock, so this catches accident, not someone determined). Counts alone are printed.
+the lock, so this catches accident, not someone determined). Counts alone are printed. The lock writes every
+value drawn from a hash or random bytes (the set's id, the seed's SHA-256, the salt, the tripwires) as decimal
+digits, so no run of hex letters in a random hash can chance-match a word the privacy check refuses; in memory
+(`read_lock`) the set's id and the seed's SHA-256 are the canonical `sha256:<hex>` again (DR-151).
 
 `heldback` gives the night the held-back cases, refusing a set whose file does not match the lock, that has
 given its two readings, or whose readings the lock and the private manifest disagree on (a checkout reset,
@@ -39,11 +42,13 @@ REPO = Path(__file__).resolve().parents[1]
 CASES = REPO / "quality" / "cases"
 TUNING = CASES / "tuning.yaml"
 LOCK = CASES / "heldback.lock.json"
-LOCK_FORMAT = "personal-data-ark/model-quality-heldback-lock/1"
+LOCK_FORMAT = "personal-data-ark/model-quality-heldback-lock/2"   # /1 wrote hex: refused (none was ever merged)
 MANIFEST_FORMAT = "personal-data-ark/model-quality-manifest/1"
 HELDBACK = "heldback.yaml"
 MANIFEST = "manifest.json"
 DEFAULT_PRIVATE = Path("~") / ".personal-data-ark" / "model-quality"
+DIGITS = 78                   # a SHA-256 as decimal digits, zero-padded (2**256 has 78)
+SALT_DIGITS = 39              # the salt: 128 random bits as decimal digits, zero-padded
 RUN = 6                       # words in order: a near-duplicate's and a tripwire's run
 READINGS = 2                  # two readings, then spent
 TRIES = 200                   # the split's draws at halves within one in every stratum and profile
@@ -223,19 +228,70 @@ def sha256(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+def _wire(salt: str, run: tuple[str, ...]) -> int:
+    """A run's salted SHA-256, as its 256-bit number."""
+    return int.from_bytes(hashlib.sha256((salt + " ".join(run)).encode("utf-8")).digest(), "big")
+
+
+def digits(value: int) -> str:
+    """A SHA-256's number as the lock writes it: 78 decimal digits, zero-padded."""
+    return f"{value:0{DIGITS}d}"
+
+
 def tripwires(items: list[dict], salt: str) -> list[str]:
-    return sorted({hashlib.sha256((salt + " ".join(r)).encode("utf-8")).hexdigest()
-                   for item in items for r in case_runs(item)})
+    """The salted SHA-256 of every six-word run of `items`, each as 78 decimal digits (sorted, so by number)."""
+    return sorted({digits(_wire(salt, r)) for item in items for r in case_runs(item)})
 
 
 def tripwire_hits(lock: dict, text: str) -> int:
-    """How many six-word runs of `text` hash to one of the lock's tripwires."""
-    wires = set(lock.get("tripwires") or [])
+    """How many six-word runs of `text` hash to one of the lock's tripwires: the same salted SHA-256 compared as
+    the same 256-bit number, whatever form the lock writes it in."""
+    wires = {int(w) for w in lock.get("tripwires") or []}
     salt = lock.get("salt") or ""
-    return sum(1 for r in runs(text) if hashlib.sha256((salt + " ".join(r)).encode("utf-8")).hexdigest() in wires)
+    return sum(1 for r in runs(text) if _wire(salt, r) in wires)
+
+
+_NUMBER = re.compile(r"[0-9]{%d}" % DIGITS)
+_HEXED = ("set", "seed_sha256")            # canonical `sha256:<hex>` in memory, 78 digits in the lock's file
+
+
+def lock_text(sealed: dict) -> str:
+    """The lock's file: the set's id and the seed's SHA-256 written as decimal digits (the rest as they are:
+    the salt and the tripwires are digits already), and each reading's card name as the decimal number of its bytes, so no value holds a letter."""
+    out = dict(sealed)
+    for key in _HEXED:
+        if out.get(key) is not None:
+            algorithm, _, hexed = str(out[key]).partition(":")
+            if algorithm != "sha256" or not re.fullmatch(r"[0-9a-f]{64}", hexed):
+                raise SplitError(f"the lock's {key} is not a SHA-256")
+            out[key] = digits(int(hexed, 16))
+    out["readings"] = [{**r, "card": _card_digits(r.get("card"))} if isinstance(r, dict) else r
+                       for r in out.get("readings") or []]
+    return json.dumps(out, indent=1) + "\n"
+
+
+def _card_digits(name) -> str:
+    """A reading's card file name as the lock writes it: its UTF-8 bytes as one decimal number. The name holds
+    the setup's eight hex digits, which could chance-match a private word as the hashes could."""
+    if not isinstance(name, str) or not name:
+        raise SplitError("a reading names no card")
+    return str(int.from_bytes(name.encode("utf-8"), "big"))
+
+
+def _card_name(value) -> str:
+    """The card file name `_card_digits` wrote, back."""
+    if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]*", value):
+        raise SplitError("a reading's card in the lock is not decimal digits")
+    number = int(value)
+    try:
+        return number.to_bytes((number.bit_length() + 7) // 8, "big").decode("utf-8")
+    except UnicodeDecodeError:
+        raise SplitError("a reading's card in the lock is not a file name") from None
 
 
 def read_lock(path: Path = LOCK) -> dict | None:
+    """The lock, its set's id and seed's SHA-256 as `sha256:<hex>` (the id cards, `ship` and the private
+    manifest use); None when there is none. A lock of another format (format 1 wrote hex) is refused."""
     if not Path(path).exists():
         return None
     try:
@@ -243,7 +299,23 @@ def read_lock(path: Path = LOCK) -> dict | None:
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise SplitError(f"the lock could not be read ({type(exc).__name__})") from None
     if not isinstance(found, dict) or found.get("format") != LOCK_FORMAT:
-        raise SplitError(f"the lock is not of format {LOCK_FORMAT}")
+        raise SplitError(f"the lock is not of format {LOCK_FORMAT} (format 1, which wrote hex, is no longer read: "
+                         "remove that lock and split the held-back half again)")
+    for key in _HEXED:
+        value = found.get(key)
+        if key == "set" or value is not None:
+            if not isinstance(value, str) or not _NUMBER.fullmatch(value):
+                raise SplitError(f"the lock's {key} is not {DIGITS} decimal digits")
+            found[key] = f"sha256:{int(value):064x}"
+    wires, salt = found.get("tripwires", []), found.get("salt", "")
+    if not isinstance(wires, list) or not all(isinstance(w, str) and _NUMBER.fullmatch(w) for w in wires):
+        raise SplitError(f"the lock's tripwires are not {DIGITS} decimal digits each")
+    if not isinstance(salt, str) or not re.fullmatch(r"[0-9]*", salt):
+        raise SplitError("the lock's salt is not decimal digits")
+    given = found.get("readings") or []
+    if not isinstance(given, list) or not all(isinstance(r, dict) for r in given):
+        raise SplitError("the lock's readings are not a list of readings")
+    found["readings"] = [{**r, "card": _card_name(r.get("card"))} for r in given]
     return found
 
 
@@ -294,12 +366,13 @@ def split(author_file: Path, *, private: Path, tuning: Path = TUNING, lock: Path
                 item["canary"] = True
     tuning_text = HEADER + dump(joined)
     held_text = dump(held)
-    cases_module.check(read_items_text(tuning_text), data, path="the tuning half")
-    salt = secrets.token_hex(16)
+    checked = cases_module.check(read_items_text(tuning_text), data, path="the tuning half")
+    salt = f"{secrets.randbits(128):0{SALT_DIGITS}d}"
     date = dt.date.today().isoformat()
     sealed = {"format": LOCK_FORMAT, "set": sha256(held_text.encode("utf-8")), "counts": tally(held),
               "seed_sha256": sha256(str(seed).encode("ascii")), "readings": [], "salt": salt,
               "tripwires": tripwires(held, salt)}
+    sealed_text = lock_text(sealed)
     manifest = {"format": MANIFEST_FORMAT, "seed": seed, "date": date,
                 "counts": {"tuning": tally(tuned), "heldback": tally(held)},
                 "sha256": {"tuning": sha256(tuning_text.encode("utf-8")), "heldback": sealed["set"]}, "readings": []}
@@ -307,10 +380,11 @@ def split(author_file: Path, *, private: Path, tuning: Path = TUNING, lock: Path
     _write(Path(private) / HELDBACK, held_text)
     _write(Path(private) / MANIFEST, json.dumps(manifest, indent=1) + "\n")
     _write(tuning, tuning_text)
-    _write(lock, json.dumps(sealed, indent=1) + "\n")
+    _write(lock, sealed_text)
     Path(author_file).unlink()
     return {"tuning": len(tuned), "heldback": len(held), "groups": len(groups(items)),
-            "canary": sum(1 for i in joined if i.get("canary")), "by": manifest["counts"]}
+            "canary": sum(1 for i in joined if i.get("canary")), "by": manifest["counts"],
+            "notes": cases_module.canary_notes(checked)}
 
 
 def read_items_text(text: str) -> list:
@@ -337,11 +411,11 @@ def spend(*, private: Path, tuning: Path = TUNING, lock: Path = LOCK, data: dict
     before = read_items(tuning) if Path(tuning).exists() else []
     joined = before + [{k: v for k, v in i.items() if k != "canary"} for i in held]
     text = HEADER + dump(joined)
-    cases_module.check(read_items_text(text), data or life.build(), path="the tuning half")
+    checked = cases_module.check(read_items_text(text), data or life.build(), path="the tuning half")
     _write(tuning, text)
     held_path.replace(Path(private) / f"spent-{sealed['set'].split(':', 1)[1][:16]}.yaml")
     Path(lock).unlink()
-    return {"moved": len(held), "tuning": len(joined)}
+    return {"moved": len(held), "tuning": len(joined), "notes": cases_module.canary_notes(checked)}
 
 
 def _held_text(path: Path, sealed: dict) -> str:
@@ -408,5 +482,5 @@ def add_reading(lock: Path, card_name: str, private: Path) -> int:
     kept["readings"] = given
     _write(Path(private) / MANIFEST, json.dumps(kept, indent=1) + "\n")
     sealed["readings"] = given
-    _write(lock, json.dumps(sealed, indent=1) + "\n")
+    _write(lock, lock_text(sealed))
     return READINGS - len(given)

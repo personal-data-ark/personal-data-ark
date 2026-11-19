@@ -285,6 +285,16 @@ to refresh the copy's `.venv` (`.venv` python `-m pip install -r requirements.tx
 Going back is the same command with the older tag (migrate adds what that tag's schema needs; it
 never drops your data, and a release's schema keeps the previous release's code working, DR-126).
 
+**Model quality's cards and the copy** (DR-166, DR-167). `quality.cards_dir` is read against each checkout:
+the live page (the copy's) reads the copy's `build/model-quality`, while the nights run in the development
+checkout and write its own. They meet only when `cards_dir` is **the same absolute folder** in both settings
+files: one folder outside both checkouts (for example `/srv/ark-quality` or `D:/ark-quality`; never in a
+checkout but under its `build/`, never secrets/, deploy/, the home folder or a hidden folder in it, DR-168),
+then `python -m pda.settings env --write` in the copy and a restart. The upgrade makes the folder the copy's
+page mounts before it starts the stack, as you. **Never run a held-back night inside the copy**: its reading
+changes the copy's committed lock, and the next upgrade refuses the copy as changed; the runner refuses it
+there.
+
 ## Settings
 
 Ports, paths, the tunnel, the callers' starting levels and the demo's seed live in one

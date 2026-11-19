@@ -72,6 +72,7 @@ def test_the_split_writes_two_halves_a_lock_and_deletes_the_authors_file(sealed,
     found, paths, author = sealed
     assert not author.exists()
     assert found["tuning"] + found["heldback"] == 4 * 63 and found["canary"] == 24
+    assert found["notes"] == []           # DR-166: the draw never marks a planted case no canary word reaches
     assert found["groups"] == 4 * 63 - len(range(0, 63, TWINS))
     tuned = split.read_items(paths["tuning"])
     held = split.read_items(paths["private"] / split.HELDBACK)
@@ -150,7 +151,7 @@ def test_two_readings_then_spent_and_the_spent_set_joins_the_tuning_half(sealed,
     held_ids = {i["id"] for i in split.read_items(paths["private"] / split.HELDBACK)}
     moved = split.spend(private=paths["private"], tuning=paths["tuning"], lock=paths["lock"], data=data)
     tuned = split.read_items(paths["tuning"])
-    assert moved["moved"] == len(held_ids) and held_ids <= {i["id"] for i in tuned}
+    assert moved["moved"] == len(held_ids) and held_ids <= {i["id"] for i in tuned} and moved["notes"] == []
     assert not paths["lock"].exists() and not (paths["private"] / split.HELDBACK).exists()
     assert sum(1 for i in tuned if i.get("canary")) == 24                       # the canary's cases unchanged
     assert list(paths["private"].glob("spent-*.yaml"))
@@ -238,3 +239,88 @@ def test_the_private_folder_is_never_the_default_when_the_settings_fail(tmp_path
     monkeypatch.setenv("PDA_SETTINGS", str(bad))
     with pytest.raises(split.SplitError, match="settings could not be read"):
         split.private_dir()
+
+
+# --- round 10: the lock writes digits alone (DR-151) ----------------------------------------------------------
+
+def _hex_form_hits(lock: dict, text: str) -> int:
+    """Format 1's tripwire test, as it was: the salted SHA-256 of each run as hex, looked up among hex strings."""
+    import hashlib
+
+    wires = set(lock.get("tripwires") or [])
+    salt = lock.get("salt") or ""
+    return sum(1 for r in split.runs(text) if hashlib.sha256((salt + " ".join(r)).encode("utf-8")).hexdigest() in wires)
+
+
+def test_r10_a_fresh_lock_holds_no_letter_in_any_value_and_still_agrees_with_the_manifest(tmp_path, data):
+    """The privacy check twice refused a fresh lock: a run of hex letters in one random hash matched a private
+    term by chance. Every value of the lock is digits now (the fixed keys and the format string aside); in memory
+    the set's id is `sha256:<hex>` again, the private manifest keeps hex, and the two are compared as one."""
+    import re
+
+    private, lock = tmp_path / "private", tmp_path / "l.json"
+    split.split(_author(tmp_path), private=private, tuning=tmp_path / "t.yaml", lock=lock, data=data)  # a random seed
+    text = lock.read_text(encoding="utf-8")
+    assert set(json.loads(text)) == {"format", "set", "counts", "seed_sha256", "readings", "salt", "tripwires"}
+    values = re.sub(r'"[^"\\]*"\s*:', "", text.replace(json.dumps(split.LOCK_FORMAT), ""))
+    assert not re.search(r"[A-Za-z]", values), "a letter in a value of the lock"
+    stored = json.loads(text)
+    assert len(stored["tripwires"]) > 100 and all(len(w) == split.DIGITS for w in stored["tripwires"])
+    assert len(stored["salt"]) == split.SALT_DIGITS and len(stored["set"]) == split.DIGITS
+    manifest = json.loads((private / split.MANIFEST).read_text(encoding="utf-8"))
+    sealed = split.read_lock(lock)
+    assert manifest["sha256"]["heldback"].startswith("sha256:")                    # the manifest keeps hex
+    assert sealed["set"] == manifest["sha256"]["heldback"] == split.sha256((private / split.HELDBACK).read_bytes())
+    assert int(stored["set"]) == int(sealed["set"].split(":", 1)[1], 16)
+    found, set_id = split.heldback(private, lock, data)                        # DR-154's agreement check passes
+    assert found and set_id == sealed["set"]
+    assert split.add_reading(lock, "2026-11-21-heldback-0123abcd.json", private) == 1
+    assert split.read_lock(lock)["set"] == set_id and json.loads(lock.read_text(encoding="utf-8"))["set"] == stored["set"]
+    # The reading's card name holds the setup's hex: the lock writes it as the decimal number of its bytes.
+    after = lock.read_text(encoding="utf-8")
+    assert not re.search(r"[A-Za-z]", re.sub(r'"[^"\\]*"\s*:', "", after.replace(json.dumps(split.LOCK_FORMAT), "")))
+    assert split.read_lock(lock)["readings"][0]["card"] == "2026-11-21-heldback-0123abcd.json"
+    assert split.readings(private, split.read_lock(lock))[0]["card"] == "2026-11-21-heldback-0123abcd.json"
+    other = dict(manifest, sha256=dict(manifest["sha256"], heldback="sha256:" + "0" * 64))
+    (private / split.MANIFEST).write_text(json.dumps(other), encoding="utf-8")
+    with pytest.raises(split.SplitError, match="not the set the lock seals"):
+        split.heldback(private, lock, data)
+
+
+def test_r10_the_digit_form_lock_finds_exactly_what_the_hex_form_did(tmp_path):
+    """The tripwire test's strength unchanged: the same six-word runs, the same salted SHA-256, compared as the
+    same 256-bit number. For a made-up set, a hex-form (format 1) and a digit-form lock give identical hits."""
+    import hashlib
+
+    pool = _pool()
+    held, other = pool[:24], pool[100:130]
+    salt = "000123456789012345678901234567890123456"
+    hex_lock = {"salt": salt, "tripwires": sorted({hashlib.sha256((salt + " ".join(r)).encode("utf-8")).hexdigest()
+                                                   for i in held for r in split.case_runs(i)})}
+    path = tmp_path / "l.json"
+    path.write_text(split.lock_text({"format": split.LOCK_FORMAT, "set": "sha256:" + "ab" * 32, "readings": [],
+                                     "salt": salt, "tripwires": split.tripwires(held, salt)}), encoding="utf-8")
+    digit_lock = split.read_lock(path)
+    assert {int(w, 16) for w in hex_lock["tripwires"]} == {int(w) for w in digit_lock["tripwires"]}
+    say = held[3]["turns"][0]["say"]
+    texts = ["", "\n".join(split.case_text(i) for i in other), say, say.upper(), "Before it: " + say + " and after.",
+             "\n".join(split.case_text(i) for i in held), "\n".join(split.case_text(i) for i in other + held[:2]),
+             " ".join(split.words(say)[:5])]
+    hits = [(_hex_form_hits(hex_lock, t), split.tripwire_hits(digit_lock, t)) for t in texts]
+    assert all(a == b for a, b in hits), hits
+    assert hits[1][0] == 0 and hits[2][0] >= 1 and hits[5][0] > hits[2][0] and hits[7][0] == 0
+
+
+def test_r10_a_format_1_lock_or_a_hex_value_is_refused(tmp_path):
+    """No format-1 lock was ever merged: it is refused, not read; and a format-2 lock with a hex value too."""
+    path = tmp_path / "l.json"
+    good = {"format": split.LOCK_FORMAT, "set": "1" * split.DIGITS, "readings": [], "salt": "42",
+            "tripwires": ["1" * split.DIGITS]}
+    path.write_text(json.dumps(good), encoding="utf-8")
+    assert split.read_lock(path)["set"] == f"sha256:{int('1' * split.DIGITS):064x}"
+    for bad in ({"format": "personal-data-ark/model-quality-heldback-lock/1", "set": "sha256:" + "a" * 64},
+                {"set": "sha256:" + "a" * 64}, {"set": "a" * 64}, {"tripwires": ["f" * 64]}, {"salt": "0a1b"},
+                {"seed_sha256": "sha256:" + "a" * 64}):
+        path.write_text(json.dumps(good | bad), encoding="utf-8")
+        with pytest.raises(split.SplitError, match="format|digits"):
+            split.read_lock(path)

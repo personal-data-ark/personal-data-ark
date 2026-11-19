@@ -405,6 +405,8 @@ COMMANDS: dict[str, dict[str, Rule]] = {
                      "project reads; --test without --write prints the tests' values alone", test=True, write=False),
         "demo-only": _live("says whether the settings serve the made-up life alone, before the demo's --wipe"),
         "projects": _allowed("read-only: prints the compose projects' names"),
+        "page-folder": _allowed("makes the folder this checkout's page mounts (its build/model-quality, or what "
+                                "its env file names) before a start, as the user: never anything of the live copy's"),
     },
     "push": {
         "serve": _allowed("the push container's own command: its key is that container's /run/secrets"),

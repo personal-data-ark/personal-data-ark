@@ -933,3 +933,68 @@ def test_an_old_deploy_env_is_said_after_the_upgrade_and_refused_before_the_next
         "PDA_STORE_PASSWORD=made-up-own-one\nPDA_CONNECTOR_ADDRESS=10.240.74.13\n", encoding="utf-8")
     assert world.run("v0.5.0") == 0 and "WARNING" not in "\n".join(world.said)
     assert _head(world.release) == "v0.5.0"
+
+
+
+def test_r10_the_copys_page_folder_is_made_before_its_start(world):
+    """Round 10: an upgrade's start on an older deploy/.env (no PDA_QUALITY_DIR) mounts the copy's
+    build/model-quality, which Docker would make as root on Linux: it is made first, as the user."""
+    world.first("v0.1.0")
+    assert (world.release / "build" / "model-quality").is_dir()
+
+
+
+# --- round 10: a backslash in the authority, git's transport::address, pip's git+https ------------------------------
+
+@pytest.mark.parametrize("url, shown", [
+    ("http://u:made-up-token@127.0.0.1:7461\\@other.example/r7.git", "http://other.example/r7.git"),
+    ("http://127.0.0.1:7461\\x@y.example/r8.git", "http://y.example/r8.git"),
+])
+def test_r10_a_backslash_before_the_authoritys_end_is_a_url_read_two_ways(url, shown):
+    """crypto-auth's LOW 1: Git for Windows reads "\\" as "/" in the authority, so git connected to
+    127.0.0.1:7461 while read_url stored the host after the "@". Refused (no origin), printed without the token."""
+    reading = upgrade.read_url(url)
+    assert reading.origin is None and reading.held and reading.shown == shown
+    assert "made-up-token" not in upgrade.scrub(f"fatal: unable to access '{url}'")
+    assert upgrade.read_url("https://host.example/a\\b.git").origin == "https://host.example/a\\b.git", \
+        "a backslash in the path is the path's"
+
+
+def test_r10_a_backslash_url_is_refused_before_anything_is_made(world):
+    with pytest.raises(upgrade.Refused, match="can be read two ways") as refused:
+        world.run("v0.1.0", prepare=True, source="http://u:made-up-token@127.0.0.1:7461\\@other.example/r7.git")
+    assert "made-up-token" not in str(refused.value) and "%5C" in str(refused.value)
+    assert not world.release.exists()
+
+
+@pytest.mark.parametrize("url, origin", [
+    ("http::http://u:made-up-token@git.example.invalid/r9.git", "http::http://git.example.invalid/r9.git"),
+    ("HTTPS::https://made-up-token@git.example.invalid/r.git", "HTTPS::https://git.example.invalid/r.git"),
+    ("git+https://made-up-token@git.example.invalid/o/r.git", "git+https://git.example.invalid/o/r.git"),
+    ("git+http://u:made-up-token@git.example.invalid/o/r.git", "git+http://git.example.invalid/o/r.git"),
+])
+def test_r10_transport_and_pip_forms_are_read_for_their_credential(world, monkeypatch, url, origin):
+    """crypto-auth's LOW 2 and infrastructure's note: `http::http://u:SECRET@...` and pip's `git+https://TOKEN@...`
+    were kept as given (held=False): the plan line printed the password, the clone ran with git's credential
+    helper, and .git/config kept it. Now each is read for its credential: printed without it, the clone and the
+    fetch with no credential helper, and the origin stored without it. No git runs against the URL here: the
+    stand-in swaps it for the made-up origin's path before git sees it."""
+    reading = upgrade.read_url(url)
+    assert reading.held and reading.origin == origin and "made-up-token" not in reading.shown
+    seen = []
+    real = upgrade.subprocess.run
+    local = world.origin.as_uri()
+
+    def spy(cmd, **kw):
+        if cmd[0] == "git":
+            seen.append(list(cmd))
+            cmd = [local if part == url else part for part in cmd]
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(upgrade.subprocess, "run", spy)
+    world.run("v0.1.0", prepare=True, source=url)
+    carrying = [c for c in seen if url in c]
+    assert carrying and all("credential.helper=" in c for c in carrying), carrying
+    assert not any("made-up-token" in line for line in world.said), "never printed"
+    config = (world.release / ".git" / "config").read_text(encoding="utf-8")
+    assert "made-up-token" not in config and origin in config

@@ -129,10 +129,10 @@ def test_a_mark_cannot_be_set_or_cleared_from_outside_the_stores_own_setup(test_
                         f"alter database \"{database}\" reset pda.own_data"):
                 with pytest.raises(errors.InsufficientPrivilege):
                     conn.execute(sql)
-    with test_store.connect("postgres", autocommit=True) as conn:
+    with test_store.connect(database, autocommit=True) as conn:
         conn.execute(f"alter database \"{database}\" set pda.own_data = 'on'")
     try:
         assert main(["migrate", "--test"]) == 1, "the tests' example passwords refused on a marked store"
     finally:
-        with test_store.connect("postgres", autocommit=True) as conn:
+        with test_store.connect(database, autocommit=True) as conn:
             conn.execute(f"alter database \"{database}\" reset pda.own_data")

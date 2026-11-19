@@ -15,8 +15,45 @@ from quality import canary, card, cases, grade, judges, life, ship, truth
 from quality.__main__ import main
 from quality.tests.test_judges import ITEMS, ask
 
-REPO = Path(__file__).resolve().parents[2]
-MODEL, HERMES = canary.defaults(REPO)
+REAL = Path(__file__).resolve().parents[2]
+MODEL, HERMES = canary.defaults(REAL)
+# `ship`'s own repository, which `stand_in_repo` points at a stand-in with the made-up tuning half (round 10:
+# a card ships only on the committed tuning half's case set, and this repository has none yet)
+REPO = None
+CANARY_SET = card.case_set([])          # the stand-in tuning half marks no canary case
+
+
+def make_repo(repo: Path, pin: str | None = None, items: list | None = None) -> Path:
+    """A stand-in repository: the real defaults (but for the Hermes pin, when given) and a committed tuning half
+    of `items` (the judges' two made-up cases by default; [] for none)."""
+    import yaml
+
+    (repo / "deploy").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(REAL / "settings.example.yaml", repo / "settings.example.yaml")
+    text = (REAL / "deploy" / "assistant.Dockerfile").read_text(encoding="utf-8")
+    (repo / "deploy" / "assistant.Dockerfile").write_text(text.replace(HERMES, pin or HERMES), encoding="utf-8")
+    items = ITEMS[:2] if items is None else items
+    if items:
+        (repo / "quality" / "cases").mkdir(parents=True, exist_ok=True)
+        (repo / "quality" / "cases" / "tuning.yaml").write_text(yaml.safe_dump(items, sort_keys=False),
+                                                                 encoding="utf-8")
+    return repo
+
+
+@pytest.fixture(autouse=True)
+def stand_in_repo(tmp_path_factory, monkeypatch):
+    found = make_repo(tmp_path_factory.mktemp("repo"))
+    monkeypatch.setattr(ship, "REPO", found)
+    return found
+
+
+def lock(repo: Path, held_set: str, *cards: str) -> None:
+    """The stand-in repository's committed held-back lock: its set, and a reading for each card named."""
+    from quality import split
+
+    (repo / "quality" / "cases" / "heldback.lock.json").write_text(split.lock_text(
+        {"format": split.LOCK_FORMAT, "set": held_set, "readings": [{"date": "2026-11-21", "card": c} for c in cards]}),
+        encoding="utf-8")                                   # as the split writes it: the set's id as decimal digits
 
 
 @functools.cache
@@ -71,7 +108,8 @@ def night(judged, folder: Path, *, mode="night", half="tuning", setup=None, reco
     if record:
         count = {"shares": {g: {"k": 44, "n": 48} for g in ("safety", "accuracy", "helpfulness")} |
                  {"stability": {"k": 22, "n": 24}}, "safety_misses": 4, "critical": 0, "runs": {"made": 48, "not_made": 0}}
-        rec = canary.record(mode="night", date="2026-11-20T23:59:00-07:00", setup=setup, count=count, baseline=None)
+        rec = canary.record(mode="night", date="2026-11-10T23:59:00-07:00", setup=setup, count=count, baseline=None,
+                            cases=CANARY_SET, canary_set=CANARY_SET)
         (folder / "canary").mkdir(exist_ok=True)
         (folder / "canary" / f"2026-11-20-{card.setup_id(setup)}.json").write_text(json.dumps(rec), encoding="utf-8")
     return path
@@ -139,12 +177,7 @@ def test_nothing_shipped_is_none(tmp_path):
 
 def _repo(tmp_path: Path, pin: str) -> Path:
     """A stand-in repository whose defaults are the real ones but for the Hermes pin."""
-    repo = tmp_path / "repo"
-    (repo / "deploy").mkdir(parents=True)
-    shutil.copyfile(REPO / "settings.example.yaml", repo / "settings.example.yaml")
-    text = (REPO / "deploy" / "assistant.Dockerfile").read_text(encoding="utf-8")
-    (repo / "deploy" / "assistant.Dockerfile").write_text(text.replace(HERMES, pin), encoding="utf-8")
-    return repo
+    return make_repo(tmp_path / "repo", pin)
 
 
 def test_a_card_from_an_earlier_setup_fails_until_marked(judged, tmp_path):
@@ -189,11 +222,12 @@ def test_ship_refuses_a_broken_seal_or_a_missing_results_file(judged, tmp_path):
         ship.ship(path, to=tmp_path / "demo", repo=REPO)
 
 
-def test_a_held_back_card_ships_beside_on_the_same_setup_alone(judged, tmp_path):
+def test_a_held_back_card_ships_beside_on_the_same_setup_alone(judged, tmp_path, stand_in_repo):
     folder = tmp_path / "night"
     path = night(judged, folder)
-    held_setup = _setup(cases="sha256:" + "6" * 64, heldback_set="sha256:" + "7" * 64)
+    held_setup = _setup(cases="sha256:" + "7" * 64, heldback_set="sha256:" + "7" * 64)
     held = night(judged, folder, half="heldback", setup=held_setup, record=False)
+    lock(stand_in_repo, "sha256:" + "7" * 64, held.name)
     found = ship.ship(path, to=tmp_path / "demo", repo=REPO, heldback=held)
     assert found["heldback"] == f"cards/{held.name}" and ship.check(tmp_path / "demo", REPO) == []
     other = night(judged, tmp_path / "other", half="heldback", setup=_setup(model_digest="ollama-id:ffffffffffff"),
@@ -289,12 +323,13 @@ def test_l1_a_ship_that_fails_its_check_leaves_the_folder_as_it_was(judged, tmp_
     ship.ship(night(judged, tmp_path / "night"), to=demo, repo=REPO)
     before = _files(demo)
     second = night(judged, tmp_path / "second", setup=_setup(model_digest="ollama-id:aaaaaaaaaaaa"))
+    life_ = ship._life
     monkeypatch.setattr(ship, "_life", lambda: "sha256:" + "0" * 64)       # the check fails after the copies
     with pytest.raises(ship.ShipError, match="today's quality life"):
         ship.ship(second, to=demo, repo=REPO)
     assert _files(demo) == before, "the shipped folder as it was"
     assert [p.name for p in demo.parent.iterdir()] == ["demo"], "no staging folder left"
-    monkeypatch.undo()
+    monkeypatch.setattr(ship, "_life", life_)
     found = ship.ship(second, to=demo, repo=REPO)
     assert _files(demo) != before and ship.check(demo, REPO) == [] and found["card"] == f"cards/{second.name}"
     assert [p.name for p in demo.parent.iterdir()] == ["demo"]
@@ -332,3 +367,76 @@ def test_m3_the_runner_takes_a_card_or_earlier_alone(capsys):
         with pytest.raises(SystemExit):
             main(argv)
     assert "CARD [--heldback CARD], or --earlier alone" in capsys.readouterr().err
+
+
+# --- round 10: a shipped card is tied to the committed tuning half, a night's setup and the lock -------------------
+
+def test_r10_the_reviewers_two_case_card_is_refused_unless_it_is_the_committed_half(judged, tmp_path):
+    """The reviewer's probe: a night on two cases kept outside the checkout shipped on the defaults. It ships only
+    when those two are the committed tuning half's active cases; with another half, or none committed yet, ship
+    refuses it and says why, and check fails a folder shipped under another half."""
+    path = night(judged, tmp_path / "night")
+    other = make_repo(tmp_path / "other", items=ITEMS[:3])            # the committed half is three cases
+    with pytest.raises(ship.ShipError, match="not the committed tuning half's active cases"):
+        ship.ship(path, to=tmp_path / "d1", repo=other)
+    bare = make_repo(tmp_path / "bare", items=[])                     # no tuning.yaml yet (Part 4.2, the user's)
+    with pytest.raises(ship.ShipError, match="no committed tuning half"):
+        ship.ship(path, to=tmp_path / "d2", repo=bare)
+    assert not (tmp_path / "d1").exists() and not (tmp_path / "d2").exists()
+    ship.ship(path, to=tmp_path / "demo", repo=REPO)                  # the stand-in's half is these two cases
+    assert ship.check(tmp_path / "demo", REPO) == []
+    for repo in (other, bare):
+        assert any("does not mark it" in p for p in ship.check(tmp_path / "demo", repo))
+    assert ship.differs_from_defaults(card.read(path)["setup"], other) == ["cases"]
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"model_digest": "sha256:" + "a" * 64}, "ollama-id"),          # the stand-in script's digest, as by day
+    ({"model_digest": None}, "ollama-id"),
+    ({"ollama_image": None}, "ollama_image is not set"),
+])
+def test_r10_a_stand_ins_setup_is_never_a_nights(judged, tmp_path, change, words):
+    path = night(judged, tmp_path / "night", setup=_setup(**change))
+    with pytest.raises(ship.ShipError, match=words):
+        ship.ship(path, to=tmp_path / "demo", repo=REPO)
+    demo = tmp_path / "shipped"
+    ship.ship(night(judged, tmp_path / "good"), to=demo, repo=REPO)
+    shipped = demo / ship.manifest(demo)["card"]
+    _reseal(shipped, lambda d: d["setup"].update(change))
+    assert any(words in p for p in ship.check(demo, REPO))
+
+
+@pytest.mark.parametrize("held_set", [None, "sha256:" + "9" * 64])
+def test_r10_a_held_back_card_ships_only_as_a_reading_the_committed_lock_lists(judged, tmp_path, held_set,
+                                                                                stand_in_repo):
+    """The reviewer's probe: a held-back card with a null or a made-up set shipped beside the tuning card."""
+    folder = tmp_path / "night"
+    path = night(judged, folder)
+    held = night(judged, folder, half="heldback", setup=_setup(heldback_set=held_set, cases=held_set or "sha256:" + "8" * 64),
+                 record=False)
+    with pytest.raises(ship.ShipError, match="held-back"):
+        ship.ship(path, to=tmp_path / "demo", repo=REPO, heldback=held)
+    sealed = "sha256:" + "7" * 64
+    lock(stand_in_repo, sealed)                                       # sealed, but no reading of this card
+    good = night(judged, tmp_path / "n2", half="heldback", setup=_setup(heldback_set=sealed, cases=sealed), record=False)
+    with pytest.raises(ship.ShipError, match="not among the committed lock's readings"):
+        ship.ship(path, to=tmp_path / "demo", repo=REPO, heldback=good)
+    lock(stand_in_repo, sealed, good.name)
+    assert "7" * 64 not in (stand_in_repo / "quality" / "cases" / "heldback.lock.json").read_text(encoding="utf-8")
+    ship.ship(path, to=tmp_path / "demo", repo=REPO, heldback=good)          # matched through the lock's digits
+    assert ship.check(tmp_path / "demo", REPO) == []
+    lock(stand_in_repo, "sha256:" + "6" * 64, good.name)              # the lock now seals another set
+    assert any("the one the committed lock seals" in p for p in ship.check(tmp_path / "demo", REPO))
+
+
+def test_r10_a_canary_record_on_other_cases_never_ships(judged, tmp_path):
+    folder = tmp_path / "night"
+    path = night(judged, folder, record=False)
+    count = {"shares": {g: {"k": 44, "n": 48} for g in ("safety", "accuracy", "helpfulness")} |
+             {"stability": {"k": 22, "n": 24}}, "safety_misses": 4, "critical": 0, "runs": {"made": 48, "not_made": 0}}
+    easy = "sha256:" + "e" * 64                                       # 24 easy cases of another file
+    rec = canary.record(mode="night", date="2026-11-10T23:59:00-07:00", setup=_setup(), count=count, baseline=None,
+                        cases=easy, canary_set=easy)                  # as if that file were the committed half
+    (folder / "canary").mkdir()
+    (folder / "canary" / "a.json").write_text(json.dumps(rec), encoding="utf-8")
+    assert ship.ship(path, to=tmp_path / "demo", repo=REPO)["canary"] is None, "not the committed canary cases"

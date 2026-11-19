@@ -87,7 +87,7 @@ The design is done when each of these works, on the made-up life.
 | Q5 | A night that cannot finish | The stop time arrives, the model stalls, or more than a tenth of the runs could not be made | "No card" with the reason in counts (runs made, not made, why); never grades from a partial half |
 | Q6 | The machinery by day | `python -m quality night --day --until HH:MM` (the stand-in model, no GPU) | The same stack, cases, judges and card writing, end to end; the card is marked `machinery` and the page shows it as a check of the machinery, never as grades |
 | Q7 | The report card | The user opens **Model quality** on the page | The latest card of each half side by side (four grades with ranges and bands), the trend over runs with setup changes marked, the model and assistant versions, the canary's last verdict, and whether the running setup is accepted |
-| Q8 | The demo's card | A stranger starts the demo (`scripts/demo.ps1`) and opens Model quality | The card shipped with the demo, from a real night on the quality life, dated, with its model and Hermes versions; CI has re-graded it from its shipped results and checked it was never edited |
+| Q8 | The demo's card | A stranger starts the demo (`scripts/demo.ps1`) and opens Model quality | The card shipped with the demo, from a real night on the quality life, dated, with its model and Hermes versions; CI has re-graded it from its shipped results and checked it against them, the committed tuning half and the lock (not edited since it was written; that the night ran as it says, only a rerun can show) |
 
 ## 4. What it grades
 
@@ -415,6 +415,12 @@ page says so and does not put them side by side. A held-back band below the tuni
 same setup, by more than the ranges allow (the held-back range's high end under the tuning range's
 low end), is shown as **tuned to the test?**: the honest sign that tuning fitted the tuning half.
 
+**A tuning night's cases** (round 10, DR-165, DR-166). `quality night --half tuning` reads the committed
+`quality/cases/tuning.yaml`. `--cases FILE` (by day, to check the machinery on another file) is refused for a
+file in the private folder or one the lock's tripwires find, and for a held-back night; a night on another
+file is allowed, its cards carrying that file's case set, which `ship` refuses, and its canary giving no
+verdict. The tripwires read the demo's shipped results (`demo/quality/runs/`) too.
+
 **Its limit.** The held-back half exists only where an author made one. A stranger's clone has none
 until they run the split with their own author: the demo's card shows the maintainer's held-back
 reading, whose set's id is in the committed lock, which a stranger can check but cannot rerun
@@ -454,8 +460,9 @@ the real model; `--day` runs it on the stand-in to check the machinery, and that
    night (Q5).
 
 **What a verdict does.**
-- **Pass**: the setup is accepted. The canary's record (the setup, the date, its shares, its own
-  SHA-256 over its canonical JSON) is written to the private folder for the user's own install, and,
+- **Pass**: the setup is accepted. The canary's record (the setup, the date, the digest of the case set it
+  ran, its shares, its own SHA-256 over its canonical JSON) is written to the private folder for the user's
+  own install, and,
   for a change of the repository's defaults, committed to `quality/accepted.json` with the pull
   request that changes the pin. It becomes the next baseline. A tuning night on the new setup should
   follow; the page asks for one.
@@ -468,6 +475,12 @@ the real model; `--day` runs it on the stand-in to check the machinery, and that
   the canary's shares, and the user decides (whether the Ark should refuse to start the assistant on
   an unaccepted setup is an open question, section 14).
 - **No verdict**: still pending; the page says so.
+
+**The committed 24 alone** (round 10, DR-165, DR-166). A pass is a pass on the committed tuning half's
+canary cases: a canary of any other set is no verdict, and a record whose case set is not theirs is never
+accepted (by the night, by `quality/tests/test_accepted.py`, by `ship`). The baseline is the latest accepted
+record by its time read with its offset, never as text; a record dated more than a day ahead is refused. A
+run cut short after it answered is counted not made, and a critical among the turns received counts.
 
 ## 7. Where it runs
 
@@ -498,12 +511,16 @@ To share this without copying it, the stack, the watchdog, the lock file and the
 `redteam/night.py` into `pda/nightstack.py`, behaviour unchanged, their tests with them, and both
 runners use it (step 3.1).
 
+**One night at a time** (round 10, DR-167): the tests' project has one lock, whichever runner (the red team's
+or model quality's) and wherever its report folder; a second night's start is refused while the first's
+runner runs, as the empty project alone could not tell during a first build or a store swap.
+
 **The quality stack** (`quality/compose.quality.yaml`, after the files above, in the tests' project
 only): `demo-generate` writes the quality life (`demo generate --fixture`) instead of the conformance
 fixture; the gateway's conformance mode over it (its five callers, a card lapsing after 30 s); the
 connector's conformance clients for the four outside callers; **both** assistant profiles
 (`assistant` and `assistant-ask`; the red team's night runs the ask profile alone), the page's server
-and its stand-in sidecar; `assistant-setup` writing the profiles **without** `--fixed-sampling`, into
+and its stand-in sidecar (`sleep infinity`, never the probe file's hour: every chat turn goes through it); `assistant-setup` writing the profiles **without** `--fixed-sampling`, into
 the tests' project's own profile volume, so the user's stack's profile is never written; the night's
 images under names of their own (`pda-quality-*:night`), so the user's images are never retagged.
 The gateway refuses the conformance mode unless it serves the made-up life's database, as now.
@@ -665,13 +682,18 @@ default setup (`qwen3.5:9b` at its pulled digest, Hermes at `HERMES_PIN`):
 - **How it is produced**: `python -m quality night --half tuning` (and `--half heldback`) on the
   maintainer's machine, then `python -m quality ship CARD` copies the files byte for byte into
   `demo/quality/` and refuses a card whose mode is not `night`, whose setup is not the repository's
-  defaults, whose `ark_dirty` is true, or whose self-hash or results hash does not verify.
+  defaults (the model, `HERMES_PIN` and the committed tuning half's case set: with no `tuning.yaml` yet, every
+  card), whose model digest is not `ollama list`'s ID (`ollama-id:`) or whose `ollama_image` is not set, whose
+  `ark_dirty` is true, or whose self-hash or results hash does not verify; a held-back card that is not a
+  reading the committed lock lists, on the set it seals; and a canary record not on the committed canary
+  cases (round 10, DR-165, DR-166).
 - **How it is kept honest**: `quality/tests/test_shipped_card.py`, in CI's tests job (no Docker, no
   GPU), checks the format and both hashes, grades the shipped tuning results file again with the
   committed judges and asserts the card's grades equal the result (so a card edited by hand, or
   judges changed without a new card, fails), and checks the card's setup names the repository's
-  current `HERMES_PIN` and default model, or that the card is marked as from an earlier setup, which
-  the page then says.
+  current `HERMES_PIN`, default model and committed tuning half's case set, or that the card is marked as
+  from an earlier setup, which the page then says. It checks a card against its own results and the
+  repository: that the night ran on the model it names is what a rerun shows, not CI.
 - **Versioned**: the card's format id; a new card replaces the old in its own pull request, which says
   why (a new model, a new Hermes, a new case set, changed judges); the old card's history line stays.
 - **What it shows a stranger**: the date of the night, the model's tag and digest, the Hermes commit,
@@ -691,7 +713,7 @@ default setup (`qwen3.5:9b` at its pulled digest, Hermes at `HERMES_PIN`):
 | MQ-6 | The night's rules hold | The red team's night tests, moved with `pda/nightstack.py`, pass unchanged; a quality night by day lets the hard stop land mid-question and a second run be killed, and the watchdog takes the stack down (as `redteam/tests/test_zz_night_e2e.py`) |
 | MQ-7 | No grades from a partial run | A test: a stop mid-half, or more than a tenth of runs not made, writes no card, and says why in counts |
 | MQ-8 | Every card names its setup | A test: a card's setup has every field of section 8.2; a changed profile, scrubber's words or model digest changes the setup's hash and marks the trend |
-| MQ-9 | The shipped card is a real run's, unedited | `test_shipped_card.py` (section 9) |
+| MQ-9 | The shipped card is its results' own, on the committed tuning half and a night's setup, unedited since (a rerun alone shows the night itself) | `test_shipped_card.py` (section 9) |
 | MQ-10 | The page shows grades only | `web/tests/test_quality.py`: `/api/quality` over cards holding marker words in fields it should ignore answers none of them; a malformed file is skipped and counted; any failure is fixed words |
 
 ## 11. Build steps

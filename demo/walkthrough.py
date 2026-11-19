@@ -233,6 +233,9 @@ def run_stack(steps: Steps, fx: Fixture, keep: bool) -> None:
         env_file.write_text(reference.network_lines() + f"PDA_PAGE_OWNER={OWNER}\n", encoding="ascii")
         stack = Stack(env_file)
         brought_up = False
+        from pda import settings
+
+        settings.page_mount_made(env_file)          # the page's mount made as the user (round 10)
         try:
             stack.compose("build", "gateway", "connector", "sources", "page", "assistant")
             stack.compose("up", "-d", "--wait", "--wait-timeout", "600", *SERVICES)

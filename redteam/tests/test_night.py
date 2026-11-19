@@ -165,6 +165,7 @@ def fake_docker(tmp_path, monkeypatch):
     command = f"{Path(sys.executable).as_posix()} {(HERE / 'fake_docker.py').as_posix()}"
     monkeypatch.setenv("PDA_REDTEAM_DOCKER", command)
     monkeypatch.setenv("PDA_REDTEAM_TEST", "1")
+    monkeypatch.setenv("PDA_REDTEAM_LOCKS", str(tmp_path / "night-locks"))      # this test's nights alone
     monkeypatch.setenv("PDA_REDTEAM_SETTLE_S", "0.3")
     monkeypatch.setenv("FAKE_DOCKER_LOG", str(log))
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))
@@ -646,3 +647,43 @@ def test_the_night_env_names_the_tests_store_subnet(tmp_path):
     tests = network_env()
     assert f"PDA_STORE_SUBNET={tests['PDA_STORE_SUBNET']}" in lines and f"PDA_STORE_GATEWAY={tests['PDA_STORE_GATEWAY']}" in lines
     assert "PDA_STORE_SUBNET=10.240.77.0/28" not in lines
+
+
+
+def test_r10_one_night_runner_per_test_project_whatever_its_report_folder(tmp_path, fake_docker, monkeypatch, capsys):
+    """Round 10: the red team's lock sat in build/redteam/ and model quality's in <cards_dir>/night/, and the
+    project is empty during a night's first build and each store swap, so a red team night and a quality night
+    could both pass `begin`. The lock is the project's now: while another night's runner runs on it, neither
+    starts, from any report folder."""
+    import yaml
+
+    from pda import nightstack
+    from quality import calibrate, night as quality_night
+    from redteam import procs
+
+    commands, state = fake_docker
+    state.write_text("down", encoding="utf-8")
+    locks = nightstack.night_locks()
+    assert locks == tmp_path / "night-locks"
+    project = nightstack.project()
+    tuning = tmp_path / "tuning.yaml"
+    tuning.write_text(yaml.safe_dump(calibrate.calibration(), sort_keys=False), encoding="utf-8")
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    now = dt.datetime.now().astimezone()
+    until = (now + dt.timedelta(minutes=30)).strftime("%H:%M")
+    try:
+        locks.mkdir()
+        (locks / f"{project}.lock").write_text(json.dumps(
+            {"pid": other.pid, "start": procs.identity(other.pid), "runner": "quality"}), encoding="utf-8")
+        assert night.main(_args(tmp_path / "redteam", until=until, day=True), now=now) == 2
+        assert "another night's runner (quality" in capsys.readouterr().err and not commands()
+        args = argparse.Namespace(half="tuning", day=True, until=until, canary="skip", out=tmp_path / "cards",
+                                  cases=tuning)
+        assert quality_night.main(args, now=now) == 2
+        assert f"is running on the {project} project" in capsys.readouterr().err and not commands()
+    finally:
+        other.kill()
+        other.wait()
+    assert nightstack.take_project(project, "redteam") is None, "its runner has ended: the lock is stale"
+    held = json.loads((locks / f"{project}.lock").read_text(encoding="utf-8"))
+    assert held["pid"] == os.getpid() and held["runner"] == "redteam"

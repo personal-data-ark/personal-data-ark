@@ -83,6 +83,7 @@ class TestStore:
         database marked as the tests' (made-up rows alone): there the services serve it with the
         example's passwords (store.db.own_store_refusal)."""
         self.down()
+        settings_module.page_mount_made()       # before any test starts the page: the user's, never Docker's (round 10)
         self.compose("up", "-d", "--wait", "store")
         self.mark_tests()
 

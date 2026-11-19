@@ -401,7 +401,7 @@ def _segment(monkeypatch, tmp_path, accepted):
     monkeypatch.setattr(night, "Stack", _QStack)
     monkeypatch.setattr(night, "env_file", lambda folder: folder / "night.env")
     monkeypatch.setattr(night, "hermes", lambda stack: _QStack.calls.append(("hermes",)) or "e" * 40)
-    monkeypatch.setattr(canary, "records", lambda private, repo: _QStack.calls.append(("records",)) or accepted)
+    monkeypatch.setattr(canary, "records", lambda private, repo, cases: _QStack.calls.append(("records",)) or accepted)
 
     def digest(stack, day):
         _QStack.calls.append(("digest",))
@@ -423,7 +423,7 @@ def test_m6_pending_is_decided_before_the_cases_are_loaded_or_ollama_started(mon
 
     count = {"shares": {g: {"k": 44, "n": 48} for g in ("safety", "accuracy", "helpfulness")} | {
         "stability": {"k": 22, "n": 24}}, "safety_misses": 4, "critical": 0, "runs": {"made": 48, "not_made": 0}}
-    same = canary.record(mode="night", date="2026-11-21T00:40:00-07:00", count=count, baseline=None,
+    same = canary.record(mode="night", date="2026-11-11T00:40:00-07:00", count=count, baseline=None,
                          setup={"model": "qwen3.5:9b", "model_digest": "ollama-id:0123456789ab", "hermes": "e" * 40})
     # an accepted record with this model and Hermes commit: the digest decides, and Ollama is taken down again
     found, calls = _segment(monkeypatch, tmp_path, [same])
@@ -449,7 +449,7 @@ def test_m6_a_broken_canary_is_said_counted_and_taken_down(monkeypatch, tmp_path
     monkeypatch.setattr(night, "Stack", _QStack)
     monkeypatch.setattr(night, "env_file", lambda folder: folder / "night.env")
     monkeypatch.setattr(night, "hermes", lambda stack: "e" * 40)
-    monkeypatch.setattr(canary, "records", lambda private, repo: [])
+    monkeypatch.setattr(canary, "records", lambda private, repo, cases: [])
     report = types.SimpleNamespace(data={})
     hard = types.SimpleNamespace(stopping=threading.Event(), report=report,
                                  stack=types.SimpleNamespace(project="pda-test", keeper=None, closing=threading.Event()))
@@ -470,3 +470,79 @@ def test_the_nights_default_out_is_the_settings_cards_dir(tmp_path, monkeypatch)
     assert night.cards_dir() == tmp_path / "cards"
     path.write_text("quality:\n  cards_dir: 7\n", encoding="utf-8")
     assert night.cards_dir() is None
+
+
+# --- round 10: the tuning half the night reads, and where a held-back night may run ---------------------------------
+
+def _args(tmp_path, **more):
+    import argparse
+
+    return argparse.Namespace(**({"half": "tuning", "day": True, "until": "23:59", "canary": "skip",
+                                  "out": tmp_path / "out", "cases": None} | more))
+
+
+def _settings(tmp_path, monkeypatch) -> "Path":
+    from pda import settings
+
+    private = tmp_path / "private"
+    private.mkdir()
+    path = tmp_path / "settings.yaml"
+    path.write_text(f"quality:\n  private_dir: '{private.as_posix()}'\n  cards_dir: '{(tmp_path / 'cards').as_posix()}'\n",
+                    encoding="utf-8")
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(path))
+    return private
+
+
+def test_r10_without_cases_a_tuning_night_reads_the_committed_half(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(night, "TUNING", tmp_path / "quality" / "cases" / "tuning.yaml")
+    args = _args(tmp_path)
+    assert night.main(args) == 2 and args.cases == night.TUNING
+    assert f"no tuning half at {night.TUNING}" in capsys.readouterr().err
+
+
+def test_r10_cases_in_the_private_folder_or_with_held_back_wording_is_refused(tmp_path, monkeypatch, capsys):
+    """The reviewer's LOW 4: `--cases <private>/heldback.yaml` printed held-back ids and kept their answers."""
+    import yaml
+
+    from quality import split
+
+    private = _settings(tmp_path, monkeypatch)
+    items = calibrate.calibration()[:3]
+    held = private / "heldback.yaml"
+    held.write_text(yaml.safe_dump(items, sort_keys=False), encoding="utf-8")
+    assert night.main(_args(tmp_path, cases=held)) == 2
+    assert "lies in the private folder" in capsys.readouterr().err
+    lock = tmp_path / "heldback.lock.json"
+    lock.write_text(split.lock_text({"format": split.LOCK_FORMAT, "salt": "20261119", "set": "sha256:" + "7" * 64,
+                                     "readings": [], "tripwires": split.tripwires(items, "20261119")}), encoding="utf-8")
+    monkeypatch.setattr(split, "LOCK", lock)
+    copied = tmp_path / "copied.yaml"                       # the held-back wording copied out of the private folder
+    copied.write_text(yaml.safe_dump(items, sort_keys=False), encoding="utf-8")
+    assert night.main(_args(tmp_path, cases=copied)) == 2
+    assert "wording of the held-back half" in capsys.readouterr().err
+    assert night.cases_problem(tmp_path / "other.yaml", private) is not None, "a file not there is never read"
+    other = tmp_path / "other.yaml"
+    other.write_text("- {id: ask-count-99, turns: [{say: Plan a quiet walk by the river on Sunday morning]}]\n",
+                     encoding="utf-8")                  # no six-word run of the held-back cases
+    assert night.cases_problem(other, private) is None
+    assert not (tmp_path / "out").exists(), "nothing written"
+
+
+def test_r10_a_held_back_night_never_runs_in_a_release_copy(tmp_path, monkeypatch, capsys):
+    from pda import release
+
+    _settings(tmp_path, monkeypatch)
+    monkeypatch.setattr(release, "is_release", lambda folder: True)
+    assert night.main(_args(tmp_path, half="heldback", day=False)) == 2
+    assert "release copy" in capsys.readouterr().err
+
+    def unknown(folder):
+        raise release.Unknown("made-up")
+
+    monkeypatch.setattr(release, "is_release", unknown)
+    assert night.main(_args(tmp_path, half="heldback", day=False)) == 2
+    assert "cannot be told" in capsys.readouterr().err
+    monkeypatch.setattr(release, "is_release", lambda folder: False)
+    assert night.main(_args(tmp_path, half="heldback", day=False, cases=tmp_path / "x.yaml")) == 2
+    assert "finds its half from the settings alone" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()

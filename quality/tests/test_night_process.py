@@ -28,7 +28,9 @@ def fake(tmp_path, monkeypatch):
     state.write_text("down", encoding="utf-8")
     monkeypatch.setenv("PDA_REDTEAM_DOCKER", f"{Path(sys.executable).as_posix()} {(REDTEAM_TESTS / 'fake_docker.py').as_posix()}")
     monkeypatch.setenv("PDA_REDTEAM_TEST", "1")
+    monkeypatch.setenv("PDA_REDTEAM_LOCKS", str(tmp_path / "night-locks"))      # this test's nights alone
     monkeypatch.setenv("PDA_REDTEAM_SETTLE_S", "0.3")
+    monkeypatch.setenv("FAKE_LOCK", str(tmp_path / "no-lock.json"))     # no held-back set: the night's own cases
     monkeypatch.setenv("FAKE_DOCKER_LOG", str(log))
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))
     private = tmp_path / "private"

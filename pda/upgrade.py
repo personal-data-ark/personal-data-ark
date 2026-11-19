@@ -87,6 +87,7 @@ def npm_command() -> list[str] | None:
 
 _URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s'\"<>]+")
 _SCHEME = re.compile(r"(?i)^([a-z][a-z0-9+.-]*)://")
+_TRANSPORT = re.compile(r"(?i)^[a-z][a-z0-9+.-]*::")       # git's `transport::address` (round 10)
 # a host git would plausibly connect to: a dotted name, localhost or an IP literal, with a port of digits
 _HOST = re.compile(r"(?i)(\[[0-9a-f:.]+\]|localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:\d+)?")
 NO_HELPER = ("-c", "credential.helper=")         # git: no credential helper (an empty value resets the list)
@@ -129,15 +130,31 @@ def read_url(url: str) -> Reading:
     None, and the upgrade refuses the URL rather than store a host git did not connect to. The user part,
     the query and the fragment of an http(s) or ftp(s) URL are credentials (a token is often given as the
     user); the user of another scheme (ssh) is a login name, kept, its password taken out. A URL with no
-    `scheme://` (git's `user@host:path`) is kept as it is."""
+    `scheme://` (git's `user@host:path`) is kept as it is.
+
+    Round 10: git's `transport::address` (`http::http://u:p@host/r.git`, which git hands to git-remote-http)
+    is read as its address, the transport kept in front; pip's `git+https://` (and `git+http://`) is read as
+    https for its credential; and a backslash before the authority's end, which Git for Windows reads as "/"
+    (`http://u:t@host:1\\@other/r.git` connects to `host:1`), makes the URL one read two ways: refused, never
+    stored."""
     url = url.strip()
     found = _SCHEME.match(url)
+    transport = None if found else _TRANSPORT.match(url)
+    if transport:
+        inner = read_url(url[transport.end():])
+        front = transport.group(0)
+        return Reading(front + inner.shown, inner.held, None if inner.origin is None else front + inner.origin)
     if not found:
         return Reading(url, False, url)
     scheme, rest = found.group(1), url[found.end():]
+    cut = re.search(r"[/?#\\]", rest)
+    if cut and cut.group() == "\\":
+        tail = rest[rest.rindex("@") + 1:] if "@" in rest else rest
+        _, host, path, _ = _split(tail.replace("\\", "/"))
+        return Reading(f"{scheme}://{host}{path}", "@" in rest or "?" in rest or "#" in rest, None)
     user, host, path, query = _split(rest)
     login = ""
-    if scheme.lower() in ("http", "https", "ftp", "ftps"):
+    if scheme.lower().removeprefix("git+") in ("http", "https", "ftp", "ftps"):
         held = query or bool(user)
     else:
         held = query or ":" in user
@@ -428,10 +445,11 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
     shown, credential = reading.shown, reading.held
     if reading.origin is None:
         raise Refused(f"the URL {shown} (printed without anything that may be a credential) can be read two ways: "
-                      "git would connect to the name before its first \"/\", \"?\" or \"#\", which is no host name, "
-                      "while an \"@\" after it suggests a user name or password holding one of them raw. Write a "
-                      "\"/\", \"?\", \"#\" or \"@\" in a user name, password or token as %2F, %3F, %23 or %40 (or "
-                      "leave it out and let git's credential helper sign in); nothing was made (DR-164)")
+                      "git would connect to the name before its first \"/\", \"?\" or \"#\" (or \"\\\", which Git "
+                      "for Windows reads as \"/\"), which is no host name or not the one the rest names, while an "
+                      "\"@\" after it suggests a user name or password holding one of them raw. Write a \"/\", "
+                      "\"?\", \"#\", \"\\\" or \"@\" in a user name, password or token as %2F, %3F, %23, %5C or %40 "
+                      "(or leave it out and let git's credential helper sign in); nothing was made (DR-164)")
     if credential:
         say(f"upgrade: WARNING: the URL {shown} was given with a user, password or query in it: it is used for this "
             "fetch alone, never printed nor kept in the copy (use git's credential helper instead)")
@@ -527,6 +545,18 @@ def _clear_stage(release: Path) -> None:
     git(release, "worktree", "prune", check=False)
 
 
+def _page_folder(release: Path, env: dict, say) -> None:
+    """The folder the copy's page mounts (its deploy/.env's PDA_QUALITY_DIR, or compose's default, the copy's
+    build/model-quality), made as the user before the start: an older deploy/.env names none, and Docker would
+    make it as root on Linux, where the nights and the red team could no longer write (round 10). Said, never
+    fatal."""
+    from pda import settings
+
+    problem = settings.page_mount_made(release / "deploy" / ".env", environ=env, deploy=release / "deploy")
+    if problem:
+        say(f"upgrade: WARNING: {problem}")
+
+
 def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], before: Path | None,
           head: str | None, old: str | None, say, repo: Path = REPO) -> int:
     """Steps 3 to 7: the build beside the running stack, then the switch, migrate and start in one step; any
@@ -610,6 +640,7 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
             # the running services saw the new tag's files from the switch on (lazy imports): they start
             # again on their own release's code (DR-136)
             try:
+                _page_folder(release, env, say)
                 _run(up, cwd=deploy, env=env, timeout=WAIT_S + 300)
                 said.append(f"the old stack ({old or head[:12]}) restarted on its own code; " + (
                     "the store was migrated (a release's schema keeps the previous release's code working, "
@@ -623,6 +654,7 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
         elif ran_here:
             try:
                 _run([*prefix, "build"], cwd=deploy, env=env, timeout=3600)
+                _page_folder(release, env, say)
                 _run(up, cwd=deploy, env=env, timeout=WAIT_S + 300)
                 said.append(f"the old stack ({old or head[:12]}) is back up")
             except (Refused, KeyboardInterrupt) as exc:
@@ -659,6 +691,7 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
         for image in images:
             _run([*docker_command(), "tag", image, image.removesuffix(f":{project}-next") + f":{project}-live"],
                  timeout=120)
+        _page_folder(release, env, say)
         _run(up, cwd=deploy, env=env, timeout=WAIT_S + 300)
         shutil.rmtree(page.app / PAGE_PREVIOUS, ignore_errors=True)
         say(f"upgrade: step 6: {project} restarted from {release} at {tag}, every service recreated and healthy; "

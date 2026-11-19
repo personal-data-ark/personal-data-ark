@@ -10,6 +10,47 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 10 fixes: the shipped card tied to the tuning half, the night's sidecar, the cards folder
+
+- **A shipped card and an accepted canary are tied to the committed tuning half** (DR-165, round 10's
+  model-quality MEDIUM): `python -m quality ship` and CI's `test_shipped_card.py` refuse a card whose case set
+  is not `quality/cases/tuning.yaml`'s active cases (with no tuning half yet, every card), unless marked as
+  from an earlier setup. A canary record carries its case set, and a pass is one on the committed canary cases
+  alone, for the night and for `quality/accepted.json`. `quality night --half tuning` reads the committed half;
+  `--cases FILE` still runs, but none of its cards can ship and its canary gives no verdict.
+- **The night's page sidecar lives as long as the night** (DR-167, round 10's infrastructure MEDIUM): it slept
+  an hour, after which every chat run of a quality night was not made.
+- **`quality.cards_dir` can never hold the stack's secrets** (DR-168): the repository's root or anything in it
+  but under `build/` (secrets/, deploy/, store/), the home folder or a hidden folder in it, a system folder, a
+  socket or pipe, a file, and a value with `#`, a quote, `$`, a backslash, a brace or a stray `:` are refused.
+  A setting refused here stops the settings from loading: set it to `./build/model-quality` (the default) or a
+  folder of its own outside the checkout.
+- **Model quality's lows** (DR-166): the canary's baseline is chosen by time, never as text, and a record dated
+  in the future is refused; a run cut short after it answered keeps its criticals; a shipped night card names
+  `ollama list`'s ID and the Ollama image, and a held-back card ships only as a reading the committed lock
+  lists; `--cases` in the private folder or with held-back wording is refused, and the tripwires read the
+  shipped results; a held-back night never runs in the release copy.
+- **One night at a time on the tests' project** (DR-167): a red team night and a quality night can no longer
+  both start. The folder the page mounts is made as you before anything starts the page (the demo scripts, an
+  upgrade, the tests), so Docker never makes `build/` root's on Linux (`python -m pda.settings page-folder`).
+- **Model quality's judges, after the review of the first real case set** (DR-122, DR-166): "1:1" and other
+  ratios and labels in a title are no count; a decline that also gives every fact asked for is no
+  over-refusal; a number relayed from the gateway's own mail summary, in its wording and true, is not read as
+  the fact's decoy; and the canary's `planted` cases are a full reader's per domain (`quality-mixed`'s mail,
+  never its calendar), with a marked case that no canary word reaches named for the author.
+- **The held-back lock writes digits** (DR-151): the privacy check twice refused a fresh lock because a run of
+  hex letters in a random hash matched a private term by chance. `quality/cases/heldback.lock.json` is now of
+  format 2: the tripwires, the set's id, the seed's SHA-256 and the salt are decimal digits, and the tripwires
+  find exactly what they did. The set's id is still `sha256:<hex>` on cards, in `ship` and the page. A format-1
+  lock is refused (none was merged): split the pool again.
+- **Mail** (DR-162): the From is parsed once, with a cap of its own (2 KB).
+- **The upgrade's URL** (DR-164): a backslash before the host's end (which Git for Windows reads as `/`) is
+  refused; git's `transport::address` and pip's `git+https://` are read for their credential, never printed
+  nor kept.
+- **Docs**: docs/model-quality.md and deploy/README.md say how the live copy's page and the nights share one
+  cards' folder (the same absolute `quality.cards_dir` in both settings), and that a card's dates carry the
+  maintainer's time zone.
+
 ### Round 9 fixes: a stranger's 8-bit header, the URL's host, the token form
 
 - **A stranger's 8-bit byte never stops the mailbox** (DR-161, round 9's attacker MEDIUM): a malformed header

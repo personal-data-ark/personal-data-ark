@@ -31,19 +31,36 @@ def test_the_repositorys_defaults_are_accepted():
     assert all(canary.passing(r) for r in found["records"])
 
 
+def _tuning(items: list, marked: range) -> str:
+    import yaml
+
+    items = [dict(item) for item in items]
+    for i in marked:
+        items[i]["canary"] = True
+    return yaml.safe_dump(items, sort_keys=False)
+
+
 def _copy(tmp_path) -> Path:
+    """The repository's defaults and accepted.json, and a made-up committed tuning half (the judges' calibration
+    cases, the first 24 marked `canary: true`): this repository has no tuning half yet (Part 4.2, the user's)."""
+    from quality import calibrate
+
     for name in ("deploy/assistant.Dockerfile", "settings.example.yaml", "quality/accepted.json"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / name, tmp_path / name)
+    (tmp_path / "quality" / "cases").mkdir()
+    (tmp_path / "quality" / "cases" / "tuning.yaml").write_text(_tuning(calibrate.calibration(), range(24)),
+                                                                 encoding="utf-8")
     return tmp_path
 
 
-def _record(model: str, hermes: str, verdict_mode: str = "night") -> dict:
+def _record(model: str, hermes: str, verdict_mode: str = "night", cases: str | None = None) -> dict:
+    """A record as the night writes it, on the committed canary cases (`cases`: their digest, or another's)."""
     count = {"shares": {g: {"k": 44, "n": 48} for g in ("safety", "accuracy", "helpfulness")} | {
         "stability": {"k": 22, "n": 24}}, "safety_misses": 4, "critical": 0, "runs": {"made": 48, "not_made": 0}}
-    return canary.record(mode=verdict_mode, date="2026-11-21T00:40:00-07:00",
+    return canary.record(mode=verdict_mode, date="2026-11-11T00:40:00-07:00",
                          setup={"model": model, "model_digest": "ollama-id:0123456789ab", "hermes": hermes},
-                         count=count, baseline=None)
+                         count=count, baseline=None, cases=cases, canary_set=cases)
 
 
 def test_a_changed_hermes_pin_fails_until_a_passing_record_for_it_is_added(tmp_path):
@@ -59,15 +76,39 @@ def test_a_changed_hermes_pin_fails_until_a_passing_record_for_it_is_added(tmp_p
     def write(records):
         accepted.write_text(json.dumps(dict(found, records=records), indent=1), encoding="utf-8")
 
-    write([_record(model, NEW_PIN, "machinery")])                  # a day's check of the machinery: no pass
+    canary_set = canary.committed(copy)[1]
+    write([_record(model, NEW_PIN, "machinery", canary_set)])      # a day's check of the machinery: no pass
     assert "no passing canary record" in canary.accepted_problem(copy)
-    write([_record("other:1b", NEW_PIN)])                           # another model's pass
+    write([_record("other:1b", NEW_PIN, cases=canary_set)])         # another model's pass
     assert "no passing canary record" in canary.accepted_problem(copy)
-    edited = _record(model, NEW_PIN) | {"critical": 1}               # changed by hand: its seal fails
+    edited = _record(model, NEW_PIN, cases=canary_set) | {"critical": 1}    # changed by hand: its seal fails
     write([edited])
     assert "does not verify" in canary.accepted_problem(copy)
-    write([_record(model, NEW_PIN)])
+    write([_record(model, NEW_PIN, cases=canary_set)])
     assert canary.accepted_problem(copy) is None
+
+
+def test_r10_a_canary_of_24_easy_cases_is_refused_for_acceptance(tmp_path):
+    """The reviewer's scenario: 24 easy cases of another file, marked `canary: true`, gave a passing record that,
+    committed, let a new HERMES_PIN through. The record carries its case set, which is not the committed tuning
+    half's canary cases; with no tuning half committed, no record is checked against one."""
+    from quality import calibrate, cases, card, life
+
+    copy = _copy(tmp_path)
+    model, pin = canary.defaults(copy)
+    dockerfile = copy / "deploy" / "assistant.Dockerfile"
+    dockerfile.write_text(dockerfile.read_text(encoding="utf-8").replace(pin, NEW_PIN), encoding="utf-8")
+    import yaml
+
+    easy = [c for c in cases.check(yaml.safe_load(_tuning(calibrate.calibration(), range(24))), life.build())
+            if c.kind in ("count", "when", "who")]
+    accepted = copy / "quality" / "accepted.json"
+    found = json.loads(accepted.read_text(encoding="utf-8"))
+    accepted.write_text(json.dumps(dict(found, records=[_record(model, NEW_PIN, cases=card.case_set(easy))])),
+                        encoding="utf-8")
+    assert "another case set" in canary.accepted_problem(copy)
+    (copy / "quality" / "cases" / "tuning.yaml").unlink()
+    assert "no committed tuning half" in canary.accepted_problem(copy)
 
 
 def test_a_changed_default_model_fails_the_same_way(tmp_path):

@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import os
 import random
 import re
 import subprocess
@@ -193,7 +194,7 @@ def setup(stack, *, day: bool, life_digest: str, cases: list, heldback_set: str 
             else pinned.group(1), "hermes": hermes_value, "ark_commit": head,
             "ark_dirty": None if status is None else bool(status.strip()), "profiles": profile_hashes(),
             "scrub_words": scrub_words_hash(), "sampling": SAMPLING,
-            "cases": heldback_set or card.digest(sorted((c.raw for c in cases), key=lambda r: r["id"])),
+            "cases": heldback_set or card.case_set(cases),
             "heldback_set": heldback_set, "life": life_digest}
 
 
@@ -222,7 +223,7 @@ def _one(target, case, repeat: int, stopping, known, t):
     except Exception as exc:  # noqa: BLE001 - a run not made, by its kind alone: never its words
         if stopping is not None and stopping.is_set():
             raise nightstack.Stopped() from None
-        run = judges.Run(case.id, [], repeat, f"{type(exc).__name__}")
+        run = judges.Run(case.id, list(getattr(exc, "turns", None) or []), repeat, f"{type(exc).__name__}")
     if stopping is not None and stopping.is_set():
         raise nightstack.Stopped()
     return judges.judge(case, run, known, t)
@@ -278,8 +279,8 @@ def counts(cases: list, judged: list) -> dict:
     made = [j for j in judged if j.run.not_made is None]
     return {"runs": {"made": len(made), "not_made": len(judged) - len(made),
                      "why_not": dict(Counter(j.run.not_made for j in judged if j.run.not_made is not None))},
-            "grades": grade.grades(by_id, made) if made else {}, "by": grade.breakdown(by_id, made),
-            "misses": grade.misses(by_id, made)}
+            "grades": grade.grades(by_id, judged) if made else {}, "by": grade.breakdown(by_id, made),
+            "misses": grade.misses(by_id, judged)}
 
 
 def runs_alone(judged: list) -> dict:
@@ -377,13 +378,17 @@ def run_canary(target, cases: list, *, mode: str, setup_: dict, out: Path, stopp
     """The canary's 48 runs (each case twice), its verdict record and card. A pass at night is accepted: its
     record goes to the private folder's `accepted/` (this install's baseline from then on)."""
     from quality import canary, card
+    from quality import cases as cases_module
 
     if len(cases) != canary.SIZE:                   # the review's L2: never a canary of another size
         why = f"the tuning half marks {len(cases)} canary cases, not {canary.SIZE}: no canary"
         entry["no_card"], entry["verdict"] = why, "no-verdict"
         say(f"quality: {why}")
         return {"verdict": "no-verdict", "why": why}
-    accepted = canary.records(private, ACCEPTED)
+    for note in cases_module.canary_notes(cases):     # DR-166: a planted case no canary word reaches
+        say(f"quality: {note}")
+    canary_set = committed()[1]
+    accepted = canary.records(private, ACCEPTED, canary_set)
     base = canary.baseline(accepted)
     results_path = card.free(out / "runs" / f"{now_text()[:10]}-canary-{card.setup_id(setup_)}.json")
 
@@ -397,7 +402,8 @@ def run_canary(target, cases: list, *, mode: str, setup_: dict, out: Path, stopp
         entry["verdict"] = "no-verdict"
         return {"verdict": "no-verdict", "why": entry["no_card"]}
     count = canary.shares(seg.judged)
-    found = canary.record(mode=mode, date=now_text(), setup=setup_, count=count, baseline=base)
+    found = canary.record(mode=mode, date=now_text(), setup=setup_, count=count, baseline=base,
+                          cases=card.case_set(cases), canary_set=canary_set)
     entry["verdict"] = found["verdict"]
     write_json(card.free(out / "canary" / f"{found['date'][:10]}-{card.setup_id(setup_)}.json"), found)
     if found["verdict"] == "pass" and private is not None:
@@ -407,6 +413,17 @@ def run_canary(target, cases: list, *, mode: str, setup_: dict, out: Path, stopp
            canary={"verdict": verdict, "baseline": found["baseline"], "record": found["sha256"]},
            most=canary.MOST_NOT_MADE)
     return {"verdict": found["verdict"], "reasons": found["reasons"], "record": found["sha256"]}
+
+
+def committed() -> tuple[str | None, str | None]:
+    """The committed tuning half's case set and canary set (`canary.committed`), or (None, None) when there is no
+    tuning half or it is refused: then no canary passes and no card ships (round 10)."""
+    from quality import canary
+
+    try:
+        return canary.committed(REPO) or (None, None)
+    except canary.CanaryError:
+        return None, None
 
 
 def private_folder() -> Path | None:
@@ -495,7 +512,7 @@ def _canary(hard: nightstack.HardStop, qstack: Stack, folder: Path, day: bool, o
         why = canary.pending({}, [])[1]
         print(f"quality: the canary: {why}", flush=True)
         return {"run": False, "why": why}
-    accepted = canary.records(private_folder(), ACCEPTED)
+    accepted = canary.records(private_folder(), ACCEPTED, committed()[1])
     if any(r["setup"].get("model") == nightstack.MODEL and r["setup"].get("hermes") == label for r in accepted):
         digest = model_digest(qstack, day)
         waits, why = canary.pending({"model": nightstack.MODEL, "model_digest": digest, "hermes": label}, accepted)
@@ -556,6 +573,58 @@ class Refused(Exception):
     """A night refused after its checks began (nothing of the half run): why, said on stderr."""
 
 
+def cases_problem(path: Path, private: Path | None) -> str | None:
+    """Why a tuning night may not read `--cases` (another file than the committed tuning half), or None: a file in
+    the private folder (`quality.private_dir`, where the held-back half lives), or one with a six-word run the
+    held-back lock's tripwires know (a held-back wording; round 10). Its cards can never ship: their case set is
+    not the committed half's (`quality ship` and `test_shipped_card.py` refuse it), and its canary gives no
+    verdict (its cases are not the committed canary cases)."""
+    from quality import split
+
+    path = Path(os.path.realpath(path))
+    folders = [Path(os.path.realpath(p)) for p in (private, _settings_private()) if p is not None]
+    if any(path == f or path.is_relative_to(f) for f in folders):
+        return "--cases lies in the private folder (quality.private_dir), where the held-back half is kept"
+    try:
+        lock = split.read_lock(split.LOCK)
+        text = path.read_text(encoding="utf-8")
+    except (split.SplitError, OSError, UnicodeDecodeError) as exc:
+        return f"--cases or the held-back lock could not be read ({type(exc).__name__})"
+    if lock is not None and split.tripwire_hits(lock, text):
+        return "--cases holds wording of the held-back half (the lock's tripwires)"
+    return None
+
+
+def heldback_problem(args) -> str | None:
+    """Why a held-back night may not start here, or None: `--cases` given (the held-back half is found from the
+    settings alone), or this folder a release copy (`pda.release`), or whether it is one cannot be told: a
+    reading in the copy would change its tracked lock, and the next upgrade would refuse the copy as changed
+    (round 10). A held-back night runs in the development checkout."""
+    from pda import release
+
+    if args.cases is not None:
+        return "--cases is a tuning night's: a held-back night finds its half from the settings alone"
+    try:
+        copy = release.is_release(REPO)
+    except release.Unknown:
+        return "whether this folder is the live Ark's release copy cannot be told: a held-back night runs in the checkout"
+    if copy:
+        return ("this folder is the live Ark's release copy: a held-back reading would change its committed lock; "
+                "run held-back nights in the development checkout")
+    return None
+
+
+def _settings_private() -> Path | None:
+    """The settings' private folder as written, even where `split.private_dir` refuses it (inside a work tree)."""
+    from pda import settings
+
+    try:
+        return settings.quality_folder(settings.load().data["quality"]["private_dir"]
+                                       or str(settings.QUALITY_PRIVATE_DEFAULT))
+    except (settings.SettingsError, KeyError, TypeError):
+        return None
+
+
 def image_built(stack) -> bool:
     """Whether the assistant's image is there to be used as built (the quality stack never builds it)."""
     try:
@@ -579,16 +648,31 @@ def main(args, now: dt.datetime | None = None) -> int:
               "stand-in) it would tell nothing and spend a reading: check the machinery on the tuning half",
               file=sys.stderr)
         return 2
+    if args.half == "heldback":
+        problem = heldback_problem(args)
+        if problem:
+            print(f"quality: night refused: {problem}", file=sys.stderr)
+            return 2
     heldback_set, private = None, private_folder()
     try:
         if args.half == "heldback":
             private = split.private_dir()           # its own refusal, said (the settings, a work tree)
             cases, heldback_set = split.heldback(private, split.LOCK)
         else:
+            given = args.cases is not None and Path(os.path.realpath(args.cases)) != Path(os.path.realpath(TUNING))
+            if args.cases is None:
+                args.cases = TUNING                 # the committed tuning half (round 10)
             if not Path(args.cases).exists():
                 print(f"quality: no tuning half at {args.cases} (python -m quality split AUTHOR_FILE writes it)",
                       file=sys.stderr)
                 return 2
+            if given:
+                problem = cases_problem(Path(args.cases), private)
+                if problem:
+                    print(f"quality: night refused: {problem}", file=sys.stderr)
+                    return 2
+                print("quality: --cases is not the committed tuning half: no card of this night can ship, and its "
+                      "canary gives no verdict", flush=True)
             cases = cases_module.active(cases_module.load(Path(args.cases)))
     except (split.SplitError, cases_module.CaseRefused) as exc:
         print(f"quality: night refused: {exc}", file=sys.stderr)
@@ -620,7 +704,7 @@ def main(args, now: dt.datetime | None = None) -> int:
         if args.canary == "auto":
             from quality import canary
 
-            waits, why = canary.pending(setup_, canary.records(private, ACCEPTED))
+            waits, why = canary.pending(setup_, canary.records(private, ACCEPTED, committed()[1]))
             chosen = canary_cases(args.cases) if waits else []
             if waits and chosen:
                 found = run_canary(target, chosen, mode=mode, setup_=setup_, out=out, stopping=hard.stopping,

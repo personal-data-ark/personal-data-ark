@@ -39,6 +39,9 @@ _CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # every control character bu
 # (round 9 review, DR-162). 16 KB is several times any real header: a To or Cc naming a hundred people is
 # about 5 KB, RFC 5322 asks for lines of 78 characters, and References is not parsed as addresses.
 HEADER_MAX = 16_384
+# The From names one address (DR-97): 2 KB is several times any real one, and it is the field parsed most (its
+# addresses, and is_list's display name), so it has a smaller cap of its own (round 10)
+FROM_MAX = 2_048
 _COLUMN_OF = {"message-id": "message_id", "in-reply-to": "in_reply_to", "references": "refs",
               "from": "header_from", "to": "header_to", "cc": "header_cc", "date": "header_date",
               "subject": "subject"}
@@ -47,10 +50,10 @@ INT_MAX = 2**31 - 1      # size_bytes is a Postgres integer
 
 def _cap(header: bytes) -> tuple[bytes, set[str]]:
     """The header block with every field (a line and its folded continuations) longer than HEADER_MAX
-    emptied, its name kept (a `List-*` header still marks list mail, a second From still makes the From
-    unknown), and the names (lower case) of the fields emptied: such a value is never parsed, and its
-    column is unknown (DR-162)."""
-    if len(header) <= HEADER_MAX:
+    (a From longer than FROM_MAX) emptied, its name kept (a `List-*` header still marks list mail, a second
+    From still makes the From unknown), and the names (lower case) of the fields emptied: such a value is
+    never parsed, and its column is unknown (DR-162)."""
+    if len(header) <= FROM_MAX:
         return header, set()
     fields: list[list[bytes]] = []
     for line in header.splitlines(keepends=True):
@@ -60,10 +63,11 @@ def _cap(header: bytes) -> tuple[bytes, set[str]]:
             fields.append([line])
     out, over = [], set()
     for field in fields:
-        if sum(len(line) for line in field) <= HEADER_MAX:
+        name, colon, _ = field[0].partition(b":")
+        most = FROM_MAX if name.strip().lower() == b"from" else HEADER_MAX
+        if sum(len(line) for line in field) <= most:
             out.extend(field)
             continue
-        name, colon, _ = field[0].partition(b":")
         if colon and name.strip():
             over.add(name.strip().decode("ascii", "replace").lower())
             out.append(name + b":\r\n")
@@ -126,17 +130,28 @@ def _text(msg, name: str) -> str | None:
     return _clean(text)  # lone surrogates, NUL (which Postgres refuses) and other control characters
 
 
-def sender(msg) -> str | None:
+def parsed_from(msg) -> tuple[object | None, str | None]:
+    """The From header parsed once for the row (round 10: `sender` and `is_list` share it): the parsed header
+    (None when missing or when the parser cannot model it) and its text as `_text` reads it."""
+    try:
+        header = msg["From"]
+    except Exception:  # noqa: BLE001 - a From the parser cannot model: its text as written
+        return None, _raw(msg, "From")
+    return header, (None if header is None else _clean(str(header)))
+
+
+def sender(msg, parsed: tuple | None = None) -> str | None:
     """The From header as written, only when it is exactly one well-formed address (DR-97): a From
     the parser found any defect in (an address after an address, text after the angle brackets, an
     obsolete form), one with more than one address, or more than one From header is unknown (None).
     The parser keeps the first address of a malformed From and drops the rest, which may be the one
-    the sender's provider checked: what the Ark keeps must never be another address than that."""
+    the sender's provider checked: what the Ark keeps must never be another address than that.
+    `parsed`: `parsed_from(msg)`, when the caller has it."""
     try:
         # counted as written, never through the parser: each of a hundred From headers would be parsed
         if sum(1 for key, _ in msg.raw_items() if key.lower() == "from") != 1:
             return None
-        header = msg["From"]
+        header = (parsed_from(msg) if parsed is None else parsed)[0]
         if header is None or getattr(header, "defects", None) or len(header.addresses) != 1:
             return None
         if "@" not in (header.addresses[0].addr_spec or ""):
@@ -166,11 +181,11 @@ _BULK = frozenset({"list", "bulk", "junk"})
 _VIA = re.compile(r"(?i)(?:^|\s)via\s")
 
 
-def is_list(msg) -> bool:
+def is_list(msg, parsed: tuple | None = None) -> bool:
     """Whether a message came through a mailing list or from a bulk sender (DR-88): any `List-*`
     header (RFC 2369, RFC 2919), `Precedence: list`, `bulk` or `junk`, or a From whose display name a
     list rewrote ("Ann via Garden Club"). A sender writes all of these: they only ever make its
-    message less trusted, never more."""
+    message less trusted, never more. `parsed`: `parsed_from(msg)`, when the caller has it."""
     try:
         names = [str(k).lower() for k in msg.keys()]
     except Exception:  # noqa: BLE001 - a header block the parser cannot list: counted as list mail
@@ -179,7 +194,7 @@ def is_list(msg) -> bool:
         return True
     if (_text(msg, "Precedence") or "").strip().lower() in _BULK:
         return True
-    shown, _address = parseaddr(_text(msg, "From") or "")
+    shown, _address = parseaddr((parsed_from(msg) if parsed is None else parsed)[1] or "")
     return bool(_VIA.search(shown))
 
 
@@ -190,6 +205,7 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
     msg = _PARSER.parsebytes(capped, headersonly=True)
     received = f.internaldate
     date_text = _text(msg, "Date")
+    from_ = parsed_from(msg)                  # the From parsed once, for `sender` and `is_list` (round 10)
     if received is None:  # a server that gave no INTERNALDATE: the Date header, else the epoch
         try:
             received = msg["Date"].datetime if msg["Date"] is not None else None
@@ -200,11 +216,11 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
     row = {
         "account": account, "folder": folder, "uidvalidity": uidvalidity, "uid": f.uid,
         "message_id": _text(msg, "Message-ID"), "in_reply_to": _text(msg, "In-Reply-To"),
-        "refs": _text(msg, "References"), "header_from": sender(msg), "header_to": _text(msg, "To"),
+        "refs": _text(msg, "References"), "header_from": sender(msg, from_), "header_to": _text(msg, "To"),
         "header_cc": _text(msg, "Cc"), "header_date": date_text, "subject": _text(msg, "Subject"),
         "received_at": received.astimezone(UTC), "flags": list(f.flags),
         "size_bytes": f.size if f.size is not None else len(header),
-        "sha256": hashlib.sha256(header).hexdigest(), "loaded_at": loaded_at, "list_mail": is_list(msg),
+        "sha256": hashlib.sha256(header).hexdigest(), "loaded_at": loaded_at, "list_mail": is_list(msg, from_),
     }
     for name in over:                     # a field over HEADER_MAX: unknown, never parsed (DR-162)
         if name in _COLUMN_OF:

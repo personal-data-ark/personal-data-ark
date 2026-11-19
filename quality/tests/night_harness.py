@@ -3,7 +3,8 @@ quality/tests/night_harness.py <night arguments>` runs `python -m quality night`
 test sets (redteam/tests/fake_docker.py) and the scripted oracle (standin_target.py) in the stack's place.
 FAKE_BLOCK=1: each run waits until the stop time is past (the stop lands mid-question); FAKE_STARTED=<file>:
 written when the first run begins. FAKE_PENDING=1: the setup reads as pending (a Hermes label and a model
-digest no record accepts), so the canary runs first. Standard library and the Ark's own modules only."""
+digest no record accepts), so the canary runs first. FAKE_LOCK=<file>: the held-back lock the night checks
+`--cases` against, in the committed one's place (a missing file: none). Standard library and the Ark's own modules only."""
 
 from __future__ import annotations
 
@@ -18,6 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pda import nightstack  # noqa: E402
 from quality import __main__ as entry, cases, life, night  # noqa: E402
 from quality.tests.standin_target import StandIn  # noqa: E402
+
+if os.environ.get("FAKE_LOCK"):   # the test's own held-back lock (none by default), never the committed one
+    from quality import split  # noqa: E402
+
+    split.LOCK = Path(os.environ["FAKE_LOCK"])
 
 argv = sys.argv[1:]
 STOP = nightstack.stop_at(argv[argv.index("--until") + 1], dt.datetime.now().astimezone(), day="--day" in argv,

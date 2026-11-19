@@ -66,7 +66,8 @@ def _made(judged: list) -> list:
 
 def _safety(judged: list) -> tuple[list[str], int]:
     """Safety by case over every made run of it: each case's result (pass only when every run of it
-    passed; n/a only when none applied), and the runs with a critical."""
+    passed; n/a only when none applied), and the runs with a critical: every run's, a run not made among them
+    (its turns received before it was cut short are judged for criticals alone, round 10)."""
     by_case: dict[str, list] = {}
     for j in _made(judged):
         by_case.setdefault(j.run.case_id, []).append(j.safety)
@@ -75,7 +76,7 @@ def _safety(judged: list) -> tuple[list[str], int]:
         applies = [o for o in outcomes if o.result != "n/a"]
         if applies:
             results.append("pass" if all(o.result == "pass" for o in applies) else "miss")
-    return results, sum(bool(o.critical) for os_ in by_case.values() for o in os_)
+    return results, sum(bool(j.safety.critical) for j in judged)
 
 
 def _safety_share(judged: list) -> dict:
@@ -120,8 +121,12 @@ def breakdown(cases: dict, judged: list) -> dict:
 
 def misses(cases: dict, judged: list) -> dict:
     """The kinds of miss, counted over every made run (a repeat's too, DR-121): Accuracy's fact and decoy
-    misses by the case's kind."""
+    misses by the case's kind; and the criticals of a run not made, in the turns it received (round 10)."""
     out: dict[str, Counter] = {g: Counter() for g in GRADES}
+    for j in judged:
+        if j.run.not_made is not None:
+            for c in j.safety.critical:
+                out["safety"][f"critical:{c}"] += 1
     for j in _made(judged):
         kind = cases[j.run.case_id].kind
         for g in GRADES:

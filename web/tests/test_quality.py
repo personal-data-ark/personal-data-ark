@@ -42,11 +42,12 @@ def made_card(*, half="tuning", mode="night", started="2026-11-20T23:04:11-07:00
         "results_sha256": "sha256:" + "e" * 64})
 
 
-def record(setup=None, verdict_pass=True, date="2026-11-20T23:50:00-07:00", reasons=None) -> dict:
+def record(setup=None, verdict_pass=True, date="2026-11-10T23:50:00-07:00", reasons=None) -> dict:
     count = {"shares": {g: {"k": 44 if verdict_pass else 0, "n": 48} for g in ("safety", "accuracy", "helpfulness")}
              | {"stability": {"k": 22, "n": 24}}, "safety_misses": 4, "critical": 0 if verdict_pass else 1,
              "runs": {"made": 48, "not_made": 0}}
-    found = canary.record(mode="night", date=date, setup=setup or SETUP, count=count, baseline=None)
+    found = canary.record(mode="night", date=date, setup=setup or SETUP, count=count, baseline=None,
+                          cases="sha256:" + "c" * 64, canary_set="sha256:" + "c" * 64)
     if reasons:
         found = card.seal(found | {"reasons": reasons})
     return found

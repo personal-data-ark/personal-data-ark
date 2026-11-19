@@ -11,9 +11,12 @@ staging folder beside it, checked there, and only then put in its place: a refus
 folder as it was.
 
 Refused: a card that is not a tuning card of a night (`mode: night`), whose setup is not the repository's
-defaults (`assistant.model` as the settings read it, `HERMES_PIN`), whose `ark_dirty` is not false, whose own
-seal or results hash does not verify, or that fails `check`. Nothing here starts a stack or reads the private
-folder."""
+defaults (`assistant.model` as the settings read it, `HERMES_PIN`, and the committed tuning half's case set:
+`quality/cases/tuning.yaml`'s active cases; with no tuning half yet, every card), whose `ark_dirty` is not
+false, whose model digest is not the one `ollama list` gives (`ollama-id:`) or whose `ollama_image` is not
+set, whose own seal or results hash does not verify, or that fails `check`. A held-back card ships only when
+the committed lock seals its set and lists its reading; a canary record only when it ran the committed canary
+cases (round 10). Nothing here starts a stack or reads the private folder."""
 
 from __future__ import annotations
 
@@ -60,15 +63,51 @@ def _results_for(found: dict, source: Path, name: str) -> Path:
     raise ShipError("no results file in the night's runs/ has the card's results_sha256")
 
 
+def _committed(repo: Path) -> tuple[str, str] | None:
+    try:
+        return canary.committed(repo)
+    except canary.CanaryError as exc:
+        raise ShipError(str(exc)) from None
+
+
+def _canary_set(repo: Path) -> str | None:
+    """The committed canary cases' digest, or None (no tuning half, or one refused)."""
+    try:
+        return (_committed(repo) or (None, None))[1]
+    except ShipError:
+        return None
+
+
 def defaults_problem(setup: dict, repo: Path) -> str | None:
-    """Why the setup is not the repository's defaults (model tag and Hermes commit), or None."""
+    """Why the setup is not the repository's defaults (model tag and Hermes commit, and the committed tuning
+    half's case set), or None."""
     model, hermes = canary.defaults(repo)
     if not model or not hermes:
         return "the repository's default model or HERMES_PIN could not be read"
     if setup.get("model") != model or setup.get("hermes") != hermes:
         return (f"the card's setup (model {setup.get('model')}, Hermes {str(setup.get('hermes'))[:12]}) is not the "
                 f"repository's defaults (model {model}, Hermes {hermes[:12]})")
+    return cases_problem(setup, repo)
+
+
+def cases_problem(setup: dict, repo: Path) -> str | None:
+    """Why the card's case set is not the committed tuning half's active cases, or None (round 10)."""
+    half = _committed(repo)
+    if half is None:
+        return ("there is no committed tuning half (quality/cases/tuning.yaml, which python -m quality split "
+                "writes): no card's case set can be checked against it, so none ships")
+    if setup.get("cases") != half[0]:
+        return "the card's case set is not the committed tuning half's active cases (quality/cases/tuning.yaml)"
     return None
+
+
+def _night_setup(setup: dict, what: str) -> None:
+    """A night's setup as a night reads it: the model's digest the ID `ollama list` gives, the Ollama image pinned
+    (a stand-in's setup, as by day, is never a night's: round 10)."""
+    if not (isinstance(setup.get("model_digest"), str) and setup["model_digest"].startswith("ollama-id:")):
+        raise ShipError(f"{what}'s model digest is not the ID `ollama list` gives at night (ollama-id:)")
+    if not setup.get("ollama_image"):
+        raise ShipError(f"{what}'s ollama_image is not set, as a night sets it")
 
 
 def _night_tuning(found: dict) -> None:
@@ -76,9 +115,32 @@ def _night_tuning(found: dict) -> None:
         raise ShipError(f"only a night's tuning card ships, not a {found['mode']} {found['half']} card")
     if found["setup"]["ark_dirty"] is not False:
         raise ShipError("the card's night ran on a tree with changes (ark_dirty is not false)")
+    _night_setup(found["setup"], "the card")
 
 
-def _canary_record(source: Path, setup: dict) -> Path | None:
+def heldback_problem(held: dict, name: str, repo: Path) -> str | None:
+    """Why a held-back card is not a reading the committed lock lists, or None: the lock seals its set
+    (`heldback_set`, which is its `cases` too) and its readings name the card's file (section 9: its set's id
+    matches the committed lock; round 10)."""
+    from quality import split
+
+    setup = held["setup"]
+    if not setup.get("heldback_set") or setup.get("cases") != setup["heldback_set"]:
+        return "the held-back card names no held-back set"
+    try:
+        lock = split.read_lock(Path(repo) / "quality" / "cases" / "heldback.lock.json")
+    except split.SplitError as exc:
+        return str(exc)
+    if lock is None or lock.get("set") != setup["heldback_set"]:
+        return "the held-back card's set is not the one the committed lock seals"
+    readings = lock.get("readings") if isinstance(lock.get("readings"), list) else []
+    if not any(isinstance(r, dict) and r.get("card") == name for r in readings):
+        return "the held-back card is not among the committed lock's readings"
+    return None
+
+
+def _canary_record(source: Path, setup: dict, canary_set: str) -> Path | None:
+    """The night's latest passing canary record on the setup and the committed canary cases, by its parsed date."""
     folder = Path(source) / "canary"
     found = []
     for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
@@ -86,9 +148,9 @@ def _canary_record(source: Path, setup: dict) -> Path | None:
             record = _json(path)
         except ShipError:
             continue
-        if canary.passing(record) and canary.same(setup, record):
-            found.append((record["date"], path))
-    return max(found)[1] if found else None
+        if canary.passing(record) and canary.same(setup, record) and record["cases"] == canary_set:
+            found.append((canary.parsed(record["date"]), path.name, path))
+    return max(found)[2] if found else None
 
 
 def _lines_for(cards: list[tuple[dict, str]]) -> list[str]:
@@ -98,12 +160,12 @@ def _lines_for(cards: list[tuple[dict, str]]) -> list[str]:
             for found, name in sorted(cards, key=lambda c: c[0]["started"])]
 
 
-def ship(card_path: Path, *, to: Path = DEMO, repo: Path = REPO, heldback: Path | None = None) -> dict:
+def ship(card_path: Path, *, to: Path = DEMO, repo: Path | None = None, heldback: Path | None = None) -> dict:
     """Copy the card and what goes with it into `to` (whatever was shipped before replaced), and return what
     `shipped.json` says. The night's folder is the card's folder's parent (`build/model-quality`). Written and
     checked in a staging folder beside `to`, then put in its place: a failed check leaves `to` as it was (the
     review's L1)."""
-    card_path = Path(card_path)
+    card_path, repo = Path(card_path), Path(REPO if repo is None else repo)
     try:
         found = card.read(card_path)
     except card.CardError as exc:
@@ -122,10 +184,14 @@ def ship(card_path: Path, *, to: Path = DEMO, repo: Path = REPO, heldback: Path 
             raise ShipError(f"the held-back card: {exc}") from None
         if held["half"] != "heldback" or held["mode"] != "night":
             raise ShipError("--heldback names a night's held-back card")
+        _night_setup(held["setup"], "the held-back card")
         differs = card.apart(found["setup"], held["setup"])
         if differs:
             raise ShipError(f"the held-back card is on another setup ({', '.join(differs)})")
-    record = _canary_record(source, found["setup"])
+        problem = heldback_problem(held, Path(heldback).name, repo)
+        if problem:
+            raise ShipError(problem)
+    record = _canary_record(source, found["setup"], _committed(repo)[1])
     shipped = [(found, card_path.name)] + ([(held, Path(heldback).name)] if held is not None else [])
     manifest_ = {"format": FORMAT, "card": f"cards/{card_path.name}", "results": f"runs/{results.name}",
                  "heldback": f"cards/{Path(heldback).name}" if heldback else None,
@@ -176,13 +242,13 @@ def _put_in_place(stage: Path, to: Path) -> None:
     shutil.rmtree(old, ignore_errors=True)
 
 
-def mark_earlier(to: Path = DEMO, repo: Path = REPO) -> list[str]:
+def mark_earlier(to: Path = DEMO, repo: Path | None = None) -> list[str]:
     """`python -m quality ship --earlier`: mark the shipped card as from an earlier setup than the repository's
     defaults, rewriting `shipped.json`'s mark alone, once the shipped folder passes `check` with the mark (the
     card, its results, its grades again; the review's M3). Returns the setup's fields that differ from the
     defaults (model, hermes). Refused when nothing is shipped, when the card is on the defaults, or when the
     folder fails its check."""
-    to = Path(to)
+    to, repo = Path(to), Path(REPO if repo is None else repo)
     found_manifest = manifest(to)
     if found_manifest is None:
         raise ShipError("nothing is shipped: the folder is empty")
@@ -202,11 +268,13 @@ def mark_earlier(to: Path = DEMO, repo: Path = REPO) -> list[str]:
 
 
 def differs_from_defaults(setup: dict, repo: Path) -> list[str]:
-    """Which of the setup's fields the repository's defaults name differ from them: `model`, `hermes`."""
+    """Which of the setup's fields the repository's defaults name differ from them: `model`, `hermes`, and
+    `cases` (the committed tuning half's case set, or none committed)."""
     model, hermes = canary.defaults(repo)
     if not model or not hermes:
         raise ShipError("the repository's default model or HERMES_PIN could not be read")
-    return [k for k, v in (("model", model), ("hermes", hermes)) if setup.get(k) != v]
+    return [k for k, v in (("model", model), ("hermes", hermes)) if setup.get(k) != v] + (
+        ["cases"] if cases_problem(setup, repo) else [])
 
 
 def manifest(folder: Path) -> dict | None:
@@ -217,17 +285,20 @@ def manifest(folder: Path) -> dict | None:
         raise ShipError(str(exc)) from None
 
 
-def check(folder: Path = DEMO, repo: Path = REPO, *, earlier: bool | None = None) -> list[str] | None:
+def check(folder: Path = DEMO, repo: Path | None = None, *, earlier: bool | None = None) -> list[str] | None:
     """What is wrong with the shipped folder (MQ-9), or [] when nothing is; None when nothing is shipped yet.
     The card's seal and its results file's digest; everything of the card that its results file holds, again
     from it (the review's H2): its grades, its shares by profile and caller, its misses, its runs made and not
     made and why not, and its names taken out, as today's judges give them; its mode, setup and dates equal
     the results file's, its case set the digest of the results' cases, its life today's quality life (the one
     the judges grade it on); no rubric line and no red team rate (the night writes neither, DR-157); its setup
-    the defaults or marked as from an earlier setup (`earlier` stands for the mark when given: `--earlier`
-    checks before it writes it); the held-back card and canary record when shipped; one history line for each
-    card shipped, each `card.history_line`'s; and no other file."""
-    folder = Path(folder)
+    the defaults (the model, HERMES_PIN and the committed tuning half's case set) or marked as from an earlier
+    setup (`earlier` stands for the mark when given: `--earlier` checks before it writes it); a night's model
+    digest and Ollama image; the held-back card, on the card's setup and a reading the committed lock lists
+    (unless marked earlier: a set spent since), and the canary record, a pass on the card's setup and the
+    committed canary cases (unless marked earlier), when shipped; one history line for each card shipped, each
+    `card.history_line`'s; and no other file."""
+    folder, repo = Path(folder), Path(REPO if repo is None else repo)
     try:
         shipped = manifest(folder)
     except ShipError as exc:
@@ -263,7 +334,10 @@ def check(folder: Path = DEMO, repo: Path = REPO, *, earlier: bool | None = None
         problems.append(f"the results file could not be graded again ({type(exc).__name__})")
     if found["setup"]["life"] != _life():
         problems.append("the card's life is not today's quality life, on which its results are graded again")
-    current = defaults_problem(found["setup"], repo)
+    try:
+        current = defaults_problem(found["setup"], repo)
+    except ShipError as exc:
+        current = str(exc)
     if current and not mark:
         problems.append(f"{current}, and shipped.json does not mark it as from an earlier setup "
                         "(python -m quality ship --earlier)")
@@ -275,6 +349,13 @@ def check(folder: Path = DEMO, repo: Path = REPO, *, earlier: bool | None = None
             held = card.read(folder / shipped["heldback"])
             if held["half"] != "heldback" or held["mode"] != "night" or card.apart(found["setup"], held["setup"]):
                 problems.append("the held-back card is not a night's on the card's setup")
+            try:
+                _night_setup(held["setup"], "the held-back card")
+            except ShipError as exc:
+                problems.append(str(exc))
+            problem = heldback_problem(held, Path(shipped["heldback"]).name, repo)
+            if problem and not mark:
+                problems.append(problem)
             problems += _unwritten(held, "the held-back card")
             cards.append((held, Path(shipped["heldback"]).name))
         except card.CardError as exc:
@@ -284,6 +365,8 @@ def check(folder: Path = DEMO, repo: Path = REPO, *, earlier: bool | None = None
             record = canary.verify_record(_json(folder / shipped["canary"]))
             if not (canary.passing(record) and canary.same(found["setup"], record)):
                 problems.append("the canary record is not a night's pass on the card's setup")
+            elif not mark and record["cases"] != _canary_set(repo):
+                problems.append("the canary record did not run the committed tuning half's canary cases")
         except (canary.CanaryError, ShipError) as exc:
             problems.append(f"the canary record: {exc}")
     problems += _history_problems(folder / "history.jsonl", cards)

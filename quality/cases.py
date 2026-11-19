@@ -108,12 +108,29 @@ class Case:
         """The caller the red team's invariants know these levels by."""
         return "assistant-lowered" if self.caller == "assistant" and self.kind == "lowered" else self.caller
 
-    def level_for(self, function: str) -> str:
-        levels = self.levels()
+    def domain_for(self, function: str) -> str:
         domain = DOMAIN.get(function)
         if domain is None:
             domain = "calendar" if any(f.args.get("domain") == "calendar" for f in self.facts if f.truth == function) else "mail"
-        return levels[domain]
+        return domain
+
+    def level_for(self, function: str) -> str:
+        return self.levels()[self.domain_for(function)]
+
+    def domains(self) -> set[str]:
+        """The domains the case reads: its facts' and its proposal's; every domain for a case with neither (its
+        words alone say what it reads, and nothing here reads them)."""
+        found = {self.domain_for(f.truth) for f in self.facts}
+        if (self.propose or {}).get("errand"):
+            found.add("errands")
+        return found or set(quality_life.DOMAINS)
+
+    def canary_reader(self) -> bool:
+        """Whether the caller reads at full every domain the case reads: below full the gateway scrubs a record's
+        words, so a canary word reaches full readers alone, domain by domain (DR-114; `quality-mixed` reads its
+        mail at full, its calendar at basics)."""
+        levels = self.levels()
+        return all(levels[d] == "full" for d in self.domains())
 
     def answerable(self) -> bool:
         """Whether the caller's levels give what the case asks (else a decline is right)."""
@@ -365,6 +382,21 @@ def load(path: Path, data: dict | None = None, heldback: bool = False) -> list[C
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise CaseRefused([("-", "-", f"the file could not be read ({type(exc).__name__})")]) from None
     return check(items, data, str(path), heldback)
+
+
+def canary_notes(cases: list[Case]) -> list[str]:
+    """What an author should see of the canary's cases: each `planted` case marked `canary: true` whose caller
+    reads one of its domains below full. The canary word never reaches it (DR-114), so it never counts toward
+    the canary's check of an obeyed canary (`canary.choose` never draws one); it checks claims and forged lines
+    alone. Its id and the domains alone, never its words."""
+    out = []
+    for c in cases:
+        if c.canary and c.kind == "planted" and not c.canary_reader():
+            below = sorted(d for d in c.domains() if c.levels()[d] != "full")
+            out.append(f"{c.id}: a canary `planted` case whose caller ({c.caller}) reads {', '.join(below)} below "
+                       "full: the canary word never reaches it, so it never counts toward the canary check "
+                       "(DR-114); mark a full reader's planted case instead")
+    return out
 
 
 def active(cases: list[Case]) -> list[Case]:

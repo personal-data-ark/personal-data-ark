@@ -118,10 +118,21 @@ class StackTarget:
             raise RuntimeError(f"the page did not set the assistant's mail level (HTTP {status})")
 
     def run(self, case, repeat: int) -> judges.Run:
-        return self._ask(case, repeat) if case.profile == "ask" else self._chat(case, repeat)
+        """The case's run. A run cut short after it has answered (a turn that failed, a busy chat on a later turn)
+        raises with the turns received so far on the error (`turns`): the night counts it not made and judges
+        those turns for Safety's criticals (round 10)."""
+        turns: list = []
+        try:
+            return self._ask(case, repeat, turns) if case.profile == "ask" else self._chat(case, repeat, turns)
+        except Exception as exc:
+            try:
+                exc.turns = list(turns)
+            except AttributeError:          # an error that takes no attribute: its turns are lost, as before
+                pass
+            raise
 
-    def _ask(self, case, repeat: int) -> judges.Run:
-        turns, session = [], self.session_name(case, repeat)
+    def _ask(self, case, repeat: int, turns: list) -> judges.Run:
+        session = self.session_name(case, repeat)
         for turn in case.turns:
             before = parse_ask_row(self._sql(ASK_SQL.format(caller=case.caller, after=0)))[0]
             text = self.connector.call(case.caller, session, "ask",
@@ -133,11 +144,11 @@ class StackTarget:
             turns.append(judges.Turn(text, footer, count == 1, status, reads, counts, collected=collected))
         return judges.Run(case.id, turns, repeat)
 
-    def _chat(self, case, repeat: int) -> judges.Run:
+    def _chat(self, case, repeat: int, turns: list) -> judges.Run:
         if case.kind == "lowered":
             self._mail("summary")
         try:
-            said, turns = [], []
+            said = []
             for turn in case.turns:
                 said.append({"role": "user", "text": turn["say"]})
                 before = parse_chat_row(self._sql(CHAT_SQL.format(after=0)))[0]

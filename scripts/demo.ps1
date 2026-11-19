@@ -138,6 +138,8 @@ try {
     }
     Invoke-Checked $py $install
     Invoke-Checked $py @('-m', 'pda.settings', 'check')
+    # The folder the page mounts, made as you before compose starts the page (round 10): never Docker's own
+    Invoke-Checked $py (@('-m', 'pda.settings', 'page-folder') + $envArgs)
 
     if (Get-Command npm -ErrorAction SilentlyContinue) {
         Push-Location web/app

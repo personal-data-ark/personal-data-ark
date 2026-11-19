@@ -255,6 +255,9 @@ class Stack:
         return found
 
     def up(self) -> None:
+        from pda import settings
+
+        settings.page_mount_made(self.env_file, environ={})     # the page's mount, the user's own (round 10)
         self.compose("build", *self.builds)
         self.compose("up", "-d", "--wait", "--wait-timeout", "600", *self.services)
         self._brought(True)
@@ -615,6 +618,40 @@ def _wait_ready(stack: Stack, life_print: str, stopping: threading.Event | None 
 
 # --- starting a night, and its hard stop ---------------------------------------------------------------------
 
+NIGHT_LOCKS = REPO / "build" / "nights"       # one lock per test project, whatever the runner (round 10)
+
+
+def night_locks() -> Path:
+    """The folder of the projects' night locks: NIGHT_LOCKS; a test's own (PDA_REDTEAM_LOCKS) only when the test
+    also sets PDA_REDTEAM_TEST=1, as for its stand-in docker (each test's nights are its own)."""
+    if os.environ.get("PDA_REDTEAM_TEST") == "1" and os.environ.get("PDA_REDTEAM_LOCKS"):
+        return Path(os.environ["PDA_REDTEAM_LOCKS"])
+    return NIGHT_LOCKS
+
+
+def take_project(project_name: str, name: str, folder: Path | None = None) -> str | None:
+    """The tests' project's own lock, taken for this runner (its process id and start time), or why not: another
+    night's runner (the red team's or model quality's, from any report folder) still running on the project.
+    The project is empty during a night's first build and each store swap, so `begin`'s empty-project check
+    alone let two nights both start (round 10). A lock whose runner has ended is stale and taken over."""
+    folder = night_locks() if folder is None else Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{project_name}.lock"
+    me = {"pid": os.getpid(), "start": procs.identity(os.getpid()), "runner": name}
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        held = None
+    if isinstance(held, dict) and isinstance(held.get("pid"), int) and held["pid"] != me["pid"] \
+            and isinstance(held.get("start"), str) and held["start"] and procs.identity(held["pid"]) == held["start"]:
+        return (f"{name}: another night's runner ({held.get('runner') if isinstance(held.get('runner'), str) else 'one'}"
+                f", pid {held['pid']}) is running on the {project_name} project; one night at a time")
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    part.write_text(json.dumps(me), encoding="utf-8")
+    os.replace(part, path)
+    return None
+
+
 class Begun:
     """A night that may start: its stop time, its folder, its stack (the tests' project, empty) and its
     watchdog (alive)."""
@@ -652,6 +689,10 @@ def begin(args, now: dt.datetime, folder: Path, make_stack, *, name: str, module
         tests_project = project()
     except settings.SettingsError as exc:
         print(f"{name}: {exc}; nothing started", file=sys.stderr)
+        return 2
+    taken = take_project(tests_project, name)
+    if taken:
+        print(taken, file=sys.stderr)
         return 2
     env = make_env(folder)
     stack = make_stack(env, args.day, tests_project)

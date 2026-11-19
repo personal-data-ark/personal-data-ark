@@ -310,3 +310,14 @@ def test_every_runner_reads_the_same_settings_file(monkeypatch):
     assert not any(k.upper() in ("PDA_STORE_SUBNET", "COMPOSE_PROJECT_NAME") for k in env)
     for path in (REPO / "deploy").glob("compose*.yaml"):
         assert not re.search(r"\$\{PDA_SETTINGS[:}]", path.read_text(encoding="utf-8")), path.name
+
+
+
+def test_r10_both_scripts_make_the_pages_folder_before_compose_starts_it():
+    """Round 10: on rootful Linux Docker makes a bind mount's missing source as root, so build/ and
+    build/model-quality became root's and the nights could not write there. Both scripts make the folder the
+    page mounts, as the user, before their `up` (and with the tests' env file when they use one)."""
+    assert SH.index("pda.settings page-folder") < SH.index("compose up -d --build")
+    assert '--env-file "$envfile"' in SH[SH.index("pda.settings page-folder") - 120:SH.index("compose up -d --build")]
+    assert PS.index("'pda.settings', 'page-folder'") < PS.index("'up', '-d'")
+    assert "$envArgs" in PS[PS.index("'page-folder'"):PS.index("'page-folder'") + 40]

@@ -143,6 +143,9 @@ fi
 requirements
 if [ -n "$envfile" ]; then "$py" -m pda.settings env --test | grep -E '^PDA_STORE_(SUBNET|GATEWAY)=' > "$envfile"; fi
 "$py" -m pda.settings check
+# The folder the page mounts (build/model-quality, or what the env file names), made as you before compose starts
+# the page: Docker would make a missing one as root on Linux, and the nights could not write there (round 10)
+if [ -n "$envfile" ]; then "$py" -m pda.settings page-folder --env-file "$envfile"; else "$py" -m pda.settings page-folder; fi
 
 if command -v npm >/dev/null 2>&1; then
     (cd web/app && npm ci --no-audit --no-fund --ignore-scripts && npm run build)   # the build needs no install script

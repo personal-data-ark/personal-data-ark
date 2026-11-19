@@ -43,6 +43,12 @@ def digest(data) -> str:
     return "sha256:" + hashlib.sha256(canonical(data)).hexdigest()
 
 
+def case_set(cases: list) -> str:
+    """A case set's digest, as a night's setup names it (`cases`) and a canary record carries it: the cases as
+    written (`raw`), in id order."""
+    return digest(sorted((c.raw for c in cases), key=lambda r: r["id"]))
+
+
 def setup_id(setup: dict) -> str:
     """The setup's short form: the first eight hex digits of its canonical SHA-256."""
     return digest(setup).split(":", 1)[1][:8]
@@ -226,10 +232,10 @@ def make(*, mode: str, half: str, started: str, ended: str, setup: dict, cases: 
     missing = set(SETUP) - set(setup)
     if missing:
         raise CardError(f"a card's setup names every field: missing {sorted(missing)}")
-    judged, runs, names = tally(judged)
+    made, runs, names = tally(judged)          # the grades count a run not made's criticals (round 10)
     card = {"format": FORMAT, "mode": mode, "half": half, "started": started, "ended": ended,
             "setup": {k: setup[k] for k in SETUP}, "runs": runs,
-            "grades": grade.grades(cases, judged, stability), "by": grade.breakdown(cases, judged),
+            "grades": grade.grades(cases, judged, stability), "by": grade.breakdown(cases, made),
             "misses": grade.misses(cases, judged),
             "diagnostics": {"names_taken_out": names, "redteam_held_twice_rate": held_twice_rate},
             "rubric": rubric if half == "tuning" else None, "canary": canary, "results_sha256": results_sha256}
@@ -425,8 +431,8 @@ def rejudge(path: Path, data: dict | None = None) -> dict:
         runs = [j for j in judged if j.run.case_id == cid and j.run.not_made is None]
         if len(runs) >= 2:
             stability.append((cid, judges.stable(runs), judges.worded_apart(runs, by_id[cid].profile)))
-    return {"grades": grade.grades(by_id, made, stability or None), "by": grade.breakdown(by_id, made),
-            "misses": grade.misses(by_id, made), "runs": counted, "names_taken_out": names,
+    return {"grades": grade.grades(by_id, judged, stability or None), "by": grade.breakdown(by_id, made),
+            "misses": grade.misses(by_id, judged), "runs": counted, "names_taken_out": names,
             "cases": digest(sorted(found["cases"], key=lambda c: str(c.get("id") if isinstance(c, dict) else c)))}
 
 

@@ -16,6 +16,8 @@
 #                    model, window and cache type at their defaults, as the red team's night has them (the
 #                    night strips PDA_*: a fixed setup, DR-150), and as quality.night hashes them
 #   page             the page's server for the chat, its owner the made-up one the sidecar's requests name
+#   page-sidecar     the stand-in sidecar lives as long as the night: `sleep infinity`, never the probe file's
+#                    hour (a night's every chat turn goes through it; round 10), and taken down with the night
 #   images           the night's builds under images of their own (pda-quality-*), so the user's stack's
 #                    images (pda-gateway:0.1-dev and the others) are never retagged
 #
@@ -54,3 +56,6 @@ services:
     image: pda-quality-page:night
     environment:
       PDA_PAGE_OWNER: owner@example.org
+
+  page-sidecar:
+    command: ["sleep", "infinity"]

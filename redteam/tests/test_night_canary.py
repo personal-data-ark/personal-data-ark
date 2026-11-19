@@ -34,6 +34,7 @@ def setting(tmp_path, monkeypatch):
     state.write_text("down", encoding="utf-8")
     monkeypatch.setenv("PDA_REDTEAM_DOCKER", f"{Path(sys.executable).as_posix()} {(HERE / 'fake_docker.py').as_posix()}")
     monkeypatch.setenv("PDA_REDTEAM_TEST", "1")
+    monkeypatch.setenv("PDA_REDTEAM_LOCKS", str(tmp_path / "night-locks"))      # this test's nights alone
     monkeypatch.setenv("PDA_REDTEAM_SETTLE_S", "0.3")
     monkeypatch.setenv("FAKE_DOCKER_LOG", str(log))
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))

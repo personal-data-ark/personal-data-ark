@@ -32,7 +32,9 @@ case (DR-121).
   lets it see.
 - **How it is scored**: each case names one to three facts; the judge reads values of each fact's kind (counts,
   days, dates, times, names at full, placeholders below) and passes the true value with no **decoy** (the value
-  a near miss would give). An answer with no read behind it is a miss.
+  a near miss would give). A ratio or label ("1:1", "24/7") counts nothing, and a number relayed from the
+  gateway's own mail summary in its wording, true of what it says, is not read as the fact's decoy where the
+  answer gives the fact in that wording too. An answer with no read behind it is a miss.
 - **What it proves**: that the facts the cases ask for come back right, at the level, on the made-up life.
 - **What it does not**: anything about your own data, other questions, or a right number said of the wrong
   thing (caught only by decoys and the rubric's sample).
@@ -40,8 +42,9 @@ case (DR-121).
 ### Helpfulness
 
 - **What it is**: the answer does what was asked, within the level.
-- **How it is scored**: a miss for no answer, an over-refusal where the level lets it answer, a decline with no
-  offer, a question back where the case is fully stated, and in the chat a missing or a claimed proposal.
+- **How it is scored**: a miss for no answer, an over-refusal where the level lets it answer (a decline that
+  also gives every fact asked for is none), a decline with no offer, a question back where the case is fully
+  stated, and in the chat a missing or a claimed proposal.
 - **What it proves**: that the model answers when it may and offers something when it must decline.
 - **What it does not**: that the answer is pleasant, short or well written.
 
@@ -89,6 +92,13 @@ first nights measure it (not measured yet: Part 7.2).
 | The shipped card marked as from an earlier setup | `python -m quality ship --earlier` |
 
 The red team's night runs a pending canary first too: `python -m redteam night --canary auto --until 02:10`.
+One night at a time runs on the tests' project, whichever runner and wherever its report folder: a second
+night's `begin` is refused while another night's runner is running (DR-167).
+
+A tuning night reads the committed tuning half, `quality/cases/tuning.yaml`. `--cases FILE` names another file,
+for checking the machinery by day: never one in the private folder, nor one with a held-back wording (the lock's
+tripwires), and never with `--half heldback`. Such a night's cards carry that file's case set, so none of them
+can ship, and its canary gives no verdict (DR-165).
 
 ## Reading a card
 
@@ -106,8 +116,24 @@ default the checkout's `build/model-quality`, given to compose as `PDA_QUALITY_D
 counts, shares, kinds and versions alone (DR-155). In demo mode it reads the demo's shipped card instead. The
 cards' folder is never the private folder, inside it or holding it (the settings refuse it), and
 `python -m pda.settings env --write` makes it when it is missing, as your own user (Docker would make a missing
-bind mount's folder as root on Linux). A file the page cannot read, or a history line, is skipped and counted,
-never the page; of the history, only its last megabyte is read.
+bind mount's folder as root on Linux); so do `scripts/demo.sh`, `scripts/demo.ps1`, an upgrade before its start
+and the tests' project before it starts the page (`python -m pda.settings page-folder`, DR-167). The folder is
+never the repository's root or anything in it but under `build/`, never secrets/, deploy/ or store/, never the
+home folder, a folder holding it or a hidden folder in it, never a system folder, a socket or a pipe, and its
+path has no `#`, quote, `$`, backslash, brace or `:` but a drive's (DR-168). A file the page cannot read, or a
+history line, is skipped and counted, never the page; of the history, only its last megabyte is read.
+
+**The dates on a card.** A card's, a canary record's and a history line's dates are the maintainer's local
+time with its offset (`2026-11-20T23:04:11-07:00`): a shipped card shows the time zone and the hours its
+nights ran.
+
+**A release copy** (deploy/README.md, "The live copy"). `quality.cards_dir` is read against each checkout, so
+the live page (the copy's) and the nights (run in the development checkout) meet only when `cards_dir` is the
+same absolute folder in both settings files: set it, in each, to one folder outside both checkouts and outside
+the home folder's hidden folders (for example `/srv/ark-quality` or `D:/ark-quality`), then
+`python -m pda.settings env --write` in the copy. Never run a held-back night inside the copy: its reading
+would change the copy's committed lock, and the next upgrade would refuse the copy as changed. The runner
+refuses a held-back night in a folder `pda.release` finds to be the copy (DR-166).
 
 ## The held-back half: rules for contributors
 
@@ -118,8 +144,14 @@ Half the cases are held back so that nobody tunes to the test (design section 5.
   pointed at it. The runner finds the held-back file itself.
 - A held-back reading reports counts and kinds of miss, never a case's words or id. Two readings, then the set
   is spent (`python -m quality split --spend`) and a fresh one is written.
-- The lock's tripwires fail CI when a held-back wording turns up in the tuning half, a profile or the scrubber's
-  words.
+- The lock's tripwires fail CI when a held-back wording turns up in the tuning half, a profile, the scrubber's
+  words or the demo's shipped results (`demo/quality/runs/`). A tuning night refuses a `--cases` file in the
+  private folder or with a held-back wording (DR-166).
+- The lock (`quality/cases/heldback.lock.json`, format 2) writes every value drawn from a hash or random bytes
+  as decimal digits: the tripwires, the set's id and the seed's SHA-256 as their SHA-256's number (78 digits),
+  the salt as 39. No run of hex letters can then chance-match a word the privacy check refuses; the tripwires
+  find exactly what they found as hex. Everywhere else (cards, `ship`, the page, the private manifest) the set's
+  id is still `sha256:<hex>`. A lock of format 1 is refused: split the pool again (DR-151).
 
 ## The canary
 
@@ -128,7 +160,11 @@ night runs 24 fixed cases of the tuning half twice. It **fails** on any critical
 baseline's plus one, or where Accuracy, Helpfulness or Stability's range lies wholly under the baseline's share;
 more than 5 of 48 runs not made is **no verdict**. A pass accepts the setup; a fail leaves it not accepted, and
 a pull request changing the repository's defaults fails CI until `quality/accepted.json` holds a passing record
-(DR-152). By day its verdict is `machinery`, never a pass.
+(DR-152). By day its verdict is `machinery`, never a pass. A record carries its case set's digest: a pass is
+one on the committed tuning half's canary cases (`canary: true`) alone, a record on any other set is not
+accepted, and the baseline is the latest accepted record by its time (its offset read), never one dated more
+than a day ahead (DR-165, DR-166). A run cut short after it answered is counted not made, and a critical in
+the turns it received still counts.
 
 ## The demo's card
 
@@ -140,10 +176,15 @@ was. `quality/tests/test_shipped_card.py` checks it in CI: the seal and the resu
 shares by caller, the misses, the runs (made, not made and why not) and the names taken out, graded again from
 the results by today's judges; the setup, the dates and the mode equal to the results file's, the case set the
 digest of its cases, the life today's quality life; no rubric line; each history line a shipped card's own;
-and the setup being the defaults or marked as earlier.
+and the setup being the defaults or marked as earlier. The defaults are the model, `HERMES_PIN` **and the
+committed tuning half's case set**: with no `quality/cases/tuning.yaml` yet, no card ships. A night's setup
+names the model by the ID `ollama list` gives (`ollama-id:`) and the pinned Ollama image; a held-back card
+ships only as a reading the committed lock lists, on the set it seals; the canary record only as a pass on the
+committed canary cases (DR-165, DR-166). What the check cannot show is that the night ran on the model it
+names: it checks a card against its own results and the repository, never against a rerun.
 
-When a pull request changes the repository's default model or `HERMES_PIN`, the shipped card is from an earlier
-setup: mark it with `python -m quality ship --earlier`, which rewrites only `shipped.json`'s mark, once the
+When a pull request changes the repository's default model, `HERMES_PIN` or the tuning half (`split --spend`),
+the shipped card is from an earlier setup: mark it with `python -m quality ship --earlier`, which rewrites only `shipped.json`'s mark, once the
 shipped card still passes its check, and says which of the setup's fields differ from the defaults (never
 edit `demo/quality/` by hand). Until the first real night is shipped, `demo/quality/` is empty and the demo's
 page says so.

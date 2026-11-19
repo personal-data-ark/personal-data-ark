@@ -50,8 +50,10 @@ def parser() -> argparse.ArgumentParser:
     ni.add_argument("--day", action="store_true", help="by day: the stand-in model in Ollama's place, no GPU")
     ni.add_argument("--out", type=Path, default=None,
                     help="the cards' folder (default: the settings' quality.cards_dir, which the page reads)")
-    ni.add_argument("--cases", type=Path, default=REPO / "quality" / "cases" / "tuning.yaml",
-                    help="the tuning half (a held-back night finds its half from the settings)")
+    ni.add_argument("--cases", type=Path, default=None,
+                    help="another tuning file than the committed quality/cases/tuning.yaml (by day, to check the "
+                         "machinery): never in the private folder; its cards never ship (a held-back night finds "
+                         "its half from the settings)")
     sp = sub.add_parser("split", help="split the author's pool, or spend a held-back set")
     sp.add_argument("author", nargs="?", type=Path, help="the author's file (deleted once split)")
     sp.add_argument("--spend", action="store_true", help="a held-back set given its two readings joins the tuning half")

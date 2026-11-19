@@ -102,3 +102,19 @@ def test_a_day_night_through_compose_writes_a_machinery_card(free_project, tmp_p
     time.sleep(1)
     assert not _docker("ps", "-a", "-q", "--filter",
                        f"label=com.docker.compose.project={nightstack.project()}").stdout.strip()
+
+
+
+def test_r10_the_nights_page_sidecar_lives_as_long_as_the_night():
+    """Round 10's MEDIUM: the probe file's sidecar sleeps an hour, and every chat turn of a night goes through it,
+    so a night past its first hour lost every chat run. The quality override, merged over the probe file as
+    compose merges a service (a later file's `command` replaces the earlier's), runs it with no time limit, or
+    restarts it; the probe file's own users keep their hour. Read from the files: no Docker."""
+    probe = yaml.safe_load((night.REPO / night.PROBE).read_text(encoding="utf-8"))["services"]["page-sidecar"]
+    override = yaml.safe_load((night.REPO / night.OVERRIDE).read_text(encoding="utf-8"))["services"]["page-sidecar"]
+    merged = probe | override
+    assert "page-sidecar" in night.SERVICES
+    command = merged.get("command") or []
+    restarts = merged.get("restart") in ("always", "unless-stopped")
+    assert restarts or command == ["sleep", "infinity"], merged
+    assert probe["command"] == ["sleep", "3600"], "the page's own probes and the walk-through keep their hour"

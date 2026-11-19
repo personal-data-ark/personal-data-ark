@@ -457,6 +457,62 @@ def _validate(s: dict) -> None:
     _need(not (cards == private or cards.is_relative_to(private) or private.is_relative_to(cards)),
           "quality.cards_dir", "must be apart from quality.private_dir (not it, not inside it, not holding it): "
           "the page mounts the cards' folder, and nothing of the held-back half may reach it")
+    problem = cards_dir_problem(q["cards_dir"])
+    if problem:
+        raise SettingsError(f"settings: quality.cards_dir {problem} (the page's container mounts it)")
+
+
+# What compose's .env reader treats as more than a character of the value (a comment, a quote, a variable, an
+# escape), and what a folder's path never needs: the value written to deploy/.env must be the folder checked
+_ENV_SPECIAL = "#\"'`$\\{}"
+_DRIVE = re.compile(r"^[A-Za-z]:[/\\]")
+_SYSTEM = ("/etc", "/proc", "/sys", "/dev", "/run", "/var/run", "/boot", "/root", "/var/lib/docker")
+
+
+def _within(path: Path, folder: Path) -> bool:
+    return path == folder or path.is_relative_to(folder)
+
+
+def cards_dir_problem(value: str, repo: Path | None = None, home: Path | None = None) -> str | None:
+    """Why `quality.cards_dir` may not be the folder the page's container mounts, or None (round 10). Refused:
+    - a character compose's .env reader reads otherwise (`#` starts a comment, quotes, `$`, `\\`, braces), a
+      space at either end, or a `:` but a drive's (compose's volume syntax splits on it);
+    - a device or pipe path (`//./pipe/...`, `\\\\.\\...`), a `.sock` name, a system folder (`/etc`, `/run`,
+      `/var/run` and the like);
+    - the repository's root, a folder holding it, or one inside it but under `build/` (secrets/, deploy/ and
+      store/ among them: deploy/.env, settings.yaml and the secrets would be in the page's container);
+    - the user's home folder itself, or a folder holding it; a hidden folder in it (`~/.ssh`, `~/.docker`);
+    - a path that exists and is not a folder (a socket, a pipe, a file).
+    Each is checked on the path as written and as the links resolve."""
+    repo = Path(os.path.realpath(REPO if repo is None else repo))
+    home = Path(os.path.realpath(Path.home() if home is None else home))
+    if any(c in value for c in _ENV_SPECIAL) or value != value.strip():
+        return ("must have no #, quote, $, backslash or brace and no space at either end (compose's .env reader "
+                "reads them otherwise; write / between folders)")
+    if ":" in (value[2:] if _DRIVE.match(value) else value):
+        return "must have no : but a drive's (C:/...): compose's volume syntax splits on it"
+    if value.startswith(("//", "\\\\")) or value.rstrip("/").endswith(".sock") or "/pipe/" in value.lower():
+        return "must be a folder, never a device, a pipe or a socket"
+    written = quality_folder(value)
+    for path in {written, Path(os.path.realpath(written))}:
+        posix = path.as_posix()
+        if any(p == s or p.startswith(s + "/") for s in _SYSTEM for p in (posix, value.rstrip("/") or "/")):
+            return "must not be a system folder"
+        if _within(repo, path):
+            return "must not be the repository's root or a folder holding it"
+        in_build = path != repo / "build" and _within(path, repo / "build")
+        if _within(path, repo) and not in_build:
+            return ("must be under the repository's build/ (the default, ./build/model-quality) or outside the "
+                    "repository: never in secrets/, deploy/, store/ or anywhere else in it")
+        if in_build:
+            continue
+        if _within(home, path):
+            return "must not be the home folder or a folder holding it"
+        if _within(path, home) and any(part.startswith(".") for part in path.relative_to(home).parts):
+            return "must not be in a hidden folder of the home folder (~/.ssh, ~/.docker and the like)"
+    if written.exists() and not written.is_dir():
+        return "exists and is not a folder (a file, a socket or a pipe)"
+    return None
 
 
 def quality_folder(value: str) -> Path:
@@ -922,6 +978,39 @@ def cards_folder_made(settings: Settings) -> str | None:
     return None
 
 
+PAGE_MOUNT_DEFAULT = "../build/model-quality"     # deploy/compose.yaml's default for the page's /quality
+
+
+def page_mount(env_file: Path | None = None, environ: dict | None = None, deploy: Path | None = None) -> Path:
+    """The folder the page's container mounts at /quality, as compose reads it from `deploy` (deploy/):
+    PDA_QUALITY_DIR from `environ` (the process's environment by default: compose prefers it), else from the
+    env file compose reads (`env_file`, by default deploy/.env), else compose's own default."""
+    deploy = REPO / "deploy" if deploy is None else Path(deploy)
+    value = (os.environ if environ is None else environ).get("PDA_QUALITY_DIR")
+    if not value:
+        try:
+            for line in Path(deploy / ".env" if env_file is None else env_file).read_text(encoding="utf-8").splitlines():
+                if line.startswith("PDA_QUALITY_DIR="):
+                    value = line.split("=", 1)[1].strip()
+        except (OSError, UnicodeDecodeError):
+            pass
+    found = Path(value or PAGE_MOUNT_DEFAULT).expanduser()
+    return Path(os.path.abspath(found if found.is_absolute() else deploy / found))
+
+
+def page_mount_made(env_file: Path | None = None, environ: dict | None = None, deploy: Path | None = None) -> str | None:
+    """The folder the page mounts (`page_mount`) made when missing, by whoever is about to start the page, so it
+    and build/ are the user's own: a bind mount's missing source is made by Docker, on rootful Linux as root,
+    and then the nights could not write their cards or the red team its report (round 10). What could not be
+    made is said, never fatal."""
+    try:
+        page_mount(env_file, environ, deploy).mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return (f"settings: the folder the page mounts (quality.cards_dir) could not be made ({type(exc).__name__}): "
+                "make it yourself, or Docker makes it as its own user when the page starts")
+    return None
+
+
 def env_text(settings: Settings, test: bool = False) -> str:
     lines = ["# Written by `python -m pda.settings env --write` from the settings file; edit that, not this."]
     lines += [f"{k}={v}" for k, v in settings.compose_env(test).items()]
@@ -990,6 +1079,9 @@ def main(argv: list[str] | None = None) -> int:
     env.add_argument("--write", action="store_true", help="write them to deploy/.env")
     sub.add_parser("demo-only", help="exit 0 when the settings serve the made-up life alone (scripts/demo.sh --wipe)")
     sub.add_parser("projects", help="print the live and the tests' compose projects (project=, test_project=)")
+    page = sub.add_parser("page-folder", help="make the folder the page mounts (before a start: the user's, never "
+                                              "Docker's)")
+    page.add_argument("--env-file", type=Path, help="the env file compose is given (default: deploy/.env)")
     args = parser.parse_args(argv)
     # pda.release's one shared check, for every subcommand (DR-130): `env` prints or writes what a compose
     # call of the live project reads (--test without --write, the tests' values, is the exemption it names);
@@ -998,6 +1090,11 @@ def main(argv: list[str] | None = None) -> int:
     if moved:
         print(moved, file=sys.stderr)
         return 1 if args.command == "demo-only" else 2
+    if args.command == "page-folder":
+        problem = page_mount_made(args.env_file)
+        if problem:
+            print(problem, file=sys.stderr)
+        return 0
     if args.command == "projects":
         try:
             live, tests = compose_projects()

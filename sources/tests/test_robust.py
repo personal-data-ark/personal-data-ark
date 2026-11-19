@@ -666,3 +666,35 @@ def test_a_long_real_header_under_the_cap_is_kept():
     assert len(to) < bronze.HEADER_MAX
     row = bronze.header_row("a", "INBOX", 1, client.Fetched(uid=1, flags=[], header=header), LOADED_AT)
     assert row["header_to"].count("@example.invalid") == 150 and row["header_from"] == "Ann <ann@example.invalid>"
+
+
+
+def test_r10_the_from_has_a_cap_of_its_own_and_is_parsed_once(monkeypatch):
+    """Round 10, attacker LOW 2 (DR-162 amended): the From was parsed twice (its address, and is_list's display
+    name), and a From of 16 KB of `""` took seconds. It is parsed once for both, and a From past FROM_MAX (2 KB:
+    one address) is emptied and unknown, as a field past HEADER_MAX is; a real From under it is kept, its
+    display name still marking list mail."""
+    from email.message import Message
+
+    from sources.mail_imap import bronze
+
+    assert bronze.FROM_MAX == 2_048 < bronze.HEADER_MAX
+    payload = (b'""' * bronze.FROM_MAX)[:bronze.FROM_MAX]
+    header = b"From: " + payload + b"\r\nSubject: hi\r\nTo: Ann <ann@example.invalid>\r\n\r\n"
+    started = time.perf_counter()
+    row = bronze.header_row("a", "INBOX", 1, client.Fetched(uid=1, flags=[], header=header), LOADED_AT)
+    assert time.perf_counter() - started < 1.0
+    assert row["header_from"] is None and row["subject"] == "hi" and row["header_to"] == "Ann <ann@example.invalid>"
+    real = Message.__getitem__
+    fetched = []
+
+    def counted(self, name):
+        if str(name).lower() == "from":
+            fetched.append(name)
+        return real(self, name)
+
+    monkeypatch.setattr(Message, "__getitem__", counted)
+    header = b"From: Ann via Garden Club <ann@example.invalid>\r\nSubject: hi\r\n\r\n"
+    row = bronze.header_row("a", "INBOX", 1, client.Fetched(uid=1, flags=[], header=header), LOADED_AT)
+    assert row["header_from"] == "Ann via Garden Club <ann@example.invalid>" and row["list_mail"] is True
+    assert len(fetched) == 1, "the From parsed once for the row"

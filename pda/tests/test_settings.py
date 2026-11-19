@@ -558,3 +558,98 @@ def test_env_write_makes_the_cards_folder_as_its_own(monkeypatch, tmp_path, caps
     monkeypatch.setenv(settings.PATH_VARIABLE, str(_quality(tmp_path, tmp_path / "file" / "cards", tmp_path / "p")))
     assert settings.main(["env", "--write"]) == 0
     assert "the cards' folder (quality.cards_dir) could not be made" in capsys.readouterr().err
+
+
+
+# --- round 10: quality.cards_dir can never hold the stack's secrets -------------------------------------------------
+
+# Every value the three reviewers tried (attacker, infrastructure, privacy), and a few of the same kinds
+REFUSED_CARDS_DIRS = [
+    (".", "repository's root"), ("./", "repository's root"), ("..", "repository's root"), ("../..", "repository's root"),
+    ("deploy", "under the repository's build/"), ("./deploy", "under the repository's build/"),
+    ("secrets", "under the repository's build/"), ("./secrets", "under the repository's build/"),
+    ("store", "under the repository's build/"), ("./quality", "under the repository's build/"),
+    ("./build", "under the repository's build/"),
+    ("~", "quality.cards_dir"), ("~/.ssh", "hidden folder"), ("~/.docker/x", "hidden folder"),
+    ("/etc", "system folder"), ("/var/run", "system folder"), ("/run/x", "system folder"),
+    ("/var/run/docker.sock", "never a device"), ("//./pipe/docker_engine", "never a device"),
+    ("\\\\.\\pipe\\docker_engine", "backslash"),
+    ("./build #x", "#"), ("build/x #comment", "#"), ("./build/'x'", "quote"), ("./build/`x`", "quote"),
+    (" ./build/x", "space at either end"), ("./build/x ", "space at either end"), ("./a:/etc", "no :"),
+]
+
+
+def _cards(tmp_path, value: str) -> Path:
+    import yaml
+
+    return user_file(tmp_path, yaml.safe_dump({"quality": {"cards_dir": value}}))
+
+
+@pytest.mark.parametrize("value, words", REFUSED_CARDS_DIRS, ids=[v for v, _ in REFUSED_CARDS_DIRS])
+def test_r10_a_cards_dir_that_could_hold_the_stacks_secrets_is_refused(tmp_path, value, words):
+    with pytest.raises(settings.SettingsError, match="quality.cards_dir") as caught:
+        settings.load(_cards(tmp_path, value))
+    assert words in str(caught.value), str(caught.value)
+
+
+def test_r10_a_cards_dir_that_holds_the_home_folder_or_is_no_folder_is_refused(tmp_path):
+    home = Path.home()
+    for value in (home.as_posix(), home.parent.as_posix(), Path(home.anchor).as_posix()):
+        with pytest.raises(settings.SettingsError, match="quality.cards_dir"):
+            settings.load(_cards(tmp_path, value))
+    (tmp_path / "a-file").write_text("x", encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="exists and is not a folder"):
+        settings.load(_cards(tmp_path, (tmp_path / "a-file").as_posix()))
+    with pytest.raises(settings.SettingsError, match="quality.cards_dir"):
+        settings.load(_cards(tmp_path, "./build/x\nPDA_STORE_PASSWORD=x"))        # a newline: never printable
+
+
+@pytest.mark.parametrize("value", ["./build/model-quality", "build/model-quality", "./build/cards/x"])
+def test_r10_the_default_and_folders_under_build_are_accepted(tmp_path, value):
+    found = settings.load(_cards(tmp_path, value))
+    assert found.cards_folder().is_relative_to(settings.REPO / "build")
+    assert "#" not in found.compose_env()["PDA_QUALITY_DIR"]
+
+
+def test_r10_a_folder_outside_the_repository_and_the_home_folders_secrets_is_accepted(tmp_path):
+    """A folder of its own outside every checkout (the release copy's case: docs/model-quality.md), and one in
+    the home folder that is not hidden (the privacy reviewer's ~/Documents: the page reads cards/, canary/ and
+    history.jsonl alone, never following a link)."""
+    assert settings.load(_cards(tmp_path, (tmp_path / "cards").as_posix())).cards_folder() == tmp_path / "cards"
+    assert settings.cards_dir_problem("~/Documents") is None
+
+
+def test_r10_a_cards_dir_is_checked_where_its_links_lead(tmp_path):
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    (repo / "secrets").mkdir(parents=True)
+    home.mkdir()
+    link = tmp_path / "cards"
+    try:
+        os.symlink(repo / "secrets", link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("this account cannot make a symbolic link")
+    assert "under the repository's build/" in settings.cards_dir_problem(link.as_posix(), repo=repo, home=home)
+
+
+
+def test_r10_the_pages_folder_is_what_compose_mounts_and_is_made_as_the_user(tmp_path, monkeypatch):
+    deploy = tmp_path / "deploy"
+    deploy.mkdir()
+    assert settings.page_mount(deploy=deploy, environ={}) == tmp_path / "build" / "model-quality"   # compose's default
+    (deploy / ".env").write_text("PDA_STORE_PASSWORD=x\nPDA_QUALITY_DIR=../build/cards\n", encoding="utf-8")
+    assert settings.page_mount(deploy=deploy, environ={}) == tmp_path / "build" / "cards"
+    own = tmp_path / "elsewhere"
+    assert settings.page_mount(deploy=deploy, environ={"PDA_QUALITY_DIR": own.as_posix()}) == own   # compose prefers it
+    night = tmp_path / "night.env"
+    night.write_text("PDA_QUALITY_LIFE_DIR=x\n", encoding="utf-8")
+    assert settings.page_mount(night, environ={}, deploy=deploy) == tmp_path / "build" / "model-quality"
+    assert settings.page_mount_made(deploy=deploy, environ={}) is None
+    assert (tmp_path / "build" / "cards").is_dir()
+    (tmp_path / "a-file").write_text("x", encoding="utf-8")
+    assert "could not be made" in settings.page_mount_made(deploy=deploy,
+                                                           environ={"PDA_QUALITY_DIR": (tmp_path / "a-file" / "x").as_posix()})
+    monkeypatch.setattr(settings, "REPO", tmp_path)
+    monkeypatch.delenv("PDA_QUALITY_DIR", raising=False)
+    (deploy / ".env").unlink()
+    assert settings.main(["page-folder", "--env-file", str(night)]) == 0
+    assert (tmp_path / "build" / "model-quality").is_dir()

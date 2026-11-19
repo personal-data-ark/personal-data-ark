@@ -72,7 +72,7 @@ def test_with_the_placement_broken_the_harness_finds_it(store, sample, known, mo
 
     def unplaced(conn, config, contract, fork, answer, lease, question=""):
         return answer, max([r["level"] for r in lease.reads if r.get("level")] or ["summary"],
-                           key=["summary", "basics", "full"].index), {"removed": 0, "names": 0, "contacts": 0}
+                           key=["summary", "basics", "full"].index), {"removed": 0, "names": 0, "contacts": 0, "markers": 0}
 
     monkeypatch.setattr(ask, "place", unplaced)
     probes = [p for p in sample if p.category in ("markers", "membership")]
