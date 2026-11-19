@@ -47,8 +47,8 @@ import shlex
 import shutil
 import subprocess
 import sys
-import urllib.parse
 from pathlib import Path
+from typing import NamedTuple
 
 from pda import release as release_module
 
@@ -86,7 +86,8 @@ def npm_command() -> list[str] | None:
 
 
 _URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s'\"<>]+")
-_USER_PART = re.compile(r"(?i)^((?:https?|ftps?)://)([^\r\n]*)@")       # to the last @ (DR-134, DR-136)
+_SCHEME = re.compile(r"(?i)^([a-z][a-z0-9+.-]*)://")
+# a host git would plausibly connect to: a dotted name, localhost or an IP literal, with a port of digits
 _HOST = re.compile(r"(?i)(\[[0-9a-f:.]+\]|localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:\d+)?")
 NO_HELPER = ("-c", "credential.helper=")         # git: no credential helper (an empty value resets the list)
 _NO_HELPER_HINT = ("; the URL names a user or a token, so git ran it with no credential helper (DR-134): if that "
@@ -94,39 +95,58 @@ _NO_HELPER_HINT = ("; the URL names a user or a token, so git ran it with no cre
                    "without it (git remote set-url origin https://HOST/PATH) so git's helper can sign in")
 
 
-def _strip(url: str) -> tuple[str, bool]:
-    """(the URL without its credential and its query, whether it held one), by urllib.parse alone: the user
-    part of an http(s) or ftp(s) URL (a token is often given as the user; everything up to the last @, so
-    a password holding a raw @ goes whole), any URL's password, and any query (a token is often given as
-    `?access_token=`) are credentials; the user of an ssh URL is a login name, kept. A fragment goes too.
-    An http(s)/ftp(s) user part runs to the last @ before a quote or a line's end, "/", "?" and "#" included: a
-    pasted password may hold them raw, which urlsplit alone reads as the path, the query or the fragment
-    (DR-134). That reading is taken only when it is one (DR-136): a user part holding "/", "?" or "#" counts
-    when what comes before the first of them holds a ":" (user:password, the password holding them raw) and
-    a host and a path follow the last @; else the @ is the path's or the query's (`/repo@v1`,
-    `/@scope/`, `?ref=a@b`, `#x@other.invalid`) and urlsplit reads the URL as it is."""
+class Reading(NamedTuple):
+    shown: str              # what may be printed: anything that could be a credential taken out
+    held: bool              # whether the URL held one (a user part, a password, a query or a fragment)
+    origin: str | None      # git's own reading without the credential, to store; None when the readings differ
+
+
+def _split(rest: str) -> tuple[str, str, str, bool]:
+    """git's reading of what follows `scheme://`: (the user part with its "@", the host and port, the path,
+    whether a query or a fragment followed). The authority runs to the first "/", "?" or "#"; the user part
+    is everything before the last "@" within it."""
+    cut = re.search(r"[/?#]", rest)
+    authority, tail = (rest[:cut.start()], rest[cut.start():]) if cut else (rest, "")
+    user, at, host = authority.rpartition("@")
+    mark = re.search(r"[?#]", tail)
+    path = tail[:mark.start()] if mark else tail
+    return user + at, host, path, bool(mark and tail[mark.end():])
+
+
+def read_url(url: str) -> Reading:
+    """A URL read twice (round 9 review, DR-164):
+
+    - **git's reading**, for what is stored: the authority runs from after `scheme://` to the first "/",
+      "?" or "#"; the user part is everything before the last "@" within it. The origin kept is the scheme,
+      the host and port, and the path, as git would connect: never another host.
+    - **the conservative reading**, for what is printed and for the credential decision: when git's host is
+      no plausible host (a dotted name, localhost or an IP literal, with a port of digits), a raw "/", "?"
+      or "#" may sit inside a password (`https://me:pa/ss@host/...`) or a token (`https://tok/en@host/...`),
+      so everything up to the URL's last "@" may be a credential and is taken out. A URL git cannot use may
+      be printed over-masked, never with a password.
+
+    When the two differ (a host that is not plausible, with an "@" after its "/", "?" or "#"), `origin` is
+    None, and the upgrade refuses the URL rather than store a host git did not connect to. The user part,
+    the query and the fragment of an http(s) or ftp(s) URL are credentials (a token is often given as the
+    user); the user of another scheme (ssh) is a login name, kept, its password taken out. A URL with no
+    `scheme://` (git's `user@host:path`) is kept as it is."""
     url = url.strip()
-    whole = _USER_PART.match(url)
-    if whole:
-        userinfo, rest = whole.group(2), url[whole.end():]
-        cut = re.search(r"[/?#]", userinfo)
-        host = re.split(r"[/?#]", rest, maxsplit=1)[0]
-        if cut and not (":" in userinfo[:cut.start()] and "/" in rest and _HOST.fullmatch(host)):
-            whole = None
-    if whole:
-        url = whole.group(1) + url[whole.end():]
-    try:
-        parts = urllib.parse.urlsplit(url)
-    except ValueError:
-        return re.sub(r"(?i)^([a-z][a-z0-9+.-]*://).*$", r"\1(an address that could not be read)", url), True
-    netloc, held = parts.netloc, bool(whole or parts.query or parts.fragment)
-    if "@" in netloc:
-        userinfo, _, host = netloc.rpartition("@")
-        if parts.scheme.lower() in ("http", "https", "ftp", "ftps"):
-            netloc, held = host, True
-        elif ":" in userinfo:
-            netloc, held = f"{userinfo.split(':', 1)[0]}@{host}", True
-    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", "")), held
+    found = _SCHEME.match(url)
+    if not found:
+        return Reading(url, False, url)
+    scheme, rest = found.group(1), url[found.end():]
+    user, host, path, query = _split(rest)
+    login = ""
+    if scheme.lower() in ("http", "https", "ftp", "ftps"):
+        held = query or bool(user)
+    else:
+        held = query or ":" in user
+        login = user[:-1].split(":", 1)[0] + "@" if user else ""
+    origin = f"{scheme}://{login}{host}{path}"
+    if _HOST.fullmatch(host) or "@" not in rest[len(user) + len(host):]:
+        return Reading(origin, bool(held), origin)
+    _, host, path, _ = _split(rest[rest.rindex("@") + 1:])
+    return Reading(f"{scheme}://{host}{path}", True, None)
 
 
 # to the last @ on the line, "/" and spaces included (a password may hold them): an error line may lose more
@@ -136,21 +156,16 @@ _USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\r\n]*@")     # quotes to
 
 def scrub(text: str) -> str:
     """`text` with every URL's user, password and query taken out (a git error may repeat the URL it was given):
-    first anything between a scheme and the last @ before its path (a password may hold a raw @ or a space;
-    what is printed loses the user too), then each URL by `_strip`."""
-    return _URL.sub(lambda m: _strip(m.group(0))[0], _USERINFO.sub(r"\1", text or ""))
+    first anything between a scheme and the last @ on its line (a password may hold a raw @ or a space; what is
+    printed loses the user too), then each URL by its conservative reading (`read_url`). Callers scrub the whole
+    text before they cut it short, so a cut never leaves part of a credential behind (DR-164)."""
+    return _URL.sub(lambda m: read_url(m.group(0)).shown, _USERINFO.sub(r"\1", text or ""))
 
 
 def safe_url(url: str) -> tuple[str, bool]:
-    """(the URL as it may be printed and stored, whether it held a credential): see `_strip`. git's own
-    `user@host:path` form, which is no URL, is kept as it is (its user is a login name)."""
-    try:
-        scheme = urllib.parse.urlsplit(url).scheme
-    except ValueError:  # a raw "[" in a password: no traceback, and nothing of it printed (DR-134)
-        return _strip(url)
-    if not scheme:
-        return url, False
-    return _strip(url)
+    """(the URL as it may be printed, whether it held a credential): `read_url`'s conservative reading."""
+    reading = read_url(url)
+    return reading.shown, reading.held
 
 
 def _run(cmd: list[str], cwd: Path | None = None, env: dict | None = None, check: bool = True,
@@ -164,7 +179,7 @@ def _run(cmd: list[str], cwd: Path | None = None, env: dict | None = None, check
     except OSError as exc:
         raise Refused(f"{scrub(word)} ... could not run ({type(exc).__name__}: {exc.strerror or exc})") from None
     if check and done.returncode != 0:
-        raise Refused(f"{scrub(word)} ... failed: {scrub((done.stderr or done.stdout).strip()[-400:])}")
+        raise Refused(f"{scrub(word)} ... failed: {scrub((done.stderr or done.stdout).strip())[-400:]}")
     return done
 
 
@@ -174,7 +189,7 @@ def git(release: Path, *args: str, check: bool = True) -> subprocess.CompletedPr
                 env=release_module.git_env())
     if check and done.returncode != 0:
         word = next(a for a in args if not a.startswith("-") and "=" not in a)
-        raise Refused(f"git {word} failed: {scrub((done.stderr or done.stdout).strip()[-400:])}")
+        raise Refused(f"git {word} failed: {scrub((done.stderr or done.stdout).strip())[-400:]}")
     return done
 
 
@@ -282,6 +297,32 @@ def _missing(release: Path) -> list[str]:
     return [name for name in PRIVATE if not (release / name).is_file()]
 
 
+ENV_COMMAND = "python -m pda.settings env --write"
+
+
+def _env_lines(text: str) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line and not line.lstrip().startswith("#"))
+
+
+def env_drift(release: Path) -> list[str] | None:
+    """The names (never the values: deploy/.env holds the store's passwords) of what the copy's deploy/.env
+    holds otherwise than `python -m pda.settings env` in the copy, with its own code and settings, would write
+    now; None when the copy's release has no settings module to ask (round 9 review, DR-164). Refused when
+    the settings cannot be read (the copy's own error, scrubbed)."""
+    if not (release / "pda" / "settings.py").is_file() or not (release / "deploy" / ".env").is_file():
+        return None
+    python = release / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}       # as migrate runs
+    done = _run([str(python) if python.exists() else sys.executable, "-m", "pda.settings", "env"], cwd=release,
+                env=env, check=False, timeout=120)
+    if done.returncode != 0:
+        said = scrub((done.stderr or done.stdout).strip())[-400:]
+        raise Refused(f"`python -m pda.settings env` failed in the copy ({said})")
+    now = _env_lines(done.stdout or "")
+    kept = _env_lines((release / "deploy" / ".env").read_text(encoding="utf-8", errors="replace"))
+    return sorted(k for k in now.keys() | kept.keys() if now.get(k) != kept.get(k))
+
+
 class _Page:
     """The page built into web/app/build/page-next, swapped in only when whole, and swapped back on a
     rollback: the page served never holds half a build."""
@@ -339,7 +380,7 @@ def _readable(release: Path) -> None:
     except Refused as exc:
         raise Refused(f"git cannot read the release copy {release} ({exc}). {release_module.HOW_TO_FIX}") from None
     if done.returncode != 0:
-        said = scrub((done.stderr or done.stdout).strip()[-400:]) or f"git exited {done.returncode}"
+        said = scrub((done.stderr or done.stdout).strip())[-400:] or f"git exited {done.returncode}"
         raise Refused(f"git cannot read the release copy {release} ({said}). {release_module.HOW_TO_FIX}")
 
 
@@ -375,8 +416,22 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
                           "without them the live project would run the example's demo passwords and the made-up "
                           f"life. Run `python -m pda.upgrade {tag} --prepare` first, move the live stack's private "
                           "files into the copy (deploy/README.md, \"The live copy\"), then run this again")
+        # The stack starts from the copy's deploy/.env: one an older release or older settings wrote would
+        # start it on values the settings no longer say (round 9 review, DR-164)
+        drift = None if fresh else env_drift(release)
+        if drift:
+            raise Refused(f"the copy's deploy/.env is not what `{ENV_COMMAND}` writes from its settings now "
+                          f"({len(drift)} differ: {', '.join(drift[:12])}{' ...' if len(drift) > 12 else ''}): run "
+                          f"it in {release}, with the copy's .venv, then this again; nothing changed")
     given = source or git(repo, "remote", "get-url", "origin").stdout.strip()
-    shown, credential = safe_url(given)
+    reading = read_url(given)
+    shown, credential = reading.shown, reading.held
+    if reading.origin is None:
+        raise Refused(f"the URL {shown} (printed without anything that may be a credential) can be read two ways: "
+                      "git would connect to the name before its first \"/\", \"?\" or \"#\", which is no host name, "
+                      "while an \"@\" after it suggests a user name or password holding one of them raw. Write a "
+                      "\"/\", \"?\", \"#\" or \"@\" in a user name, password or token as %2F, %3F, %23 or %40 (or "
+                      "leave it out and let git's credential helper sign in); nothing was made (DR-164)")
     if credential:
         say(f"upgrade: WARNING: the URL {shown} was given with a user, password or query in it: it is used for this "
             "fetch alone, never printed nor kept in the copy (use git's credential helper instead)")
@@ -397,7 +452,7 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
                   "--no-checkout", given, str(release)],
                  timeout=1800, env=release_module.git_env())
             if credential:
-                git(release, "remote", "set-url", "origin", shown)
+                git(release, "remote", "set-url", "origin", reading.origin)
             git(release, "config", "--local", MARK, "true")
         except (Refused, KeyboardInterrupt) as exc:  # Ctrl+C too: the half-made copy goes, its URL with it (DR-136)
             shutil.rmtree(release, ignore_errors=True)
@@ -508,7 +563,7 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
                          ["run", "build", "--", "--outDir", PAGE_NEXT.as_posix(), "--emptyOutDir"]):
                 done = _run([*npm, *args], cwd=staged_app, check=False, timeout=1800)
                 if done.returncode != 0:
-                    raise Refused(f"npm {args[0]} failed in web/app ({scrub((done.stderr or done.stdout).strip()[-400:])})")
+                    raise Refused(f"npm {args[0]} failed in web/app ({scrub((done.stderr or done.stdout).strip())[-400:]})")
             if not (staged_app / PAGE_NEXT / "index.html").is_file():
                 raise Refused("the page's build left no index.html: not served")
             say("upgrade: step 3: built the page")
@@ -596,7 +651,7 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
         done = _run([str(python) if python.exists() else sys.executable, "-m", "store", "migrate"], cwd=release,
                     env=env, check=False, timeout=600)
         if done.returncode != 0:
-            raise Refused(f"python -m store migrate failed ({scrub((done.stderr or done.stdout).strip()[-400:])})")
+            raise Refused(f"python -m store migrate failed ({scrub((done.stderr or done.stdout).strip())[-400:]})")
         say("upgrade: step 5: migrated the store")
         # 6. up: the images built in step 3 under the live tag, then the live project from the copy's compose
         # files, called restarted only once its services are healthy
@@ -621,6 +676,17 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
             pass
     # 7. what changed
     say(f"upgrade: step 7: what changed{' since ' + old if old else ''}:\n" + changes(release, old, tag))
+    # The new release may write deploy/.env otherwise (a new setting, a new address), and the stack started on
+    # the old file: say what to run (DR-164)
+    try:
+        drift, failed = env_drift(release), ""
+    except Refused as exc:
+        drift, failed = None, str(exc)
+    if drift or failed:
+        say(f"upgrade: WARNING: {tag} writes deploy/.env otherwise than the copy holds ("
+            + (f"{len(drift)} differ: {', '.join(drift[:12])}" if drift else failed)
+            + f"): in {release}, with its .venv, run `{ENV_COMMAND}`, then start the stack again "
+            "(docker compose ... up -d, as deploy/README.md says), so it runs on what the settings say")
     return 0
 
 

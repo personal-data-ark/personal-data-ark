@@ -94,8 +94,9 @@ SPIKE_SHARE = 10               # of which one network (an IPv4 /24, an IPv6 /48)
 TABLE_MAX = 10_000             # addresses kept for the rates and the spike shares, least recently seen dropped
 STATE_EVERY_S = 30             # while closed by a spike, the gateway is asked this often whether the user reopened it
 CALLS_AT_ONCE = 4              # tool calls going into the gateway at once (it answers one ask at a time)
-COUNTED = (421, 429)           # refusals a flood can send past every limit: counted, never a line each (DR-138)
-COUNTS_EVERY_S = 60            # and their totals written at most this often
+COUNTED = (408, 413, 421, 429)  # refusals a flood can send past every limit: counted, never a line each (DR-138, DR-163)
+COUNTS_EVERY_S = 60            # and their totals written at most this often, by a timer (DR-163)
+FORM_FIELDS_MAX = 20           # a /token form with more fields than this, a non-ASCII byte or a field twice: 400
 ORIGINS_EXTRA = ("https://claude.ai", "https://claude.com")
 GATED = ("/authorize", "/token", "/mcp")
 CLOSED = ("This connector is closed: the user closed it after many refused sign-ins. Nothing is answered "
@@ -197,13 +198,30 @@ class Tally:
     """The refusals a flood can send at any rate (COUNTED, and a foreign origin's 403, refused before
     any limit), counted by route and status rather than written one line each, which let one address
     fill the disk under the store with Docker's log (round 8 review, DR-138): one line of totals at
-    most every COUNTS_EVERY_S, written at the next request to a route once that much time has passed
-    since the last (the first refusal after a quiet minute at once)."""
+    most every COUNTS_EVERY_S, the first refusal after a quiet minute at once. The rest is written by
+    a timer (`run`, in the app's lifespan) at most COUNTS_EVERY_S after the refusal, and at shutdown
+    (`flush`), never only at the next request (round 9 review, DR-163)."""
 
     def __init__(self, clock=time.monotonic, every: float = COUNTS_EVERY_S):
         self.clock, self.every = clock, every
         self.counts: dict[str, int] = {}
         self.told = -float("inf")
+
+    async def run(self, sleep=None) -> None:
+        """Write what is held as soon as its minute is up: sleeps until the last line's minute ends (at
+        most COUNTS_EVERY_S), then writes the totals if any; forever, until cancelled."""
+        sleep = sleep or anyio.sleep
+        while True:
+            wait = self.told + self.every - self.clock()
+            await sleep(wait if 0 < wait <= self.every else self.every)
+            self.due()
+
+    def flush(self) -> None:
+        """At shutdown: whatever is held, at once."""
+        if self.counts:
+            log({"refused": dict(self.counts)})
+            self.counts.clear()
+            self.told = self.clock()
 
     def count(self, route: str, status) -> None:
         key = f"{route} {status}"
@@ -246,6 +264,7 @@ class Door:
     def __init__(self, store, link, clock=time.monotonic):
         self.store, self.link, self.clock = store, link, clock
         self.limits = Limits(clock)
+        self.tally = Tally(clock)          # the refusals counted, not written one by one (DR-138, DR-163)
         self.refusals = Rolling(SPIKE[0] * 100, SPIKE[1], clock=clock)
         self.shares = PerAddress(SPIKE_SHARE, SPIKE[1], clock=clock)
         kept = store.closed()
@@ -445,7 +464,7 @@ class Guard:
         self.reading_from: dict[str, int] = {}   # in flight now, by rate key
         self.reading_share: dict[str, int] = {}  # in flight now (within allowance), by share key
         self.live_shares: OrderedDict = OrderedDict()   # share keys seen carrying a live token
-        self.tally = Tally(door.clock)                  # the refusals counted, not written one by one
+        self.tally = door.tally                         # the refusals counted, not written one by one
 
     def seen_live(self, share: str) -> None:
         self.live_shares[share] = True
@@ -559,6 +578,12 @@ class Guard:
                 refused, body, receive = await self._read_body(path, headers, receive)
                 if refused is not None:
                     return await refused(scope, receive, sent)
+            if path == "/token" and self._form(body) is None:
+                # A form the guard cannot read as the handler does (more than FORM_FIELDS_MAX fields, a
+                # byte past ASCII, a field twice) never reaches the handler: a code in it could be
+                # exchanged while no guess was counted (round 9 review, DR-163).
+                return await JSONResponse({"error": "invalid_request", "error_description":
+                                           "the form must be ASCII, with each field once"}, 400)(scope, receive, sent)
             if path == "/token" and not refresh and await self.door.is_closed():
                 return await closed_answer(path)(scope, receive, sent)
             if live:
@@ -606,19 +631,40 @@ class Guard:
         return None, body, receive
 
     @staticmethod
-    def _form(body: bytes | None) -> dict:
+    def _form(body: bytes | None) -> dict | None:
+        """A /token form as the guard reads it, or None when it cannot be read the one way the handler reads
+        it too: a byte past ASCII, more than FORM_FIELDS_MAX fields, or a field sent twice (blank ones
+        included). Such a form is refused 400 before the handler (DR-163)."""
+        from urllib.parse import parse_qsl
+
+        if not body:
+            return {}
+        try:
+            pairs = parse_qsl(body.decode("ascii"), keep_blank_values=True, max_num_fields=FORM_FIELDS_MAX)
+        except (UnicodeDecodeError, ValueError):
+            return None
+        form: dict[str, list[str]] = {}
+        for key, value in pairs:
+            if key in form:
+                return None
+            form[key] = [value]
+        return form
+
+    @staticmethod
+    def _fields(body: bytes | None) -> dict:
+        """Every field of a body, however many, any byte, a field twice: for counting a guess alone."""
         from urllib.parse import parse_qs
 
         if not body:
             return {}
         try:
-            return parse_qs(body.decode("ascii"), max_num_fields=20)
-        except (UnicodeDecodeError, ValueError):
+            return parse_qs(body.decode("latin-1"), keep_blank_values=True)
+        except ValueError:
             return {}
 
     def _refresh_token(self, body: bytes | None) -> str | None:
         """The one refresh token of a refresh's form, if it has the store's shape."""
-        form = self._form(body)
+        form = self._form(body) or {}
         given = form.get("refresh_token") or []
         if form.get("grant_type") == ["refresh_token"] and len(given) == 1 and shaped(given[0]):
             return given[0]
@@ -639,9 +685,10 @@ class Guard:
         if path == "/mcp":
             return shaped(bearer(headers))
         if path == "/token":
-            form = self._form(body)
+            form = self._fields(body)
             # any value of the shape, a field sent twice included: the token handler reads the last of them,
-            # so a junk first copy never keeps a guess out of the count (DR-136)
+            # so a junk first copy never keeps a guess out of the count (DR-136); a form refused 400 for its
+            # shape too (DR-163)
             return any(shaped(value) for k in ("code", "refresh_token") for value in form.get(k) or [])
         return False
 

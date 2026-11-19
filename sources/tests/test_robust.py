@@ -522,3 +522,147 @@ def test_a_zone_that_names_a_folder_or_is_too_long_is_an_unknown_zone(tzid):
     calendar's run stopped."""
     parsed = parse(event(start=f"DTSTART;TZID={tzid}:20261121T090000"))
     assert [r["uid"] for r in parsed.rows] == ["u1"], parsed.warnings
+
+
+# --- round 9 (DR-161, DR-162): nothing a sender writes fails a mailbox's batch, or stalls its run ------------
+
+class _Box:
+    def __init__(self, fetched):
+        self.fetched = fetched
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def examine(self, folder):
+        return 1
+
+    def uids(self):
+        return [f.uid for f in self.fetched]
+
+    def flags(self, uids):
+        return []
+
+    def headers(self, uids):
+        return [f for f in self.fetched if f.uid in uids]
+
+
+class _AdaptingCursor:
+    """A cursor that adapts each row's values the way psycopg does on the client side, before anything
+    reaches a server (its Transformer: a str is encoded as UTF-8, strictly), and refuses a NUL as Postgres
+    does."""
+    rowcount = 0
+
+    def __init__(self, inserted):
+        self.inserted = inserted
+
+    def execute(self, sql, args=None):
+        pass
+
+    def fetchall(self):
+        return []
+
+    def executemany(self, sql, rows):
+        from psycopg.adapt import PyFormat, Transformer
+
+        t = Transformer()
+        for r in rows:
+            t.dump_sequence(r, [PyFormat.AUTO] * len(r))
+            assert not any(isinstance(v, str) and "\x00" in v for v in r), "Postgres refuses a NUL in text"
+        self.inserted.extend(rows)
+
+
+class _Conn:
+    def __init__(self):
+        self.inserted = []
+
+    def cursor(self):
+        return _AdaptingCursor(self.inserted)
+
+    def transaction(self):
+        return contextlib.nullcontext()
+
+
+GOOD = [client.Fetched(uid=u, flags=[], header=b"From: a@example.invalid\r\nSubject: s\r\n\r\n") for u in (1, 2, 3)]
+ACCOUNT = config.MailAccount(account="a", host="h", port=993, username="u", password="made-up")
+
+
+@pytest.mark.parametrize("line", [b"To: J\xc3\xa9r\xc3\xb4me <j@[", b"Message-ID: <caf\xc3\xa9@[", b"Cc: ann\xff@[",
+                                  b"To: \xe9yb@[ ", b"Subject: a\x00b", b"Cc: ann\x00@["])
+def test_an_8bit_byte_or_a_nul_in_a_header_never_fails_the_folders_batch(line):
+    """Round 9, attacker MEDIUM 1 (DR-161): a header the parser cannot model, read as written, kept its 8-bit
+    bytes as lone surrogates; psycopg refused the folder's batch while adapting it (UnicodeEncodeError), and
+    the account's run was rolled back on every run. The bytes are now decoded as UTF-8 (U+FFFD for the rest)
+    and NUL taken out; the three good mails and the stranger's are kept, and the run never fails."""
+    from sources.mail_imap import bronze
+
+    bad = client.Fetched(uid=4, flags=[], header=b"From: b@example.invalid\r\n" + line + b"\r\nSubject: hi\r\n\r\n")
+    conn = _Conn()
+    report = runner.Report()
+    runner._guarded(report, "mail a", lambda: bronze.sync_account(conn, ACCOUNT, LOADED_AT,
+                                                                  opener=lambda a: _Box([*GOOD, bad])), conn)
+    assert report.failed == {}, report.failed
+    stats = report.sources["mail a"]
+    assert stats["new"] == 4 and "unreadable" not in stats, stats
+    assert sorted(r[3] for r in conn.inserted) == [1, 2, 3, 4]
+    kept = next(dict(zip(bronze.COLUMNS, r)) for r in conn.inserted if r[3] == 4)
+    texts = [v for v in kept.values() if isinstance(v, str)]
+    assert all("\x00" not in v for v in texts), kept
+    if b"\xe9y" in line or b"\xff" in line:
+        assert any("�" in v for v in texts), kept
+    if b"\xc3\xa9" in line:
+        assert any("é" in v for v in texts), kept
+
+
+def test_a_row_postgres_would_refuse_is_counted_unreadable_never_the_batch(monkeypatch):
+    """The per-message guard's second line (DR-161): whatever made a value Postgres refuses (a lone surrogate,
+    a NUL, a size past its integer), that message is counted unreadable and the others kept."""
+    from sources.mail_imap import bronze
+
+    real = bronze.header_row
+    odd = {4: {"subject": "\udce9"}, 5: {"header_to": "a\x00b"}, 6: {"size_bytes": 2**31}, 7: {"flags": ["\ud800"]}}
+
+    def row(account, folder, uidvalidity, f, loaded_at):
+        made = real(account, folder, uidvalidity, f, loaded_at)
+        made.update(odd.get(f.uid, {}))
+        return made
+
+    monkeypatch.setattr(bronze, "header_row", row)
+    more = [client.Fetched(uid=u, flags=[], header=b"From: b@example.invalid\r\n\r\n") for u in odd]
+    conn = _Conn()
+    stats = bronze.sync_account(conn, ACCOUNT, LOADED_AT, opener=lambda a: _Box([*GOOD, *more]))
+    assert stats["new"] == 3 and stats["unreadable"] == 4, stats
+    assert sorted(r[3] for r in conn.inserted) == [1, 2, 3]
+
+
+@pytest.mark.parametrize("name, unit, times", [("To", b"\\", 100_000), ("Cc", b"\\", 100_000),
+                                               ("From", b"\\", 100_000), ("Cc", b"=?utf-8?q?a?= ", 32_000)])
+def test_a_header_past_the_cap_is_unknown_and_never_parsed(name, unit, times):
+    """Round 9, attacker LOW-to-MEDIUM 2 (DR-162): CPython's address parser is quadratic in a header's defects
+    (100 KB of backslashes in a From took minutes). A field past HEADER_MAX is emptied before the parser sees
+    it and its column is unknown; the message is read in well under a second."""
+    import hashlib
+
+    from sources.mail_imap import bronze
+
+    base = b"" if name == "From" else b"From: Ann <ann@example.invalid>\r\n"
+    header = base + b"Subject: hi\r\n" + name.encode() + b": " + unit * times + b"\r\nList-Id: " + b"x" * 20_000 + b"\r\n\r\n"
+    started = time.perf_counter()
+    row = bronze.header_row("a", "INBOX", 1, client.Fetched(uid=1, flags=[], header=header), LOADED_AT)
+    assert time.perf_counter() - started < 1.0
+    column = {"To": "header_to", "Cc": "header_cc", "From": "header_from"}[name]
+    assert row[column] is None and row["subject"] == "hi"
+    assert row["list_mail"] is True, "a List-* header past the cap still marks list mail"
+    assert row["sha256"] == hashlib.sha256(header).hexdigest(), "the hash is of the header as it came"
+
+
+def test_a_long_real_header_under_the_cap_is_kept():
+    from sources.mail_imap import bronze
+
+    to = ", ".join(f"Person {i} <p{i}@example.invalid>" for i in range(150)).encode()
+    header = b"From: Ann <ann@example.invalid>\r\nTo: " + to + b"\r\n\r\n"
+    assert len(to) < bronze.HEADER_MAX
+    row = bronze.header_row("a", "INBOX", 1, client.Fetched(uid=1, flags=[], header=header), LOADED_AT)
+    assert row["header_to"].count("@example.invalid") == 150 and row["header_from"] == "Ann <ann@example.invalid>"

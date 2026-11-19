@@ -34,6 +34,69 @@ COLUMNS = ("account", "folder", "uidvalidity", "uid", "message_id", "in_reply_to
            "loaded_at", "list_mail")
 _PARSER = BytesParser(policy=policy.default)
 _CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # every control character but the tab
+# A header field longer than this is never parsed: CPython's address parser is quadratic in a field's
+# defects (100 KB of "\" in a To took 88 s; 32,000 encoded words in a Cc 78 s), and a sender writes them
+# (round 9 review, DR-162). 16 KB is several times any real header: a To or Cc naming a hundred people is
+# about 5 KB, RFC 5322 asks for lines of 78 characters, and References is not parsed as addresses.
+HEADER_MAX = 16_384
+_COLUMN_OF = {"message-id": "message_id", "in-reply-to": "in_reply_to", "references": "refs",
+              "from": "header_from", "to": "header_to", "cc": "header_cc", "date": "header_date",
+              "subject": "subject"}
+INT_MAX = 2**31 - 1      # size_bytes is a Postgres integer
+
+
+def _cap(header: bytes) -> tuple[bytes, set[str]]:
+    """The header block with every field (a line and its folded continuations) longer than HEADER_MAX
+    emptied, its name kept (a `List-*` header still marks list mail, a second From still makes the From
+    unknown), and the names (lower case) of the fields emptied: such a value is never parsed, and its
+    column is unknown (DR-162)."""
+    if len(header) <= HEADER_MAX:
+        return header, set()
+    fields: list[list[bytes]] = []
+    for line in header.splitlines(keepends=True):
+        if fields and line[:1] in (b" ", b"\t"):
+            fields[-1].append(line)
+        else:
+            fields.append([line])
+    out, over = [], set()
+    for field in fields:
+        if sum(len(line) for line in field) <= HEADER_MAX:
+            out.extend(field)
+            continue
+        name, colon, _ = field[0].partition(b":")
+        if colon and name.strip():
+            over.add(name.strip().decode("ascii", "replace").lower())
+            out.append(name + b":\r\n")
+    return b"".join(out), over
+
+
+def _clean(text: str) -> str:
+    """Text a Postgres text column takes: the bytes the parser kept as lone surrogates (an 8-bit byte of a
+    header read as ASCII with surrogateescape) decoded as UTF-8, U+FFFD for what is not UTF-8, as the header
+    parser's own path does; then NUL (which Postgres refuses) and every other control character but the tab
+    taken out (DR-135, DR-161)."""
+    try:
+        text = text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    except UnicodeEncodeError:  # a surrogate that is no escaped byte: replaced
+        text = text.encode("utf-8", "replace").decode("utf-8")
+    return _CONTROL.sub("", text)
+
+
+def fits(row: dict) -> bool:
+    """Whether Postgres takes every value of a row: each string (each flag too) encodes as UTF-8 and holds
+    no NUL, and the size fits its integer. Checked inside the per-message guard, so a message that would
+    fail the folder's batch is counted unreadable instead, never the batch failed (DR-161)."""
+    for value in row.values():
+        for text in (value if isinstance(value, list) else [value]):
+            if isinstance(text, str):
+                try:
+                    text.encode("utf-8")
+                except UnicodeEncodeError:
+                    return False
+                if "\x00" in text:
+                    return False
+    size = row.get("size_bytes")
+    return isinstance(size, int) and 0 <= size <= INT_MAX
 
 
 def _raw(msg, name: str) -> str | None:
@@ -42,7 +105,7 @@ def _raw(msg, name: str) -> str | None:
     try:
         for key, value in msg.raw_items():
             if key.lower() == name.lower():
-                return value if isinstance(value, str) else None
+                return _clean(value) if isinstance(value, str) else None
     except Exception:  # noqa: BLE001 - a header block that cannot even be listed: unknown
         return None
     return None
@@ -60,7 +123,7 @@ def _text(msg, name: str) -> str | None:
         text = _raw(msg, name)
     if text is None:
         return None
-    return _CONTROL.sub("", text)  # NUL (which Postgres refuses) and other control characters
+    return _clean(text)  # lone surrogates, NUL (which Postgres refuses) and other control characters
 
 
 def sender(msg) -> str | None:
@@ -70,8 +133,8 @@ def sender(msg) -> str | None:
     The parser keeps the first address of a malformed From and drops the rest, which may be the one
     the sender's provider checked: what the Ark keeps must never be another address than that."""
     try:
-        every = msg.get_all("From") or []
-        if len(every) != 1:
+        # counted as written, never through the parser: each of a hundred From headers would be parsed
+        if sum(1 for key, _ in msg.raw_items() if key.lower() == "from") != 1:
             return None
         header = msg["From"]
         if header is None or getattr(header, "defects", None) or len(header.addresses) != 1:
@@ -80,7 +143,7 @@ def sender(msg) -> str | None:
             return None
     except Exception:  # noqa: BLE001 - a From the parser cannot model is unknown
         return None
-    return _text(msg, "From")
+    return _clean(str(header))     # the header already parsed above, never parsed twice
 
 
 def read_sender(value: str | None) -> tuple[str | None, str | None]:
@@ -123,7 +186,8 @@ def is_list(msg) -> bool:
 def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_at: dt.datetime) -> dict:
     """One bronze row from what a FETCH gave: the header block, flags, size and arrival time."""
     header = f.header or b""
-    msg = _PARSER.parsebytes(header, headersonly=True)
+    capped, over = _cap(header)
+    msg = _PARSER.parsebytes(capped, headersonly=True)
     received = f.internaldate
     date_text = _text(msg, "Date")
     if received is None:  # a server that gave no INTERNALDATE: the Date header, else the epoch
@@ -133,7 +197,7 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
             received = None
     if received is None or received.tzinfo is None:
         received = dt.datetime(1970, 1, 1, tzinfo=UTC)
-    return {
+    row = {
         "account": account, "folder": folder, "uidvalidity": uidvalidity, "uid": f.uid,
         "message_id": _text(msg, "Message-ID"), "in_reply_to": _text(msg, "In-Reply-To"),
         "refs": _text(msg, "References"), "header_from": sender(msg), "header_to": _text(msg, "To"),
@@ -142,6 +206,10 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
         "size_bytes": f.size if f.size is not None else len(header),
         "sha256": hashlib.sha256(header).hexdigest(), "loaded_at": loaded_at, "list_mail": is_list(msg),
     }
+    for name in over:                     # a field over HEADER_MAX: unknown, never parsed (DR-162)
+        if name in _COLUMN_OF:
+            row[_COLUMN_OF[name]] = None
+    return row
 
 
 def _insert(cur, rows: list[dict]) -> None:
@@ -187,7 +255,10 @@ def sync_account(conn, account: MailAccount, loaded_at: dt.datetime, *, opener=R
             rows = []
             for f in box.headers(new) if new else []:
                 try:
-                    rows.append(header_row(account.account, folder, uidvalidity, f, loaded_at))
+                    row = header_row(account.account, folder, uidvalidity, f, loaded_at)
+                    if not fits(row):     # a value the batch's insert would refuse (DR-161)
+                        raise ValueError("a value Postgres would refuse")
+                    rows.append(row)
                 except Exception:  # noqa: BLE001 - one message that still cannot be read is skipped and counted,
                     # never the whole mailbox's run (DR-135); it is tried again on the next run
                     stats["unreadable"] = stats.get("unreadable", 0) + 1

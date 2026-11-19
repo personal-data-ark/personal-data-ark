@@ -208,8 +208,10 @@ refuse your own reads of it). `python -m pda.upgrade --help` gives every option.
 or `--release DIR`; a tag moved upstream since the copy fetched it is refused); (2) refuses a name that is
 no tag (a branch, a commit), a copy with any change of its own (`git status`; your private files are
 gitignored, so they never count), a copy git cannot read (it says git's own error, such as "dubious
-ownership", and how to fix it), and a copy without its `settings.yaml` and `deploy/.env` (it would run
-the example's demo passwords); (3) **builds beside the running stack**: a worktree of the copy at the tag
+ownership", and how to fix it), a copy without its `settings.yaml` and `deploy/.env` (it would run
+the example's demo passwords), and a copy whose `deploy/.env` is not what `python -m pda.settings env
+--write` writes from its settings now (it names the values that differ, never what they hold: run that
+in the copy, then the upgrade again; DR-164); (3) **builds beside the running stack**: a worktree of the copy at the tag
 (`build/release-next` inside it), the page from it (`npm ci`, `npm run build`) and the images from its
 compose files (tagged `<project>-next`), while the copy itself, its page, the store and the running stack
 stay as they were; then, in one step, (4) switches the copy to the tag and swaps the built page in, (5)
@@ -225,8 +227,11 @@ old stack did not come back). Ctrl+C at any step goes through the same way back.
 the code stays mounted read-only from the copy, so the code a container runs is exactly the tag's files.
 A copy at a drive's root (`C:\Ark` gives `C:\Ark-live`) would inherit the root's access list: the command
 locks it to you, SYSTEM and the Administrators first, as `secure-secrets` locks `secrets/`. A URL with a
-user, a password or a query in it is used for its fetch alone, never printed nor kept. `--dry-run` says
-what it would do.
+user, a password or a query in it is used for its fetch alone, never printed nor kept (the origin kept is
+the host and path git connected to; a URL that reads two ways, such as a raw `/` in a password before a
+name that is no host, is refused: write it `%2F`). After (7), when the new release writes `deploy/.env`
+otherwise (a new setting, a new address), it says so with the names that differ: run `python -m
+pda.settings env --write` in the copy and start the stack again. `--dry-run` says what it would do.
 
 **Moving your live stack onto its copy, once** (your stack runs from this checkout today):
 
@@ -397,10 +402,11 @@ What you need, once (the Tailscale admin console is at `login.tailscale.com/admi
 
 1. **A tailnet** with your phone in it (the Tailscale app, signed in as you), and HTTPS
    certificates and MagicDNS switched on (admin console, DNS). **An HTTPS certificate is public**:
-   its name (`<page.hostname>.<your tailnet>.ts.net`) goes into the Certificate Transparency logs
-   anyone can search, so the page's name, your tailnet's name and the day you set it up are listed
-   there, though the page stays reachable on your tailnet alone (DR-136). Pick a `page.hostname` that
-   is not the default `pda-page` if you would rather not be found by it.
+   its name (`<tunnel.page_hostname>.<your tailnet>.ts.net`) goes into the Certificate Transparency
+   logs anyone can search, so the page's name, your tailnet's name and the day you set it up are
+   listed there, though the page stays reachable on your tailnet alone (DR-136). Set
+   `tunnel.page_hostname` in `settings.yaml` to a name other than the default `pda-page` if you would
+   rather not be found by it.
 2. **Your login in the settings**: in `settings.yaml`, `page.owner_login: you@example.org`,
    written exactly as the admin console's Users page shows your login. Then write the compose
    values: `python -m pda.settings env --write`.
@@ -715,8 +721,9 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    The admin console refuses to save a policy whose tests fail. DNS: MagicDNS and HTTPS
    certificates on (Part D's step 1 did this for the page). Note the **tailnet DNS name** shown
    there (`<something>.ts.net`). The connector's certificate is published in the Certificate
-   Transparency logs as the page's is (`<connector hostname>.<tailnet>.ts.net`, DR-136): pick a
-   hostname other than the default `pda-connector` if you would rather it not say what it is.
+   Transparency logs as the page's is (`<tunnel.connector_hostname>.<tailnet>.ts.net`, DR-136): set
+   `tunnel.connector_hostname` in `settings.yaml` to a name other than the default `pda-connector`
+   if you would rather it not say what it is.
 2. **The auth key.** Settings, Keys, "Generate auth key": reusable off, ephemeral off,
    **tagged** with that tag. Save it alone on one line in `secrets/connector_ts_authkey` (the folder
    is gitignored; nothing but the key in the file). Never paste it anywhere else. Then lock it:

@@ -166,7 +166,7 @@ def test_the_public_address_is_derived_from_the_sidecars_name_and_the_tailnet(tm
     assert s.compose_env()["PDA_CONNECTOR_ADDRESS"] == "10.240.90.5"
 
 
-@pytest.mark.parametrize("subnet", ["10.240.74.0/28", "10.240.90.0/29", "172.30.8.0/24", "192.168.240.64/27"])
+@pytest.mark.parametrize("subnet", ["10.240.74.0/28", "10.240.90.0/29", "192.168.230.0/24", "192.168.240.64/27"])
 def test_the_sidecars_address_is_outside_the_range_docker_hands_out(tmp_path, subnet):
     """Part I's review: with the subnet alone, Docker could give the sidecar's fixed address (the
     trusted proxy) to another container started first. The range Docker hands out is the subnet's
@@ -188,7 +188,7 @@ def test_the_sidecars_address_is_outside_the_range_docker_hands_out(tmp_path, su
     assert target not in (net.network_address, net.broadcast_address)
 
 
-@pytest.mark.parametrize("subnet", ["10.240.75.0/28", "10.240.91.0/29", "172.30.9.0/24"])
+@pytest.mark.parametrize("subnet", ["10.240.75.0/28", "10.240.91.0/29", "192.168.231.0/24"])
 def test_the_page_servers_address_is_in_its_subnet_outside_the_range_docker_hands_out(tmp_path, subnet):
     """Round 8 review (DR-137): the page's sidecar reaches the page's server at its fixed address on
     `page`, derived from tunnel.page_subnet as the Funnel sidecar's is from tunnel.connector_subnet."""
@@ -217,6 +217,12 @@ def test_the_page_servers_address_is_in_its_subnet_outside_the_range_docker_hand
     "tunnel:\n  page_subnet: 100.64.0.0/28\n",                      # round 8 (DR-137): the page network's
     "tunnel:\n  page_subnet: 10.240.75.0/16\n",
     "tunnel:\n  page_subnet: 10.240.74.0/28\n",                     # the connector network's
+    "tunnel:\n  page_subnet: 192.168.65.0/28\n",                    # round 9 (DR-164): Docker Desktop's
+    "tunnel:\n  page_subnet: 172.17.0.0/28\n",                      # Docker's own bridge
+    "tunnel:\n  page_subnet: 10.0.0.0/28\n",                        # a typical router's
+    "tunnel:\n  connector_subnet: 192.168.65.0/28\n",
+    "tunnel:\n  connector_subnet: 172.17.0.0/28\n",
+    "tunnel:\n  connector_subnet: 10.0.0.0/28\n",
     "store:\n  subnet: 10.240.75.0/28\n",                           # the page network's, for the store
     "store:\n  test_subnet: 10.240.75.0/28\n",
     "action_agent:\n  subnet: 10.240.75.8/29\n",                    # and for the VM's switch

@@ -5085,7 +5085,10 @@ vanished during a run: `gone`, never re-pinned).
 
 ## DR-135: One stranger's mail or event never stops a source's run (round 8)
 
-**Status:** accepted, 2026-11-19. Round 8's attacker MEDIUM and its calendar LOW.
+**Status:** accepted, 2026-11-19. Round 8's attacker MEDIUM and its calendar LOW. Amended by DR-161 (the
+text read as written kept an 8-bit byte as a lone surrogate, which failed the folder's batch outside the
+per-message guard: it is decoded as UTF-8 now, and each row is checked inside the guard) and DR-162 (a
+header field past 16 KB is never parsed).
 
 - **Mail.** CPython's header parser (policy.default) raises inside some malformed address headers (`Cc: "` an
   IndexError, `Cc: =?utf-8?b??=` the same, `Cc: ann@[` an AttributeError, `To: a@[` and `Message-ID: <a@[` an
@@ -5093,9 +5096,10 @@ vanished during a run: `gone`, never re-pinned).
   reached the runner, which rolled back the whole account: one mail anyone could send stopped the mailbox's
   import on every run (no new mail, no `\Answered` changes, deleted mail kept crossing) until the user found
   it, with nothing naming which message. Such a header is now read as written through `raw_items()` (never
-  the parser again); the Date's fallback catches anything; and `sync_account` reads each new message in its
-  own guard: one that still raises is skipped, counted as `unreadable` in the run's counts, and tried again
-  next run, never the account's run.
+  the parser again; its 8-bit bytes decoded as UTF-8, DR-161); the Date's fallback catches anything; and
+  `sync_account` reads each new message in its own guard: one that still raises, or whose row Postgres
+  would refuse (DR-161), is skipped, counted as `unreadable` in the run's counts, and tried again next run,
+  never the account's run.
 - **Calendar.** `ZoneInfo("Europe")` opens a folder of the zone database (IsADirectoryError, or
   PermissionError on Windows) and a name too long for the file system raises OSError, past `_Zones.get`'s
   catch, failing the whole calendar: any error there now reads the zone as unknown (the default zone, with a
@@ -5108,6 +5112,7 @@ that raise).
 ## DR-136: Round 7's lows, a repeated field at `/token`, and the certificate logs (round 8)
 
 **Status:** accepted, 2026-11-19. Round 7's lows (every lens) and round 8's crypto-auth and privacy lows.
+The URL rule is replaced by DR-164's two readings; the `/token` count is completed by DR-163.
 
 - **The upgrade's way back.** It says first that it is putting things back; a second Ctrl+C during it (or
   during the copy's checkout) is caught and said with the commands to build and start the old stack by hand,
@@ -5119,7 +5124,8 @@ that raise).
   `/@scope/`, `?ref=a@b`, `#x@other.invalid`) was taken for one and the stored origin rewritten to another
   host. Now a user part holding `/`, `?` or `#` counts only when what comes before the first of them holds a
   `:` (user:password, the password holding them raw) and a host and a path follow the last `@`; else urlsplit
-  reads the URL as it is. A quote or angle bracket in a password no longer stops the match (the argument is one
+  reads the URL as it is. (Round 9 found shapes this missed, a one-label host and a port among them: DR-164
+  replaces it with git's own reading for what is stored and a conservative one for what is printed.) A quote or angle bracket in a password no longer stops the match (the argument is one
   URL), `scrub` crosses quotes, and leading space is stripped. An origin that names a user (Azure DevOps' and
   Bitbucket's clone URLs) runs with no helper as before (DR-134: a token is often given as the user); its
   failure now says to set the origin without the user so git's helper can sign in.
@@ -5128,7 +5134,8 @@ that raise).
   counts as a key had.
 - **`/token`** (round 8's crypto-auth LOW): the token handler reads the last of a field sent twice, so
   `code=x&code=<guess>` was a guess the guard never counted and a spike of them never closed the connector;
-  any value of the token's shape counts now.
+  any value of the token's shape counts now. Since DR-163 such a form (a field twice, more than 20 fields,
+  a byte past ASCII) is also refused 400 by the guard, before the handler.
 - **The certificate logs** (round 8's privacy LOW): the page's and the connector's HTTPS certificates are
   public in the Certificate Transparency logs; deploy/README.md (stages D and I) and threat-model §4 say so and
   suggest names other than the defaults.
@@ -5159,7 +5166,9 @@ check is `getent hosts page` inside `page-sidecar` with the page's server stoppe
   hands out its lower half, `PDA_PAGE_IP_RANGE`, the page's address `10.240.75.13`, `PDA_PAGE_ADDRESS`). Both
   are outside the range Docker hands out, so no other container can take them, and both are derived from the
   settings as the Funnel sidecar's address is. `tunnel.page_subnet` must be a private /24 to /29 apart from
-  `tunnel.connector_subnet`; `store.subnet`, `store.test_subnet` and `action_agent.subnet` must not overlap it.
+  `tunnel.connector_subnet`; `store.subnet`, `store.test_subnet` and `action_agent.subnet` must not overlap it;
+  and since DR-164 neither tunnel subnet may overlap the networks a typical machine already uses
+  (`TAKEN_NETWORKS`).
   The page network's subnet is set by `compose.page-tailnet.yaml` alone, as the connector network's is by
   `compose.funnel.yaml`: the tests' project, which runs the page without the sidecar, keeps a network of
   Docker's choosing beside the live one.
@@ -5187,7 +5196,8 @@ The `docker compose config` tests in `connector/tests/test_funnel.py` check the 
 
 ## DR-138: Bounded logs, refusals counted, and limits on the assistant's containers (round 8)
 
-**Status:** accepted, 2026-11-19. Round 8's two infrastructure LOWs. Amends DR-41 and DR-82.
+**Status:** accepted, 2026-11-19. Round 8's two infrastructure LOWs. Amends DR-41 and DR-82. Amended by
+DR-163: 413 and 408 are counted too, and the totals are written by a timer and at shutdown.
 
 - **Refusals counted** (LOW 1): the connector's guard wrote a stderr line for every request to a route, 429s
   and 421s included, which come past every limit (9,000 requests from one address gave 9,000 lines, about 123
@@ -5196,8 +5206,9 @@ The `docker compose config` tests in `connector/tests/test_funnel.py` check the 
   origin's 403, also refused before any limit) are now counted by route and status (`guard.Tally`) and
   written as one line of totals at most every minute (`COUNTS_EVERY_S`), the first refusal after a quiet
   minute at once; a request that passes the limits still writes its own line (bounded by the limits). The
-  last totals of a flood wait for the next request to a route. The reviewer's probe now gives 61 lines for
-  its 9,000 requests.
+  last totals of a flood waited for the next request to a route; since DR-163 a timer writes them at most a
+  minute after, and shutdown writes the rest. The reviewer's probe now gives 61 lines for its 9,000
+  requests.
 - **Bounded logs**: no compose file set `logging:`, so Docker's default json-file driver kept every line (the
   connector's, tailscaled's, Postgres's) for the container's life. Every service each compose file defines
   (the deploy files, the tests' probes) now logs through Docker's `local` driver with `max-size: 10m` and
@@ -5300,3 +5311,134 @@ PC settles what the build could not: the small model's estimate (DR-143's table)
 pinned image still runs on a card of that age and does its flash attention there (without it Ollama
 keeps the cache at 16 bits, more memory), Docker Desktop's GPU on Windows 10, and the speeds the timing
 printout gives. The row is then updated with what was found.
+
+## DR-161: Nothing a sender writes fails a mailbox's batch (round 9)
+
+**Status:** accepted, 2026-11-19. Round 9's attacker MEDIUM. Amends DR-135.
+
+- **The finding**: DR-135 read a header the parser cannot model as written, through `raw_items()`. The
+  parser decodes a header block as ASCII with surrogateescape, so an 8-bit byte there (`To: J\xc3\xa9r\xc3\xb4me
+  <j@[`, `Message-ID: <caf\xc3\xa9@[`, `Cc: ann\xff@[`, `To: \xe9yb@[ `) came back as a lone surrogate, which
+  the header parser's own path replaces and that fallback did not. The row was made; psycopg refused the
+  folder's batch while adapting it on the client side (UnicodeEncodeError), outside the per-message guard,
+  and the runner rolled the account back: no new mail, flags or deletions, on every run.
+- **The fix, first line**: every text a header gives (`_clean`, on both paths) has its escaped bytes
+  decoded as UTF-8, U+FFFD for what is not UTF-8, as the parser's own path does; then NUL and the other
+  control characters but the tab are taken out, as before.
+- **Second line, chosen over an insert per message**: inside the per-message guard each row is checked
+  (`bronze.fits`): every string and flag encodes as UTF-8 strictly and holds no NUL, and the size fits
+  Postgres's integer. A row that does not is counted `unreadable` and tried again next run, like a
+  message that raises. An insert per message would cost a round trip each, and a server-side refusal
+  aborts the whole transaction in Postgres anyway (a savepoint per message would be needed); the check
+  refuses on the client what both the client and the server would, before the folder's batch.
+- **Other sources checked**: the calendar decodes each physical line as UTF-8 with replace (no
+  surrogate can arise) and takes NUL out; the IMAP client decodes UIDs, flags and sizes as ASCII or
+  UTF-8 with replace; silver and gold are built from what bronze holds. No other path keeps a
+  surrogateescape string.
+
+Tested without Docker: `sources/tests/test_robust.py` (the attacker's four shapes and two NULs through
+`sync_account` and the runner's guard, with a cursor that adapts each row with psycopg's own Transformer:
+the three good mails and the stranger's kept, U+FFFD where the byte was not UTF-8, the run never failed; a
+row with a surrogate, a NUL, a size past 2^31 or an odd flag counted unreadable, the others kept). The
+reviewer's `probe_sync.py`: before, `mail a: failed (UnicodeEncodeError)` and 0 rows; after, 4 new, none
+failed.
+
+## DR-162: A header past 16 KB is never parsed (round 9)
+
+**Status:** accepted, 2026-11-19. Round 9's attacker LOW-to-MEDIUM.
+
+- **The finding**: CPython's address parser (policy.default) is quadratic in a header's defects
+  (`TokenList.all_defects`): 100 KB of `\` in a To took 88 s, in a Cc 77 s, in a From 233 s, all three in
+  one message 382 s; 32,000 encoded words in a Cc 78 s. A sender writes them, within an MTA's usual
+  100 KB header limit; a few such mails held the run past the IMAP server's idle logout, every run.
+- **The cap**: before the parser sees the block, every field (a line and its folded continuations) longer
+  than `HEADER_MAX`, 16 KB, is emptied, its name kept, and its column is unknown (null): a `List-*` header
+  past it still marks list mail, a second From still makes the From unknown, the SHA-256 is of the block
+  as it came. 16 KB is several times any real header: a To or Cc naming a hundred people is about 5 KB,
+  RFC 5322 asks for lines of 78 characters, and References (long in a deep thread) is not parsed as
+  addresses. The From headers are counted as written (never each parsed by `get_all`), and the one From
+  is parsed once for its address and its text.
+- **What is left**: under the cap the parser is still quadratic: a message with a To, a Cc and a From of
+  16 KB of `\` each takes about 3.6 s here (0.9 s for one). A time box per message was not added.
+
+Tested without Docker: `sources/tests/test_robust.py` (100 KB of `\` in a To, a Cc and a From, and 32,000
+encoded words in a Cc, each read in under a second with its column unknown; a 150-person To under the cap
+kept whole). The reviewer's `probe_slow2.py`: before, 77 to 233 s per header and 382 s for one message;
+after, 0.0 s each.
+
+## DR-163: The connector's last parse gap at `/token` and its refusal totals (round 9)
+
+**Status:** accepted, 2026-11-19. Round 9's crypto-auth LOW 1, attacker LOW 3 and infrastructure LOW 1.
+Amends DR-136 and DR-138.
+
+- **A form the guard cannot read is refused** (crypto-auth L1): the guard read `/token`'s body with
+  `parse_qs` (ASCII, 20 fields) and gave `{}` on any error, so a guessed code after 21 junk fields, or with
+  one non-ASCII byte, counted as no guess, while the handler (Starlette: latin-1, 1,000 fields) still
+  exchanged a real code in that form. A `/token` body with more than 20 fields, a byte past ASCII or a
+  field sent twice (blank ones included) is now answered 400 `invalid_request` by the guard, after the
+  rate limits and before the handler, and a value of the token's shape anywhere in it counts as a guess.
+  The repeated field DR-136 counted is refused the same way, and still counted.
+- **413 and 408 are tallied** (attacker L3), chosen over charging them to the limit: the body is read (or
+  refused by its Content-Length) before the anonymous limit is known, and the tally bounds the log as it
+  does 421 and 429. The reviewer's 600 oversized POSTs now write one line at once and one total later
+  (61 lines in its probe, for the 60 allowed requests that followed, against 661).
+- **The totals are written by a timer** (infrastructure L1): `Tally.run`, a task of the app's lifespan,
+  sleeps until the last line's minute is up and writes what is held, so a refusal's total is written at
+  most `COUNTS_EVERY_S` after it, with no further request; the lifespan's end (`Tally.flush`) writes the
+  rest at shutdown. The tally lives on the `Door`, so the lifespan reaches it.
+
+Tested without Docker: `connector/tests/test_guard.py` (the reviewer's three forms: the spike closes with
+each; a real code in a 21-field or non-ASCII form refused 400 and still exchanged in the plain form; the
+form reader's cases; 600 oversized POSTs give one line during and 600 counted in all; the timer with a
+fake clock and sleep writes 4,999 held refusals at the minute's end with no request, and `flush` at
+once; a running connector writes what it holds at shutdown).
+
+## DR-164: The upgrade reads a URL as git does; the copy's deploy/.env and the tunnel subnets checked (round 9)
+
+**Status:** accepted, 2026-11-19. Round 9's privacy L1 to L3, crypto-auth L2 and its note, infrastructure
+L2 to L4, and privacy's notes. Amends DR-134, DR-136 and DR-137.
+
+- **URLs, the rule reworked** (`pda.upgrade.read_url`). Three lenses found shapes DR-136's rule missed (a
+  one-label host printing a password; a port's ":" read as user:password, rewriting the origin; an "@" in
+  the path before a dotted name rewriting it). A URL is now read twice:
+  - **git's reading**, for what is stored: the authority runs from after `scheme://` to the first `/`,
+    `?` or `#`; the user part is everything before the last `@` within it. `set-url` stores the scheme,
+    the host and port, and the path, as git connected: `https://user:TOKEN@git.example.com/a@b.example/c.git`
+    stores `https://git.example.com/a@b.example/c.git`; `https://git.example:8443/o/r@v1.2/x.git` is
+    credential-free and kept.
+  - **the conservative reading**, for what is printed and for the credential decision: when git's host
+    is no plausible host (a dotted name, `localhost` or an IP literal, with a port of digits), a raw `/`,
+    `?` or `#` may sit in a password or a token, so everything to the URL's last `@` is taken out:
+    `https://me:pa/ss@gitea:3000/me/ark.git` prints `https://gitea:3000/me/ark.git`, `https://tok/en@git.example.invalid/o/r.git`
+    prints `https://git.example.invalid/o/r.git`.
+  - When the two differ (such a host with an `@` after its `/`, `?` or `#`), the upgrade refuses the URL
+    before anything is made and says to write the character `%2F`, `%3F`, `%23` or `%40`: it never stores
+    a host git did not connect to. This also refuses a one-label host with an `@` in its path
+    (`https://gitea/o/r@v1/x.git`): write that `@` `%40`, or use a dotted name.
+  - **Left**: a user name shaped like a dotted host with a password of digits, then a raw `/`
+    (`https://first.last:1234/x@host.example/r`), reads as a host and a port to both readings and is printed
+    as given; git connects to `first.last`, so nothing is fetched with it.
+- **`scrub`** scrubs the whole text and the callers cut it to 400 characters after, so a cut never leaves
+  part of a credential behind.
+- **The copy's deploy/.env** (infrastructure L3): the stack starts from it, and an older release or older
+  settings may have written it (a Funnel install's `PDA_CONNECTOR_ADDRESS`, `assistant.small_gpu` ignored
+  until `env --write`). Before step 1 the upgrade asks the copy's own `python -m pda.settings env` (its
+  code, its settings) and refuses a difference, naming the variables (never their values) and the command
+  to run, `python -m pda.settings env --write` in the copy; nothing changed. The new tag's code cannot be
+  asked before the switch (its `pda.settings` refuses to run from the build's worktree, DR-130), so after
+  step 7 it asks again, with the new code, and says the variables that differ, the command and the
+  restart: it does not rewrite the file itself, which no step documents as safe. A copy whose release has
+  no `pda/settings.py` is not asked. The CHANGELOG tells every Funnel install to write the values again.
+- **The tunnel subnets** (infrastructure L2): `tunnel.page_subnet` and `tunnel.connector_subnet` must not
+  overlap `TAKEN_NETWORKS` (Docker Desktop's 192.168.65.0/24, Docker's 172.16.0.0/12, a home router's
+  10.0.0.0/24 and 192.168.0.0/23, CGNAT's 100.64.0.0/10), as the store's and the VM's may not.
+- **Docs and a nit**: deploy/README.md names `tunnel.page_hostname` and `tunnel.connector_hostname` for the
+  certificate logs (privacy L3); threat-model §4 names the model's door's timing lines in Docker's log
+  (when, how long, how many tokens; up to 30 MB, outside the gateway log's wipes); a subnormal or zero
+  `eval_duration` no longer raises in the model's door: tokens a second are left out.
+
+Tested without Docker: `pda/tests/test_upgrade.py` (the three reports' shapes: no password printed or in
+an error line, the origin kept, the credential taken out with the host kept; a URL read two ways refused
+with nothing made; `set-url` stores git's reading; scrub before the cut; an old deploy/.env said after an
+upgrade and refused before the next, values never printed), `connector/tests/test_funnel.py` (the reviewer's
+three ranges refused for each subnet), `assistant/tests/test_model_door.py` (subnormal and zero durations).

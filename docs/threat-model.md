@@ -951,8 +951,9 @@ its signature; they see no content (the fixed words are encrypted to the device 
   so a cheap flood of guesses no longer locks the user's own client out; a flood can
   still hold off a new sign-in. A flood does not fill the disk (round 8 review, DR-138):
   the connector writes a line for each request that passes its limits (bounded by
-  them) and counts its refusals past them (429, 421, a foreign origin's 403) into one
-  line of totals a minute at most, and every container's log is rotated at 30 MB.
+  them) and counts its refusals past them (429, 421, 413, 408, a foreign origin's 403)
+  into one line of totals a minute at most, written by a timer and at shutdown (DR-163),
+  and every container's log is rotated at 30 MB.
 - **Physical access, backups and disk encryption.** The user's machine's own
   protection is the user's.
 - **What the log keeps, and for how long.** The log keeps, for its life, who asked, when, at what
@@ -963,6 +964,11 @@ its signature; they see no content (the fixed words are encrypted to the device 
   a fixed mark; a released contact value never (DR-77). A caller's own words (its question and
   purpose) are kept as it wrote them. A wiped entry's old row version stays in the store's files until Postgres reclaims it, and
   a backup keeps what it holds: erasing a person from a backup is the user's.
+- **The model's timing lines.** The model's door writes one line per model call to Docker's log
+  (DR-145): when it was made, how long the model took and how many tokens it gave, never a word of
+  it. They are kept up to the log's 30 MB, outside the gateway log's wipes (`docker compose logs
+  model-door` shows them; removing the container removes them): the same kind of metadata as
+  Hermes's own logs, which DR-76 leaves in its home.
 - **A user who sets every level to full.** The Ark then does what it is told, and
   logs it.
 

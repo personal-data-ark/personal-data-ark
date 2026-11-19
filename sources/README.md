@@ -102,7 +102,10 @@ values out of bounds (INTERVAL 1 to 1,000, COUNT 1 to 10,000, UNTIL a real date)
 counted; an event whose days cannot be worked out is left out and its calendar marked failed;
 occurrences are stepped from close to the window and clipped to it before their days are walked.
 A user name or secret holding a line break or NUL is refused, and the user name is quoted in
-LOGIN.
+LOGIN. A header's 8-bit bytes are read as UTF-8 (U+FFFD for what is not), a header field longer
+than 16 KB is kept as unknown and never parsed (CPython's address parser is slow on crafted ones),
+and a message whose row Postgres would still refuse is skipped and counted `unreadable`, never the
+folder's batch (DR-161, DR-162).
 
 **Silver and gold** are rebuilt from bronze in one transaction on every run, the same rows for
 the same bronze. The mail rules (message key, direction, thread, answered, correspondents) are

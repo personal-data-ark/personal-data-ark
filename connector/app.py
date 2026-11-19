@@ -24,11 +24,13 @@ waits; the transport's own keep-alive holds the call open.
 
 from __future__ import annotations
 
+import contextlib
 import html
 import time
 from dataclasses import dataclass
 from urllib.parse import urlencode, urlparse
 
+import anyio
 from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.handlers.token import TokenHandler
 from mcp.server.auth.json_response import PydanticJSONResponse
@@ -250,6 +252,20 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         guard.log({"event": event, "why": why})
 
     provider.note = note
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        # The refusals' totals are written by a timer, at most a minute after a refusal, and at shutdown,
+        # never only at the next request (round 9 review, DR-163).
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(door.tally.run)
+            try:
+                async with mcp.session_manager.run():
+                    yield
+            finally:
+                door.tally.flush()
+                tasks.cancel_scope.cancel()
+
     app = Starlette(
         routes=routes,
         middleware=[
@@ -260,6 +276,6 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
             Middleware(AuthContextMiddleware),
         ],
         exception_handlers={404: bare, 405: bare, 500: bare},
-        lifespan=lambda _app: mcp.session_manager.run(),
+        lifespan=lifespan,
     )
     return Built(app, door, provider, store)

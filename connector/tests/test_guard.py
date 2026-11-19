@@ -636,3 +636,129 @@ def test_the_tally_writes_its_totals_at_most_once_a_minute(capsys):
     totals = [json.loads(line.removeprefix("connector: "))["refused"]["/mcp 429"]
               for line in lines + _lines(capsys.readouterr().err)]
     assert sum(totals) == 10_000 and len(totals) == 3
+
+
+# --- round 9 (DR-163) --------------------------------------------------------------------------------------------
+
+def _token_body(junk: bytes, code: str, verifier: str = "v" * 48) -> bytes:
+    return (f"grant_type=authorization_code&client_id={CLIENT}&redirect_uri={CALLBACK}&code_verifier={verifier}"
+            ).encode() + junk + f"&code={code}".encode()
+
+
+FORMS = {"plain": b"", "fields21": b"".join(b"&j%d=1" % i for i in range(21)), "nonascii": b"&j=\xe9"}
+
+
+@pytest.mark.parametrize("form", list(FORMS))
+def test_a_token_form_the_guard_cannot_read_is_refused_before_the_handler_and_counted(tmp_path, form):
+    """Round 9, crypto-auth LOW 1: the guard read /token's form with parse_qs (ASCII, 20 fields) and gave {}
+    on any error, so a guessed code in a form with 21 fields or a non-ASCII byte counted as no guess, while
+    the handler (Starlette: latin-1, 1,000 fields) still exchanged a real code in it. Such a form is now
+    refused 400 at the guard, never reaching the handler, and a value of the token's shape in it counts."""
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        for i, guess in enumerate(guesses(guard.SPIKE[0])):
+            resp = r.http.post("/token", content=_token_body(FORMS[form], guess), headers={
+                "Content-Type": "application/x-www-form-urlencoded", "X-Forwarded-For": f"203.0.{i % 5 + 1}.{i + 1}"})
+            assert resp.status_code in (400, 401)
+            if form != "plain":
+                assert resp.json()["error_description"] == "the form must be ASCII, with each field once"
+        assert until(lambda: r.link.spikes == [guard.SPIKE[0]]), "the spike closes it, whatever the form's shape"
+        assert r.store.closed()["closed"]
+
+
+@pytest.mark.parametrize("form", ["fields21", "nonascii"])
+def test_a_real_code_in_a_form_the_guard_cannot_read_is_never_exchanged(tmp_path, form):
+    from urllib.parse import parse_qs, urlparse
+
+    with Running(tmp_path) as r:
+        r.link.window = 300
+        verifier, challenge = pkce()
+        first = authorize(r, challenge=challenge)
+        wait = urlparse(first.headers["location"])
+        r.http.get(wait.path + "?" + wait.query)
+        r.link.cards[r.link.consents[-1]["card"]] = "approved"
+        done = r.http.get(wait.path + "?" + wait.query)
+        code = parse_qs(urlparse(done.headers["location"]).query)["code"][0]
+        refused = r.http.post("/token", content=_token_body(FORMS[form], code, verifier),
+                              headers={"Content-Type": "application/x-www-form-urlencoded"})
+        assert refused.status_code == 400 and "access_token" not in refused.text
+        plain = r.http.post("/token", content=_token_body(b"", code, verifier),
+                            headers={"Content-Type": "application/x-www-form-urlencoded"})
+        assert plain.status_code == 200 and "access_token" in plain.text, "the guard never spent the code"
+
+
+def test_a_form_with_a_field_twice_or_too_many_fields_is_unreadable_to_the_guard():
+    form = guard.Guard._form
+    assert form(b"a=1&b=2") == {"a": ["1"], "b": ["2"]} and form(b"") == {} and form(None) == {}
+    assert form(b"code=x&code=y") is None and form(b"code=x&code") is None and form(b"code=x&code=") is None
+    assert form(b"&".join(b"j%d=1" % i for i in range(21))) is None and form(b"a=\xe9") is None
+    assert form(b"&".join(b"j%d=1" % i for i in range(20))) is not None
+
+
+def test_a_flood_of_oversized_or_slow_bodies_writes_a_bounded_number_of_lines(tmp_path, capsys):
+    """Round 9, attacker LOW 3: a 413 (and a 408) is answered before any limit and wrote a line each: 600
+    oversized POSTs to /token gave 600 lines. They are counted with the 421s and 429s now."""
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        hdr = {"X-Forwarded-For": "203.0.113.7", "Content-Type": "application/x-www-form-urlencoded"}
+        codes = [r.http.post("/token", content=b"x" * (guard.FORM_MAX + 1), headers=hdr).status_code
+                 for _ in range(600)]
+        time.sleep(0.3)
+        during = _lines(capsys.readouterr().err)
+    lines = during + _lines(capsys.readouterr().err)       # and what shutdown wrote
+    assert len(during) == 1, during
+    assert set(codes) == {413}
+    assert len(lines) <= 3, lines        # the first refusal's line at once, the rest at the timer or shutdown
+    import json
+
+    told = [json.loads(line.removeprefix("connector: ")) for line in lines]
+    assert sum(t["refused"].get("/token 413", 0) for t in told) == 600, told
+
+
+def test_the_tally_is_written_by_its_timer_with_no_further_request(capsys):
+    """Round 9, infrastructure LOW 1: the totals were written only inside the next request to a route, so a
+    short flood's last totals sat in memory (and were lost at a restart). The timer writes them at most
+    COUNTS_EVERY_S after the refusal, with a fake clock and no further request; shutdown writes the rest."""
+    import json
+
+    import anyio
+
+    now = [0.0]
+    tally = guard.Tally(clock=lambda: now[0])
+    slept = []
+
+    class Stop(Exception):
+        pass
+
+    async def sleep(seconds):
+        if slept:
+            raise Stop                          # the first wake is enough
+        slept.append(seconds)
+        now[0] += seconds
+
+    tally.count("/token", 429)                  # the first at once
+    now[0] = 10.0
+    for _ in range(4_999):
+        tally.count("/token", 429)              # held: within the minute of the first line
+    assert len(_lines(capsys.readouterr().err)) == 1
+
+    with pytest.raises(Stop):
+        anyio.run(tally.run, sleep)
+    assert slept[0] == pytest.approx(50.0), "it sleeps until the first line's minute is up"
+    told = [json.loads(line.removeprefix("connector: ")) for line in _lines(capsys.readouterr().err)]
+    assert told == [{"refused": {"/token 429": 4_999}}] and now[0] <= 10.0 + guard.COUNTS_EVERY_S
+    tally.count("/token", 429)
+    tally.flush()                               # at shutdown: at once
+    assert [json.loads(line.removeprefix("connector: ")) for line in _lines(capsys.readouterr().err)] == \
+        [{"refused": {"/token 429": 1}}]
+
+
+def test_the_connector_writes_what_it_holds_at_shutdown(tmp_path, capsys):
+    import json
+
+    now = [1000.0]
+    with Running(tmp_path, clock=lambda: now[0], trusted=("127.0.0.1",)) as r:
+        for _ in range(5):
+            r.http.get(SERVED, headers={"Host": "elsewhere.example"})
+        time.sleep(0.3)
+        assert len(_lines(capsys.readouterr().err)) == 1      # the first at once, four held
+    told = [json.loads(line.removeprefix("connector: ")) for line in _lines(capsys.readouterr().err)]
+    assert {"refused": {f"{SERVED} 421": 4}} in told, told

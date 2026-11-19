@@ -253,3 +253,14 @@ def test_a_figure_past_a_floats_range_is_left_out_never_a_traceback():
                                 b'"eval_duration": 1000000000}', started=0.0, ended=1.0)
     assert all(v != float("inf") for v in figures.values()), figures
     assert "inf" not in model_door.timing_line(figures)
+
+
+@pytest.mark.parametrize("spent", ["5e-324", "1e-320", "0", "-0.0", "1e-12"])
+def test_a_subnormal_or_zero_eval_duration_never_raises(spent):
+    """Round 9, privacy's nit: a subnormal `eval_duration` divided by 1e9 is 0.0, and the rate raised
+    ZeroDivisionError after the answer was sent; tokens a second are left out, the rest is said."""
+    from assistant import model_door
+
+    figures = model_door.timing(b'{"eval_count": 7, "eval_duration": ' + spent.encode() + b"}", started=0.0, ended=1.0)
+    assert "tokens_per_s" not in figures or figures["tokens_per_s"] > 0
+    assert figures["total_s"] == 1.0 and "inf" not in model_door.timing_line(figures)

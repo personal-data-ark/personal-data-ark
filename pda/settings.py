@@ -351,6 +351,12 @@ def _validate(s: dict) -> None:
           "tunnel.page_subnet", "must be a private IPv4 network of /24 to /29 (10.240.75.0/28)")
     _need(not ipaddress.ip_network(t["page_subnet"]).overlaps(ipaddress.ip_network(t["connector_subnet"])),
           "tunnel.page_subnet", f"must not overlap tunnel.connector_subnet ({t['connector_subnet']})")
+    # ... and neither may take a range a typical machine already uses, as the store's and the VM's may not
+    # (Docker Desktop's, Docker's own bridge, a home LAN: round 9 review, DR-164).
+    for key in ("connector_subnet", "page_subnet"):
+        for taken in TAKEN_NETWORKS:
+            _need(not ipaddress.ip_network(t[key]).overlaps(ipaddress.ip_network(taken)), f"tunnel.{key}",
+                  f"must not overlap {taken}, which a typical machine already uses")
 
     cn = s["connector"]
     url = cn["public_url"]

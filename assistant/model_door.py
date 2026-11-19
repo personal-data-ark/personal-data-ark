@@ -109,8 +109,10 @@ def timing(body: bytes, *, started: float, ended: float, first: float | None = N
     if "first_token_s" not in out and first is not None:
         out["first_token_s"] = max(first - started, 0.0)
     if count is not None and spent:
-        out["tokens_per_s"] = count / (spent / NANO)
         out["tokens"] = count
+        seconds = spent / NANO
+        if seconds > 0:            # a subnormal duration is 0.0 s here: tokens a second left out (round 9 review)
+            out["tokens_per_s"] = count / seconds
     else:
         usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
         tokens = _number(usage.get("completion_tokens"))

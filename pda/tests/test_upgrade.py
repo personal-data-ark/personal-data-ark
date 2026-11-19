@@ -748,7 +748,7 @@ def test_a_token_in_the_url_is_never_handed_to_gits_credential_helper(world, mon
             seen.append(cmd)
         return real(cmd, **kw)
 
-    monkeypatch.setattr(upgrade, "safe_url", lambda url: (url, True))     # as a URL with a token would read
+    monkeypatch.setattr(upgrade, "read_url", lambda url: upgrade.Reading(url, True, url))  # as a token would read
     monkeypatch.setattr(upgrade.subprocess, "run", spy)
     world.run("v0.1.0", prepare=True, source=world.origin.as_uri())
     carrying = [c for c in seen if "clone" in c or "fetch" in c]
@@ -835,3 +835,101 @@ def test_a_failed_migrate_restarts_the_old_stack_when_it_ran_from_the_copy(world
         world.run("v0.2.0")
     steps = _steps(world.entries()[before:])
     assert steps[steps.index("migrate") + 1:] == ["600"], steps
+
+
+# --- round 9 (DR-164): the URL read as git reads it, printed conservatively -------------------------------------
+
+@pytest.mark.parametrize("url", ["https://me:pa/ss@gitea:3000/me/ark.git", "https://me:pa?ss@gitea/me/ark",
+                                 "https://user:p/ss@gitserver/o/r.git", "https://tok/en@git.example.invalid/o/r.git",
+                                 "https://a:pa#ss@gitea/r.git", "https://me:p@ss@gitea/r"])
+def test_a_password_before_a_host_git_would_not_connect_to_is_never_printed(url):
+    """Round 9, privacy L1, crypto-auth's note, infrastructure L4: a one-label host, or a token holding a raw
+    "/" with no ":", brought the password back into the printed plan. Such a URL is masked to its last "@"."""
+    reading = upgrade.read_url(url)
+    secret = url.split("://", 1)[1].rsplit("@", 1)[0]
+    assert reading.held and secret not in reading.shown, reading
+    assert all(part not in reading.shown for part in ("me:", "user:", "tok/", "pa/ss", "pa?ss", "p/ss", "pa#ss")), reading
+    said = upgrade.scrub(f"fatal: unable to access '{url}/': not found")
+    assert secret not in said and "ss@" not in said, said
+
+
+@pytest.mark.parametrize("url", ["https://git.example:8443/o/r@v1.2/x.git", "https://git.example:8443/team/@ark.io/repo.git",
+                                 "http://localhost:3000/o/r@v1.2/x", "https://git.example.com/a@b.example/c.git"])
+def test_an_at_sign_in_the_path_after_a_port_keeps_its_origin(url):
+    """Round 9, privacy L2: the port's ":" was taken for user:password and the origin rewritten to the host
+    after the path's "@"; git reads the authority to the first "/", so the URL is credential-free and kept."""
+    assert upgrade.read_url(url) == (url, False, url)
+    assert upgrade.safe_url(url) == (url, False)
+
+
+def test_a_credential_before_a_host_with_an_at_sign_in_its_path_is_taken_out_and_the_host_kept():
+    """Round 9, crypto-auth L2: `https://user:TOKEN@git.example.com/a@b.example/c.git` stored b.example as the
+    origin (a later fetch would go there). git's reading keeps git.example.com and the path."""
+    reading = upgrade.read_url("https://user:TOKEN@git.example.com/a@b.example/c.git")
+    assert reading == ("https://git.example.com/a@b.example/c.git", True, "https://git.example.com/a@b.example/c.git")
+
+
+def test_a_url_read_two_ways_is_refused_before_anything_is_made(world):
+    """A host git would not connect to with an "@" after its "/": git would connect to the first name, the
+    printed line masks to the last "@". The two readings differ, so the upgrade refuses it, says so without the
+    credential, and makes nothing."""
+    with pytest.raises(upgrade.Refused, match="can be read two ways") as refused:
+        world.run("v0.1.0", prepare=True, source="https://tok/en@gitserver.example/o/r.git")
+    assert "tok/en" not in str(refused.value) and "%2F" in str(refused.value)
+    assert not world.release.exists()
+
+
+def test_the_stored_origin_is_gits_reading_never_the_printed_one(world, monkeypatch):
+    """set-url stores git's own reading without the credential (`Reading.origin`), never the printed line. A
+    stand-in reading (no git is run against a URL with a user part here): the copy's remote is the origin."""
+    stored = "https://git.example.invalid/a@b.example/c.git"
+    monkeypatch.setattr(upgrade, "read_url", lambda url: upgrade.Reading("https://b.example/c.git", True, stored))
+    world.run("v0.1.0", prepare=True, source=world.origin.as_uri())
+    config = (world.release / ".git" / "config").read_text(encoding="utf-8")
+    assert stored in config and "https://b.example/c.git" not in config
+
+
+def test_scrub_scrubs_the_whole_text_before_it_is_cut():
+    """Round 9, crypto-auth's note: `scrub(text[-400:])` could cut just after `scheme://`, leaving
+    `user:token@host` behind. The callers scrub, then cut."""
+    import inspect
+
+    source = inspect.getsource(upgrade)
+    assert "strip()[-400:])" not in source and "scrub((done.stderr or done.stdout).strip())[-400:]" in source
+    text = "x" * 390 + " https://user:made-up-token@git.example.invalid/o/r.git: not found"
+    assert "made-up-token" not in upgrade.scrub(text)[-400:]
+
+
+STUB_SETTINGS = r'''import sys
+if sys.argv[1:] == ["env"]:
+    sys.stdout.write("# Written by the stand-in\nPDA_STORE_PASSWORD=made-up-own-one\nPDA_CONNECTOR_ADDRESS=10.240.74.13\n")
+'''
+
+
+def test_an_old_deploy_env_is_said_after_the_upgrade_and_refused_before_the_next(world):
+    """Round 9, infrastructure L3 (DR-164): the stack starts from the copy's deploy/.env, which an older
+    release wrote: a release that adds a value (the connector's fixed address) started on the old file, in
+    silence. After the upgrade, the new release's `pda.settings env` is asked and the names that differ are
+    said (never their values) with the command to run; before the next upgrade, the copy's own is asked and a
+    difference refused, nothing changed."""
+    world.first("v0.1.0")
+    (world.work / "pda").mkdir()
+    (world.work / "pda" / "__init__.py").write_text("", encoding="utf-8")
+    (world.work / "pda" / "settings.py").write_text(STUB_SETTINGS, encoding="utf-8")
+    _commit(world.work, "0.4.0", ["## [0.4.0]\n\n- a new address\n"], "v0.4.0")
+    _commit(world.work, "0.5.0", ["## [0.5.0]\n\n- another\n"], "v0.5.0")
+    _git(world.work, "push", "-q", "origin", "main", "--tags")
+    assert world.run("v0.4.0") == 0
+    said = "\n".join(world.said)
+    assert "WARNING: v0.4.0 writes deploy/.env otherwise" in said and "PDA_CONNECTOR_ADDRESS" in said
+    assert "python -m pda.settings env --write" in said and "made-up-own-one" not in said
+    world.said.clear()
+    with pytest.raises(upgrade.Refused, match="deploy/.env is not what `python -m pda.settings env --write` writes") \
+            as refused:
+        world.run("v0.5.0")
+    assert "PDA_CONNECTOR_ADDRESS" in str(refused.value) and "made-up-own-one" not in str(refused.value)
+    assert _head(world.release) == "v0.4.0"
+    (world.release / "deploy" / ".env").write_text(
+        "PDA_STORE_PASSWORD=made-up-own-one\nPDA_CONNECTOR_ADDRESS=10.240.74.13\n", encoding="utf-8")
+    assert world.run("v0.5.0") == 0 and "WARNING" not in "\n".join(world.said)
+    assert _head(world.release) == "v0.5.0"

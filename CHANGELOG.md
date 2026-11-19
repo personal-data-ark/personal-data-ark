@@ -10,6 +10,35 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 9 fixes: a stranger's 8-bit header, the URL's host, the token form
+
+- **A stranger's 8-bit byte never stops the mailbox** (DR-161, round 9's attacker MEDIUM): a malformed header
+  read as written kept an 8-bit byte as a lone surrogate, which failed the folder's insert and rolled the
+  whole account back, every run. Such bytes are now read as UTF-8 (U+FFFD for the rest), and a message whose
+  row Postgres would still refuse is counted `unreadable` and skipped, never the folder's batch.
+- **A header field past 16 KB is never parsed** (DR-162): Python's address parser took minutes on a crafted
+  100 KB To, Cc or From. Such a field is kept as unknown.
+- **`/token`** (DR-163): a form the guard cannot read the way the handler does (more than 20 fields, a byte
+  past ASCII, a field twice) is refused 400 before the handler, and a guessed code in it still counts
+  toward the spike close.
+- **The connector's log** (DR-163): oversized and slow bodies (413, 408) are counted with the 429s and 421s,
+  and the minute's totals are written by a timer and at shutdown, never only at the next request.
+- **The upgrade's URL** (DR-164): the origin kept is the host and path git connected to; what is printed
+  takes out anything that could be a credential, whatever the host's shape; a URL that reads two ways (a raw
+  `/` in a password before a name that is no host) is refused: write it `%2F`. Error lines are scrubbed
+  whole before they are cut.
+- **The upgrade and deploy/.env** (DR-164): the upgrade refuses a copy whose `deploy/.env` is not what
+  `python -m pda.settings env --write` writes from its settings now, and after the upgrade says when the new
+  release writes it otherwise. **Every Funnel install** (and every install that set `assistant.small_gpu` or
+  `assistant.num_ctx`): after upgrading to this release, run `python -m pda.settings env --write` in the
+  release copy, with its `.venv`, and start the stack again, so the connector's fixed address
+  (`PDA_CONNECTOR_ADDRESS`) and the assistant's settings follow your settings rather than the defaults.
+- **Settings** (DR-164): `tunnel.page_subnet` and `tunnel.connector_subnet` may not overlap the networks a
+  typical machine already uses, as the store's and the VM's may not. A setting in one of them (Docker's
+  172.16.0.0/12, Docker Desktop's 192.168.65.0/24, a home router's 10.0.0.0/24) is refused: choose another.
+- **Docs**: the certificate-log advice names `tunnel.page_hostname` and `tunnel.connector_hostname`;
+  threat-model §4 names the model's door's timing lines; a zero or subnormal model timing never raises.
+
 ### A smaller GPU
 
 The assistant on a card with less memory than its default model wants (8 GB, like a GTX 1080).
