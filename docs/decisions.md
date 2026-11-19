@@ -5032,3 +5032,52 @@ record written at the first start).
 Tested without Docker: `pda/tests/test_upgrade.py` (the raw `@`, the query, an error that repeats them),
 `conformance/tests/test_fixture.py` (the moved all-day occurrence through the gateway's expansion: the
 original's date gone, the moved one once; a time and a date that is no occurrence refused).
+
+## DR-134: An upgrade recreates every service; Ctrl+C, the stage, hooks and credentials (round 6)
+
+**Status:** accepted, 2026-11-18. Round 6's findings: one MEDIUM (infrastructure and attacker alike) and the
+lows of all four lenses (reports in the round's notes). Amends DR-126, DR-129, DR-131 and DR-132.
+
+- **Every service recreated** (the MEDIUM): the images hold the pinned packages alone (each dockerignore is
+  `*` and a lock) and the code is mounted read-only from the copy, so a release that changes only code built
+  images with the same ids; `docker compose up -d --wait` recreates a container only when its image or its
+  configuration changed, so it left every service running the old release's code (lazy imports then mixing
+  in the new files) while the upgrade said "restarted ... healthy". The start, and the rollback's start, are
+  now `up -d --force-recreate --wait`. The host side (the action agent's, on the host) is never restarted by
+  the upgrade: its last line and deploy/README.md's "Upgrading after" say it is the user's to restart from the
+  copy; a release whose CHANGELOG adds a package says to refresh the copy's `.venv` first.
+- **Ctrl+C** (infrastructure and attacker LOW 1): KeyboardInterrupt is no Exception, so a Ctrl+C during
+  migrate or `up --wait` skipped the rollback and left the copy moved with a traceback. The build and the one
+  step now take it as any failure: the same way back, said, never a traceback.
+- **The stage is never a copy** (infrastructure LOW 2): `<copy>/build/release-next`, a worktree of the copy
+  that a Ctrl+C during the build could leave, answered "copy" under DR-129 (a worktree of the copy is a
+  copy), so the gate let migrate, the demo and the host side run from it, without the private files.
+  `release.copy_in_use` now reads a folder at that place in a copy (by its place alone) as the copy's: refused
+  as any folder that is not the copy.
+- **Hooks off** (infrastructure LOW 3): git reads an empty `core.hooksPath` as a path, the drive's root;
+  every call now passes `core.hooksPath=/dev/null` (`nul` on Windows), never a folder.
+- **The demo asks first** (attacker INFO): `scripts/demo.sh` and `demo.ps1` made a `.venv` in the folder
+  before they asked the release check; the check needs no package, so the system's Python asks it first.
+- **Credentials in a URL** (privacy LOW 1 and 2, attacker LOW 2): `urlsplit` ends the address at the first
+  `/`, `?` or `#`, so a pasted password holding one raw (CodeCommit's do) was printed whole or in part, and a
+  raw `[` raised a traceback. The user part of an http(s) or ftp(s) URL now runs to the last `@` on the line
+  (an error line may lose more than the credential, never less), a dropped fragment counts as a credential,
+  and a URL that cannot be split is said as one that could not be read. git's credential helper kept a token
+  given in the URL (Git for Windows' default, in the Credential Manager), against "used for this fetch
+  alone": the clone and the fetch that carry one now run with `credential.helper=` (no helper).
+- **The page's approval key** (crypto-auth LOW 1 and INFO 1): the act link refreshes the key before each
+  link, and pinned whatever the page showed when the file was gone, so a file deleted while the host side
+  ran was pinned again in silence. Once a run has had a key pinned, a vanished file is now `gone` (every
+  action refused, the line naming `host --anew`); a first key may still be pinned during a run that started
+  with none. The "broken" and "differs" lines name `--anew`, and `--anew`'s own words say what it does: it
+  pins where no key file is and starts the record where none is (a file still there is kept).
+
+Left as they were: `seed --config`'s skips (the elevated build's, harmless from the daily account), an
+unreadable task registration read as "no tasks" (agent.key is the main signal and fails closed), a planted
+`commondir` or a dangling `.git` link in the copy (it takes write access to the copy's `.git`).
+
+Tested without Docker: `pda/tests/test_upgrade.py` (every start and the rollback's with `--force-recreate`; a
+Ctrl+C at the build, migrate and the start; a URL with a raw `/`, `?`, `#` or `[`; no helper for a credential
+URL; no hook folder), `pda/tests/test_upgrade.py::test_the_build_stage_is_never_taken_for_a_release_copy`,
+`pda/tests/test_release.py` (the demo refused with no `.venv` made), `action_agent/tests/test_gate.py` (a key
+vanished during a run: `gone`, never re-pinned).

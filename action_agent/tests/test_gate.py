@@ -841,6 +841,24 @@ def test_a_pinned_file_that_cannot_be_used_is_never_pinned_over(tmp_path):
     assert approval.pin(second, path) == ("pinned", second)
 
 
+def test_a_pinned_key_that_vanishes_while_the_host_side_runs_is_never_pinned_again_in_silence(tmp_path):
+    """Round 6, crypto-auth L1 (DR-134): the act link refreshes before each link; once this run had a key
+    pinned, a file deleted under it is refused ("gone"), never re-pinned from whatever the page shows. The
+    messages name `host --anew`, the one loud way to pin afresh."""
+    from action_agent import approval
+
+    path = tmp_path / "secrets" / "page-approval.pub"
+    first, second = PUBLIC.hex(), page_approvals.Signer("33" * 32).public_hex
+    assert approval.pin(first, path) == ("pinned", first)
+    path.unlink()
+    assert approval.pin(second, path, may_pin=False) == ("gone", None) and not path.exists()
+    line = approval.refresh("made-up-project", path, fetch=lambda project: second, may_pin=False)
+    assert "NOT TRUSTED" in line and "--anew" in line and not path.exists()
+    assert "none yet" in approval.refresh("made-up-project", path, fetch=lambda project: None, may_pin=True)
+    assert approval.pin(second, path, may_pin=True) == ("pinned", second), "a first key at start, or with --anew"
+    assert "--anew" in approval.words("broken", None) and "--anew" in approval.words("differs", second, first)
+
+
 def test_the_seed_carries_the_pinned_key_or_none(made_up, tmp_path):
     from action_agent import seed
 

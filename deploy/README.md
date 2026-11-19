@@ -215,12 +215,13 @@ compose files (tagged `<project>-next`), while the copy itself, its page, the st
 stay as they were; then, in one step, (4) switches the copy to the tag and swaps the built page in, (5)
 runs `python -m store migrate` from the copy (with its own `.venv` when it has one), and (6) re-tags the
 images `<project>-live` (which no checkout's build uses) and starts the live project from the copy's
-compose files, the same ones it runs with now (`docker compose ls`; `--file compose.push.yaml` and so on
+compose files, every service of it recreated (`--force-recreate`: a release that changes only code builds
+the same images, and compose would otherwise leave the old processes running), the same files it runs with now (`docker compose ls`; `--file compose.push.yaml` and so on
 to name them), waiting until its services are healthy; and (7) prints the CHANGELOG between the old tag
 and the new. **If anything fails** before (4), nothing changed (the copy, its page, the store and the
 stack are as they were). From (4) on, the copy goes back to the tag it was at, with its page; if the start
 failed, the old stack is built and started again from it; the message says which (and what to run if the
-old stack did not come back). The images hold only the pinned packages:
+old stack did not come back). Ctrl+C at any step goes through the same way back. The images hold only the pinned packages:
 the code stays mounted read-only from the copy, so the code a container runs is exactly the tag's files.
 A copy at a drive's root (`C:\Ark` gives `C:\Ark-live`) would inherit the root's access list: the command
 locks it to you, SYSTEM and the Administrators first, as `secure-secrets` locks `secrets/`. A URL with a
@@ -272,6 +273,10 @@ yours refuses the example's demo passwords whatever settings a migrate reads.
 
 **Upgrading after**: tag the commit you want live, push the tag, run `scripts/upgrade-live.ps1 <tag>`,
 and read what it prints: an entry that asks for a step of yours (a new secret, a setting) says so there.
+**Then restart the host side** (when you run the action agent): stop `python -m action_agent host` and
+start it again from the copy, with its `.venv`; the upgrade restarts the containers, never the host side,
+which would otherwise keep the old release's code (DR-134). A release whose CHANGELOG adds a package says
+to refresh the copy's `.venv` (`.venv` python `-m pip install -r requirements.txt`) first.
 Going back is the same command with the older tag (migrate adds what that tag's schema needs; it
 never drops your data, and a release's schema keeps the previous release's code working, DR-126).
 

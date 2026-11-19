@@ -57,22 +57,27 @@ command -v docker >/dev/null 2>&1 || { echo "demo: Docker was not found: install
 docker info >/dev/null 2>&1 || { echo "demo: Docker is not running: start it, then run this again" >&2; exit 1; }
 
 if [ -x .venv/bin/python ]; then py=.venv/bin/python; elif [ -x .venv/Scripts/python.exe ]; then py=.venv/Scripts/python.exe; else py=""; fi
+base=""
 if [ -z "$py" ]; then
     base=$(command -v python3 || command -v python || true)
     [ -n "$base" ] || { echo "demo: Python 3.10 or newer was not found" >&2; exit 1; }
     "$base" -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "demo: Python 3.10 or newer is needed" >&2; exit 1; }
+fi
+
+# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
+# demo neither starts, recreates nor takes it down from here (DR-125); --standin (the tests' project) still runs.
+# Asked before anything is made here, a .venv included (the check needs no package: DR-134).
+if [ "$project" = pda ] && ! "${py:-$base}" -m pda.release check demo; then
+    exit 1
+fi
+
+if [ -z "$py" ]; then
     if [ -n "$down" ]; then
         py=$base            # taking it down makes no .venv: this Python reads the settings (PyYAML) or the wipe is refused
     else
         "$base" -m venv .venv
         if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=.venv/Scripts/python.exe; fi
     fi
-fi
-
-# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
-# demo neither starts, recreates nor takes it down from here (DR-125); --standin (the tests' project) still runs.
-if [ "$project" = pda ] && ! "$py" -m pda.release check demo; then
-    exit 1
 fi
 
 envfile=""

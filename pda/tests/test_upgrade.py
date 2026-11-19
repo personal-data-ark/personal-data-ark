@@ -63,7 +63,7 @@ if "--outDir" in sys.argv:
     open(os.path.join(where, "index.html"), "w").write(version)
 '''
 CHANGELOG = "# Changelog\n\n{sections}"
-UP_TAIL = ["up", "-d", "--wait", "--wait-timeout", "600"]
+UP_TAIL = ["up", "-d", "--force-recreate", "--wait", "--wait-timeout", "600"]
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -273,7 +273,7 @@ def test_the_first_upgrade_makes_the_copy_at_the_tag_and_runs_the_steps_in_order
     assert _steps(entries) == ["json", "build", "--images", "migrate", "tag", "tag", "600"], entries
     build, images, migrate, tags, up = entries[1], entries[2], entries[3], entries[4:6], entries[6]
     assert Path(migrate[1]) == world.release and migrate[2] == "0.1.0", "migrate ran the copy's own code"
-    assert up[-6:-1] == UP_TAIL and build[3] == "pda", "the images before migrate; up waits"
+    assert up[-7:-1] == UP_TAIL and build[3] == "pda", "the images before migrate; up recreates and waits"
     assert build[-1] == images[-1] == "tag=pda-next" and up[-1] == "tag=pda-live", \
         "built under a tag of their own, beside what the live project runs"
     assert [t[2:4] for t in tags] == [["pda-gateway:pda-next", "pda-gateway:pda-live"],
@@ -291,7 +291,7 @@ def test_the_first_upgrade_makes_the_copy_at_the_tag_and_runs_the_steps_in_order
     order = [said.rindex(f"step {n}:") for n in range(1, 8)]
     assert order == sorted(order)
     # the first move goes to the tag --prepare checked out: nothing new since it
-    assert "what changed since v0.1.0" in said and "second release" not in said and "services healthy" in said
+    assert "what changed since v0.1.0" in said and "second release" not in said and "recreated and healthy" in said
 
 
 def test_an_upgrade_prints_the_changelog_between_the_tags(world):
@@ -597,7 +597,7 @@ def test_every_git_call_is_hardened(world, monkeypatch):
     world.first("v0.1.0")
     assert seen
     for cmd, env in seen:
-        assert cmd[1:6] == ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath="], cmd
+        assert cmd[1:6] == ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"], cmd
         assert env.get("GIT_OPTIONAL_LOCKS") == "0" and env.get("GIT_TERMINAL_PROMPT") == "0"
         assert not {k for k in env if k.startswith(("GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG"))}
     diffs = [cmd for cmd, _ in seen if "diff" in cmd]
@@ -650,3 +650,106 @@ def test_a_schema_change_keeps_the_previous_releases_code_working():
                 found.add((path.name, code))
     assert found == KNOWN_REMOVALS, ("a schema change removes or renames something: keep the previous release's "
                                      "code working (DR-126) and list it here with why", found - KNOWN_REMOVALS)
+
+
+# --- round 6 (DR-134) ----------------------------------------------------------------------------------------------
+
+def test_every_start_recreates_the_services_the_rollbacks_too(world, monkeypatch):
+    """The images hold the pinned packages alone, so a release that changes only code builds the same images:
+    without --force-recreate compose would leave the old processes running and the upgrade say "restarted"."""
+    world.first("v0.1.0")
+    deploy = world.release / "deploy"
+    monkeypatch.setenv("FAKE_CONFIG_FILES", f"{deploy / 'compose.yaml'}")
+    assert world.run("v0.2.0") == 0
+    monkeypatch.setenv("FAKE_UP_FAIL", "1")
+    with pytest.raises(upgrade.Refused, match="the copy is back at v0.2.0"):
+        world.run("v0.1.0")
+    ups = [e for e in world.entries() if e[0] == "docker" and "up" in e]
+    assert len(ups) >= 4 and all("--force-recreate" in e for e in ups), ups
+    assert "host side" in " ".join(world.said), "the host side is the user's to restart, and said so"
+
+
+@pytest.mark.parametrize("where", ["build", "migrate", "up"])
+def test_ctrl_c_at_any_step_goes_through_the_same_way_back(world, monkeypatch, where):
+    """A Ctrl+C (KeyboardInterrupt, no Exception) during the build, migrate or the start: no traceback, the
+    copy back at its tag, the build's stage gone."""
+    world.first("v0.1.0")
+    real = upgrade._run
+    fired = []
+
+    def interrupted(cmd, *args, **kw):
+        hit = {"build": cmd[-1:] == ["build"] and "--env-file" in cmd, "migrate": "migrate" in cmd,
+               "up": "up" in cmd}[where]
+        if hit and not fired:
+            fired.append(cmd)
+            raise KeyboardInterrupt
+        return real(cmd, *args, **kw)
+
+    monkeypatch.setattr(upgrade, "_run", interrupted)
+    with pytest.raises(upgrade.Refused, match=r"interrupted \(Ctrl\+C\)") as caught:
+        world.run("v0.2.0")
+    assert fired and _head(world.release) == "v0.1.0", str(caught.value)
+    assert not (world.release / upgrade.STAGE).exists()
+    if where == "build":
+        assert "nothing changed" in str(caught.value)
+    else:
+        assert "the copy is back at v0.1.0" in str(caught.value)
+
+
+def test_the_build_stage_is_never_taken_for_a_release_copy(world):
+    """A stage left behind (a worktree of the copy at the next tag, without the private files) answered "a copy"
+    to the check; it is its copy's, and refused as any other folder that is not the copy."""
+    world.first("v0.1.0")
+    stage = world.release / upgrade.STAGE
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    _git(world.release, "worktree", "add", "--quiet", "--detach", str(stage), "v0.1.0")
+    assert release.is_release(stage), "git says copy: a worktree of it"
+    assert release.copy_in_use(stage) == world.release.resolve()
+    said = release.refusal("python -m store migrate", stage)
+    assert said and "refused" in said
+    assert release.copy_in_use(world.release) is None, "the copy itself stays itself"
+
+
+def test_a_url_git_cannot_split_is_said_without_a_traceback():
+    for url in ("https://[tok@h/", "https://user:p[ss@example.invalid/ark.git"):
+        printed, held = upgrade.safe_url(url)
+        assert held and "tok" not in printed and "p[ss" not in printed, printed
+
+
+def test_no_hook_path_is_a_folder_git_would_look_in(world):
+    """An empty core.hooksPath is a path to git (the drive's root); /dev/null (nul on Windows) never is a folder."""
+    assert "core.hooksPath=/dev/null" in release.GIT_FLAGS
+    found = subprocess.run(["git", *release.GIT_FLAGS, "rev-parse", "--git-path", "hooks/post-checkout"],
+                           cwd=world.work, capture_output=True, text=True, check=True).stdout.strip()
+    assert not Path(found).parent.is_dir(), found
+
+
+def test_a_password_holding_a_slash_a_hash_or_a_question_mark_is_never_printed():
+    """Round 6, privacy L1 (DR-134): urlsplit ends the address at the first "/", "?" or "#", so a raw one in a
+    pasted password left the rest of it in what was printed. The user part runs to the last @."""
+    for url in ("https://user:pa/ss+w=@git-codecommit.example.invalid/v1/repos/ark",
+                "https://user:pa#ss@example.invalid/r.git", "https://user:pa?ss@example.invalid/r.git"):
+        printed, held = upgrade.safe_url(url)
+        assert held and "user" not in printed and "pa/ss" not in printed and "ss@" not in printed, printed
+        assert printed.startswith("https://") and "example.invalid" in printed, printed
+    said = upgrade.scrub("fatal: unable to access 'https://user:ab/cd@example.invalid/x/': not found")
+    assert "user" not in said and "ab/cd" not in said and "example.invalid/x/" in said, said
+    assert upgrade.safe_url("https://example.invalid/r.git#frag")[1], "a dropped fragment is a credential too"
+
+
+def test_a_token_in_the_url_is_never_handed_to_gits_credential_helper(world, monkeypatch):
+    """Round 6, privacy L2 (DR-134): the clone and the fetch that carry a credential URL run with no credential
+    helper, so the token is used for them alone (Git for Windows' helper would keep it)."""
+    seen = []
+    real = upgrade.subprocess.run
+
+    def spy(cmd, **kw):
+        if cmd[0] == "git":
+            seen.append(cmd)
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(upgrade, "safe_url", lambda url: (url, True))     # as a URL with a token would read
+    monkeypatch.setattr(upgrade.subprocess, "run", spy)
+    world.run("v0.1.0", prepare=True, source=world.origin.as_uri())
+    carrying = [c for c in seen if "clone" in c or "fetch" in c]
+    assert carrying and all("credential.helper=" in c for c in carrying), carrying

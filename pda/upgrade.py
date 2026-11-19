@@ -62,7 +62,7 @@ PRIVATE = ("settings.yaml", "deploy/.env")
 ALSO_PRIVATE = ("deploy/services.local.yaml", "secrets")   # and the names theme (pda.names.THEME_FILE)
 PAGE_NEXT = Path("build") / "page-next"          # web/app/build/ (gitignored): the page built, not yet served
 PAGE_PREVIOUS = Path("build") / "page-previous"  # the page served before, until the new stack is up
-STAGE = Path("build") / "release-next"            # in the copy (gitignored): a worktree at the new tag, built from
+STAGE = release_module.STAGE                       # in the copy (gitignored): a worktree at the new tag, built from
 WAIT_S = 600                                     # `up --wait`: the services healthy within ten minutes
 
 
@@ -86,18 +86,26 @@ def npm_command() -> list[str] | None:
 
 
 _URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s'\"<>]+")
+_USER_PART = re.compile(r"(?i)^((?:https?|ftps?)://)[^'\"<>\r\n]*@")   # to the last @ (DR-134)
+NO_HELPER = ("-c", "credential.helper=")         # git: no credential helper (an empty value resets the list)
 
 
 def _strip(url: str) -> tuple[str, bool]:
     """(the URL without its credential and its query, whether it held one), by urllib.parse alone: the user
     part of an http(s) or ftp(s) URL (a token is often given as the user; everything up to the last @, so
     a password holding a raw @ goes whole), any URL's password, and any query (a token is often given as
-    `?access_token=`) are credentials; the user of an ssh URL is a login name, kept. A fragment goes too."""
+    `?access_token=`) are credentials; the user of an ssh URL is a login name, kept. A fragment goes too.
+    An http(s)/ftp(s) user part runs to the last @ before a quote or a line's end, "/", "?" and "#" included: a
+    pasted password may hold them raw, which urlsplit alone reads as the path, the query or the fragment
+    (DR-134)."""
+    whole = _USER_PART.match(url)
+    if whole:
+        url = whole.group(1) + url[whole.end():]
     try:
         parts = urllib.parse.urlsplit(url)
     except ValueError:
         return re.sub(r"(?i)^([a-z][a-z0-9+.-]*://).*$", r"\1(an address that could not be read)", url), True
-    netloc, held = parts.netloc, bool(parts.query)
+    netloc, held = parts.netloc, bool(whole or parts.query or parts.fragment)
     if "@" in netloc:
         userinfo, _, host = netloc.rpartition("@")
         if parts.scheme.lower() in ("http", "https", "ftp", "ftps"):
@@ -107,7 +115,9 @@ def _strip(url: str) -> tuple[str, bool]:
     return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", "")), held
 
 
-_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/'\"<>\r\n]*@")
+# to the last @ on the line, "/" and spaces included (a password may hold them): an error line may lose more
+# than the credential, never less (DR-134)
+_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^'\"<>\r\n]*@")
 
 
 def scrub(text: str) -> str:
@@ -120,7 +130,11 @@ def scrub(text: str) -> str:
 def safe_url(url: str) -> tuple[str, bool]:
     """(the URL as it may be printed and stored, whether it held a credential): see `_strip`. git's own
     `user@host:path` form, which is no URL, is kept as it is (its user is a login name)."""
-    if not urllib.parse.urlsplit(url).scheme:
+    try:
+        scheme = urllib.parse.urlsplit(url).scheme
+    except ValueError:  # a raw "[" in a password: no traceback, and nothing of it printed (DR-134)
+        return _strip(url)
+    if not scheme:
         return url, False
     return _strip(url)
 
@@ -363,7 +377,10 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
         release.mkdir(parents=True)
         try:
             _lock(release, say)
-            _run(["git", *release_module.GIT_FLAGS, "clone", "--quiet", "--no-checkout", given, str(release)],
+            # no credential helper for a clone or fetch with a token in the URL: used for them alone, never
+            # kept by git's helper (Git for Windows' default keeps it in the Credential Manager: DR-134)
+            _run(["git", *release_module.GIT_FLAGS, *(NO_HELPER if credential else ()), "clone", "--quiet",
+                  "--no-checkout", given, str(release)],
                  timeout=1800, env=release_module.git_env())
         except Refused:
             shutil.rmtree(release, ignore_errors=True)
@@ -375,7 +392,7 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
     else:
         _lock(release, say)
     # never --force: a tag moved upstream since this copy fetched it is refused here
-    git(release, "fetch", "--tags", given if credential else "origin")
+    git(release, *(NO_HELPER if credential else ()), "fetch", "--tags", given if credential else "origin")
     say("upgrade: step 1: fetched the tags")
     # 2. check: a tag, and a copy with no change of its own
     sha = git(release, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}", check=False).stdout.strip()
@@ -448,7 +465,10 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
     # private files); their build contexts (`..`) are the stage's tree, at the tag.
     staged = [*docker_command(), "compose", "-p", project, "--env-file", str(deploy / ".env"),
               *[a for f in compose for a in ("-f", str(stage / "deploy" / f.name))]]
-    up = [*prefix, "up", "-d", "--wait", "--wait-timeout", str(WAIT_S)]
+    # --force-recreate: the images hold the pinned packages alone and the code is mounted from the copy, so a
+    # release that changes only code builds the same images; without it compose would leave every container
+    # running the old release's code (DR-134). The rollback's start is the same command.
+    up = [*prefix, "up", "-d", "--force-recreate", "--wait", "--wait-timeout", str(WAIT_S)]
     page = _Page(release / "web" / "app")
     state = {"switched": False, "migrated": False, "started": False}
 
@@ -477,8 +497,9 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
         images = sorted({line.strip() for line in (listed or "").splitlines()
                          if line.strip().endswith(f":{project}-next")})
         say(f"upgrade: step 3: built the images ({project}-next) from {tag}, beside the running stack")
-    except Exception as exc:  # anything on the way, Refused or not: nothing changed, never a traceback
-        why = str(exc) if isinstance(exc, Refused) else f"{type(exc).__name__}: {scrub(str(exc))[-400:]}"
+    except (Exception, KeyboardInterrupt) as exc:  # anything on the way, Ctrl+C too: nothing changed, no traceback
+        why = (str(exc) if isinstance(exc, Refused) else "interrupted (Ctrl+C)" if isinstance(exc, KeyboardInterrupt)
+               else f"{type(exc).__name__}: {scrub(str(exc))[-400:]}")
         try:
             _clear_stage(release)
         except Refused:
@@ -544,9 +565,12 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
                  timeout=120)
         _run(up, cwd=deploy, env=env, timeout=WAIT_S + 300)
         shutil.rmtree(page.app / PAGE_PREVIOUS, ignore_errors=True)
-        say(f"upgrade: step 6: {project} restarted from {release} at {tag}, its services healthy")
+        say(f"upgrade: step 6: {project} restarted from {release} at {tag}, every service recreated and healthy; "
+            "the host side (if you run it) is yours to restart from the copy")
     except Refused as exc:
         raise back(str(exc)) from None
+    except KeyboardInterrupt:  # Ctrl+C while migrate or the start runs: the same rollback (DR-134)
+        raise back("interrupted (Ctrl+C)") from None
     except Exception as exc:  # anything else on the way: the same rollback, never a traceback
         raise back(f"{type(exc).__name__}: {scrub(str(exc))[-400:]}") from None
     finally:

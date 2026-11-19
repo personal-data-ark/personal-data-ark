@@ -56,6 +56,28 @@ No runner, page or night yet (the design's parts 3 to 7).
   with no turn as not made, and a card's rubric is its fixed form alone (DR-122); the strangers check
   is widened and its limits said (DR-123); the fixture's occurrences are recur's (DR-124).
 
+### Round 6 fixes: an upgrade that restarts what it says
+
+- **Every service recreated** (DR-134, round 6's infrastructure and attacker MEDIUM): the images hold the
+  pinned packages alone and the code is mounted from the copy, so a release that changes only code built the
+  same images and `up --wait` left every container running the old release's code while the upgrade said
+  "restarted". `pda.upgrade` (and its rollback) now start with `--force-recreate`, and say that the host side
+  is yours to restart from the copy; deploy/README.md's "Upgrading after" says so too. **After each upgrade,
+  restart the host side from the copy** when you run the action agent.
+- **Ctrl+C goes through the way back** (DR-134): during the build, migrate or the start, a Ctrl+C rolls back
+  as any failure does, never a traceback with the copy moved.
+- **The build's stage is never a copy** (DR-134): `<copy>/build/release-next`, left by a Ctrl+C, answered
+  "copy" to the check (a worktree of it); it is its copy's now, so nothing live runs from it.
+- **No hook, for real** (DR-134): git read the empty `core.hooksPath=` as the drive's root; `/dev/null` now.
+- **The demo asks before it makes anything** (DR-134): `scripts/demo.*` ask the release check before making
+  a `.venv` in the folder.
+- **Credentials in a URL** (DR-134): a password holding a raw `/`, `?`, `#` or `[` is never printed, whole or
+  in part, nor ends in a traceback; the clone and fetch that carry one run with no credential helper, so git
+  never keeps the token (Git for Windows' helper would, in the Credential Manager).
+- **The page's approval key** (DR-134): a key pinned during a run that vanishes under it is refused
+  ("gone"), never pinned again in silence; the messages name `host --anew`, whose words now say what it does
+  (a key file still there is kept).
+
 ### Round 5 fixes: a release copy found or refused
 
 - **Release detection fails closed** (DR-129, round 5's infrastructure MEDIUM 1): every git failure read as

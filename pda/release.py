@@ -25,9 +25,9 @@ or is not UTF-8 is unknown too. Unknown refuses every live command, with git's o
 it; it never falls back to "no copy" nor to the checkout's values (`image_tag`).
 
 Every git call drops what an outer git (a hook, a worktree's shell) would hand it (`GIT_DIR`,
-`GIT_WORK_TREE`, `GIT_CONFIG*` and the like), runs no hook (`core.hooksPath=`), never looks above the
-folder asked about, and is hardened as Part K's reads. A folder that is itself a release copy is never
-refused. Reads only; no Docker.
+`GIT_WORK_TREE`, `GIT_CONFIG*` and the like), runs no hook (`core.hooksPath=/dev/null`: an empty value is
+a path, the drive's root), never looks above the folder asked about, and is hardened as Part K's reads.
+A folder that is itself a release copy is never refused. Reads only; no Docker.
 """
 
 from __future__ import annotations
@@ -44,11 +44,13 @@ REPO = Path(__file__).resolve().parent.parent
 MARK = "pda.release"                 # in a release copy's own git config (never a checkout's)
 RECORD = "pda-release-copy"          # in the checkout's git common dir: the copy pda.upgrade moved last
 DIR_VARIABLE = "PDA_RELEASE_DIR"
+STAGE = Path("build") / "release-next"   # in a copy: pda.upgrade's build worktree, never a copy itself (DR-134)
 GIT_TIMEOUT_S = 60
 # Part K's hardening of a git that reads (action_agent/tasks.py _git_read): no pager, no fsmonitor hook,
 # no optional locks, never a prompt; and no hook at all (round 5, crypto-auth INFO 2): `git checkout` in
 # the copy never runs its .git/hooks.
-GIT_FLAGS = ("--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=")
+# hooksPath: /dev/null (nul on Windows), never empty, which git reads as the drive's root (DR-134)
+GIT_FLAGS = ("--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 # What an outer git hands its children, which would make `git -C <copy>` read another repository (a hook
 # run in a worktree carries an absolute GIT_DIR) or another config (round 5, infrastructure M1).
 _INHERITED = frozenset({"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -275,11 +277,28 @@ def candidates(repo: Path) -> list[Path]:
     return out
 
 
+def _copy_of_stage(repo: Path) -> Path | None:
+    """The release copy whose build stage (`<copy>/build/release-next`, a worktree at the next tag that
+    pda.upgrade makes and removes) `repo` is, else None. A stage is a worktree of the copy, so its git says
+    "copy"; it holds none of the private files, so nothing live may run from it. Read by its place alone."""
+    try:
+        here = repo.resolve()
+    except OSError:
+        return None
+    if here.parts[-len(STAGE.parts):] != STAGE.parts:
+        return None
+    copy = here.parents[len(STAGE.parts) - 1]
+    return copy if _present(copy / ".git") and is_release(copy) else None
+
+
 def copy_in_use(repo: Path | None = None) -> Path | None:
     """The release copy the live Ark runs from when `repo` is not it, else None; Unknown when that cannot be
     told (this folder or a copy git cannot read, a record that cannot be read, PDA_RELEASE_DIR naming no
     copy)."""
     repo = Path(REPO if repo is None else repo)
+    staged = _copy_of_stage(repo)
+    if staged is not None:
+        return staged             # pda.upgrade's build stage, left by a Ctrl+C: its copy's, never a copy (DR-134)
     if is_release(repo):
         return None
     named = os.environ.get(DIR_VARIABLE)

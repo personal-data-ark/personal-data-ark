@@ -57,23 +57,29 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 if ($LASTEXITCODE -ne 0) { throw 'demo: Docker is not running: start Docker Desktop, then run this again' }
 
 $py = Join-Path $root '.venv\Scripts\python.exe'
+$base = $null
 if (-not (Test-Path -LiteralPath $py)) {
     $base = Get-Command python -ErrorAction SilentlyContinue
     if (-not $base) { throw 'demo: Python 3.10 or newer was not found (python.org, or winget install Python.Python.3.12)' }
     & $base.Source -c 'import sys; sys.exit(sys.version_info < (3, 10))'
     if ($LASTEXITCODE -ne 0) { throw 'demo: Python 3.10 or newer is needed' }
+}
+
+# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
+# demo neither starts, recreates nor takes it down from here (DR-125); -Standin (the tests' project) still runs.
+# Asked before anything is made here, a .venv included (the check needs no package: DR-134).
+if ($project -eq 'pda') {
+    $checker = if ($base) { $base.Source } else { $py }
+    & $checker -m pda.release check demo
+    if ($LASTEXITCODE -ne 0) { throw 'demo: refused here: the live Ark runs from its release copy (above)' }
+}
+
+if ($base) {
     if ($Down) {
         $py = $base.Source    # taking it down makes no .venv: this Python reads the settings (PyYAML) or the wipe is refused
     } else {
         Invoke-Checked $base.Source @('-m', 'venv', '.venv')
     }
-}
-
-# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
-# demo neither starts, recreates nor takes it down from here (DR-125); -Standin (the tests' project) still runs.
-if ($project -eq 'pda') {
-    & $py -m pda.release check demo
-    if ($LASTEXITCODE -ne 0) { throw 'demo: refused here: the live Ark runs from its release copy (above)' }
 }
 
 $envArgs = @()

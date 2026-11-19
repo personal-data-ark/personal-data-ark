@@ -93,17 +93,20 @@ def page_key(project: str, run=subprocess.run, find: Callable | None = None) -> 
     return found if done.returncode == 0 and _PUBLIC.fullmatch(found) else None
 
 
-def pin(shown: str | None, path: Path = PAGE_KEY_FILE) -> tuple[str, str | None]:
+def pin(shown: str | None, path: Path = PAGE_KEY_FILE, may_pin: bool = True) -> tuple[str, str | None]:
     """Pin the page's key the first time: (what happened, the key now trusted). What happened is
-    `pinned` (first time), `same`, `differs` (the pinned one stays trusted), `none` (no key yet), or
+    `pinned` (first time), `same`, `differs` (the pinned one stays trusted), `none` (no key yet),
     `broken` (a pinned file is there that cannot be read or holds no key to trust: nothing is trusted,
-    nothing pinned over it)."""
+    nothing pinned over it), or `gone` (no file, and `may_pin` false: a key this run had pinned vanished
+    while it ran; never pinned again in silence, DR-134)."""
     path = Path(path)
     pinned = read_pinned(path)
     if pinned is None and (path.exists() or path.is_symlink()):
         return "broken", None                           # never re-pinned: the user looks first
     if shown is not None and (not _PUBLIC.fullmatch(shown) or weak(shown)):
         shown = None                                    # a page that shows a weak key shows none
+    if pinned is None and not may_pin:
+        return "gone", None
     if pinned is None and shown is not None:
         secret_files.write(Path(path), shown + "\n")
         return "pinned", shown
@@ -120,7 +123,13 @@ def words(what: str, trusted: str | None, shown: str | None = None) -> str:
         where = PAGE_KEY_FILE.relative_to(REPO).as_posix()
         return (f"page approval key: NOT TRUSTED, every action is refused: {where} is there but cannot be read or "
                 f"holds no key to trust. Compare the fingerprint on the page (its log, or an action card), delete "
-                f"{where} and start the host side again (it pins the page's key afresh); then rebuild the VM")
+                f"{where} and start the host side again with --anew (it pins the page's key afresh, said loudly); then "
+                f"rebuild the VM")
+    if what == "gone":
+        where = PAGE_KEY_FILE.relative_to(REPO).as_posix()
+        return (f"page approval key: NOT TRUSTED, every action is refused: {where} was pinned and is gone while the "
+                f"host side ran; it is never pinned again in silence. Compare the fingerprint on the page (its log, "
+                f"or an action card), then stop the host side and start it again with --anew (DR-134)")
     if trusted is None:
         return ("page approval key: none yet (the page's server has not started, or its container was not "
                 "found): every action is refused until the host side has it")
@@ -130,18 +139,20 @@ def words(what: str, trusted: str | None, shown: str | None = None) -> str:
     if what == "differs" and shown:
         line += (f"; THE PAGE NOW SHOWS ANOTHER KEY ({fingerprint(shown)}): its approvals are refused. If you made "
                  f"the page's volume anew, compare the fingerprint on the page, delete "
-                 f"{PAGE_KEY_FILE.relative_to(REPO).as_posix()} and start the host side again; then rebuild the VM")
+                 f"{PAGE_KEY_FILE.relative_to(REPO).as_posix()} and start the host side again with --anew; then "
+                 f"rebuild the VM")
     return line
 
 
-def refresh(project: str, path: Path = PAGE_KEY_FILE, fetch: Callable | None = None) -> str:
-    """Fetch the page's key, pin it if none is pinned, and say so (the act link calls this before each link)."""
+def refresh(project: str, path: Path = PAGE_KEY_FILE, fetch: Callable | None = None, may_pin: bool = True) -> str:
+    """Fetch the page's key, pin it if none is pinned and `may_pin`, and say so (the act link calls this before
+    each link, with `may_pin` false once this run has had a key pinned: DR-134)."""
     try:
         shown = (fetch or page_key)(project)
     except (OSError, subprocess.SubprocessError):
         shown = None                                    # Docker not there, or the page slow: the pinned key stands
     try:
-        what, trusted = pin(shown, path)
+        what, trusted = pin(shown, path, may_pin)
     except secret_files.Unsafe as exc:
         return f"page approval key: NOT TRUSTED, every action is refused: {exc}"
     return words(what, trusted, shown)

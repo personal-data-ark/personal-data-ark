@@ -25,8 +25,8 @@
         secrets/page-approval.pub; DR-68), to compare with the one an action card shows. Once a VM is
         built (its agent.key) or its tasks registered, it refuses to start without the pinned key and the
         door's record of cards passed on (secrets/door-handed.txt), never pinning anew in silence (DR-132);
-        --anew, said loudly, pins the key the page shows now and starts the record empty, for when they are
-        truly lost
+        --anew, said loudly, pins the key the page shows now where none is pinned and starts the record where
+        none is, for when they are truly lost
     python -m action_agent netcheck             the VM's network check through the door: passes when only
                                                 the proxy answers (exit 0 passed, 1 not passed, 2 could not ask)
     python -m action_agent secure-secrets [--check]
@@ -160,9 +160,11 @@ def _host(args) -> int:
     c = config.load()
     checks = {"host": c.host_address, "proxy_port": c.proxy_port, "door_port": c.door_port}
     if getattr(args, "anew", False):
-        print("host: --anew: THE PAGE'S APPROVAL KEY IS PINNED AFRESH from what the page shows now, and the door's "
-              "record of cards passed on starts empty. Compare the fingerprint below with the one on the page "
-              "before you approve anything; then rebuild the VM so its seed carries the same key", flush=True)
+        print("host: --anew: WITHOUT THE PINNED KEY OR THE DOOR'S RECORD: where secrets/page-approval.pub is "
+              "missing, the key the page shows now is pinned; where the record is missing, it starts empty. A key "
+              "file still there is kept (delete it first to pin anew). Compare the fingerprint below with the one "
+              "on the page before you approve anything; then rebuild the VM so its seed carries the same key",
+              flush=True)
     try:
         secret_files.locked_folder(TOKEN_FILE.parent)
         token = door.new_token(TOKEN_FILE)
@@ -208,9 +210,24 @@ def _host(args) -> int:
 
     # The page's approval key (DR-68): its fingerprint, to compare with the one an action card shows.
     print(approval.refresh(c.project), flush=True)
+    # A first key may be pinned while the host side runs (the page started after it); once one is pinned, a
+    # file that vanishes is never pinned again in silence (DR-134): that takes a restart with --anew.
+    def pinned_now() -> bool:
+        try:
+            return approval.read_pinned(approval.PAGE_KEY_FILE) is not None
+        except secret_files.Unsafe:
+            return True                 # not trusted either way; refresh says why, and never pins over it
+
+    had_key = [pinned_now()]
+
+    def before() -> str:
+        line = approval.refresh(c.project, may_pin=not had_key[0])
+        had_key[0] = had_key[0] or pinned_now()
+        return line
+
     if not args.no_act_link:
         threading.Thread(target=gate.link_forever, args=(c.project, gate.door_caller(c.door_port, lambda: token)),
-                         kwargs={"stop": stop, "before": lambda: approval.refresh(c.project)}, daemon=True).start()
+                         kwargs={"stop": stop, "before": before}, daemon=True).start()
         print(f"act link: the gateway's approved actions (compose project {c.project}) to the door", flush=True)
 
     async def run_proxy() -> None:
@@ -297,8 +314,9 @@ def main(argv: list[str] | None = None) -> int:
     host_p = sub.add_parser("host")
     host_p.add_argument("--no-controller", action="store_true")
     host_p.add_argument("--no-act-link", action="store_true")
-    host_p.add_argument("--anew", action="store_true", help="pin the page's approval key afresh and start the door's "
-                        "record of cards passed on empty, said loudly: only when they are truly lost (DR-132)")
+    host_p.add_argument("--anew", action="store_true", help="start without the pinned approval key or the door's "
+                        "record of cards passed on, said loudly: pins the key the page shows where none is pinned, "
+                        "starts the record where none is (DR-132): only when they are truly lost")
     sub.add_parser("netcheck")
     secure_p = sub.add_parser("secure-secrets")
     secure_p.add_argument("--check", action="store_true", help="only say what is not locked")
