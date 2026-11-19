@@ -511,7 +511,7 @@ if (-not $script:Plan) {
         catch {
             if ($i -eq 0) {
                 Say 'waiting for the proxy (the installer reaches the web only through it). In another, ordinary'
-                Say 'PowerShell window, as your daily account, in its checkout (not this copy), start the host side and leave it running:'
+                Say 'PowerShell window, as your daily account, in the release copy (or the checkout, before the move; never this copy), start the host side and leave it running:'
                 Say '    .venv\Scripts\python -m action_agent host'
             }
             Start-Sleep -Seconds 10
@@ -535,4 +535,4 @@ if ($vm) {
     Invoke-Change "start $($C.vm_name): it installs with nobody at the keyboard" { Start-VM -Name $C.vm_name }
 }
 Say 'done. The install takes 15 to 30 minutes (watch it if you like: vmconnect.exe localhost <the VM>).'
-Say 'Then, as your daily account in its checkout, with the host side running: .venv\Scripts\python -m action_agent netcheck   (it must pass: only the proxy answers)'
+Say 'Then, as your daily account in the release copy (or the checkout, before the move), with the host side running: .venv\Scripts\python -m action_agent netcheck   (it must pass: only the proxy answers)'

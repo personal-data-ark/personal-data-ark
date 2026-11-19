@@ -4521,7 +4521,10 @@ Now (`pda/upgrade.py`, `python -m pda.upgrade TAG`; `scripts/upgrade-live.ps1` a
 other commands of the live Ark on this machine) runs from the copy and its `.venv` too; nothing runs the
 live project, its store or the host side from a checkout while a copy is in use; a copy without its
 `settings.yaml` and `deploy/.env` is refused but by `--prepare`; the steps are now fetch, check, checkout,
-build, migrate, start (healthy), with a rollback at each.
+build, migrate, start (healthy), with a rollback at each. **Since DR-129 to DR-132**: a copy that cannot be
+told refuses every live command; one shared check (`pda.release.gate`) is asked by every command that
+touches the live Ark; the build runs from a worktree of the copy at the tag, before the copy switches; and
+the host side needs its keys themselves.
 
 **What the user does once** (deploy/README.md, "The live copy"): tag and push the commit live now, `python
 -m pda.upgrade <tag> --prepare`, move the private files into the copy (a move keeps their locks), make
@@ -4703,7 +4706,9 @@ LOW 1). Fixed at every layer:
   `--release` elsewhere), else at `<checkout>-live` beside the checkout or beside a worktree's main
   checkout (DR-118's default, for a copy made before the record). Chosen over `docker compose ls` because it
   needs no Docker and holds while the stack is down; over a file in the checkout because no checkout
-  writes the copy's git config. A folder that is itself a release copy is never refused.
+  writes the copy's git config. A folder that is itself a release copy is never refused. **Since DR-129**:
+  a folder git cannot read is read from its config file, else unknown, and unknown refuses; a
+  `PDA_RELEASE_DIR` that names no copy refuses; a worktree of the copy is a copy.
 - **The checkout may not run the live project.** While a copy is in use, from any other folder:
   `python -m store migrate` (without `--test`), `python -m pda.settings demo-only` (exit 1), and
   `scripts/demo.sh` and `demo.ps1` in project `pda` (start, `--down` and `--wipe`: `python -m pda.release
@@ -4729,7 +4734,9 @@ LOW 1). Fixed at every layer:
   `secure-secrets` and `seed` (not an elevated build's `seed --config`) are refused in a checkout while a
   copy is in use; in a release copy without `secrets/`, `host`, `netcheck`, `stage-seed` and `seed` are
   refused, so a door token is never made afresh nor the page's key pinned anew by a missing folder. Run
-  them with the copy's `.venv`, from the copy.
+  them with the copy's `.venv`, from the copy. **Since DR-130 and DR-132**: the check is
+  `pda.release.gate`, whose list names `seed --config` and `secure-secrets --folder` (never any argument
+  named `folder`); and once a VM is set up, the keys themselves must be there, in any folder.
 - **The live images have a tag of their own**: every image the Ark builds is `pda-*:${PDA_IMAGE_TAG}`,
   `0.1-dev` in a checkout and for the tests' project, `<project>-live` in a release copy (`pda.settings env
   --write` there, and `pda.upgrade` hands it), so the demo, the conformance suite and `pda-test` never
@@ -4759,7 +4766,9 @@ Round 4 found the gaps in DR-118's rollback (infrastructure LOW 2, privacy LOW 3
 
 - **Order**: fetch, check, checkout, then **build** (the page into `web/app/build/page-next`, never the
   folder served, then the images), then **migrate**, then swap the page in and **start**. A failed build
-  leaves the store and the running stack as they were.
+  leaves the store and the running stack as they were. **Since DR-131**: the build comes before the
+  checkout, from a worktree of the copy at the tag; the switch, the page, migrate, the re-tag and the start
+  follow in one step, and a failure before the switch changes nothing.
 - **Rollback**: any failure from the build on (a failed command, `subprocess.TimeoutExpired`, a command not
   there, any other error) puts the copy back at its old tag and the old page back; a failed start also
   builds and starts the old stack again from the copy at the old tag, waiting for it, and the message says
@@ -4771,8 +4780,8 @@ Round 4 found the gaps in DR-118's rollback (infrastructure LOW 2, privacy LOW 3
   never drop or rename what the previous release reads; a drop waits a release. A test lists every
   removal in `store/schema/` with why (today: `thread_proven`, dropped before any tag).
 - **Healthy, not just started**: `up -d --wait --wait-timeout 600`: a crash-looping stack is a failure.
-- **Hygiene**: a URL's user and password (an http(s) URL's user is often a token) are taken out of what is
-  printed and of every error, with a warning; the copy's stored `origin` is the URL without them, and a
+- **Hygiene**: a URL's user and password (an http(s) URL's user is often a token; and since DR-133 its
+  query) are taken out of what is printed and of every error, with a warning; the copy's stored `origin` is the URL without them, and a
   credential URL is used for its fetch alone. Every git call runs as Part K's reads (`--no-pager`, `-c
   core.fsmonitor=false`, `GIT_OPTIONAL_LOCKS=0`, no prompt; `--no-ext-diff --no-textconv` on a diff). The
   mark is read with `--local` alone. A copy that would inherit a loose access list (on Windows, a folder at
@@ -4808,6 +4817,15 @@ Three calendar findings of round 4:
   series' overrides apply to each of its masters; an override touches a master only where that master has
   the occurrence it names. **Left over** (DR-116's): a stranger's master that forges the series' organiser
   (or none, where it has none) and repeats an occurrence the user overrode loses that occurrence too.
+  **That is a read-out** (round 5's privacy LOW 1, probe_split_master5): a stranger who plants a differing
+  weekly master on the user's slot under a guessed UID, with no organiser where the series has none, sees
+  its own occurrences go missing exactly on the user's cancelled and moved dates (held: 2 lines; unheld: 4),
+  so it learns which of the user's occurrences were cancelled or moved; with another organiser, nothing
+  (4 and 4). Not fixed (round 5): applying the overrides only to the master the series held before the
+  copy appeared needs the store's history in the parser, which keys rows by what one file holds, and
+  matching overrides to a master by their bytes fails for an override that changes the summary or place
+  (the user's moved occurrence would then show twice). Recorded in docs/threat-model.md (T3). It needs the
+  UID guessed and the organiser forged or absent, as DR-116's residual does.
 - **An all-day event sorted as a UTC instant** (attacker LOW 2): `in_order` read an all-day event's stored
   midnight UTC as a moment, so west of UTC Monday's birthday sorted before Sunday evening
   (probe_allday_order). One rule end to end now: bronze keeps the date (the flag and midnight UTC, DR-119),
@@ -4835,3 +4853,182 @@ row names correspondents; removing the figure changes what summary promises, and
 answer at its edges (a stranger who fills the count to a band's edge with addresses of its own reads the
 crossing). Neither was done. What limits it is the mail provider's sender checks (SPF, DKIM and DMARC
 enforced): a From they reject never reaches the store.
+
+## DR-129: Can't tell means refuse: a release copy found, or every live command refused (round 5 of the whole-system review)
+
+Round 5's infrastructure MEDIUM 1: `pda/release.py` turned every git failure into "not a release". A copy
+git could not read counted as no copy in use, and the checkout ran migrate (the example's passwords to the
+live store, which only the store's mark then stopped, and only once a migrate from the copy had set it),
+the demo in `pda` and the host side (a new door token, the page key pinned afresh). The reviewer's table
+(probe_release_failclosed, probe_copy_side): dubious ownership (a copy made from the elevated window the
+README uses for build.ps1, or with sudo), git not on PATH, a corrupt `.git/config` or `.git/HEAD`, a time-out,
+an unreadable or non-UTF-8 record, a wrong or stale `PDA_RELEASE_DIR` or one naming the checkout, a worktree of
+the copy, and a hook's inherited absolute `GIT_DIR`. The copy's own side failed the same way: its image tag
+fell back to the checkout's `0.1-dev` (`env --write` in the copy wrote it into the live `.env`), and the
+host side's "copy without secrets/" check was skipped. The operator's rule: **can't tell means refuse**.
+
+- **Three answers**: `is_release` says yes, no, or raises `release.Unknown`. No `.git`: no. Git asked
+  first (`config --local --get pda.release`): exit 0 (yes when the value is `true`) or 1 ("not set": no).
+  Any other answer (OSError, a time-out, any other exit) is read from the copy's own config file
+  without git (`.git/config`, or a worktree's `commondir`; `[pda] release = true`, by git's own rules for
+  sections, quotes and comments): that says yes, or the answer is unknown, with git's own error and how to
+  fix it (`safe.directory`, the copy's owner, git on PATH, a fresh copy).
+- **Unknown refuses**: `copy_in_use` raises it for this folder or any candidate; `refusal`, and so every
+  live command (DR-130), refuses with it. The record (`<git common dir>/pda-release-copy`) that cannot be
+  read or is not UTF-8 is unknown too, as is a path that cannot even be looked at. Never "no copy".
+- **`PDA_RELEASE_DIR` naming no release copy refuses** (chosen over checking it beside the record and the
+  default: a typo, or the checkout itself, is then said, never read as "no copy"). The tests' own set-up
+  no longer points it at an empty folder: it unsets it and gives the check a folder of the test's own.
+- **A worktree of the copy is a copy**: its `.git` file is followed, and `--local` there is its copy's
+  config; named by the record or the variable, it refuses the checkout; run from, its image tag is the
+  live one.
+- **What an outer git hands down is dropped**: every git call runs without `GIT_DIR`, `GIT_WORK_TREE`,
+  `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`,
+  `GIT_CONFIG*` and an inherited `GIT_CEILING_DIRECTORIES`; the check's own reads set the ceiling to the
+  folder's parent, so a broken `.git` never makes git read a repository above it; and every call runs with
+  `-c core.hooksPath=`, so `git checkout` in the copy never runs its `.git/hooks` (crypto-auth INFO 2), as
+  well as DR-126's hardening.
+- **The copy's own side**: `image_tag` raises unknown rather than give the checkout's tag (`pda.settings
+  env` then refuses and writes nothing); the host side's check refuses on unknown.
+- **`pda.upgrade` never runs elevated** (an Administrators token on Windows, euid 0 elsewhere): the copy it
+  would make belongs to the administrators, the cause of the dubious ownership. A copy git cannot read is
+  refused with git's own error and how to fix it, never "was not made by this command" (infrastructure LOW
+  1). `--prepare` never moves a copy already checked out at another tag (that is a move, with its build).
+
+**What it costs**: a checkout whose own `.git` git cannot read refuses its live commands until fixed; a
+machine without git can run none (the copy's config file still answers for the copy itself).
+**Left over**: a clone the user makes elsewhere by hand, with no record, no variable and no copy beside it,
+is still not recognised as a checkout (DR-125's); the store's own refusal holds there.
+
+Tested without Docker: `pda/tests/test_release_failclosed.py` (one test per case of the table, each against
+`copy_in_use` and through migrate with a stand-in docker, the host side, `demo-only`, `pda.release check` in
+process and, but for the time-out, as `python -m pda.release check` in the checkout; the copy's own side
+under dubious ownership and without git, and with a config nobody can read; the config reader),
+`pda/tests/test_upgrade.py` (an elevated run, a copy git cannot read, `--prepare` on a moved copy, an inherited
+`GIT_DIR` and the copy's own hook).
+
+## DR-130: One shared check for every command that touches the live Ark (round 5)
+
+Round 5's attacker LOW 1: DR-125's gate skipped any command with an argument named `folder`, meant for
+`secure-secrets --folder` alone; `seed`'s positional `folder` is always set, so `python -m action_agent seed
+DIR` ran from the checkout (a new agent key in the VM's folder), and its test asked `where_problem` alone.
+The operator's rule: one shared check, and an exemption named by command, never inferred from an argument.
+
+- **`pda.release.gate(module, command, args)`** is the one check. `pda.release.COMMANDS` names every
+  subcommand of every Ark command that has subcommands, each **live** (refused from a checkout while a copy
+  is in use, or when that cannot be told, DR-129) or **allowed**, with why; a subcommand not in the list is
+  refused wherever it runs. An exemption is a live command's own named flags, exactly: `store migrate`,
+  `sources run`, `gateway serve`, `web serve` and `demo load` with `--test` (the tests' project and port),
+  `pda.settings env` with `--test` and without `--write` (the tests' values, printed), `action_agent seed
+  --config` (the elevated build's own, from the administrator's copy) and `secure-secrets --folder` (the
+  tests' folder).
+- **Live**: the action agent's `host`, `register-prepare`, `stage-seed`, `netcheck`, `secure-secrets`,
+  `seed`; `store migrate`; `pda.settings env` and `demo-only`; `pda.release check` (the demo scripts ask it
+  before `-p pda`); `push keys`; `gateway serve` and `rotate-secrets`; `web serve`; `sources run`; `demo
+  load`. **Allowed**, with the reason in the list: read-only commands (`vm-config`, `check-sums`, `settings
+  check` and `projects`, `web names`, `sources checksums`, `redteam corpus`, `quality rejudge`), what writes
+  only a folder it is given (`boot-iso`, `assistant profile`, `demo generate`, `quality life`, `redteam
+  life`), the tests' project alone (`quality calibrate`, `redteam day`, `night`, `watchdog`), and the
+  containers' own commands, run inside the project that started them by a caller that is itself checked
+  (`connector serve`, `gateway stdio`, `conformance`, `act-link`, `push serve`, `web vm-link` and
+  `approval-key`, `sources fake-imap`). `pda.upgrade`, which moves the copy, asks it too and is allowed:
+  it runs from the checkout by design and refuses on its own (DR-129).
+- **Inside the containers** the check passes: their code is mounted without a `.git`, nothing is beside it,
+  and no variable names a copy. The demo's generator and the fake IMAP server mount their own package
+  alone, so `demo` and `sources` skip the check for those two by name (`CONTAINER_ONLY`; a test holds them
+  allowed in the list).
+
+**What it costs**: a service's `serve` or `run` started by hand on this machine from a checkout while a copy
+is in use is refused (the tests use `--test`). **Left over**: a hand-typed `docker compose -p pda` from the
+checkout is no command of the Ark's; only deploy/README.md stands against it (round 5's attacker INFO).
+
+Tested without Docker: `pda/tests/test_one_check.py` (every `__main__` with subcommands is walked from its
+own parser: each subcommand is in the list, live or allowed with a reason; each live one, through its own
+`main()`, asks the check with its own name, is refused, and stops there, nothing run; the exemptions are
+the list's, by flag; the probe's `seed DIR` refused and nothing written; the upgrade asks the check).
+
+## DR-131: `pda.upgrade` builds beside the running stack, then switches, migrates and starts in one step (round 5)
+
+Round 5's attacker LOW 3: DR-126's order checked the copy out at the new tag before the page and image
+build (up to an hour) and migrate, while the running services bind-mount their code read-only from the copy:
+a service that restarted in that window ran the new code on the old images and the old schema, and a lazy
+import mixed the two versions, against DR-126's "the running stack as it was".
+
+- **Build first, beside it**: a worktree of the copy at the tag (`<copy>/build/release-next`, under the
+  gitignored `build/`, so the copy stays clean and its access list covers it), made with hooks off. The
+  page is built there (`npm ci --ignore-scripts`, `npm run build` into its own `build/page-next`), and the
+  images from its compose files (`docker compose -p <project> --env-file <copy>/deploy/.env -f
+  <stage>/deploy/... build`: the stage has none of the private files; the build contexts are its tree),
+  tagged `<project>-next`, never the live tag. The images it lists (`config --images`) with that tag are
+  the ones re-tagged later.
+- **Then one step**: switch the copy to the tag, move the built page in and swap it in whole, `python -m
+  store migrate` from the copy, re-tag the images `<project>-live` (`docker tag`) and `up -d --wait`. The
+  stage is removed at the end, whatever happened.
+- **A failure before the switch** (the worktree, npm, the build, the listing) changes nothing: the copy, its
+  page, the store, the running stack and the live images' tag are as they were (what was built stays tagged
+  `<project>-next`, unused), and the message says so. **After it**, DR-126's rollback: the copy and its page
+  back; a failed start rebuilds and starts the old stack from the copy at the old tag.
+- `--prepare` (the first move: nothing runs from the copy yet) still checks the tag out directly, and
+  refuses a copy already checked out at another tag (DR-129).
+
+**What it costs**: the page's `node_modules` is installed in the stage at each upgrade. **Left over**: the
+re-tag and `up` are not atomic: a crash between them leaves the live tag on the new images with the copy at
+the new tag, which is the state the next `up` wants.
+
+Tested without Docker: `pda/tests/test_upgrade.py` (a stand-in docker that records what the copy and the
+folder built from held at each call: the build sees the new tag while the copy holds the old one; the
+re-tag and `up` come after the switch and migrate; a failed build leaves the copy, its page and the stack
+untouched, with no tag, migrate or up; the stage gone after each run; every earlier rollback test in the
+new order).
+
+## DR-132: The host side needs its keys themselves, never just a secrets/ folder (round 5)
+
+Round 5's crypto-auth LOW 1 (probe_secrets_dir), and the operator's addition: DR-125's guard refused a release
+copy without a `secrets/` folder, but one with an empty folder (made by hand, a partial move, `python -m push
+keys` in the copy) let the host side start, pin whatever key the page showed (`approval.pin`'s first use) and
+start the door's record of cards passed on empty, so a used approval could pass once more within its lapse.
+
+- **Once a VM is set up** (its `agent.key` in the VM's folder is there, or a path to it cannot be looked
+  at, or its tasks are registered; settings that cannot be read count as set up), in any folder, a copy or
+  a checkout: `host` refuses without `secrets/page-approval.pub` and `secrets/door-handed.txt`, each a file
+  of its own; `stage-seed` and `seed` refuse without the page key (the seed carries it). The message names
+  what is missing, says to move it from where the live Ark ran before, and names `--anew`. With no VM set
+  up, the first start pins as before.
+- **The record is there from the first start**: the host side writes `door-handed.txt` (empty, locked)
+  when it is not there, so a later start without it is a lost record, never an empty one in silence.
+- **`host --anew`** is the one way past, for keys truly lost (the page was not up at the first start, no
+  action has passed yet): it says first, loudly, that the key is pinned afresh and the record starts
+  empty, to compare the fingerprint with the page's and rebuild the VM. A pinned file that is there but
+  cannot be trusted stays as DR-68 says: never pinned over.
+- DR-125's folder rule in a release copy stays (`host`, `netcheck`, `stage-seed`, `seed`).
+
+**What it costs**: a machine whose VM was built before this and that never passed an action has no record:
+its host side refuses once, and `--anew` (or a start at this commit before a move, deploy/README.md) makes
+it. **Left over**: whoever can write `secrets/` can still delete both files and start `--anew`: this
+machine's user and its administrators (DR-70's).
+
+Tested without Docker: `pda/tests/test_release.py` (an empty `secrets/` refused once a VM is set up, in a copy
+and a checkout, for each of the three commands, until each key is there; no VM: allowed; whether a VM is
+there read from its key and its tasks, and settings that cannot be read; `--anew` the one way past; the
+record written at the first start).
+
+## DR-133: A URL's query is a credential too; an all-day series' moved occurrence is named by its date (round 5)
+
+- **`scrub` and `safe_url`** (crypto-auth INFO 1, probe_scrub): a password holding a raw `@` left its tail
+  (`https://tok:p@ss@h` printed `https://ss@h`), and a token in the query (`?access_token=`) was neither taken
+  out nor kept out of the stored origin. Both now go through `urllib.parse`: the user part (everything to
+  the last `@`) of an http(s) or ftp(s) URL, any URL's password, and any query and fragment are taken out of
+  what is printed, of every error, and of the stored origin; a query counts as a credential (the warning
+  is said, the URL used for its fetch alone). An ssh URL's user and git's `user@host:path` stay (login
+  names).
+- **The fixture's all-day moved occurrence** (attacker LOW 2, probe_allday_moved): `recurrence_id` was a time
+  with its offset even for an all-day series, written `RECURRENCE-ID:20261012T070000Z`, which never matched
+  the date the gateway keys the series' occurrences by, so the moved occurrence showed twice. Now an all-day
+  series' moved occurrence is named by its date (`2026-10-12`, a time refused), written
+  `RECURRENCE-ID;VALUE=DATE:20261012` and stored `20261012`, as the parser stores a date.
+- **The host side's place in the docs** (crypto-auth LOW 2): `build.ps1`'s two instructions and the secrets
+  check's "not there yet" send it to the release copy, or the checkout before the move.
+
+Tested without Docker: `pda/tests/test_upgrade.py` (the raw `@`, the query, an error that repeats them),
+`conformance/tests/test_fixture.py` (the moved all-day occurrence through the gateway's expansion: the
+original's date gone, the moved one once; a time and a date that is no occurrence refused).

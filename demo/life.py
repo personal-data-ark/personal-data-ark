@@ -124,7 +124,7 @@ class Event:
     organizer: Person | None = None
     attendees: list[Person] = field(default_factory=list)
     rrule: str | None = None
-    recurrence_id: dt.datetime | None = None
+    recurrence_id: dt.datetime | dt.date | None = None   # a date for an all-day series' occurrence
     status: str = "CONFIRMED"
     sequence: int = 0
 

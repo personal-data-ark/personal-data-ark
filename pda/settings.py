@@ -768,7 +768,7 @@ class Settings:
             "PDA_ASSISTANT_MODEL": self.data["assistant"]["model"],
             # The Ark's own images: `<project>-live` in a release copy, so a checkout's builds (the demo, the
             # tests, the conformance suite: 0.1-dev) never re-tag what the live project runs (DR-125)
-            "PDA_IMAGE_TAG": (None if test else release.image_tag(REPO, self.data["compose"]["project"])) or "0.1-dev",
+            "PDA_IMAGE_TAG": (None if test else _live_tag(self.data["compose"]["project"])) or "0.1-dev",
             # null: the Funnel sidecar's address once the tailnet is set (stage I), else one no one reaches
             "PDA_CONNECTOR_PUBLIC_URL": self.connector_public_url() or NO_PUBLIC_URL,
             "PDA_CONNECTOR_HOSTNAME": self.data["tunnel"]["connector_hostname"],
@@ -859,6 +859,15 @@ COMPOSE_UNREAD = ("settings: Docker Compose did not say its version, so whether 
                   "(2.24.4 or later, for `!override`) is not known: check `docker compose version` before using them")
 
 
+def _live_tag(project: str) -> str | None:
+    """The live images' tag in a release copy (release.image_tag); SettingsError when whether this folder is
+    the copy cannot be told: never the checkout's tag for what may be the copy (DR-129)."""
+    try:
+        return release.image_tag(REPO, project)
+    except release.Unknown as exc:
+        raise SettingsError(f"settings: the images' tag cannot be told: {exc}") from None
+
+
 def compose_problem(run=subprocess.run, *, unread: str | None = None) -> str | None:
     """Why this machine's Docker Compose cannot run the override files, or None. Older than
     2.24.4 it reads `!override` as a plain list and ADDS it to the base file's: a development page
@@ -888,6 +897,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("demo-only", help="exit 0 when the settings serve the made-up life alone (scripts/demo.sh --wipe)")
     sub.add_parser("projects", help="print the live and the tests' compose projects (project=, test_project=)")
     args = parser.parse_args(argv)
+    # pda.release's one shared check, for every subcommand (DR-130): `env` prints or writes what a compose
+    # call of the live project reads (--test without --write, the tests' values, is the exemption it names);
+    # demo-only is asked before the demo's --wipe
+    moved = release.gate("pda.settings", args.command, args, what=f"settings: {args.command}")
+    if moved:
+        print(moved, file=sys.stderr)
+        return 1 if args.command == "demo-only" else 2
     if args.command == "projects":
         try:
             live, tests = compose_projects()
@@ -902,12 +918,6 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return 2
     if args.command == "demo-only":
-        # A checkout while a release copy is in use: the live project is the copy's, whatever the example
-        # settings read here say (round 4, infrastructure M1; DR-125).
-        moved = release.refusal("settings: demo-only")
-        if moved:
-            print(moved, file=sys.stderr)
-            return 1
         own = own_data(settings)
         if own:
             print(f"settings: this Ark holds your own data ({', '.join(own)}), not the made-up life alone "
@@ -930,15 +940,21 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if args.command == "check":
         print(f"settings: read {settings.source}; valid")
-    elif args.write:
+        return 0
+    try:
+        text = env_text(settings, args.test)
+    except SettingsError as exc:          # the images' tag cannot be told (DR-129): nothing written
+        print(exc, file=sys.stderr)
+        return 2
+    if args.write:
         # deploy/.env holds the store's passwords: written locked, as a secret is (crypto-auth L1, DR-90).
         from pda import secret_files
 
-        secret_files.write(ENV_FILE, env_text(settings, args.test), own_folder=False, encoding="utf-8")
+        secret_files.write(ENV_FILE, text, own_folder=False, encoding="utf-8")
         SERVICE_SETTINGS_FILE.write_text(service_settings_text(settings), encoding="utf-8", newline="\n")
         print(f"settings: wrote deploy/.env and deploy/{SERVICE_SETTINGS_FILE.name} from {settings.source}")
     else:
-        sys.stdout.write(env_text(settings, args.test))
+        sys.stdout.write(text)
     return 0
 
 

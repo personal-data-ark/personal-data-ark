@@ -324,6 +324,13 @@ def main(argv: list[str] | None = None) -> int:
                        "then restart the gateway and the profiles")
     r.add_argument("--assistant-keys", type=Path, default=Path("/run/pda-assistant"))
     args = parser.parse_args(argv)
+    # pda.release's one shared check, for every subcommand (DR-130)
+    from pda import release
+
+    problem = release.gate("gateway", args.command, args)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
     if args.command == "rotate-secrets":
         from gateway import assistant_api
 

@@ -262,6 +262,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("approval-key", help="run by the host side inside this container (docker exec): the public key "
                                         "that checks the page's approvals, as hex")
     args = parser.parse_args(argv)
+    # pda.release's one shared check, for every subcommand (DR-130)
+    from pda import release
+
+    problem = release.gate("web", args.command, args)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
     if args.command == "vm-link":
         from web import vm
 

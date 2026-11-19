@@ -101,7 +101,8 @@ def event_lines(e: Event, stamp: str) -> list[str]:
     date = ";VALUE=DATE" if not isinstance(e.start, dt.datetime) else ""
     lines = ["BEGIN:VEVENT", f"UID:{e.uid}", f"DTSTAMP:{stamp}"]
     if e.recurrence_id is not None:
-        lines.append(f"RECURRENCE-ID:{_ics_time(e.recurrence_id)}")
+        rid_date = ";VALUE=DATE" if not isinstance(e.recurrence_id, dt.datetime) else ""
+        lines.append(f"RECURRENCE-ID{rid_date}:{_ics_time(e.recurrence_id)}")
     if _zoned(e):
         local = "%Y%m%dT%H%M%S"
         lines += [f"DTSTART;TZID={TZ_NAME}:{e.start.astimezone(TZ).strftime(local)}",

@@ -16,13 +16,17 @@
         settings' release's newest point release it names (its name carries the release's version and
         ends with image.match): exit 0
         and a last line "ISO <sha256> <name>" from the verified bytes (the build uses that line alone), 1 not
-    python -m action_agent host [--no-controller] [--no-act-link]
+    python -m action_agent host [--no-controller] [--no-act-link] [--anew]
         the host side, kept running while the VM runs, as you (it refuses to run elevated): the proxy (the VM's one way out), the
         host-side door (127.0.0.1 alone, a token made at each start in secrets/door.token), the
         page's controller (start, stop, rebuild from the page) and the act link (stage K: the
         gateway's approved actions to the door, their reports back; action_agent/gate.py). Its
         start prints the page's approval key's fingerprint (pinned the first time in
-        secrets/page-approval.pub; DR-68), to compare with the one an action card shows
+        secrets/page-approval.pub; DR-68), to compare with the one an action card shows. Once a VM is
+        built (its agent.key) or its tasks registered, it refuses to start without the pinned key and the
+        door's record of cards passed on (secrets/door-handed.txt), never pinning anew in silence (DR-132);
+        --anew, said loudly, pins the key the page shows now and starts the record empty, for when they are
+        truly lost
     python -m action_agent netcheck             the VM's network check through the door: passes when only
                                                 the proxy answers (exit 0 passed, 1 not passed, 2 could not ask)
     python -m action_agent secure-secrets [--check]
@@ -35,7 +39,10 @@
 
 Once the live Ark runs from its release copy (deploy/README.md, "The live copy"), host, register-prepare,
 stage-seed, netcheck, secure-secrets and seed run from the copy and its .venv: from a development checkout
-they are refused, and in a copy without its secrets/ folder the host side is refused (DR-125).
+they are refused (DR-125), as they are when whether a copy is in use cannot be told (DR-129); every command
+asks pda.release's one shared check (DR-130). In a copy without its secrets/ folder, host, netcheck,
+stage-seed and seed are refused (DR-125); in any folder, once a VM is built or registered, host,
+stage-seed and seed need the keys themselves, not just a secrets/ folder (DR-132).
 
 The scripts that change Hyper-V are action_agent/vm/build.ps1 (as administrator, once) and
 action_agent/vm/vm.ps1 (start, stop, rebuild, state: the controller runs it).
@@ -46,6 +53,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 import threading
 import urllib.error
@@ -57,26 +65,86 @@ TOKEN_FILE = REPO / "secrets" / "door.token"
 HANDED_FILE = REPO / "secrets" / "door-handed.txt"
 
 
-# What runs as the live Ark on this machine (DR-125): from the release copy alone, once one is in use.
-LIVE_COMMANDS = frozenset({"host", "register-prepare", "stage-seed", "netcheck", "secure-secrets", "seed"})
-# What reads or makes the host side's secrets: refused in a release copy without its secrets/ folder.
+# What reads or makes the host side's secrets: refused in a release copy without its secrets/ folder (DR-125).
 SECRET_COMMANDS = frozenset({"host", "netcheck", "stage-seed", "seed"})
+# What reads or makes the host side's keys: refused, once a VM is built or registered, without the keys
+# themselves, whatever folder is there (DR-132).
+KEY_COMMANDS = frozenset({"host", "stage-seed", "seed"})
+PAGE_KEY_NAME = "page-approval.pub"
 
 
-def where_problem(command: str, repo: Path = REPO) -> str | None:
-    """Why `command` may not run from `repo`, or None: a development checkout while the live Ark runs from
-    its release copy (the host side would find no secrets there and make a new door token, pin the page's
-    approval key afresh, and run the checkout's code), or a release copy whose secrets/ was not moved in."""
+def _there(path: Path) -> bool:
+    """`path` is there; a path that cannot even be looked at counts as there (a VM's folder locked to its
+    builder: can't tell is never "no VM")."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def vm_in_use() -> str | None:
+    """What says a VM is set up for this machine's settings (its agent.key, or its registered tasks), or None."""
+    from action_agent import config, tasks
+
+    c = config.load()
+    key = Path(config.agent_key_file(c))
+    if _there(key):
+        return f"the VM's key {key}"
+    if tasks.Tasks(c).registered() is not None:
+        return "its registered tasks"
+    return None
+
+
+def missing_keys(command: str, repo: Path) -> list[str]:
+    """The keys `command` needs that are not in `repo`'s secrets/: the pinned page key, and for the host side
+    the door's record of cards passed on (each a file of its own, never the folder alone)."""
+    need = [PAGE_KEY_NAME, HANDED_FILE.name] if command == "host" else [PAGE_KEY_NAME]
+    return [name for name in need if not _there(Path(repo) / "secrets" / name)]
+
+
+def where_problem(command: str, repo: Path | None = None, args=None) -> str | None:
+    """Why `command` may not run from `repo`, or None: pda.release's one shared check (DR-130: a development
+    checkout while the live Ark runs from its release copy, or that cannot be told), then, once a VM is built
+    or registered, the host side's keys missing (DR-132: the host side would pin the page's approval key anew
+    and start the door's record of cards empty, in silence)."""
     from pda import release
 
-    moved = release.refusal(command, repo)
+    repo = Path(release.REPO if repo is None else repo)
+    moved = release.gate("action_agent", command, args, repo=repo, what=command)
     if moved:
         return moved
-    if command in SECRET_COMMANDS and release.is_release(repo) and not (repo / "secrets").is_dir():
+    if getattr(args, "config", None):
+        return None                     # seed --config: the elevated build's own (pda.release's list names it)
+    try:
+        copy = release.is_release(repo)
+    except release.Unknown as exc:
+        return f"{command}: refused: whether this folder is the live Ark's release copy cannot be told (DR-129): {exc}"
+    if command in SECRET_COMMANDS and copy and not _there(repo / "secrets"):
         return (f"{command}: refused: this release copy ({repo}) has no secrets/ folder. Move the live stack's "
                 "secrets/ from the checkout into it (deploy/README.md, \"The live copy\", step 3): it is never made "
                 "afresh here, which would make a new door token and pin the page's approval key anew")
-    return None
+    if command not in KEY_COMMANDS or getattr(args, "anew", False):
+        return None                     # host --anew: said loudly at its start
+    missing = missing_keys(command, repo)
+    if not missing:
+        return None
+    try:
+        found = vm_in_use()
+    except Exception as exc:  # noqa: BLE001 - settings that cannot be read: whether a VM is there cannot be told
+        found = f"whether one is cannot be told: {type(exc).__name__}"
+    if found is None:
+        return None
+    names = " and ".join(f"secrets/{name}" for name in missing)
+    return (f"{command}: refused: {names} {'is' if len(missing) == 1 else 'are'} not in {repo}, and a VM is set up "
+            f"for these settings ({found}). Without them the host side would pin whatever key the page shows anew "
+            "and let a card passed on before through once more. If the live Ark moved, move them from where it "
+            "ran before (the checkout's secrets/: deploy/README.md, \"The live copy\"). If they are truly lost (the "
+            "page was not up at the host side's first start, or no action has passed yet), start the host side "
+            "once with --anew: it pins the key the page shows now (compare its fingerprint with the page's) and "
+            "starts the record empty")
 
 
 def _host(args) -> int:
@@ -91,9 +159,17 @@ def _host(args) -> int:
         return 2
     c = config.load()
     checks = {"host": c.host_address, "proxy_port": c.proxy_port, "door_port": c.door_port}
+    if getattr(args, "anew", False):
+        print("host: --anew: THE PAGE'S APPROVAL KEY IS PINNED AFRESH from what the page shows now, and the door's "
+              "record of cards passed on starts empty. Compare the fingerprint below with the one on the page "
+              "before you approve anything; then rebuild the VM so its seed carries the same key", flush=True)
     try:
         secret_files.locked_folder(TOKEN_FILE.parent)
         token = door.new_token(TOKEN_FILE)
+        if not _there(HANDED_FILE):
+            # The record of cards passed on is there from the first start on (DR-132): a later start without
+            # it is a lost record, refused above, never an empty one in silence.
+            secret_files.write(HANDED_FILE, "")
     except secret_files.Unsafe as exc:
         print(f"host: not started: {exc}")
         return 2
@@ -221,19 +297,21 @@ def main(argv: list[str] | None = None) -> int:
     host_p = sub.add_parser("host")
     host_p.add_argument("--no-controller", action="store_true")
     host_p.add_argument("--no-act-link", action="store_true")
+    host_p.add_argument("--anew", action="store_true", help="pin the page's approval key afresh and start the door's "
+                        "record of cards passed on empty, said loudly: only when they are truly lost (DR-132)")
     sub.add_parser("netcheck")
     secure_p = sub.add_parser("secure-secrets")
     secure_p.add_argument("--check", action="store_true", help="only say what is not locked")
     secure_p.add_argument("--folder", help=argparse.SUPPRESS)        # the tests' own folder, never the checkout's
     args = parser.parse_args(argv)
 
-    # An elevated build's own commands (seed --config, from the administrator's copy) and the tests' folder
-    # (secure-secrets --folder) are not the live Ark's.
-    if args.command in LIVE_COMMANDS and not getattr(args, "config", None) and not getattr(args, "folder", None):
-        problem = where_problem(args.command)
-        if problem:
-            print(problem)
-            return 2
+    # pda.release's one shared check, for every subcommand (DR-130): its list names the elevated build's own
+    # (seed --config, from the administrator's copy) and the tests' folder (secure-secrets --folder) by
+    # command, never by an argument some other command happens to have.
+    problem = where_problem(args.command, args=args)
+    if problem:
+        print(problem)
+        return 2
     if args.command == "vm-config":
         from action_agent import config
 

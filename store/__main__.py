@@ -54,15 +54,14 @@ def migrate_command(project: str, own: bool = False) -> list[str]:
 
 
 def migrate(args) -> int:
+    from pda import release
     from pda import settings as settings_module
 
-    if not args.test:
-        from pda import release
-
-        moved = release.refusal("store: migrate", REPO)
-        if moved:
-            print(moved, file=sys.stderr)
-            return 2
+    # pda.release's one shared check (DR-130): --test, the tests' project, is the one exemption it names
+    moved = release.gate("store", "migrate", args, what="store: migrate")
+    if moved:
+        print(moved, file=sys.stderr)
+        return 2
     settings = settings_module.load()
     problem = settings_module.demo_password_problem(settings)
     if problem:

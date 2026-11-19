@@ -69,7 +69,15 @@ def _made_up_program_data(tmp_path_factory, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_release_copy(tmp_path_factory, monkeypatch):
-    """No test sees this machine's release copy (DR-118, DR-125): PDA_RELEASE_DIR names a folder that is not
-    there, so a checkout's commands (the demo, migrate, the host side) are not refused because the live Ark
-    moved; a test of the refusal sets its own."""
-    monkeypatch.setenv("PDA_RELEASE_DIR", str(tmp_path_factory.getbasetemp() / "no-release-copy"))
+    """No test sees this machine's release copy (DR-118, DR-125, DR-130): the one shared check asks about a
+    folder of the test's own (no git, nothing beside it), so a checkout's commands (the demo, migrate, the host
+    side) are not refused in process because the live Ark moved; a test of the refusal sets PDA_RELEASE_DIR or
+    names its own folder. (PDA_RELEASE_DIR naming no copy refuses since DR-129, so it is unset here; a test's
+    child process sees this machine as it is.)"""
+    monkeypatch.delenv("PDA_RELEASE_DIR", raising=False)
+    try:
+        from pda import release
+    except ImportError:
+        return
+    monkeypatch.setattr(release, "REPO", tmp_path_factory.mktemp("not-a-checkout"))
+    release.image_tag.cache_clear()

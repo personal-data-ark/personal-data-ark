@@ -246,7 +246,12 @@ date, then end, then a keyed hash of each record's own id, never by a word anyon
 stranger's events at the user's start cannot bracket a hidden word of the user's summary (DR-115). A
 stranger's VEVENT under a UID the calendar holds is an event of its own, never replacing, moving or
 cancelling the user's (DR-116); one written with the series' own ORGANIZER (or none, where the series
-has none) is still taken as the series' own. Below full a mail app that does not set `\Answered` leaves an
+has none) is still taken as the series' own. Such a master, differing from the user's, splits the series
+by its bytes, and the series' overrides apply to each split master (DR-127, so the user's own stay
+cancelled and moved once); a stranger who plants one on the user's slot under a guessed UID can therefore
+read which of the user's occurrences were cancelled or moved, by which of its own occurrences go missing
+(a read-out, round 5's privacy LOW 1: probe_split_master5). It needs the user's UID guessed and a forged or absent organiser, as DR-116's residual
+does. Below full a mail app that does not set `\Answered` leaves an
 answered message "no reply yet", and whoever can set flags in the user's mail account decides "replied"
 there (DR-104).
 
@@ -519,7 +524,11 @@ does not undo**: a pinned key or a token made before it may already have been pl
 made anew at every start of the host side (restart it after the lock); a pinned key that `secure-secrets`
 finds made before the lock is moved aside (`page-approval.pub.before-lock`), never trusted, and the host
 side pins the page's key afresh at its next start (compare its fingerprint with the page's log; then rebuild
-the VM, whose seed carries the key). **After the lock**: this machine's user (any process of theirs), SYSTEM
+the VM, whose seed carries the key). **A move, or a lost file** (DR-132): once a VM is built (its
+`agent.key`) or its tasks registered, the host side refuses to start without `page-approval.pub` and the
+door's record `door-handed.txt` themselves, in any folder (never just a `secrets/` folder), so a partial move
+to the release copy never pins whatever key the page shows, nor lets a card passed on before through once
+more; `--anew` pins afresh and starts the record empty, said loudly. **After the lock**: this machine's user (any process of theirs), SYSTEM
 and the Administrators can still read the token and replace the key; no other account can. **The
 containers**: before the third fix round sources-real, which parses mail from outside and reaches the
 internet, mounted the whole `secrets/` folder read-only, and so could read the door's token, its record of

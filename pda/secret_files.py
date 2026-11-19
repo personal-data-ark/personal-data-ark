@@ -479,7 +479,8 @@ def _secure_folder(folder: Path, only_check: bool) -> tuple[list[str], bool]:
     """The secrets folder and each file in it, as `secure` says."""
     lines, ok = [], True
     if not folder.exists():
-        return [f"{folder}: not there yet (the host side makes it locked at its first start)"], True
+        return [f"{folder}: not there yet (the host side makes it locked at its first start, in the release copy, "
+                 "or in the checkout before the move)"], True
     if _is_link(folder):
         return [f"{folder}: a link, not a folder: move the link aside (rename it; what it points to is left as "
                 "it is), then start the host side again, which makes a new locked folder"], False

@@ -118,6 +118,11 @@ def checksums(args) -> int:
     return 0
 
 
+# Allowed by pda.release's list (DR-130), and run in the fake IMAP server's container, which mounts sources/
+# alone: the shared check is asked of every other subcommand (a test holds the two lists together).
+CONTAINER_ONLY = frozenset({"fake-imap"})
+
+
 def main(argv: list[str] | None = None) -> int:
     # Nothing is imported before the command is known: the fake server runs in a bare Python
     # container, without the store's or the settings' packages.
@@ -150,6 +155,14 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--cert")
     f.add_argument("--key")
     args = parser.parse_args(argv)
+    if args.command not in CONTAINER_ONLY:
+        # pda.release's one shared check, for every subcommand (DR-130)
+        from pda import release
+
+        problem = release.gate("sources", args.command, args)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 2
     if args.command == "fake-imap":
         if bool(args.cert) != bool(args.key):
             parser.error("--cert and --key go together")

@@ -92,7 +92,11 @@ def test_the_record_finds_a_copy_elsewhere_and_a_worktree_shares_it(tmp_path, mo
 def test_the_release_check_command(copy_in_use, capsys):
     assert release.main(["check", "demo"]) == 1
     assert "demo: refused" in capsys.readouterr().err
+    # DR-129: a PDA_RELEASE_DIR that names no release copy refuses (it never reads as "no copy")
     os.environ[release.DIR_VARIABLE] = str(copy_in_use.parent / "nothing-here")
+    assert release.main(["check", "demo"]) == 1
+    assert "which is no release copy" in capsys.readouterr().err
+    del os.environ[release.DIR_VARIABLE]
     assert release.main(["check", "demo"]) == 0
 
 
@@ -194,6 +198,75 @@ def test_the_host_side_is_refused_in_a_copy_without_its_secrets(tmp_path):
     assert agent.where_problem("register-prepare", copy) is None
     (copy / "secrets").mkdir()
     assert agent.where_problem("host", copy) is None
+
+
+# --- round 5, crypto-auth L1: the keys themselves, never just the folder (DR-132) --------------------------------
+
+@pytest.mark.parametrize("command", ["host", "stage-seed", "seed"])
+def test_a_secrets_folder_without_the_keys_is_refused_once_a_vm_is_set_up(tmp_path, monkeypatch, command):
+    """probe_secrets_dir: an empty secrets/ (made by hand, or by `push keys`) let the host side start and pin
+    whatever key the page showed. Once a VM is built (its agent.key) or registered, the pinned page key, and
+    for the host side the door's record of cards passed on, must be there, in a copy or a checkout."""
+    from action_agent import __main__ as agent
+
+    for folder in (_marked(tmp_path / "ark-live"), tmp_path / "plain"):
+        (folder / "secrets").mkdir(parents=True)
+        monkeypatch.setattr(agent, "vm_in_use", lambda: "the VM's key made-up/agent.key")
+        said = agent.where_problem(command, folder)
+        assert said and f"{command}: refused" in said and "secrets/page-approval.pub" in said and "--anew" in said
+        assert ("door-handed.txt" in said) == (command == "host")
+        (folder / "secrets" / "page-approval.pub").write_text("made-up\n", encoding="utf-8")
+        if command == "host":
+            assert "door-handed.txt" in agent.where_problem(command, folder)
+            (folder / "secrets" / "door-handed.txt").write_text("", encoding="utf-8")
+        assert agent.where_problem(command, folder) is None
+        # no VM set up yet: the first start pins, as before
+        (folder / "secrets" / "page-approval.pub").unlink()
+        monkeypatch.setattr(agent, "vm_in_use", lambda: None)
+        assert agent.where_problem(command, folder) is None
+
+
+def test_whether_a_vm_is_there_is_read_from_its_key_and_its_tasks(tmp_path, monkeypatch):
+    from action_agent import __main__ as agent
+    from action_agent import config, tasks
+
+    c = config.load()
+    key = Path(config.agent_key_file(c))
+    assert agent.vm_in_use() is None
+    key.parent.mkdir(parents=True, exist_ok=True)
+    key.write_text("made-up\n", encoding="ascii")
+    assert "agent.key" in agent.vm_in_use()
+    key.unlink()
+    monkeypatch.setattr(tasks.Tasks, "registered", lambda self: {"files": {}})
+    assert agent.vm_in_use() == "its registered tasks"
+    # settings that cannot be read: whether a VM is there cannot be told, so the keys must be there
+    monkeypatch.setattr(agent, "vm_in_use", lambda: (_ for _ in ()).throw(ValueError("made-up")))
+    (tmp_path / "secrets").mkdir()
+    assert "cannot be told" in agent.where_problem("host", tmp_path)
+
+
+def test_host_anew_is_the_one_way_past_and_is_said_loudly(tmp_path, monkeypatch, capsys):
+    from action_agent import __main__ as agent
+
+    (tmp_path / "secrets").mkdir()
+    monkeypatch.setattr(agent, "vm_in_use", lambda: "the VM's key made-up/agent.key")
+    assert agent.where_problem("host", tmp_path, argparse.Namespace(command="host", anew=False))
+    assert agent.where_problem("host", tmp_path, argparse.Namespace(command="host", anew=True)) is None
+    # main() with --anew reaches the host side, which says it first
+    started = {}
+    monkeypatch.setattr(agent, "_host", lambda args: started.setdefault("anew", args.anew) and 0)
+    monkeypatch.setattr(release, "REPO", tmp_path)
+    assert agent.main(["host", "--anew"]) == 0 and started == {"anew": True}
+
+
+def test_the_host_side_writes_the_doors_record_at_its_first_start():
+    """From the first start on, the record is there (empty), so a later start without it is a lost record."""
+    from action_agent import __main__ as agent
+
+    text = Path(agent.__file__).read_text(encoding="utf-8")
+    start = text[text.index("def _host(args)"):text.index("def _netcheck(")]
+    assert "secret_files.write(HANDED_FILE, \"\")" in start and start.index("new_token") < start.index("HANDED_FILE, \"\"")
+    assert "--anew: THE PAGE'S APPROVAL KEY IS PINNED AFRESH" in start
 
 
 # --- 2: after an upgrade, nothing of the live Ark points at the checkout ---------------------------------------

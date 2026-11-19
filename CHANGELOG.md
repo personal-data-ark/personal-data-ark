@@ -56,6 +56,49 @@ No runner, page or night yet (the design's parts 3 to 7).
   with no turn as not made, and a card's rubric is its fixed form alone (DR-122); the strangers check
   is widened and its limits said (DR-123); the fixture's occurrences are recur's (DR-124).
 
+### Round 5 fixes: a release copy found or refused
+
+- **Release detection fails closed** (DR-129, round 5's infrastructure MEDIUM 1): every git failure read as
+  "not a release", so a copy git could not read (dubious ownership after a copy made from an elevated
+  window, git not on PATH, a corrupt `.git`, a time-out), an unreadable or non-UTF-8 record, a wrong
+  `PDA_RELEASE_DIR`, a worktree of the copy or a hook's inherited `GIT_DIR` let the checkout run migrate,
+  the demo and the host side. Now whether a folder is a copy has three answers: yes, no, or unknown; git
+  is asked first, then the copy's config file itself; unknown refuses every live command with git's own
+  error and how to fix it, and the copy's own side (its image tag, the host side's check) never falls back
+  to a checkout's answer. `PDA_RELEASE_DIR` naming no copy refuses; a worktree of the copy is a copy. Every
+  git call drops what an outer git hands down (`GIT_DIR`, `GIT_CONFIG*` and the like), never looks above
+  the folder asked about, and runs no hook (`core.hooksPath=`). `pda.upgrade` refuses an elevated run, and
+  a copy git cannot read with git's own error.
+- **One shared check for every live command** (DR-130, attacker LOW 1): `action_agent seed FOLDER` got
+  past the check because any argument named `folder` exempted a command. Now `pda.release.gate` is asked
+  by every command that touches the live Ark (the action agent, `store`, `pda.settings` including `env`,
+  `push keys`, the services' `serve` and `run` on this machine, `demo load`, `pda.upgrade`, and the demo
+  scripts through `python -m pda.release check`); its list names every subcommand as live or allowed with
+  why, and each exemption by command and flag (`--test`, the elevated build's `seed --config`, the tests'
+  `secure-secrets --folder`). A test walks every subcommand of every command's parser.
+- **Build first, then switch and restart in one step** (DR-131, attacker LOW 3): `pda.upgrade` checked the
+  copy out at the new tag before an hour of building, under services that bind-mount it. Now the page and
+  the images are built from a worktree of the copy at the tag (`build/release-next`, images tagged
+  `<project>-next`); then the copy switches, the page is swapped in, the store migrated, the images
+  re-tagged `<project>-live` and the project started, in one step. A failure before the switch changes
+  nothing; after it, the rollback is DR-126's.
+- **The host side's keys themselves** (DR-132, crypto-auth LOW 1): an empty `secrets/` folder let the host
+  side pin whatever key the page showed. Once a VM is built or registered, `host`, `stage-seed` and `seed`
+  refuse without `secrets/page-approval.pub` (and the host side without the door's record,
+  `door-handed.txt`, which it now writes at its first start); `host --anew` is the one way past, said
+  loudly.
+- **Smaller** (DR-133): a URL's password holding a raw `@`, and a token in its query, are taken out of
+  what is printed and stored (`urllib.parse` throughout; crypto-auth INFO 1); an all-day series' moved
+  occurrence in the fixture is named by its date and written `RECURRENCE-ID;VALUE=DATE`, so it replaces its
+  original (attacker LOW 2); `build.ps1` and the secrets check send the host side to the release copy
+  (crypto-auth LOW 2).
+- **Recorded, not fixed** (DR-127, privacy LOW 1): a stranger who plants a differing master on the user's
+  slot under a guessed UID, with the series' organiser forged or absent, reads which of the user's
+  occurrences were cancelled or moved; named as a read-out in DR-127 and T3.
+- **Once, for your move**: deploy/README.md, "The live copy": run the upgrade from an ordinary window;
+  leave `PDA_RELEASE_DIR` unset or naming the copy; with a VM built, start the host side once at this
+  commit before moving `secrets/` so its record is there (or `--anew` once if it was never made).
+
 ### Round 4 fixes: the live copy carries everything
 
 - **Nothing runs the live Ark from a checkout** (DR-125, round 4's infrastructure MEDIUM 1): after the move

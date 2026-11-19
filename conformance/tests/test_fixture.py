@@ -86,3 +86,37 @@ def test_the_reference_build_answers_a_question_about_the_fixture(reference, fix
     assert '"Photos from the walk"' in found.text and "Person A" in found.text
     assert "Ottoline" not in found.text and "555-0177" not in found.text
     assert found.fields["contract"] == f"{caller}@1" and found.fields["level"] == "basics"
+
+
+def test_a_moved_all_day_occurrence_replaces_its_original_through_the_gateways_expansion(fixture_data):
+    """Round 5, attacker L2 (probe_allday_moved): an all-day series' moved occurrence was named by a time and
+    written as `RECURRENCE-ID:...T070000Z`, which never matched the date it moved, so it showed twice. Its
+    recurrence_id is a date now (written `RECURRENCE-ID;VALUE=DATE`), and a time is refused."""
+    import datetime as dt
+
+    from demo import files
+    from demo.life import TZ_NAME
+    from sources.calendar_ics import ics, pipeline
+
+    data = copy.deepcopy(fixture_data)
+    data["events"] = [
+        {"key": "bins", "summary": "Bins out", "start": "2026-10-05", "end": "2026-10-06", "rrule": "FREQ=WEEKLY;COUNT=4"},
+        {"key": "bins", "summary": "Bins out", "start": "2026-10-13", "end": "2026-10-14", "recurrence_id": "2026-10-12"},
+    ]
+    life = fixture.to_life(data)
+    lines = [line for e in life.events for line in files.event_lines(e, "20261005T000000Z")]
+    assert "RECURRENCE-ID;VALUE=DATE:20261012" in lines
+    body = "\r\n".join(["BEGIN:VCALENDAR", *lines, "END:VCALENDAR", ""]).encode()
+    utc = dt.timezone.utc
+    rows = ics.parse(body, "demo", TZ_NAME, dt.datetime(2026, 10, 5, tzinfo=utc)).rows
+    for r in rows:
+        r["exdates"] = list(r["exdates"])
+    found = pipeline.event_occurrences(rows, dt.datetime(2026, 10, 1, tzinfo=utc), dt.datetime(2026, 11, 10, tzinfo=utc),
+                                       [], fixture.TZ)
+    days = sorted(s.isoformat() if not isinstance(s, dt.datetime) else s.date().isoformat() for _e, s, _x, _a in found)
+    assert days == ["2026-10-05", "2026-10-13", "2026-10-19", "2026-10-26"], days
+    # a time for an all-day series' occurrence is refused; a date that is no occurrence too
+    for bad in ("2026-10-12T00:00:00-07:00", "2026-10-13"):
+        data["events"][1]["recurrence_id"] = bad
+        with pytest.raises(fixture.FixtureRefused, match="recurrence_id"):
+            fixture.to_life(data)

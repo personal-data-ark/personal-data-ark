@@ -187,7 +187,7 @@ machine). The host side's door token and act-link token are new at each of its s
 
 ## The live copy
 
-**Your live stack runs from a copy of its own, at a tag** (DR-118, DR-125, DR-126). Run from a development
+**Your live stack runs from a copy of its own, at a tag** (DR-118, DR-125, DR-126, DR-129 to DR-132). Run from a development
 checkout, the live project would take whatever that checkout holds at its next restart: the compose files
 mount the code (`../gateway`, `../sources`, `../web`...) from beside them, so a merge, a branch you are
 trying or a half-made edit would reach your data untested. The **release copy** is a clone of its own,
@@ -201,31 +201,42 @@ sh scripts/upgrade-live.sh v0.2.0                                 # Linux, macOS
 powershell -ExecutionPolicy Bypass -File scripts\upgrade-live.ps1 v0.2.0   # Windows
 ```
 
-run from your development checkout (`python -m pda.upgrade --help` for every option). In order it:
+run from your development checkout, **in an ordinary window, never an elevated one** (it refuses an
+administrator's token, or root: a copy made there would belong to the administrators, and git would then
+refuse your own reads of it). `python -m pda.upgrade --help` gives every option. In order it:
 (1) fetches the tags into the release copy (`<checkout>-live` beside the checkout, the copy it moved last,
 or `--release DIR`; a tag moved upstream since the copy fetched it is refused); (2) refuses a name that is
 no tag (a branch, a commit), a copy with any change of its own (`git status`; your private files are
-gitignored, so they never count), and a copy without its `settings.yaml` and `deploy/.env` (it would run
-the example's demo passwords); (3) checks the tag out; (4) builds the page (`npm ci`, `npm run build` in
-`web/app`, into a folder of its own) and the images (tagged `<project>-live`, which no checkout's build
-uses); (5) runs `python -m store migrate` from the copy (with its own `.venv` when it has one); (6) swaps
-the built page in and starts the live project from the copy's compose files, the same ones it runs with
-now (`docker compose ls`; `--file compose.push.yaml` and so on to name them), waiting until its services
-are healthy; and (7) prints the CHANGELOG between the old tag and the new. **If anything fails** from (4)
-on, the copy goes back to the tag it was at, with its page; if the start failed, the old stack is built and
-started again from it; the message says which (and what to run if the old stack did not come back). A
-failed build changes neither the store nor the running stack. The images hold only the pinned packages:
+gitignored, so they never count), a copy git cannot read (it says git's own error, such as "dubious
+ownership", and how to fix it), and a copy without its `settings.yaml` and `deploy/.env` (it would run
+the example's demo passwords); (3) **builds beside the running stack**: a worktree of the copy at the tag
+(`build/release-next` inside it), the page from it (`npm ci`, `npm run build`) and the images from its
+compose files (tagged `<project>-next`), while the copy itself, its page, the store and the running stack
+stay as they were; then, in one step, (4) switches the copy to the tag and swaps the built page in, (5)
+runs `python -m store migrate` from the copy (with its own `.venv` when it has one), and (6) re-tags the
+images `<project>-live` (which no checkout's build uses) and starts the live project from the copy's
+compose files, the same ones it runs with now (`docker compose ls`; `--file compose.push.yaml` and so on
+to name them), waiting until its services are healthy; and (7) prints the CHANGELOG between the old tag
+and the new. **If anything fails** before (4), nothing changed (the copy, its page, the store and the
+stack are as they were). From (4) on, the copy goes back to the tag it was at, with its page; if the start
+failed, the old stack is built and started again from it; the message says which (and what to run if the
+old stack did not come back). The images hold only the pinned packages:
 the code stays mounted read-only from the copy, so the code a container runs is exactly the tag's files.
 A copy at a drive's root (`C:\Ark` gives `C:\Ark-live`) would inherit the root's access list: the command
 locks it to you, SYSTEM and the Administrators first, as `secure-secrets` locks `secrets/`. A URL with a
-user or password in it is used for its fetch alone, never printed nor kept. `--dry-run` says what it
-would do.
+user, a password or a query in it is used for its fetch alone, never printed nor kept. `--dry-run` says
+what it would do.
 
 **Moving your live stack onto its copy, once** (your stack runs from this checkout today):
 
+0. Bring the checkout to a commit with this section's rules, and leave `PDA_RELEASE_DIR` unset (or set it
+   to the copy's folder once the copy is made: a value that names no copy refuses every live command).
+   If a VM is built, start the host side once more in the checkout at that commit (and stop it): it writes
+   the door's record of cards passed on (`secrets/door-handed.txt`), which the copy needs beside the
+   pinned page key (step 5).
 1. Tag the commit you run now and push the tag (`git tag -a v0.1.0 -m v0.1.0 <commit>`, `git push
    origin v0.1.0`): the copy takes tags from `origin` alone.
-2. From the checkout: `scripts/upgrade-live.ps1 v0.1.0 --prepare` (or `.sh`): makes the copy
+2. From the checkout, in an ordinary window: `scripts/upgrade-live.ps1 v0.1.0 --prepare` (or `.sh`): makes the copy
    (`<checkout>-live`, or `--release DIR`: a folder in your profile if your checkout is at a drive's root)
    at the tag, records it for the checkout, and stops there: nothing built, migrated or restarted. It
    names the private files the checkout still holds.
@@ -241,13 +252,20 @@ would do.
    container still reads its secrets (above, "Where to clone, and your secrets").
 5. **The host side runs from the copy now**: in the copy's folder, with the copy's `.venv`, start
    `.venv\Scripts\python -m action_agent host` (action_agent/README.md step 4), and run `register-prepare`
-   there when the VM's tasks need it (step 5). Anything else you set up that names the checkout's folder
-   for the live stack (a shortcut, your own scheduled start) names the copy now.
+   there when the VM's tasks need it (step 5). Once a VM is built or registered it needs the keys
+   themselves in the copy's `secrets/`, not just the folder: `page-approval.pub` and `door-handed.txt`
+   (DR-132); if it says one is missing, move it from the checkout. Only if one is truly lost (the page was
+   not up at the host side's first start, or no action has passed yet), start it once with `--anew`,
+   compare the fingerprint it prints with the page's, and rebuild the VM. Anything else you set up that
+   names the checkout's folder for the live stack (a shortcut, your own scheduled start) names the copy now.
 
 **After the move, the checkout never runs the live Ark.** The project `pda`, its store and the host side
-are the copy's: from the checkout (or any worktree of it) `python -m store migrate`, `scripts/demo.sh`
-and `demo.ps1` in `pda` (start, `--down`, `--wipe`), `python -m pda.settings demo-only` and the host
-side's commands are refused, and say so. The checkout keeps the tests' project (`pda-test`: `--test`,
+are the copy's: from the checkout (or any worktree of it) every command that touches the live Ark asks one
+shared check first and is refused, and says so (DR-130: `python -m store migrate`, `scripts/demo.sh` and
+`demo.ps1` in `pda`, `python -m pda.settings env` and `demo-only`, the host side's commands, `push keys`,
+and the services' own `serve` and `run` outside their containers; the tests' `--test` alone is exempt).
+When whether a copy is in use cannot be told (git cannot read a folder, the record cannot be read,
+`PDA_RELEASE_DIR` names no copy), they refuse too, with git's own error and how to fix it (DR-129). The checkout keeps the tests' project (`pda-test`: `--test`,
 `--standin`, the conformance suite). Every `docker compose ... -f deploy/...` line in this file is run
 **from the copy's folder** (`cd` there first), never the checkout's. On the store's side, a store marked as
 yours refuses the example's demo passwords whatever settings a migrate reads.

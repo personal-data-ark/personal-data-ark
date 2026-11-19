@@ -107,6 +107,13 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--out", type=Path, default=Path("secrets"))
     k.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
+    # pda.release's one shared check, for every subcommand (DR-130)
+    from pda import release
+
+    problem = release.gate("push", args.command, args)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
 
     from push import sender
 

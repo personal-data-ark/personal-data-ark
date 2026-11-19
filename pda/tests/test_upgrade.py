@@ -18,6 +18,16 @@ FAKE_DOCKER = '''import json, os, sys, time
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as out:
     out.write(json.dumps(["docker", *args, "tag=" + os.environ.get("PDA_IMAGE_TAG", "")]) + "\\n")
+if os.environ.get("FAKE_SEEN"):          # what the copy and the folder built from held at each call
+    def held(*path):
+        try:
+            return open(os.path.join(*path)).read().strip()
+        except OSError:
+            return None
+    copy = os.environ["FAKE_COPY"]
+    with open(os.environ["FAKE_SEEN"], "a", encoding="utf-8") as out:
+        out.write(json.dumps({"args": args, "here": held("..", "VERSION"), "copy": held(copy, "VERSION"),
+                              "page": held(copy, "web", "app", "dist", "index.html")}) + "\\n")
 if args[:2] == ["compose", "ls"] and not os.environ.get("FAKE_CONFIG_FILES"):
     print("[]")
 elif args[:2] == ["compose", "ls"]:
@@ -29,6 +39,9 @@ elif "up" in args:
     if calls:
         left = int(calls)
         sys.exit(1 if left else 0)
+elif "config" in args and "--images" in args:
+    tag = os.environ.get("PDA_IMAGE_TAG", "")
+    print(f"pda-gateway:{tag}\\npda-page:{tag}\\npostgres:17-alpine")
 elif "build" in args and os.environ.get("FAKE_BUILD_FAIL") == "1":
     sys.exit(1)
 '''
@@ -66,6 +79,21 @@ def _commit(work: Path, version: str, sections: list[str], tag: str | None) -> N
     _git(work, "commit", "-q", "-m", f"version {version}")
     if tag:
         _git(work, "tag", "-a", tag, "-m", tag)
+
+
+def _git_takes_another_owner(tmp_path: Path) -> bool:
+    """Whether git here honours its stand-in for another owner (GIT_TEST_ASSUME_DIFFERENT_OWNER): not where its
+    system or global config trusts every folder (`safe.directory = *`, as some CI images set), which the check
+    rightly leaves as the user's own choice."""
+    probe = tmp_path / "owner-probe"
+    probe.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=probe, check=True, capture_output=True)
+    env = {**release.git_env(), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+    done = subprocess.run(["git", "rev-parse", "--git-dir"], cwd=probe, env=env, capture_output=True, text=True)
+    return done.returncode != 0 and "dubious ownership" in done.stderr
+
+
+OTHER_OWNER = "git here trusts every folder (safe.directory), so its stand-in for another owner does nothing"
 
 
 @pytest.fixture
@@ -132,9 +160,109 @@ def _head(release_copy: Path) -> str:
     return _git(release_copy, "describe", "--tags", "--exact-match", "HEAD")
 
 
+def git_tracked(release_copy: Path) -> str:
+    return _git(release_copy, "ls-files")
+
+
+# --- round 5: build first, then switch and restart in one step (attacker L3, DR-131) ----------------------------
+
+def test_the_build_runs_beside_the_running_stack_and_the_switch_comes_after_it(world, monkeypatch, tmp_path):
+    """The images are built from a worktree of the copy at the new tag while the copy itself (whose code the
+    running services bind-mount) stays at the old one; the copy switches only after the build, then migrate,
+    the re-tag and `up --wait` follow at once."""
+    world.first("v0.1.0")
+    seen = tmp_path / "seen.jsonl"
+    monkeypatch.setenv("FAKE_SEEN", str(seen))
+    monkeypatch.setenv("FAKE_COPY", str(world.release))
+    before = len(world.entries())
+    assert world.run("v0.2.0") == 0
+    calls = [json.loads(line) for line in seen.read_text(encoding="utf-8").splitlines()]
+    build = next(c for c in calls if c["args"][-1] == "build")
+    assert build["here"] == "0.2.0" and build["copy"] == "0.1.0", "built from the tag while the copy stays at the old"
+    tags = [c for c in calls if c["args"][0] == "tag"]
+    up = next(c for c in calls if "up" in c["args"])
+    assert tags and all(c["copy"] == "0.2.0" for c in tags) and up["copy"] == "0.2.0"
+    steps = _steps(world.entries()[before:])
+    assert steps.index("build") < steps.index("migrate") < steps.index("tag") < steps.index("600")
+    said = "\n".join(world.said)
+    assert said.index("step 3: built the images") < said.index("step 4: switched the copy to v0.2.0")
+
+
+def test_a_failed_build_leaves_the_copy_its_page_and_the_stack_untouched(world, monkeypatch, tmp_path):
+    world.first("v0.1.0")
+    seen = tmp_path / "seen.jsonl"
+    monkeypatch.setenv("FAKE_SEEN", str(seen))
+    monkeypatch.setenv("FAKE_COPY", str(world.release))
+    monkeypatch.setenv("FAKE_BUILD_FAIL", "1")
+    before = len(world.entries())
+    with pytest.raises(upgrade.Refused, match="nothing changed: the copy stays at v0.1.0"):
+        world.run("v0.2.0")
+    calls = [json.loads(line) for line in seen.read_text(encoding="utf-8").splitlines()]
+    assert all(c["copy"] == "0.1.0" for c in calls) and _head(world.release) == "v0.1.0"
+    assert _steps(world.entries()[before:]) == ["json", "build"], "no tag, migrate or up"
+    assert not (world.release / upgrade.STAGE).exists()
+    assert len(_git(world.release, "worktree", "list").splitlines()) == 1
+
+
+def test_an_elevated_run_is_refused_before_anything(world, monkeypatch):
+    """Round 5, infrastructure M1: a copy made from an elevated window belongs to the administrators, and git
+    then refuses an ordinary window's reads of it (dubious ownership)."""
+    monkeypatch.setattr(upgrade, "elevated", lambda: True)
+    with pytest.raises(upgrade.Refused, match="never elevated"):
+        world.run("v0.1.0", prepare=True)
+    assert not world.release.exists() and world.entries() == []
+
+
+def test_a_copy_git_cannot_read_is_refused_with_gits_own_error(world, monkeypatch, tmp_path):
+    """Round 5, infrastructure LOW 1: dubious ownership said as git says it, with how to fix it, never "not
+    made by this command"."""
+    if not _git_takes_another_owner(tmp_path):
+        pytest.skip(OTHER_OWNER)
+    world.first("v0.1.0")
+    before = len(world.entries())
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    with pytest.raises(upgrade.Refused) as caught:
+        world.run("v0.2.0")
+    said = str(caught.value)
+    assert "git cannot read the release copy" in said and "detected dubious ownership" in said and "safe.directory" in said
+    assert "not made by this command" not in said and len(world.entries()) == before
+    monkeypatch.delenv("GIT_TEST_ASSUME_DIFFERENT_OWNER")
+    assert _head(world.release) == "v0.1.0"
+
+
+def test_prepare_never_moves_a_copy_already_checked_out(world):
+    world.first("v0.1.0")
+    with pytest.raises(upgrade.Refused, match="--prepare is the first move alone"):
+        world.run("v0.2.0", prepare=True)
+    assert _head(world.release) == "v0.1.0"
+    assert world.run("v0.1.0", prepare=True) == 0, "the same tag again changes nothing"
+
+
+def test_an_inherited_git_dir_and_the_copys_hooks_are_never_used(world, monkeypatch):
+    """A hook's absolute GIT_DIR (or a GIT_CONFIG_*) handed down never makes `git -C <copy>` read the checkout;
+    the copy's own .git/hooks never run (round 5, crypto-auth INFO 2)."""
+    world.first("v0.1.0")
+    hook = world.release / ".git" / "hooks" / "post-checkout"
+    marker = world.release.parent / "hook-ran"
+    hook.write_text(f"#!/bin/sh\necho ran > '{marker.as_posix()}'\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    monkeypatch.setenv("GIT_DIR", str((world.work / ".git").resolve()))
+    monkeypatch.setenv("GIT_WORK_TREE", str(world.work.resolve()))
+    assert world.run("v0.2.0") == 0
+    monkeypatch.delenv("GIT_DIR")
+    monkeypatch.delenv("GIT_WORK_TREE")
+    assert _head(world.release) == "v0.2.0" and not marker.exists()
+    assert _git(world.work, "rev-parse", "--abbrev-ref", "HEAD") == "main", "the checkout untouched"
+
+
 def _kinds(entries: list) -> list[str]:
     return [e[0] if e[0] != "docker" else " ".join(a for a in e[1:3]) + (" " + e[-2] if e[1] == "compose" and e[2] == "-p" else "")
             for e in entries]
+
+
+def _steps(entries: list) -> list[str]:
+    """Each command by its kind: migrate, npm, a docker tag, or a compose call by its next-to-last word."""
+    return [e[0] if e[0] != "docker" else ("tag" if e[1] == "tag" else e[-2]) for e in entries]
 
 
 def test_the_first_upgrade_makes_the_copy_at_the_tag_and_runs_the_steps_in_order(world):
@@ -142,15 +270,23 @@ def test_the_first_upgrade_makes_the_copy_at_the_tag_and_runs_the_steps_in_order
     assert _head(world.release) == "v0.1.0" and upgrade.is_release(world.release)
     assert (world.release / "VERSION").read_text().strip() == "0.1.0"
     entries = world.entries()
-    assert [e[0] if e[0] == "migrate" else e[1:3] for e in entries] == [
-        ["compose", "ls"], ["compose", "-p"], "migrate", ["compose", "-p"]], entries
-    build, migrate, up = entries[1], entries[2], entries[3]
+    assert _steps(entries) == ["json", "build", "--images", "migrate", "tag", "tag", "600"], entries
+    build, images, migrate, tags, up = entries[1], entries[2], entries[3], entries[4:6], entries[6]
     assert Path(migrate[1]) == world.release and migrate[2] == "0.1.0", "migrate ran the copy's own code"
-    assert build[-2] == "build" and up[-6:-1] == UP_TAIL and build[3] == "pda", "the images before migrate; up waits"
-    assert build[-1] == up[-1] == "tag=pda-live", "the live images' own tag, never a checkout's"
+    assert up[-6:-1] == UP_TAIL and build[3] == "pda", "the images before migrate; up waits"
+    assert build[-1] == images[-1] == "tag=pda-next" and up[-1] == "tag=pda-live", \
+        "built under a tag of their own, beside what the live project runs"
+    assert [t[2:4] for t in tags] == [["pda-gateway:pda-next", "pda-gateway:pda-live"],
+                                      ["pda-page:pda-next", "pda-page:pda-live"]], "only the Ark's own images re-tagged"
+    stage = world.release / upgrade.STAGE
     files = [Path(build[i + 1]) for i, a in enumerate(build) if a == "-f"]
+    assert files == [stage / "deploy" / "compose.yaml", stage / "deploy" / "compose.push.yaml"], \
+        "the images built from a worktree of the copy at the tag, never the copy's own tree"
+    assert Path(build[build.index("--env-file") + 1]) == world.release / "deploy" / ".env"
+    files = [Path(up[i + 1]) for i, a in enumerate(up) if a == "-f"]
     assert files == [world.release / "deploy" / "compose.yaml", world.release / "deploy" / "compose.push.yaml"], \
         "the live project's own files, from the release copy: its bind mounts read the copy alone"
+    assert not stage.exists() and len(_git(world.release, "worktree", "list").splitlines()) == 1, "the stage is gone"
     said = "\n".join(world.said)
     order = [said.rindex(f"step {n}:") for n in range(1, 8)]
     assert order == sorted(order)
@@ -230,11 +366,12 @@ def test_a_failed_image_build_leaves_the_store_and_the_stack_alone(world, monkey
     world.first("v0.1.0")
     before = len(world.entries())
     monkeypatch.setenv("FAKE_BUILD_FAIL", "1")
-    with pytest.raises(upgrade.Refused, match="failed.*the copy is back at v0.1.0; nothing restarted; the store was not migrated"):
+    with pytest.raises(upgrade.Refused, match="failed.*nothing changed: the copy stays at v0.1.0, its page, the store "
+                                              "and the running stack as they were"):
         world.run("v0.2.0")
     assert _head(world.release) == "v0.1.0"
-    assert [e[-2] for e in world.entries()[before:] if e[0] == "docker"][-1] == "build"
-    assert "migrate" not in [e[0] for e in world.entries()[before:]]
+    assert _steps(world.entries()[before:]) == ["json", "build"], "no switch, migrate, re-tag or start"
+    assert not (world.release / upgrade.STAGE).exists()
 
 
 def test_a_failed_start_brings_the_old_stack_back_up(world, monkeypatch):
@@ -250,8 +387,8 @@ def test_a_failed_start_brings_the_old_stack_back_up(world, monkeypatch):
     assert "failed" in str(caught.value) and "the copy is back at v0.1.0" in str(caught.value)
     assert "the old stack (v0.1.0) did NOT come back up" not in str(caught.value)
     assert _head(world.release) == "v0.1.0"
-    steps = [e[0] if e[0] != "docker" else e[-2] for e in world.entries()[before:]]
-    assert steps == ["json", "build", "migrate", "600", "build", "600"], steps
+    steps = _steps(world.entries()[before:])
+    assert steps == ["json", "build", "--images", "migrate", "tag", "tag", "600", "build", "600"], steps
     monkeypatch.setenv("FAKE_UP_FAIL", "")
     assert world.run("v0.2.0") == 0 and _head(world.release) == "v0.2.0"
 
@@ -299,6 +436,11 @@ def test_a_copy_never_checked_out_says_nothing_was_there_before(world, monkeypat
         world.run("v9.9.9", prepare=True)                     # made, never checked out
     world.settle()
     monkeypatch.setenv("FAKE_BUILD_FAIL", "1")
+    with pytest.raises(upgrade.Refused, match="nothing changed: the copy was never checked out"):
+        world.run("v0.1.0")
+    assert not git_tracked(world.release)
+    monkeypatch.setenv("FAKE_BUILD_FAIL", "0")
+    monkeypatch.setenv("FAKE_MIGRATE_FAIL", "1")
     with pytest.raises(upgrade.Refused, match="nothing was there before: the copy stays at v0.1.0, never started"):
         world.run("v0.1.0")
 
@@ -348,7 +490,9 @@ def test_named_compose_files_and_a_dry_run(world, monkeypatch):
         world.run("v0.1.0")
     assert world.run("v0.1.0", files=["compose.yaml"]) == 0
     build = [e for e in world.entries() if e[0] == "docker" and e[-2] == "build"][-1]
-    assert [a for a in build if a.endswith(".yaml")] == [str(world.release / "deploy" / "compose.yaml")]
+    up = [e for e in world.entries() if e[0] == "docker" and e[-2] == "600"][-1]
+    assert [a for a in build if a.endswith(".yaml")] == [str(world.release / upgrade.STAGE / "deploy" / "compose.yaml")]
+    assert [a for a in up if a.endswith(".yaml")] == [str(world.release / "deploy" / "compose.yaml")]
     with pytest.raises(upgrade.Refused, match="compose files"):
         world.run("v0.2.0", files=["../../elsewhere.yaml"])
 
@@ -363,7 +507,7 @@ def test_prepare_stops_after_the_checkout_and_records_the_copy(world):
     assert release.recorded(world.work) == world.release.resolve()
     assert upgrade.default_release(world.work) == world.release.resolve()
     world.settle()
-    assert world.run("v0.1.0") == 0 and [e[0] for e in world.entries()][2] == "migrate"
+    assert world.run("v0.1.0") == 0 and _steps(world.entries())[3] == "migrate"
 
 
 def test_the_wrappers_run_the_one_command_and_show_the_first_move():
@@ -394,10 +538,11 @@ def test_the_page_is_built_into_a_folder_of_its_own_and_swapped_in_whole(world, 
     assert _head(world.release) == "v0.1.0" and world.entries()[-1][0] == "npm"
     monkeypatch.setenv("FAKE_NPM_FAIL", "0")
     assert world.run("v0.4.0") == 0
-    steps = [e[0] if e[0] != "docker" else e[-2] for e in world.entries()[before:]]
-    assert steps[-6:] == ["json", "npm", "npm", "build", "migrate", "600"], steps
-    ci, build = world.entries()[-5], world.entries()[-4]
-    assert Path(ci[1]) == world.release / "web" / "app" and ci[2:] == ["ci", "--no-audit", "--no-fund", "--ignore-scripts"]
+    steps = _steps(world.entries()[before:])
+    assert steps[-9:] == ["json", "npm", "npm", "build", "--images", "migrate", "tag", "tag", "600"], steps
+    ci, build = world.entries()[-8], world.entries()[-7]
+    assert Path(ci[1]) == world.release / upgrade.STAGE / "web" / "app", "built in the stage, never the copy's tree"
+    assert ci[2:] == ["ci", "--no-audit", "--no-fund", "--ignore-scripts"]
     assert build[2:] == ["run", "build", "--", "--outDir", "build/page-next", "--emptyOutDir"]
     dist = world.release / "web" / "app" / "dist"
     assert (dist / "index.html").read_text() == "0.4.0"
@@ -414,9 +559,11 @@ def test_a_url_with_a_credential_is_never_printed_nor_kept(world, tmp_path, monk
     copy's stored remote, with a warning; the fetch still works (git's insteadOf maps the made-up URL to the
     temporary origin here)."""
     secret_url = "https://someone:made-up-token@example.invalid/ark.git"
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{world.origin.as_posix()}.insteadOf")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", secret_url)
+    # git's own config in a home of the test's own (GIT_CONFIG_* is never handed to git: pda/release.py)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(f'[url "{world.origin.as_posix()}"]\n\tinsteadOf = {secret_url}\n', encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
     assert world.run("v0.1.0", prepare=True, source=secret_url) == 0
     said = "\n".join(world.said)
     assert "made-up-token" not in said and "someone" not in said and "WARNING" in said
@@ -428,6 +575,12 @@ def test_a_url_with_a_credential_is_never_printed_nor_kept(world, tmp_path, monk
     assert upgrade.safe_url("ssh://git:pw@example.invalid/ark.git") == ("ssh://git@example.invalid/ark.git", True)
     assert upgrade.safe_url("https://tok@example.invalid/a.git") == ("https://example.invalid/a.git", True)
     assert upgrade.scrub("fatal: https://u:p@example.invalid/x not found") == "fatal: https://example.invalid/x not found"
+    # round 5, crypto-auth INFO 1: a raw @ in a password, and a token in the query, go whole
+    assert upgrade.safe_url("https://tok:p@ss@example.invalid/a.git") == ("https://example.invalid/a.git", True)
+    assert upgrade.safe_url("https://example.invalid/a.git?access_token=made-up") == ("https://example.invalid/a.git", True)
+    assert upgrade.scrub("https://user:pa ss@example.invalid/r") == "https://example.invalid/r", "a space in a password"
+    assert upgrade.scrub("fatal: unable to access 'https://tok:p@ss@example.invalid/a.git/?access_token=made-up': no") \
+        == "fatal: unable to access 'https://example.invalid/a.git/': no"
 
 
 def test_every_git_call_is_hardened(world, monkeypatch):
@@ -444,8 +597,9 @@ def test_every_git_call_is_hardened(world, monkeypatch):
     world.first("v0.1.0")
     assert seen
     for cmd, env in seen:
-        assert cmd[1:4] == ["--no-pager", "-c", "core.fsmonitor=false"], cmd
+        assert cmd[1:6] == ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath="], cmd
         assert env.get("GIT_OPTIONAL_LOCKS") == "0" and env.get("GIT_TERMINAL_PROMPT") == "0"
+        assert not {k for k in env if k.startswith(("GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG"))}
     diffs = [cmd for cmd, _ in seen if "diff" in cmd]
     assert all("--no-ext-diff" in cmd and "--no-textconv" in cmd for cmd in diffs)
 

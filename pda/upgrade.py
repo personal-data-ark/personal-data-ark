@@ -11,22 +11,30 @@ project, started from the release copy's `deploy/`, reads the release copy's cod
 
 In order: (1) fetch the tags into the release copy (a clone made on first use from the development
 checkout's `origin`; never a tag moved since it was fetched); (2) refuse a name that is no tag (a branch,
-a commit), a copy with any change of its own, and a copy without the live stack's settings (`settings.yaml`
-and `deploy/.env`: a copy without them would run the example's demo passwords and the made-up life); (3)
-check the tag out; (4) build the page into a folder of its own (`npm ci`, `npm run build` in web/app: its
-built files are no part of the repository) and the images (tagged `<project>-live`, which no checkout's
-build uses); (5) `python -m store migrate` from the release copy; (6) swap the built page in and start the
-live project from the release copy's compose files (the ones it runs with now, from `docker compose ls`,
-or `--file`), waiting until its services are healthy; (7) print what changed: the CHANGELOG between the
-old tag and the new. Any failure from (4) on puts the copy back at its old tag (and the old page); a
-failure at (6) also brings the old stack back up from it; the message says which. `--prepare` stops after
-(3) and needs no private files: the first move, before the live stack's private files are moved into the
-copy. `scripts/upgrade-live.ps1` and `scripts/upgrade-live.sh` run it with the checkout's `.venv`.
+a commit), a copy with any change of its own, a copy git cannot read (git's own error said), and a copy
+without the live stack's settings (`settings.yaml` and `deploy/.env`: a copy without them would run the
+example's demo passwords and the made-up life); (3) build, beside the running stack: a worktree of the copy
+at the tag (`build/release-next` in it, gitignored), the page from its web/app (`npm ci`, `npm run build`:
+its built files are no part of the repository) and the images from its compose files (tagged
+`<project>-next`), while the copy's own tree, its page, the store and the running stack stay as they were
+(DR-131); then, in one step: (4) switch the copy to the tag and swap the built page in whole, (5) `python -m
+store migrate` from the copy, (6) the images re-tagged `<project>-live` (which no checkout's build uses) and
+the live project started from the copy's compose files (the ones it runs with now, from `docker compose ls`,
+or `--file`), waiting until its services are healthy; (7) print what changed: the CHANGELOG between the old
+tag and the new. A failure before (4) changes nothing (the images built stay tagged `<project>-next`, unused);
+a failure from (4) on puts the copy back at its old tag and the old page, and a failure at (6) also brings
+the old stack back up from it; the message says which. `--prepare` fetches, checks and checks the tag out,
+then stops, and needs no private files: the first move, before the live stack's private files are moved into
+the copy (a copy already checked out at another tag is refused: that is a move, with its build). It never runs
+elevated (an Administrators token, or root): the copy would belong to the administrators, and git refuses an
+ordinary account's reads of it. `scripts/upgrade-live.ps1` and `scripts/upgrade-live.sh` run it with the
+checkout's `.venv`.
 
 The release copy holds the live stack's own private files (`settings.yaml`, `deploy/.env`,
 `deploy/services.local.yaml`, `secrets/`, the names file): gitignored, so no checkout touches them;
 deploy/README.md says how to move them there once. Every git call runs as Part K's reads do (no pager, no
-fsmonitor hook, no optional locks, no prompt); a URL's user and password are never printed nor stored.
+fsmonitor hook, no optional locks, no prompt, no hook, nothing an outer git handed down: pda/release.py); a URL's
+user, password and query are never printed nor stored.
 """
 
 from __future__ import annotations
@@ -47,13 +55,14 @@ from pda import release as release_module
 REPO = Path(__file__).resolve().parent.parent
 MARK = release_module.MARK      # git config of a release copy this command made (never a checkout's)
 TEST_PROJECTS = frozenset({"pda-test"})
-STEPS = ("fetch", "check", "checkout", "build", "migrate", "up", "changes")
+STEPS = ("fetch", "check", "build", "switch", "migrate", "up", "changes")
 # The live stack's settings: a copy without them would run the example's (DR-125). The others it holds
 # (deploy/services.local.yaml, secrets/, a names file) are said by --prepare when the checkout still has them.
 PRIVATE = ("settings.yaml", "deploy/.env")
 ALSO_PRIVATE = ("deploy/services.local.yaml", "secrets")   # and the names theme (pda.names.THEME_FILE)
 PAGE_NEXT = Path("build") / "page-next"          # web/app/build/ (gitignored): the page built, not yet served
 PAGE_PREVIOUS = Path("build") / "page-previous"  # the page served before, until the new stack is up
+STAGE = Path("build") / "release-next"            # in the copy (gitignored): a worktree at the new tag, built from
 WAIT_S = 600                                     # `up --wait`: the services healthy within ten minutes
 
 
@@ -76,28 +85,44 @@ def npm_command() -> list[str] | None:
     return [found] if found else None
 
 
-_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]*@")
+_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s'\"<>]+")
+
+
+def _strip(url: str) -> tuple[str, bool]:
+    """(the URL without its credential and its query, whether it held one), by urllib.parse alone: the user
+    part of an http(s) or ftp(s) URL (a token is often given as the user; everything up to the last @, so
+    a password holding a raw @ goes whole), any URL's password, and any query (a token is often given as
+    `?access_token=`) are credentials; the user of an ssh URL is a login name, kept. A fragment goes too."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return re.sub(r"(?i)^([a-z][a-z0-9+.-]*://).*$", r"\1(an address that could not be read)", url), True
+    netloc, held = parts.netloc, bool(parts.query)
+    if "@" in netloc:
+        userinfo, _, host = netloc.rpartition("@")
+        if parts.scheme.lower() in ("http", "https", "ftp", "ftps"):
+            netloc, held = host, True
+        elif ":" in userinfo:
+            netloc, held = f"{userinfo.split(':', 1)[0]}@{host}", True
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", "")), held
+
+
+_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/'\"<>\r\n]*@")
 
 
 def scrub(text: str) -> str:
-    """`text` with any URL's user and password taken out (a git error may repeat the URL it was given)."""
-    return _USERINFO.sub(r"\1", text or "")
+    """`text` with every URL's user, password and query taken out (a git error may repeat the URL it was given):
+    first anything between a scheme and the last @ before its path (a password may hold a raw @ or a space;
+    what is printed loses the user too), then each URL by `_strip`."""
+    return _URL.sub(lambda m: _strip(m.group(0))[0], _USERINFO.sub(r"\1", text or ""))
 
 
 def safe_url(url: str) -> tuple[str, bool]:
-    """(the URL without its user and password, whether it held a credential). An http(s) or ftp(s) URL's
-    user part is a credential (a token is often given as the user); any URL's password is one; the user of
-    an ssh URL or of git's `user@host:path` form is a login name, kept."""
-    parts = urllib.parse.urlsplit(url)
-    if not parts.scheme or "@" not in parts.netloc:
+    """(the URL as it may be printed and stored, whether it held a credential): see `_strip`. git's own
+    `user@host:path` form, which is no URL, is kept as it is (its user is a login name)."""
+    if not urllib.parse.urlsplit(url).scheme:
         return url, False
-    userinfo, _, host = parts.netloc.rpartition("@")
-    if parts.scheme.lower() in ("http", "https", "ftp", "ftps"):
-        return urllib.parse.urlunsplit(parts._replace(netloc=host)), True
-    if ":" in userinfo:
-        user = userinfo.split(":", 1)[0]
-        return urllib.parse.urlunsplit(parts._replace(netloc=f"{user}@{host}")), True
-    return url, False
+    return _strip(url)
 
 
 def _run(cmd: list[str], cwd: Path | None = None, env: dict | None = None, check: bool = True,
@@ -264,23 +289,57 @@ class _Page:
         self.swapped = False
 
 
+def elevated() -> bool:
+    """This process runs elevated: an administrator's token on Windows (IsUserAnAdmin reads the token), root
+    elsewhere."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except (AttributeError, OSError):
+            return False
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def _readable(release: Path) -> None:
+    """Refused, with git's own error and how to fix it, when git cannot read the copy (round 5, infrastructure
+    LOW 1: dubious ownership, git missing, a corrupt .git), never "not made by this command"."""
+    try:
+        done = _run(["git", *release_module.GIT_FLAGS, "-C", str(release), "rev-parse", "--git-dir"], check=False,
+                    timeout=120, env=release_module.git_env(release))
+    except Refused as exc:
+        raise Refused(f"git cannot read the release copy {release} ({exc}). {release_module.HOW_TO_FIX}") from None
+    if done.returncode != 0:
+        said = scrub((done.stderr or done.stdout).strip()[-400:]) or f"git exited {done.returncode}"
+        raise Refused(f"git cannot read the release copy {release} ({said}). {release_module.HOW_TO_FIX}")
+
+
 def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = (), source: str | None = None,
             dry_run: bool = False, prepare: bool = False, say=print, repo: Path = REPO) -> int:
     """Move the live project to `tag` (module docstring). Raises Refused, having changed nothing, or,
-    after the checkout, having put the copy (and, after a failed start, the old stack) back."""
+    after the switch, having put the copy (and, after a failed start, the old stack) back."""
+    if elevated():
+        raise Refused("this runs as your daily account, never elevated (an administrator's token, or root): the "
+                      "copy would belong to the administrators, and git refuses an ordinary account's reads of it. "
+                      "Open an ordinary window and run it there")
     if project in TEST_PROJECTS:
         raise Refused(f"{project} is the tests' project, never the live one")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}", tag) or ".." in tag:
         raise Refused(f"not a tag name: {tag!r}")
-    if _same(release, repo) and not is_release(repo):
-        raise Refused("the release copy cannot be the development checkout: name another folder (--release)")
-    fresh = not release.exists()
-    if not fresh:
-        if not (release / ".git").is_dir():
-            raise Refused(f"{release} is there and is no git copy of its own: name another folder (--release)")
-        if not is_release(release):
-            raise Refused(f"{release} was not made by this command (no {MARK} in its own git config): "
-                          "never a development checkout")
+    try:
+        if _same(release, repo) and not is_release(repo):
+            raise Refused("the release copy cannot be the development checkout: name another folder (--release)")
+        fresh = not release.exists()
+        if not fresh:
+            if not (release / ".git").is_dir():
+                raise Refused(f"{release} is there and is no git copy of its own: name another folder (--release)")
+            _readable(release)
+            if not is_release(release):
+                raise Refused(f"{release} was not made by this command (no {MARK} in its own git config): "
+                              "never a development checkout")
+    except release_module.Unknown as exc:
+        raise Refused(str(exc)) from None
     if not prepare:
         missing = list(PRIVATE) if fresh else _missing(release)
         if missing:
@@ -291,7 +350,7 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
     given = source or git(repo, "remote", "get-url", "origin").stdout.strip()
     shown, credential = safe_url(given)
     if credential:
-        say(f"upgrade: WARNING: the URL {shown} was given with a user or password in it: it is used for this "
+        say(f"upgrade: WARNING: the URL {shown} was given with a user, password or query in it: it is used for this "
             "fetch alone, never printed nor kept in the copy (use git's credential helper instead)")
     plan = (f"upgrade: {'make the release copy ' + str(release) + ' from ' + shown if fresh else 'the release copy ' + str(release)}"
             f"; the tag {tag}; the project {project}")
@@ -322,7 +381,7 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
     sha = git(release, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}", check=False).stdout.strip()
     if not sha:
         raise Refused(f"{tag!r} is no tag: the live copy runs a tagged commit alone (tag it, push the tag, run again)")
-    # the commit the copy is at; none when it was never checked out (made, then refused, before step 3)
+    # the commit the copy is at; none when it was never checked out (made, then refused, before the switch)
     head = None
     if not fresh and git(release, "ls-files").stdout.strip():
         head = git(release, "rev-parse", "--verify", "--quiet", "HEAD", check=False).stdout.strip() or None
@@ -333,38 +392,100 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
             raise Refused(f"the release copy has changes of its own (git status: {dirty.splitlines()[0]} ...): "
                           "it is changed by this command alone")
         old = git(release, "describe", "--tags", "--exact-match", "HEAD", check=False).stdout.strip() or None
+    if prepare and head and head != sha:
+        raise Refused(f"--prepare is the first move alone, and {release} is checked out at {old or head[:12]} already: "
+                      f"moving it to {tag} is an upgrade, with its build (run this again without --prepare)")
     compose, before = ([], None) if prepare else compose_files(project, release, list(files))
     npm = npm_command()
     if not prepare and npm is None and git(release, "cat-file", "-e", f"{sha}:web/app/package.json", check=False).returncode == 0:
         raise Refused("no npm here: the page is built from the tag's web/app (Node.js 24.15 or 22.22)")
     say(f"upgrade: step 2: {tag} is {sha[:12]}; the copy is clean" + (f" at {old}" if old else ""))
-    # 3. checkout
-    git(release, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", sha)
-    release_module.record(repo, release)
-    say(f"upgrade: step 3: checked out {tag}")
     if prepare:
+        # the first move: no live stack runs from the copy yet, so it is checked out here, nothing built
+        git(release, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", sha)
+        _record(repo, release)
         from pda import names
 
         theme = names.THEME_FILE.name
         here = [name for name in (*PRIVATE, *ALSO_PRIVATE, theme) if (repo / name).exists() and not (release / name).exists()]
+        say(f"upgrade: step 4: checked out {tag}")
         say(f"upgrade: prepared: {release} is at {tag}; nothing built, migrated or restarted. Move the live stack's "
             "private files into it (deploy/README.md, \"The live copy\")"
             + (f" (this checkout still holds {', '.join(here)})" if here else "")
             + ", then run this again without --prepare.")
         return 0
-    return _move(tag, release, project, compose, before, head, old, say)
+    return _move(tag, sha, release, project, compose, before, head, old, say, repo)
 
 
-def _move(tag: str, release: Path, project: str, compose: list[Path], before: Path | None, head: str | None,
-          old: str | None, say) -> int:
-    """Steps 4 to 7, with the copy at `tag`: any failure goes through the same rollback."""
+def _record(repo: Path, release: Path) -> None:
+    try:
+        release_module.record(repo, release)
+    except (release_module.Unknown, OSError) as exc:
+        raise Refused(f"the copy is at its tag, but this checkout could not record where it is ({exc}): set "
+                      f"{release_module.DIR_VARIABLE} to {release}") from None
+
+
+def _clear_stage(release: Path) -> None:
+    """The build's worktree (build/release-next) gone, and git's note of it."""
+    stage = release / STAGE
+    if stage.exists():
+        git(release, "worktree", "remove", "--force", str(stage), check=False)
+        shutil.rmtree(stage, ignore_errors=True)
+    git(release, "worktree", "prune", check=False)
+
+
+def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], before: Path | None,
+          head: str | None, old: str | None, say, repo: Path = REPO) -> int:
+    """Steps 3 to 7: the build beside the running stack, then the switch, migrate and start in one step; any
+    failure goes through the same rollback."""
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env["PDA_IMAGE_TAG"] = f"{project}-live"       # the live images' own tag (release.image_tag, DR-125)
+    staged_env = {**env, "PDA_IMAGE_TAG": f"{project}-next"}
     deploy = release / "deploy"
+    stage = release / STAGE
     prefix = [*docker_command(), "compose", "-p", project, *[a for f in compose for a in ("-f", str(f))]]
+    # The stage's compose files read the copy's own deploy/.env (the stage, a worktree, has none of the
+    # private files); their build contexts (`..`) are the stage's tree, at the tag.
+    staged = [*docker_command(), "compose", "-p", project, "--env-file", str(deploy / ".env"),
+              *[a for f in compose for a in ("-f", str(stage / "deploy" / f.name))]]
     up = [*prefix, "up", "-d", "--wait", "--wait-timeout", str(WAIT_S)]
     page = _Page(release / "web" / "app")
-    state = {"migrated": False, "started": False}
+    state = {"switched": False, "migrated": False, "started": False}
+
+    # 3. build, beside the running stack: the copy's tree, its page, the store and the stack stay as they were
+    npm = npm_command()
+    images: list[str] = []
+    built_page = built = False
+    try:
+        _clear_stage(release)
+        stage.parent.mkdir(parents=True, exist_ok=True)
+        git(release, "-c", "advice.detachedHead=false", "worktree", "add", "--quiet", "--detach", str(stage), sha)
+        staged_app = stage / "web" / "app"
+        built_page = (staged_app / "package.json").exists()
+        if built_page:
+            for args in (["ci", "--no-audit", "--no-fund", "--ignore-scripts"],
+                         ["run", "build", "--", "--outDir", PAGE_NEXT.as_posix(), "--emptyOutDir"]):
+                done = _run([*npm, *args], cwd=staged_app, check=False, timeout=1800)
+                if done.returncode != 0:
+                    raise Refused(f"npm {args[0]} failed in web/app ({scrub((done.stderr or done.stdout).strip()[-400:])})")
+            if not (staged_app / PAGE_NEXT / "index.html").is_file():
+                raise Refused("the page's build left no index.html: not served")
+            say("upgrade: step 3: built the page")
+        built = True
+        _run([*staged, "build"], cwd=stage / "deploy", env=staged_env, timeout=3600)
+        listed = _run([*staged, "config", "--images"], cwd=stage / "deploy", env=staged_env, timeout=300).stdout
+        images = sorted({line.strip() for line in (listed or "").splitlines()
+                         if line.strip().endswith(f":{project}-next")})
+        say(f"upgrade: step 3: built the images ({project}-next) from {tag}, beside the running stack")
+    except Exception as exc:  # anything on the way, Refused or not: nothing changed, never a traceback
+        why = str(exc) if isinstance(exc, Refused) else f"{type(exc).__name__}: {scrub(str(exc))[-400:]}"
+        try:
+            _clear_stage(release)
+        except Refused:
+            pass
+        where = f"the copy stays at {old or head[:12]}" if head else "the copy was never checked out"
+        raise Refused(f"{why}; nothing changed: {where}, its page, the store and the running stack as they were"
+                      + (f"; what was built for {tag} stays tagged {project}-next, unused" if built else "")) from None
 
     def back(why: str) -> Refused:
         said = [why]
@@ -396,21 +517,17 @@ def _move(tag: str, release: Path, project: str, compose: list[Path], before: Pa
             said.append(f"nothing was running as {project} before")
         return Refused("; ".join(said))
 
-    npm = npm_command()
     try:
-        # 4. build: the page into a folder of its own (its built files are no part of the repository), then
-        # the images under the live project's own tag; the store and the running stack are untouched so far
-        built_page = (page.app / "package.json").exists()
+        # 4. switch: the copy to the tag, the page built in the stage swapped in whole
+        state["switched"] = True
+        git(release, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", sha)
+        _record(repo, release)
         if built_page:
             page.clear()
-            for args in (["ci", "--no-audit", "--no-fund", "--ignore-scripts"],
-                         ["run", "build", "--", "--outDir", PAGE_NEXT.as_posix(), "--emptyOutDir"]):
-                done = _run([*npm, *args], cwd=page.app, check=False, timeout=1800)
-                if done.returncode != 0:
-                    raise Refused(f"npm {args[0]} failed in web/app ({scrub((done.stderr or done.stdout).strip()[-400:])})")
-            say("upgrade: step 4: built the page")
-        _run([*prefix, "build"], cwd=deploy, env=env, timeout=3600)
-        say(f"upgrade: step 4: built the images ({env['PDA_IMAGE_TAG']})")
+            (page.app / PAGE_NEXT).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(stage / "web" / "app" / PAGE_NEXT, page.app / PAGE_NEXT)
+            page.swap()
+        say(f"upgrade: step 4: switched the copy to {tag}")
         # 5. migrate, from the release copy, with its own code
         python = release / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
         state["migrated"] = True
@@ -419,11 +536,12 @@ def _move(tag: str, release: Path, project: str, compose: list[Path], before: Pa
         if done.returncode != 0:
             raise Refused(f"python -m store migrate failed ({scrub((done.stderr or done.stdout).strip()[-400:])})")
         say("upgrade: step 5: migrated the store")
-        # 6. up: the page swapped in whole, then the live project from the release copy's compose files,
-        # called restarted only once its services are healthy
-        if built_page:
-            page.swap()
+        # 6. up: the images built in step 3 under the live tag, then the live project from the copy's compose
+        # files, called restarted only once its services are healthy
         state["started"] = True
+        for image in images:
+            _run([*docker_command(), "tag", image, image.removesuffix(f":{project}-next") + f":{project}-live"],
+                 timeout=120)
         _run(up, cwd=deploy, env=env, timeout=WAIT_S + 300)
         shutil.rmtree(page.app / PAGE_PREVIOUS, ignore_errors=True)
         say(f"upgrade: step 6: {project} restarted from {release} at {tag}, its services healthy")
@@ -431,6 +549,11 @@ def _move(tag: str, release: Path, project: str, compose: list[Path], before: Pa
         raise back(str(exc)) from None
     except Exception as exc:  # anything else on the way: the same rollback, never a traceback
         raise back(f"{type(exc).__name__}: {scrub(str(exc))[-400:]}") from None
+    finally:
+        try:
+            _clear_stage(release)
+        except Refused:
+            pass
     # 7. what changed
     say(f"upgrade: step 7: what changed{' since ' + old if old else ''}:\n" + changes(release, old, tag))
     return 0
@@ -450,11 +573,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="make or move the copy to the tag and stop there, without the live stack's private "
                              "files: no build, migrate or restart (the first move)")
     args = parser.parse_args(argv)
+    # The one shared check (DR-130): this command is on its list as the one that moves the copy, from the
+    # checkout by design; it refuses an elevated run and a copy git cannot read itself.
+    problem = release_module.gate("pda.upgrade", "upgrade", args)
+    if problem:
+        print(f"upgrade: {problem}", file=sys.stderr)
+        return 1
     try:
         return upgrade(args.tag, args.release or default_release(), args.project, args.file, args.source,
                        args.dry_run, args.prepare)
     except Refused as exc:
         print(f"upgrade: refused: {exc}", file=sys.stderr)
+        return 1
+    except release_module.Unknown as exc:
+        print(f"upgrade: refused: {scrub(str(exc))}", file=sys.stderr)
         return 1
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"upgrade: refused: {type(exc).__name__}: {scrub(str(exc))}", file=sys.stderr)

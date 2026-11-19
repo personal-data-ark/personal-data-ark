@@ -14,7 +14,7 @@ a street address in the made-up life's short shape: a house number below 100, a 
 message's body alone may run over several lines (line feeds, never a carriage return), so the
 generated life fits the format whole (quality/life.py, DR-109); an event may be one occurrence of a repeating one moved
 (`recurrence_id`, naming a repeating event before it with the same key, and falling on one of its
-occurrences; one occurrence moved once: DR-124), or cancelled (`status`), with its `sequence`. The database checks are the
+occurrences, by its date in an all-day series and its time otherwise; one occurrence moved once: DR-124), or cancelled (`status`), with its `sequence`. The database checks are the
 loader's own and unchanged: the rows load into the settings' demo database alone, which must carry
 the demo's mark. Standard library only, like the generator.
 """
@@ -180,7 +180,7 @@ def read(path: Path) -> dict:
 _WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
 
-def _occurs(start, rrule: str, when: dt.datetime, horizon: int = 3660) -> bool:
+def _occurs(start, rrule: str, when: dt.datetime | dt.date, horizon: int = 3660) -> bool:
     """Whether `when` is an occurrence of the repeating event starting at `start` under `rrule` (the
     format's own rules: DAILY, WEEKLY, MONTHLY or YEARLY with COUNT, INTERVAL and UNTIL, BYDAY for DAILY
     and WEEKLY alone, weeks from Monday): the same local time of day, on a day the rule gives, within its
@@ -191,11 +191,17 @@ def _occurs(start, rrule: str, when: dt.datetime, horizon: int = 3660) -> bool:
     rule = dict(part.split("=", 1) for part in rrule.split(";"))
     timed = isinstance(start, dt.datetime)
     first = start.astimezone(TZ).date() if timed else start
-    target = when.astimezone(TZ)
-    if timed and target.timetz().replace(tzinfo=None) != start.astimezone(TZ).time() or \
-            not timed and target.time() != dt.time():
-        return False
-    day_wanted, step = target.date(), int(rule.get("INTERVAL", 1))
+    if not isinstance(when, dt.datetime):               # a date: an all-day series' occurrence alone
+        if timed:
+            return False
+        day_wanted = when
+    else:
+        target = when.astimezone(TZ)
+        if timed and target.timetz().replace(tzinfo=None) != start.astimezone(TZ).time() or \
+                not timed and target.time() != dt.time():
+            return False
+        day_wanted = target.date()
+    step = int(rule.get("INTERVAL", 1))
     if not 0 <= (day_wanted - first).days <= horizon:
         return False
     days = {_WEEKDAYS.index(d) for d in rule["BYDAY"].split(",")} if "BYDAY" in rule else None
@@ -291,7 +297,14 @@ def to_life(data: dict, account: str = "demo") -> Life:
                       else (_day(item["start"], where), _day(item["end"], where)))
         if end <= start:
             raise FixtureRefused(f"{where}: an event ends after it starts")
-        moved = _when(item["recurrence_id"], f"{where}.recurrence_id") if item.get("recurrence_id") is not None else None
+        moved = None
+        if item.get("recurrence_id") is not None:
+            series = repeating.get(item["key"])
+            # an all-day series' occurrences are dates, so its moved one is named by its date (round 5,
+            # attacker L2): a time would never match the date it moves, and the occurrence would show twice
+            moved = (_day(item["recurrence_id"], f"{where}.recurrence_id (an all-day series': a date)")
+                     if series is not None and not isinstance(series[0], dt.datetime)
+                     else _when(item["recurrence_id"], f"{where}.recurrence_id"))
         if moved is not None and (rrule is not None or item["key"] not in repeating):
             raise FixtureRefused(f"{where}.recurrence_id: one occurrence moved, of a repeating event before it with its key")
         if moved is not None and not _occurs(*repeating[item["key"]], moved):

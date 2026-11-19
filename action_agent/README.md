@@ -92,7 +92,10 @@ its firewall rules, folder and marker follow `vm_name`.
    your live stack runs from its release copy, deploy/README.md's "The live copy", **in the copy's folder
    with the copy's `.venv`**, never the development checkout's: there the host side and `register-prepare`
    refuse while a copy is in use, and in a copy without its `secrets/` folder the host side refuses rather
-   than make a new door token or pin the page's key anew, DR-125): once first, `.venv\Scripts\python -m action_agent secure-secrets` (as you, not as administrator: it
+   than make a new door token or pin the page's key anew, DR-125; in any folder, once a VM is built or
+   registered, it refuses without the keys themselves, `secrets/page-approval.pub` and the door's record
+   `secrets/door-handed.txt`, and `--anew`, said loudly, is the one way past when they are truly lost,
+   DR-132): once first, `.venv\Scripts\python -m action_agent secure-secrets` (as you, not as administrator: it
    locks the checkout's `secrets/` folder and every file in it to you, SYSTEM and the Administrators, and
    says what it changed; a checkout at a drive's root otherwise lets every account signed in to this
    machine change them, DR-70; then check the containers as "S6 through the real VM" step 2 says), then

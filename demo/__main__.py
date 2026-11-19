@@ -62,6 +62,11 @@ def load_sql(conn, sql: bytes) -> None:
         raise
 
 
+# Allowed by pda.release's list (DR-130), and run in the demo's container, which mounts demo/ alone: the shared
+# check is asked of every other subcommand (a test holds the two lists together).
+CONTAINER_ONLY = frozenset({"generate"})
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m demo", description="The made-up life.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -77,6 +82,14 @@ def main(argv: list[str] | None = None) -> int:
                        "life (its own anchor: --seed and --anchor are not used)")
     sub.choices["load"].add_argument("--test", action="store_true", help="the tests' project's port")
     args = parser.parse_args(argv)
+    if args.command not in CONTAINER_ONLY:
+        # pda.release's one shared check, for every subcommand (DR-130)
+        from pda import release
+
+        problem = release.gate("demo", args.command, args)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 2
 
     from demo import files
 
