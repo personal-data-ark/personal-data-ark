@@ -93,17 +93,20 @@ OTHER_SECRETS = ("page_ts_authkey", "connector_ts_authkey", "vapid_private.pem",
 
 
 def _funnel_subnet(text: str):
-    """The connector network's subnet when the Funnel sidecar is up, the sidecar's address in it (its
-    last host) and the range Docker hands out to the other containers there (the subnet's lower half,
-    so the sidecar's fixed address is never given to another container): (network, address, range),
-    or None when it is not a private IPv4 /24 to /29."""
+    """A sidecar's network (the connector network when the Funnel sidecar is up; the page network with
+    the page's sidecar): its subnet, the Funnel sidecar's address (the last host; left free on the page
+    network), the range Docker hands out to the other containers there (the subnet's lower half, so the
+    fixed addresses are never given to another container), and the address of the sidecar's proxy target
+    (the host before the last: the connector's, the page server's; DR-137): (network, address, range,
+    target), or None when it is not a private IPv4 /24 to /29."""
     try:
         net = ipaddress.ip_network(text, strict=True)
     except (TypeError, ValueError):
         return None
     if net.version != 4 or not net.is_private or not 24 <= net.prefixlen <= 29:
         return None
-    return str(net), str(net.broadcast_address - 1), str(next(net.subnets(prefixlen_diff=1)))
+    return (str(net), str(net.broadcast_address - 1), str(next(net.subnets(prefixlen_diff=1))),
+            str(net.broadcast_address - 2))
 
 
 def _network(text: str) -> bool:
@@ -335,6 +338,11 @@ def _validate(s: dict) -> None:
           "must be a path inside the repository (letters, digits, _ . / -)")
     _need(isinstance(t["connector_subnet"], str) and _funnel_subnet(t["connector_subnet"]) is not None,
           "tunnel.connector_subnet", "must be a private IPv4 network of /24 to /29 (10.240.74.0/28)")
+    # The page network's, with the page's sidecar: the page server's fixed address in it (DR-137).
+    _need(isinstance(t["page_subnet"], str) and _funnel_subnet(t["page_subnet"]) is not None,
+          "tunnel.page_subnet", "must be a private IPv4 network of /24 to /29 (10.240.75.0/28)")
+    _need(not ipaddress.ip_network(t["page_subnet"]).overlaps(ipaddress.ip_network(t["connector_subnet"])),
+          "tunnel.page_subnet", f"must not overlap tunnel.connector_subnet ({t['connector_subnet']})")
 
     cn = s["connector"]
     url = cn["public_url"]
@@ -527,7 +535,8 @@ def _validate_store_subnets(s: dict) -> None:
           "must not overlap store.subnet (the live project and the tests' run side by side)")
     taken = [(n, f"{n}, which a typical machine already uses") for n in TAKEN_NETWORKS]
     taken += [(s["action_agent"]["subnet"], f"action_agent.subnet ({s['action_agent']['subnet']}, the VM's switch)"),
-              (s["tunnel"]["connector_subnet"], f"tunnel.connector_subnet ({s['tunnel']['connector_subnet']})")]
+              (s["tunnel"]["connector_subnet"], f"tunnel.connector_subnet ({s['tunnel']['connector_subnet']})"),
+              (s["tunnel"]["page_subnet"], f"tunnel.page_subnet ({s['tunnel']['page_subnet']})")]
     for key, net in found.items():
         for other, why in taken:
             _need(not net.overlaps(ipaddress.ip_network(other)), f"store.{key}", f"must not overlap {why}")
@@ -541,7 +550,7 @@ def _validate_action_agent(a: dict, s: dict) -> None:
     found = vm_subnet(a["subnet"])
     _need(found is not None, "action_agent.subnet", "must be a private IPv4 network of /24 to /30 (10.240.76.0/29)")
     net = found[0]
-    for taken in TAKEN_NETWORKS + (s["tunnel"]["connector_subnet"],):
+    for taken in TAKEN_NETWORKS + (s["tunnel"]["connector_subnet"], s["tunnel"]["page_subnet"]):
         _need(not net.overlaps(ipaddress.ip_network(taken)), "action_agent.subnet",
               f"must not overlap {taken}, which a typical machine (or the Ark) already uses")
     own = [s["ports"][k] for k in s["ports"]]
@@ -776,6 +785,11 @@ class Settings:
             "PDA_CONNECTOR_SUBNET": _funnel_subnet(self.data["tunnel"]["connector_subnet"])[0],
             "PDA_FUNNEL_ADDRESS": _funnel_subnet(self.data["tunnel"]["connector_subnet"])[1],
             "PDA_CONNECTOR_IP_RANGE": _funnel_subnet(self.data["tunnel"]["connector_subnet"])[2],
+            # The sidecars' proxy targets at fixed addresses, each sidecar holding its target's name to it (DR-137)
+            "PDA_CONNECTOR_ADDRESS": _funnel_subnet(self.data["tunnel"]["connector_subnet"])[3],
+            "PDA_PAGE_SUBNET": _funnel_subnet(self.data["tunnel"]["page_subnet"])[0],
+            "PDA_PAGE_IP_RANGE": _funnel_subnet(self.data["tunnel"]["page_subnet"])[2],
+            "PDA_PAGE_ADDRESS": _funnel_subnet(self.data["tunnel"]["page_subnet"])[3],
             "PDA_CONNECTOR_CALLER": self.data["connector"]["caller"],
             "PDA_CONNECTOR_TRUSTED_PROXIES": ",".join(self.data["connector"]["trusted_proxies"]),
             "PDA_CONNECTOR_DEV_PORT": str(self.data["ports"]["connector_dev"]),

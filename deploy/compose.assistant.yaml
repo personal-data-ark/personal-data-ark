@@ -20,6 +20,13 @@
 # The assistant reaches the gateway and its Ollama alone: never the store (it is not on `store`), the
 # page, the page listener (not on `gateway-page`) or the push sender. No port is published.
 
+# Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
+# (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
+# flood of requests or a chatty process never fills the disk under the store.
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   gateway:
     command: ["python", "-m", "gateway", "serve", "--mode", "${PDA_GATEWAY_MODE:-demo}",
@@ -38,6 +45,7 @@ services:
   # network, the gateway's image (Python and PyYAML), a read-only root and no capabilities, then exits.
   assistant-setup:
     image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
+    logging: *logging
     user: "0"
     network_mode: none
     read_only: true
@@ -60,6 +68,7 @@ services:
       context: ..
       dockerfile: deploy/assistant.Dockerfile
     image: pda-assistant:${PDA_IMAGE_TAG:-0.1-dev}
+    logging: *logging
     depends_on: &assistant-needs
       gateway: {condition: service_healthy}
       assistant-setup: {condition: service_completed_successfully}
@@ -74,6 +83,12 @@ services:
     cap_drop: &assistant-caps [ALL]
     security_opt: &assistant-security ["no-new-privileges:true"]
     tmpfs: &assistant-state ["/run/hermes-state:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=10001,gid=10001"]
+    # Memory, CPU and processes capped (round 8 review, DR-138): Hermes is one Python process (its API
+    # server and the MCP client to the gateway, no tool of its own), its sessions' tmpfs inside the
+    # memory cap; the model's work is Ollama's, not its.
+    mem_limit: &assistant-memory 2g
+    cpus: &assistant-cpus 2.0
+    pids_limit: &assistant-pids 256
     volumes:
       - ../assistant:/src/assistant:ro
       - assistant-profile:/profile:ro
@@ -88,12 +103,16 @@ services:
 
   assistant-ask:
     image: pda-assistant:${PDA_IMAGE_TAG:-0.1-dev}
+    logging: *logging
     depends_on: *assistant-needs
     environment:
       PDA_ASSISTANT_ROLE: ask
     cap_drop: *assistant-caps
     security_opt: *assistant-security
     tmpfs: *assistant-state
+    mem_limit: *assistant-memory
+    cpus: *assistant-cpus
+    pids_limit: *assistant-pids
     volumes:
       - ../assistant:/src/assistant:ro
       - assistant-profile:/profile:ro
@@ -109,6 +128,7 @@ services:
   # The gateway's image (Python), the door alone mounted, no capabilities, a read-only root.
   model-door:
     image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
+    logging: *logging
     depends_on:
       ollama: {condition: service_started}
     command: ["python", "/door/model_door.py", "7430", "ollama-backend", "7430"]
@@ -116,6 +136,10 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Little: a standard-library proxy, a thread per connection from the two profiles (DR-138).
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
     volumes:
       - ../assistant/model_door.py:/door/model_door.py:ro
     networks:
@@ -129,9 +153,11 @@ services:
   # attention and an 8-bit cache to keep it near 8 GB of GPU memory, unloaded a minute after use.
   # Behind the model's door, on `model-backend` alone (DR-78): no capabilities, no privilege gained, a
   # read-only root with its models' volume and a tmpfs. Still the image's root user: the models' volume
-  # is root's (a user of its own would need the volume handed over first).
+  # is root's (a user of its own would need the volume handed over first). The named exception to the
+  # memory, CPU and process limits (DR-138): its model's size and the GPU set what it needs.
   ollama:
     image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
+    logging: *logging
     environment: &ollama-env
       OLLAMA_HOST: 0.0.0.0:7430
       OLLAMA_CONTEXT_LENGTH: "65536"
@@ -162,6 +188,7 @@ services:
   ollama-pull:
     profiles: [model-pull]
     image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
+    logging: *logging
     environment:
       OLLAMA_HOST: 127.0.0.1:7431
       PDA_ASSISTANT_MODEL: ${PDA_ASSISTANT_MODEL:-qwen3.5:9b}

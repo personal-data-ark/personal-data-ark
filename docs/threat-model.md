@@ -736,7 +736,19 @@ life, and says so on every request, which a gateway serving the user's own store
 connector sends its public address on every request, which such a gateway refuses unless it is the
 settings' https address (the third review: a dev-override connector given an https address is
 refused too; a connector taken over can lie here, and the kill switch remains the control); a test
-checks both. **No address of this machine on an internal network** (the security review, DR-49):
+checks both. **A sidecar's proxy target is an address, never a name looked up outside** (round 8
+review, DR-137): Docker's name server answers only for containers that are up, and in a container
+with an ordinary network it asks the outside for any other name, single-label names included, so
+while the connector or the page's server was down, a machine on the LAN calling itself
+`connector-for-funnel` or `page` (a home router answers bare names from its leases) would have
+received claude.ai's requests and tokens, or the owner's. The connector and the page's server now
+have fixed addresses on the networks they share with their sidecars (outside the range Docker hands
+out there, from `tunnel.connector_subnet` and `tunnel.page_subnet`), and each sidecar holds its
+target's name to that address in its `/etc/hosts`, which tailscaled reads before any name server; a
+test holds each name to its address, inside its subnet, taken by no other container. Left over: the
+connector's dev override (`compose.connector-dev.yaml`, the made-up life alone) still reaches
+`gateway-for-connector` by name from a container with an ordinary network.
+**No address of this machine on an internal network** (the security review, DR-49):
 an internal network's bridge holds its gateway address, where this machine's own kernel answers
 the containers on it; no internal network of the Ark (`store`, `sources`, `page`, `gateway-page`,
 `assistant`, `model`, `model-backend`, `push`, `connector`) gives one (`com.docker.network.bridge.inhibit_ipv4`),
@@ -759,8 +771,14 @@ route.
 and the assistant's containers, the page's server, the gateway, the page's sidecar, the push sender and
 sources-real now run with every capability dropped, no new privileges, a read-only root (/tmp in memory,
 their volumes their only other writes) and memory, CPU and process limits; the sidecars use Tailscale's
-userspace networking, so they need no capability. Ollama's container (deploy/compose.assistant.yaml) is
-not part of this change.
+userspace networking, so they need no capability. The assistant's two Hermes containers have no
+read-only root (DR-34); they and the model's door have had memory, CPU and process limits since round 8
+(DR-138: Hermes 2 GB, two CPUs and 256 processes each, the door 128 MB, half a CPU and 64), as has every
+other long-running container, a test says. Ollama's container is the named exception: no capability and
+a read-only root, but no memory, CPU or process limit, since its model and the GPU set what it needs.
+**Bounded logs** (round 8 review, DR-138): every container logs through Docker's `local` driver, at most
+three files of 10 MB each (older ones compressed), so no container's output, a flood's included, can fill
+the disk under the store.
 **The tests' project is never the live one** (DR-80): the tests' store, the conformance runner, the attack
 suite's reference run and the night runner take compose.test_project from the settings and refuse to run
 when it is the live project (which the settings also refuse, as they refuse the live project named
@@ -931,7 +949,10 @@ its signature; they see no content (the fixed words are encrypted to the device 
   connector offline (which fails closed: no data leaves). Since the security review a
   signed-in caller has rate limits of its own and the spike close shuts sign-in alone,
   so a cheap flood of guesses no longer locks the user's own client out; a flood can
-  still hold off a new sign-in.
+  still hold off a new sign-in. A flood does not fill the disk (round 8 review, DR-138):
+  the connector writes a line for each request that passes its limits (bounded by
+  them) and counts its refusals past them (429, 421, a foreign origin's 403) into one
+  line of totals a minute at most, and every container's log is rotated at 30 MB.
 - **Physical access, backups and disk encryption.** The user's machine's own
   protection is the user's.
 - **What the log keeps, and for how long.** The log keeps, for its life, who asked, when, at what

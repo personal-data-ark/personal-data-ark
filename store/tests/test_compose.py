@@ -378,10 +378,14 @@ def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
 def test_the_page_sidecar_is_tailnet_only_and_the_one_service_with_a_way_out():
     import json
 
-    assert set(TAILNET["services"]) == {"page-sidecar"}, "it adds the sidecar and touches nothing else"
+    # It adds the sidecar, and the page server's fixed address on `page` alone (DR-137).
+    assert set(TAILNET["services"]) == {"page-sidecar", "page"}
+    assert TAILNET["services"]["page"] == {"networks": {"page": {"ipv4_address": "${PDA_PAGE_ADDRESS:-10.240.75.13}"}}}
     side = TAILNET["services"]["page-sidecar"]
     assert "ports" not in side and "expose" not in side and "profiles" not in side
-    assert side["networks"] == ["page", "page-egress"] and TAILNET["networks"] == {"page-egress": {}}
+    assert side["networks"] == ["page", "page-egress"]
+    assert TAILNET["networks"] == {"page-egress": {}, "page": {"ipam": {"config": [
+        {"subnet": "${PDA_PAGE_SUBNET:-10.240.75.0/28}", "ip_range": "${PDA_PAGE_IP_RANGE:-10.240.75.0/29}"}]}}}
     assert PINNED.match(side["image"]) and side["image"].startswith("tailscale/tailscale:")
     # Its machine name is the settings', and never the page server's own service name.
     assert side["hostname"] == side["environment"]["TS_HOSTNAME"] == "${PDA_PAGE_HOSTNAME:-pda-page}"
@@ -673,3 +677,135 @@ def test_the_live_images_have_a_tag_no_checkouts_build_uses():
     from pda import release
 
     assert release.image_tag.__wrapped__(DEPLOY.parent, "pda") is None, "a checkout is no release copy"
+
+
+# Round 8 of the whole-system review, infrastructure MEDIUM (DR-137): Docker's name server answers only for
+# containers that are up, and on a container with an ordinary network it asks the outside for any other
+# name, so with its target down a sidecar's proxy target could resolve to a machine on the LAN. Each target
+# has a fixed address on the network it shares with its sidecar, and the sidecar holds the name to it.
+SIDECARS = [("compose.page-tailnet.yaml", "page-sidecar", "page-serve.json", "page", "page"),
+            ("compose.funnel.yaml", "connector-sidecar", "funnel-serve.json", "connector", "connector")]
+
+
+def _defaults(text: str) -> str:
+    return _interpolate(str(text), {})
+
+
+def _proxy_target(serve: str) -> tuple[str, int]:
+    import json
+    from urllib.parse import urlsplit
+
+    found = json.loads((DEPLOY / serve).read_text(encoding="utf-8"))
+    proxies = [h["Proxy"] for site in found["Web"].values() for h in site["Handlers"].values()]
+    assert len(proxies) == 1, serve
+    url = urlsplit(proxies[0])
+    return url.hostname, url.port
+
+
+@pytest.mark.parametrize("file, sidecar, serve, network, target", SIDECARS, ids=[s[1] for s in SIDECARS])
+def test_each_sidecars_proxy_target_is_its_targets_fixed_address(file, sidecar, serve, network, target):
+    import ipaddress
+
+    every = _all_compose()
+    data = every[file]
+    name, _ = _proxy_target(serve)
+    side = data["services"][sidecar]
+    held = dict(entry.split(":", 1) for entry in side["extra_hosts"])
+    assert set(held) == {name}, "the target's name alone, and nothing else, held in /etc/hosts"
+    address = ipaddress.ip_address(_defaults(held[name]))
+    # The target's own fixed address on the network it shares with the sidecar, in the same file.
+    on = data["services"][target]["networks"][network]
+    assert ipaddress.ip_address(_defaults(on["ipv4_address"])) == address
+    assert network in side["networks"]
+    # The name is the target's on that network (its service name or an alias there, in any file).
+    names = {target} | {a for d in every.values() for n, s in (d.get("services") or {}).items() if n == target
+                        and isinstance((s or {}).get("networks"), dict)
+                        for a in ((s["networks"].get(network) or {}).get("aliases") or [])}
+    assert name in names
+    # Inside the network's subnet, outside the range Docker hands out there, never the network's own,
+    # its broadcast or its gateway (the first host).
+    ipam = data["networks"][network]["ipam"]["config"]
+    assert len(ipam) == 1
+    net, given = ipaddress.ip_network(_defaults(ipam[0]["subnet"])), ipaddress.ip_network(_defaults(ipam[0]["ip_range"]))
+    assert address in net and address not in given and given.subnet_of(net)
+    assert address not in (net.network_address, net.broadcast_address, next(net.hosts()))
+    # No other container on that network takes it, in any compose file.
+    takers = [(f, n) for f, d in every.items() for n, s in (d.get("services") or {}).items()
+              if isinstance((s or {}).get("networks"), dict) and network in s["networks"]
+              and _defaults((s["networks"][network] or {}).get("ipv4_address", "")) == str(address)]
+    assert takers == [(file, target)]
+
+
+def test_the_sidecars_targets_addresses_come_from_the_settings_as_the_funnel_sidecars_does():
+    """The addresses follow tunnel.connector_subnet and tunnel.page_subnet (deploy/.env), and their
+    defaults are the example settings' (test_compose_defaults_are_the_example_settings checks the rest)."""
+    env = settings.load(settings.EXAMPLE_FILE).compose_env()
+    assert (env["PDA_CONNECTOR_ADDRESS"], env["PDA_FUNNEL_ADDRESS"]) == ("10.240.74.13", "10.240.74.14")
+    assert (env["PDA_PAGE_SUBNET"], env["PDA_PAGE_IP_RANGE"], env["PDA_PAGE_ADDRESS"]) == (
+        "10.240.75.0/28", "10.240.75.0/29", "10.240.75.13")
+    assert "${PDA_CONNECTOR_ADDRESS:-10.240.74.13}" in FUNNEL["services"]["connector-sidecar"]["extra_hosts"][0]
+    assert "${PDA_PAGE_ADDRESS:-10.240.75.13}" in TAILNET["services"]["page-sidecar"]["extra_hosts"][0]
+    # The serve files are as they were: each proxies to its target by name.
+    assert _proxy_target("page-serve.json") == ("page", 8080)
+    assert _proxy_target("funnel-serve.json") == ("connector-for-funnel", 7440)
+
+
+# Round 8 of the whole-system review, infrastructure LOW 1 (DR-138): no compose file bounded its logs, so
+# Docker's default json-file driver kept every line a container wrote, a flood's included.
+def _every_compose_file() -> dict[str, dict]:
+    repo = DEPLOY.parent
+    paths = sorted({p for p in repo.glob("**/*compose*.yaml") if ".venv" not in p.parts and "node_modules" not in p.parts})
+    return {p.relative_to(repo).as_posix(): yaml.load(p.read_text(encoding="utf-8"), Loader=_AnyTag) or {}
+            for p in paths}
+
+
+def _bounded(logging: dict) -> bool:
+    options = logging.get("options") or {}
+    sizes = {"k": 1 / 1024, "m": 1, "g": 1024}
+    size = options.get("max-size", "")
+    if logging.get("driver") not in ("local", "json-file") or not re.fullmatch(r"\d+[kmg]", size):
+        return False
+    return int(size[:-1]) * sizes[size[-1]] * int(options.get("max-file", 0)) <= 100      # 100 MB a container at most
+
+
+def test_every_service_has_bounded_logs():
+    every = _every_compose_file()
+    assert len([f for f in every if f.startswith("deploy/")]) >= 11
+    logged = {n for f, d in every.items() if f.startswith("deploy/")
+              for n, s in (d.get("services") or {}).items() if (s or {}).get("logging")}
+    for file, data in every.items():
+        for name, service in (data.get("services") or {}).items():
+            service = service or {}
+            if "logging" in service:
+                assert _bounded(service["logging"]), (file, name)
+                assert service["logging"] == {"driver": "local", "options": {"max-size": "10m", "max-file": "3"}}
+            else:
+                # An override of a service a deploy file defines, which keeps that definition's logging.
+                assert name in logged, f"{file}: {name} has no bounded logging of its own and overrides none"
+                if file.startswith("deploy/"):
+                    assert "image" not in service and "build" not in service, (file, name)
+    assert not _bounded({"driver": "json-file"}) and not _bounded({"driver": "local"})
+
+
+# Round 8 of the whole-system review, infrastructure LOW 2 (DR-138): every long-running container has memory,
+# CPU and process limits; Ollama's is the named exception (its model and the GPU set what it needs).
+LIMITS_EXCEPTIONS = {"ollama"}
+
+
+def test_every_long_running_service_has_memory_cpu_and_process_limits():
+    seen = set()
+    for file, data in _all_compose().items():
+        for name, service in (data.get("services") or {}).items():
+            if (service or {}).get("restart") != "unless-stopped" or name in LIMITS_EXCEPTIONS:
+                continue
+            seen.add(name)
+            assert service.get("mem_limit") and service.get("cpus") and service.get("pids_limit"), (file, name)
+            assert re.fullmatch(r"\d+[mg]", str(service["mem_limit"])) and 0 < float(service["cpus"]) <= 2, (file, name)
+            assert 0 < int(service["pids_limit"]) <= 256, (file, name)
+    assert {"assistant", "assistant-ask", "model-door"} <= seen
+    s = ASSISTANT["services"]
+    # The model's door needs little; Hermes more; Ollama none set.
+    assert (s["model-door"]["mem_limit"], s["model-door"]["cpus"], s["model-door"]["pids_limit"]) == ("128m", 0.5, 64)
+    for name in ("assistant", "assistant-ask"):
+        assert (s[name]["mem_limit"], s[name]["cpus"], s[name]["pids_limit"]) == ("2g", 2.0, 256), name
+    assert not {"mem_limit", "cpus", "pids_limit"} & set(s["ollama"])

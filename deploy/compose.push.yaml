@@ -14,12 +14,20 @@
 # services. Its code sends only to the push services' addresses (pda/push_services.py), follows
 # no redirect and uses no proxy. It mounts the private VAPID key alone; the page mounts the
 # public half.
+# Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
+# (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
+# flood of requests or a chatty process never fills the disk under the store.
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   push:
     build:
       context: ..
       dockerfile: deploy/push.Dockerfile
     image: pda-push:${PDA_IMAGE_TAG:-0.1-dev}
+    logging: *logging
     environment:
       PDA_PUSH_CONTACT: ${PDA_PUSH_CONTACT:?set push.contact in settings.yaml, then run python -m pda.settings env --write}
     command: ["python", "-m", "push", "serve", "--names", "/src/names.yaml"]

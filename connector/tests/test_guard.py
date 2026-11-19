@@ -582,3 +582,57 @@ def test_remembered_hashes_are_bounded_and_prove_nothing(tmp_path):
     for _ in range(store_module.REMEMBERED_MAX):
         s.issue(CLIENT, "claude", ["read"])
     assert len(s._remembered) == store_module.REMEMBERED_MAX and not s.remembered(refresh)
+
+
+def _lines(err: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith("connector: ")]
+
+
+def test_a_flood_of_refusals_writes_a_line_of_totals_a_minute_not_a_line_each(tmp_path, capsys):
+    """Round 8 review, infrastructure LOW 1 (DR-138): every request to a route wrote a line, 429s and
+    421s included, so one address past every limit filled Docker's log at its own rate. The refusals a
+    flood can send past the limits (429, 421, a foreign origin's 403) are now counted and written as one
+    line of totals at most once a minute; a request that passes still writes its own line."""
+    import json
+
+    now = [1000.0]
+    with Running(tmp_path, clock=lambda: now[0], trusted=("127.0.0.1",)) as r:
+        flood = {"X-Forwarded-For": "203.0.113.7"}
+        codes = [r.http.get(SERVED, headers=flood).status_code for _ in range(300)]
+        hosts = [r.http.get(SERVED, headers={**flood, "Host": "elsewhere.example"}).status_code for _ in range(40)]
+        origins = [r.http.get(SERVED, headers={"X-Forwarded-For": "203.0.113.9", "Origin": "https://elsewhere.example"}
+                              ).status_code for _ in range(30)]
+        limit = guard.RATE_PER_ADDRESS[0]
+        assert codes.count(200) == limit and codes.count(429) == 300 - limit
+        assert set(hosts) == {421} and set(origins) == {403}
+        time.sleep(0.3)                     # the guard writes after the answer is sent
+        during = _lines(capsys.readouterr().err)
+        # A line for each request that passed, and one for the first refusal: none for the 309 after it.
+        assert len(during) == limit + 1
+        assert json.loads(during[-1].removeprefix("connector: ")) == {"refused": {f"{SERVED} 429": 1}}
+        now[0] += guard.COUNTS_EVERY_S
+        assert r.http.get(SERVED, headers={"X-Forwarded-For": "203.0.113.8"}).status_code == 200
+        time.sleep(0.3)
+        after = _lines(capsys.readouterr().err)
+    told = [json.loads(line.removeprefix("connector: ")) for line in after]
+    assert told == [{"route": SERVED, "status": 200},
+                    {"refused": {f"{SERVED} 429": 300 - limit - 1, f"{SERVED} 421": 40, f"{SERVED} 403": 30}}]
+
+
+def test_the_tally_writes_its_totals_at_most_once_a_minute(capsys):
+    import json
+
+    now = [0.0]
+    tally = guard.Tally(clock=lambda: now[0])
+    for i in range(10_000):
+        now[0] = i * 0.01                       # 100 refusals a second for 100 seconds
+        tally.count("/mcp", 429)
+    lines = _lines(capsys.readouterr().err)
+    assert len(lines) == 2                      # the first at once, the next a minute later
+    tally.due()
+    assert _lines(capsys.readouterr().err) == []   # the rest waits for its minute
+    now[0] = 200.0
+    tally.due()
+    totals = [json.loads(line.removeprefix("connector: "))["refused"]["/mcp 429"]
+              for line in lines + _lines(capsys.readouterr().err)]
+    assert sum(totals) == 10_000 and len(totals) == 3

@@ -385,7 +385,13 @@ only** (Funnel is off in `page-serve.json`; only the connector is ever public) a
 page's server who is asking. It is defined only in the opt-in override
 `compose.page-tailnet.yaml`: one service, on the internal `page` network and one ordinary network,
 `page-egress` (to Tailscale's coordination servers and relays), publishing no port. Its image is
-pinned; its state (its node key) is kept in the `page-tailscale` volume.
+pinned; its state (its node key) is kept in the `page-tailscale` volume. The same file gives the
+page's server a fixed address on `page` (the one before the last of `tunnel.page_subnet`,
+`10.240.75.13` by default, outside the lower half Docker hands out there), and the sidecar holds the
+name it proxies to, `page`, to that address in its `/etc/hosts` (DR-137): while the page's server is
+down, the name cannot reach a machine on your LAN that calls itself `page`. An install that ran this
+file before that change made `page` without a fixed subnet: take the project down once
+(`docker compose ... down`, which keeps every volume) and start it again with the same files.
 
 What you need, once (the Tailscale admin console is at `login.tailscale.com/admin`):
 
@@ -622,7 +628,11 @@ docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy
 - **Its serve configuration** (`deploy/funnel-serve.json`, checked in) proxies
   `https://<tunnel.connector_hostname>.<your tailnet>` on 443 to the connector alone
   (`connector-for-funnel:7440`), with Funnel on for that one address and nothing else. TLS ends in
-  the sidecar, on this machine. The page's sidecar keeps Funnel off.
+  the sidecar, on this machine. The page's sidecar keeps Funnel off. The override gives the connector
+  a fixed address too (the one before the sidecar's, `10.240.74.13` by default), and the sidecar holds
+  `connector-for-funnel` to it in its `/etc/hosts` (DR-137): while the connector is down (a crash, a
+  restart, an upgrade's recreate), claude.ai's requests and their tokens cannot reach a machine on
+  your LAN that calls itself `connector-for-funnel`.
 - **The trusted proxy**: the override sets the connector's `connector.trusted_proxies` to the
   sidecar's address, so its `X-Forwarded-For` (which Funnel sets to the caller's own address) is
   believed from it alone and each caller has its own rate limit and spike share. The connector

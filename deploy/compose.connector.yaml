@@ -17,6 +17,13 @@
 #              capabilities and no new privileges, memory and CPU capped; its state (clients and
 #              hashed tokens) in `connector-state`; the secret read-only. No database credential.
 
+# Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
+# (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
+# flood of requests or a chatty process never fills the disk under the store.
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   gateway:
     environment:
@@ -32,6 +39,7 @@ services:
       context: ..
       dockerfile: deploy/connector.Dockerfile
     image: pda-connector:${PDA_IMAGE_TAG:-0.1-dev}
+    logging: *logging
     depends_on:
       gateway: {condition: service_healthy}
     command: ["python", "-m", "connector", "serve",

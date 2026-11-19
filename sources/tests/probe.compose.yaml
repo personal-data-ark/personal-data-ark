@@ -1,8 +1,16 @@
 # The tests' own probe (sources/tests/test_compose_demo.py), added to the tests' project only, never
 # to `pda`: a container on the data store's internal network alone, outside the sources' network,
 # to show from inside that the fake mail server is out of its reach. It is run once and removed.
+# Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
+# (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
+# flood of requests or a chatty process never fills the disk under the store.
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   probe-store-only:
     profiles: [probe]
     image: python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    logging: *logging
     networks: [store]

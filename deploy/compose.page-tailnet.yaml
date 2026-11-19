@@ -15,10 +15,29 @@
 # making it, and replaces any such header a client sent; the page's server believes that header
 # from this container alone (by its service name, page-sidecar) and admits the one login of
 # page.owner_login. AllowFunnel is false in page-serve.json: the page is never on the internet.
+#
+# The page's server has a fixed address on `page` (the one before the last of tunnel.page_subnet,
+# 10.240.75.13 by default; Docker hands out only the subnet's lower half there), and the sidecar holds
+# page-serve.json's target name, page, to it (DR-137). A stage-D install made `page` with no fixed
+# subnet: take the project down once before the first start with this version of the file
+# (deploy/README.md).
+
+# Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
+# (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
+# flood of requests or a chatty process never fills the disk under the store.
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
 
 services:
+  page:
+    networks:
+      page:
+        ipv4_address: ${PDA_PAGE_ADDRESS:-10.240.75.13}
+
   page-sidecar:
     image: tailscale/tailscale:v1.104.4@sha256:ed6480b33c6eb67c9cbd203ed42b9fb57e361986725b6856def71b7a3d9e276c
+    logging: *logging
     hostname: ${PDA_PAGE_HOSTNAME:-pda-page}
     # The auth key is read from the secret file at start, so it is never in the environment of
     # the compose file, in .env or in `docker inspect`.
@@ -33,6 +52,12 @@ services:
       # Tailscale's client keeps its logs to itself (round 1 review, privacy L1): no upload to
       # Tailscale's log service (the cost: Tailscale's support cannot read this node's logs).
       TS_TAILSCALED_EXTRA_ARGS: "--no-logs-no-support"
+    # Its proxy target's name (page-serve.json's page) held to the page server's fixed address in
+    # /etc/hosts, which tailscaled reads before any name server (DR-137): Docker's name server answers
+    # only for containers that are up, and on a container with an ordinary network it asks the outside
+    # for any other name, so with the page's server down the name could reach a machine on the LAN.
+    extra_hosts:
+      - "page:${PDA_PAGE_ADDRESS:-10.240.75.13}"
     volumes:
       - page-tailscale:/var/lib/tailscale
       - ./page-serve.json:/config/serve.json:ro
@@ -61,6 +86,13 @@ services:
 
 networks:
   page-egress: {}
+  # A fixed subnet, so the page server's address is known in advance, and a range for every other
+  # container there (the subnet's lower half), so Docker never gives that address to another (DR-137).
+  page:
+    ipam:
+      config:
+        - subnet: ${PDA_PAGE_SUBNET:-10.240.75.0/28}
+          ip_range: ${PDA_PAGE_IP_RANGE:-10.240.75.0/29}
 
 volumes:
   page-tailscale:

@@ -10,6 +10,25 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 8 fixes (infrastructure)
+
+- **A sidecar reaches its target by address** (DR-137, round 8's infrastructure MEDIUM): while the connector
+  or the page's server was down, its sidecar looked the target's name up outside (Docker's name server
+  forwards names it does not know), so a machine on the LAN calling itself `connector-for-funnel` or `page`
+  could receive claude.ai's requests and tokens, or yours. The connector and the page's server now have fixed
+  addresses beside their sidecars (`10.240.74.13` and `10.240.75.13` by default), each sidecar holding its
+  target's name to that address. A new setting, `tunnel.page_subnet` (`10.240.75.0/28`), places the page
+  network when the page's sidecar is up; change it only if it collides with a network of yours.
+  **With the page's sidecar** (`compose.page-tailnet.yaml`): write the compose values again
+  (`python -m pda.settings env --write`) and take the project down once (`docker compose ... down`, which
+  keeps every volume) before starting this release, so compose makes the `page` network again with its
+  fixed subnet.
+- **A flood does not fill the disk** (DR-138): the connector counts the refusals a flood sends past its limits
+  (429, 421, a foreign origin's 403) into one line of totals a minute instead of a line each, and every
+  container's log is rotated by Docker's `local` driver (three files of 10 MB at most).
+- **The assistant's containers are limited** (DR-138): Hermes' two containers get 2 GB, two CPUs and 256
+  processes each, the model's door 128 MB, half a CPU and 64; Ollama stays the named exception.
+
 ### Model quality (parts 1 and 2)
 
 The first parts of [model quality](docs/designs/model-quality.md), the Ark's own count of how well its

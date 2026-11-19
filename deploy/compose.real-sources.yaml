@@ -20,12 +20,20 @@
 # add a mailbox or a calendar. Mail is read over IMAPS with the certificate checked; calendars over
 # https. Nothing is ever written to a mailbox or a calendar.
 
+# Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
+# (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
+# flood of requests or a chatty process never fills the disk under the store.
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   sources-real:
     build:
       context: ..
       dockerfile: deploy/sources.Dockerfile
     image: pda-sources:${PDA_IMAGE_TAG:-0.1-dev}
+    logging: *logging
     depends_on:
       store: {condition: service_healthy}
     environment:

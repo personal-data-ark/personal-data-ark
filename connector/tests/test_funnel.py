@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import subprocess
 
 import pytest
@@ -33,6 +34,15 @@ def _config(*names: str, env: dict | None = None) -> dict:
 
 
 FUNNEL = ("compose.yaml", "compose.connector.yaml", "compose.funnel.yaml")
+
+
+def _held(service: dict) -> dict:
+    """A service's extra_hosts as compose config gives them (a list of name:address or name=address, or
+    a mapping), name to address."""
+    found = service.get("extra_hosts") or {}
+    if isinstance(found, dict):
+        return {k: (v[0] if isinstance(v, list) else v) for k, v in found.items()}
+    return dict(re.split(r"[:=]", entry, maxsplit=1) for entry in found)
 EVERYTHING = ("compose.yaml", "compose.assistant.yaml", "compose.push.yaml", "compose.page-tailnet.yaml",
               "compose.connector.yaml", "compose.funnel.yaml")
 
@@ -62,6 +72,9 @@ def test_the_sidecar_is_on_the_connector_network_at_its_fixed_address_and_its_ow
     assert connector["environment"]["PDA_CONNECTOR_TRUSTED_PROXIES"] == "10.240.74.14"
     assert set(connector["networks"]) == {"connector"} and not connector.get("ports")
     assert set(connector["networks"]["connector"]["aliases"]) >= {"connector-for-gateway", "connector-for-funnel"}
+    # Round 8 review (DR-137): the connector at a fixed address, the sidecar's proxy target held to it.
+    assert connector["networks"]["connector"]["ipv4_address"] == "10.240.74.13"
+    assert _held(sidecar) == {"connector-for-funnel": "10.240.74.13"}
 
 
 def test_the_sidecar_is_unprivileged_capped_and_holds_its_key_in_a_read_only_file(funnel):
@@ -89,13 +102,16 @@ def test_the_sidecar_is_unprivileged_capped_and_holds_its_key_in_a_read_only_fil
 def test_the_key_file_and_names_come_from_the_settings(tmp_path):
     found = _config(*FUNNEL, env={"PDA_CONNECTOR_AUTHKEY_FILE": "../secrets/elsewhere_key", "PDA_CONNECTOR_HOSTNAME":
                                   "ark-door", "PDA_CONNECTOR_SUBNET": "10.240.80.0/28",
-                                  "PDA_FUNNEL_ADDRESS": "10.240.80.14", "PDA_CONNECTOR_IP_RANGE": "10.240.80.0/29"})
+                                  "PDA_FUNNEL_ADDRESS": "10.240.80.14", "PDA_CONNECTOR_IP_RANGE": "10.240.80.0/29",
+                                  "PDA_CONNECTOR_ADDRESS": "10.240.80.13"})
     sidecar = found["services"]["connector-sidecar"]
     assert found["networks"]["connector"]["ipam"]["config"] == [{"subnet": "10.240.80.0/28",
                                                                  "ip_range": "10.240.80.0/29"}]
     assert sidecar["hostname"] == "ark-door" and sidecar["networks"]["connector"]["ipv4_address"] == "10.240.80.14"
     assert any(v["source"].replace("\\", "/").endswith("secrets/elsewhere_key") for v in sidecar["volumes"])
     assert found["services"]["connector"]["environment"]["PDA_CONNECTOR_TRUSTED_PROXIES"] == "10.240.80.14"
+    assert found["services"]["connector"]["networks"]["connector"]["ipv4_address"] == "10.240.80.13"
+    assert _held(sidecar) == {"connector-for-funnel": "10.240.80.13"}
 
 
 def test_the_serve_config_proxies_to_the_connector_alone_with_funnel_on_that_one_address():
@@ -147,6 +163,7 @@ def test_the_public_address_is_derived_from_the_sidecars_name_and_the_tailnet(tm
     assert s.compose_env()["PDA_CONNECTOR_PUBLIC_URL"] == "https://pda-connector.example-tailnet.ts.net"
     assert s.compose_env()["PDA_FUNNEL_ADDRESS"] == "10.240.90.6"
     assert s.compose_env()["PDA_CONNECTOR_IP_RANGE"] == "10.240.90.0/30"
+    assert s.compose_env()["PDA_CONNECTOR_ADDRESS"] == "10.240.90.5"
 
 
 @pytest.mark.parametrize("subnet", ["10.240.74.0/28", "10.240.90.0/29", "172.30.8.0/24", "192.168.240.64/27"])
@@ -163,7 +180,27 @@ def test_the_sidecars_address_is_outside_the_range_docker_hands_out(tmp_path, su
     assert given.subnet_of(net) and sidecar in net and sidecar not in given
     # Docker skips the subnet's own first and last addresses and the network's gateway (its first host).
     free = [a for a in given if a not in (net.network_address, net.broadcast_address, next(net.hosts()))]
-    assert len(free) >= 2                                                         # the connector, the gateway
+    assert len(free) >= 2                                                         # the gateway, one spare
+    # Round 8 review (DR-137): the connector's own fixed address, the sidecar's proxy target, is in the
+    # upper half too, and is neither the sidecar's nor the subnet's own or broadcast address.
+    target = ipaddress.ip_address(env["PDA_CONNECTOR_ADDRESS"])
+    assert target in net and target not in given and target != sidecar
+    assert target not in (net.network_address, net.broadcast_address)
+
+
+@pytest.mark.parametrize("subnet", ["10.240.75.0/28", "10.240.91.0/29", "172.30.9.0/24"])
+def test_the_page_servers_address_is_in_its_subnet_outside_the_range_docker_hands_out(tmp_path, subnet):
+    """Round 8 review (DR-137): the page's sidecar reaches the page's server at its fixed address on
+    `page`, derived from tunnel.page_subnet as the Funnel sidecar's is from tunnel.connector_subnet."""
+    mine = tmp_path / "settings.yaml"
+    mine.write_text(f"tunnel:\n  page_subnet: {subnet}\n", encoding="utf-8")
+    env = settings.load(mine).compose_env()
+    net, given = ipaddress.ip_network(env["PDA_PAGE_SUBNET"]), ipaddress.ip_network(env["PDA_PAGE_IP_RANGE"])
+    page = ipaddress.ip_address(env["PDA_PAGE_ADDRESS"])
+    assert str(net) == subnet and given.subnet_of(net) and page in net and page not in given
+    assert page not in (net.network_address, net.broadcast_address, next(net.hosts()))
+    free = [a for a in given if a not in (net.network_address, net.broadcast_address, next(net.hosts()))]
+    assert len(free) >= 2                                                         # the sidecar, one spare
 
 
 @pytest.mark.parametrize("text", [
@@ -177,6 +214,12 @@ def test_the_sidecars_address_is_outside_the_range_docker_hands_out(tmp_path, su
     "tunnel:\n  connector_subnet: 100.64.0.0/28\n",
     "tunnel:\n  connector_subnet: 10.240.74.0/16\n",
     "tunnel:\n  connector_subnet: 10.240.74.5/28\n",
+    "tunnel:\n  page_subnet: 100.64.0.0/28\n",                      # round 8 (DR-137): the page network's
+    "tunnel:\n  page_subnet: 10.240.75.0/16\n",
+    "tunnel:\n  page_subnet: 10.240.74.0/28\n",                     # the connector network's
+    "store:\n  subnet: 10.240.75.0/28\n",                           # the page network's, for the store
+    "store:\n  test_subnet: 10.240.75.0/28\n",
+    "action_agent:\n  subnet: 10.240.75.8/29\n",                    # and for the VM's switch
 ])
 def test_settings_that_would_break_the_sidecar_are_refused(tmp_path, text):
     mine = tmp_path / "settings.yaml"

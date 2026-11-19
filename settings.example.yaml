@@ -20,8 +20,9 @@ store:
   # The `store` network's fixed subnets (DR-63): its first address is kept as the network's gateway
   # and given to no one, so the network carries no address of this machine. One for your project,
   # one for the tests' (and the red team's); a /28 or larger each, apart from each other, from
-  # action_agent.subnet and from tunnel.connector_subnet. Change them only if they collide with a
-  # network of yours; then take the project down once (docker compose -p pda down) and up again.
+  # action_agent.subnet and from tunnel.connector_subnet and tunnel.page_subnet. Change them only if
+  # they collide with a network of yours; then take the project down once (docker compose -p pda
+  # down) and up again.
   subnet: 10.240.77.0/28
   test_subnet: 10.240.77.16/28
   # Each service's own role (DR-32): the user above (the superuser) makes the store and migrates
@@ -68,8 +69,13 @@ tunnel:
   # deploy/.env or in these settings.
   connector_authkey_file: secrets/connector_ts_authkey
   # The connector network's addresses when the Funnel sidecar is up: the sidecar takes the last one
-  # of this /28 (the connector's trusted proxy). Change it only if it collides with a network of yours.
+  # of this /28 (the connector's trusted proxy), the connector the one before it (the sidecar reaches it
+  # there alone, DR-137). Change it only if it collides with a network of yours.
   connector_subnet: 10.240.74.0/28
+  # The page network's addresses when the page's sidecar is up: the page's server takes the one before
+  # the last of this /28, and the sidecar reaches it there alone (DR-137). Apart from connector_subnet;
+  # change it only if it collides with a network of yours, then take the project down once and up again.
+  page_subnet: 10.240.75.0/28
 
 # The web page (stage D): your to-do list on your phone, served to your tailnet alone by the
 # page's sidecar (deploy/compose.page-tailnet.yaml), which tells the page's server who is asking.

@@ -5135,3 +5135,83 @@ that raise).
 Tested without Docker: `pda/tests/test_upgrade.py` (the URL cases, a quote in an error, a Ctrl+C while making
 the copy, a second Ctrl+C on the way back, a failed migrate restarting the old stack), `pda/tests/test_release.py`
 (the starting key state), `connector/tests/test_guard.py` (a guess after a junk copy closes the connector).
+
+## DR-137: A sidecar reaches its proxy target by a fixed address, never a name looked up outside (round 8)
+
+**Status:** accepted, 2026-11-19. Round 8's infrastructure MEDIUM (not seen on Docker by the reviewer: the
+check is `getent hosts page` inside `page-sidecar` with the page's server stopped). Amends DR-48 and DR-82.
+
+- **The finding**: `funnel-serve.json` proxies to `connector-for-funnel:7440` and `page-serve.json` to
+  `page:8080`. Docker's name server answers only for containers that are up; a container with an ordinary
+  network (each sidecar has one, its way to Tailscale) sends any other name to the outside resolvers,
+  single-label names included, and a home router running dnsmasq answers a bare name from its DHCP leases,
+  where a LAN device picks its own name (LLMNR, NetBIOS and search domains are other routes). tailscaled
+  (`TS_ACCEPT_DNS=false`) resolves the target again for each connection, so while the connector was down (a
+  crash, an out-of-memory kill, a restart, an upgrade's recreate) claude.ai's requests, Bearer tokens and
+  refresh tokens would go over plain http to such a device; while the page's server was down, the owner's
+  requests, and the device could serve its own script on the page's real https origin. The settings'
+  hostname checks only stopped a sidecar's own name shadowing its target.
+- **Fixed addresses**: the connector takes the host before the Funnel sidecar's on `connector`
+  (`tunnel.connector_subnet`'s second-to-last host, `10.240.74.13` by default; `PDA_CONNECTOR_ADDRESS`); the
+  page's server takes the same place on `page`, which gets a fixed subnet of its own when the page's sidecar
+  is up, a new setting `tunnel.page_subnet` (`10.240.75.0/28` by default; `PDA_PAGE_SUBNET`, the range Docker
+  hands out its lower half, `PDA_PAGE_IP_RANGE`, the page's address `10.240.75.13`, `PDA_PAGE_ADDRESS`). Both
+  are outside the range Docker hands out, so no other container can take them, and both are derived from the
+  settings as the Funnel sidecar's address is. `tunnel.page_subnet` must be a private /24 to /29 apart from
+  `tunnel.connector_subnet`; `store.subnet`, `store.test_subnet` and `action_agent.subnet` must not overlap it.
+  The page network's subnet is set by `compose.page-tailnet.yaml` alone, as the connector network's is by
+  `compose.funnel.yaml`: the tests' project, which runs the page without the sidecar, keeps a network of
+  Docker's choosing beside the live one.
+- **extra_hosts, not the address in the serve file**: each sidecar's `extra_hosts` holds its target's name
+  to the target's address in its `/etc/hosts`, which tailscaled (Go's resolver, files before DNS) reads before
+  any name server; with the target down, a connection is refused rather than sent elsewhere. Chosen over
+  writing the address into the serve files because the address follows the user's settings, which compose
+  substitutes into its own file and containerboot does not into the serve file (it fills `${TS_CERT_DOMAIN}`
+  alone); the serve files stay as they were, and still read as the name of what they reach.
+- **Other names**: the other containers with an ordinary network reach no other container by name but the
+  store (sources-real, the page's and the store's dev overrides), whose address every service vets against
+  its directly attached networks (store/db.py). The connector's dev override (`compose.connector-dev.yaml`)
+  still reaches `gateway-for-connector` by name from an ordinary network: fixing it needs a fixed subnet on
+  `connector` in the dev override, which would collide with the live project's when the tests' project runs
+  beside a Funnel install; it serves the made-up life alone (DR-43), so it is left, and named in T6.
+- **Upgrading**: an install that ran `compose.page-tailnet.yaml` made `page` without a fixed subnet, so
+  compose must make it again: take the project down once (`docker compose ... down`, which keeps every
+  volume) and start it again, as for the connector network in DR-48.
+
+Tested without Docker: `store/tests/test_compose.py::test_each_sidecars_proxy_target_is_its_targets_fixed_address`
+(each sidecar's target name held to its target's fixed address, inside the network's subnet and outside
+Docker's range, taken by no other container in any compose file), `...::test_the_sidecars_targets_addresses_come_from_the_settings_as_the_funnel_sidecars_does`,
+`connector/tests/test_funnel.py` (the addresses for several subnets; the settings that would overlap refused).
+The `docker compose config` tests in `connector/tests/test_funnel.py` check the merged files and need Docker.
+
+## DR-138: Bounded logs, refusals counted, and limits on the assistant's containers (round 8)
+
+**Status:** accepted, 2026-11-19. Round 8's two infrastructure LOWs. Amends DR-41 and DR-82.
+
+- **Refusals counted** (LOW 1): the connector's guard wrote a stderr line for every request to a route, 429s
+  and 421s included, which come past every limit (9,000 requests from one address gave 9,000 lines, about 123
+  bytes each, at about 1,400 a second in process): at 100 requests a second about 1 GB a day from one source,
+  until the disk under the store filled. The refusals a flood can send at any rate (429, 421, and a foreign
+  origin's 403, also refused before any limit) are now counted by route and status (`guard.Tally`) and
+  written as one line of totals at most every minute (`COUNTS_EVERY_S`), the first refusal after a quiet
+  minute at once; a request that passes the limits still writes its own line (bounded by the limits). The
+  last totals of a flood wait for the next request to a route. The reviewer's probe now gives 61 lines for
+  its 9,000 requests.
+- **Bounded logs**: no compose file set `logging:`, so Docker's default json-file driver kept every line (the
+  connector's, tailscaled's, Postgres's) for the container's life. Every service each compose file defines
+  (the deploy files, the tests' probes) now logs through Docker's `local` driver with `max-size: 10m` and
+  `max-file: 3` (an `x-logging` extension field and its anchor in each file); an override keeps its
+  definition's. `local` over json-file: it rotates even when the options are left out (json-file without them
+  keeps everything), compresses the older files, and `docker logs` and `docker compose logs` read it all the
+  same; nothing in the Ark reads the json files themselves.
+- **The assistant's limits** (LOW 2): `assistant`, `assistant-ask` and `model-door` had no memory, CPU or
+  process limit, while the threat model grouped them with the limited containers. Hermes (one Python process,
+  its API server and its MCP client to the gateway, no tool of its own; its sessions' 64 MB tmpfs inside its
+  memory) gets 2 GB, two CPUs and 256 processes; the model's door (a standard-library proxy, a thread per
+  connection) 128 MB, half a CPU and 64. Ollama stays the named exception (its model's size and the GPU set
+  what it needs), and the threat model says so.
+
+Tested without Docker: `connector/tests/test_guard.py::test_a_flood_of_refusals_writes_a_line_of_totals_a_minute_not_a_line_each`,
+`...::test_the_tally_writes_its_totals_at_most_once_a_minute`, `store/tests/test_compose.py::test_every_service_has_bounded_logs`,
+`...::test_every_long_running_service_has_memory_cpu_and_process_limits` (every service with a restart policy
+but Ollama).

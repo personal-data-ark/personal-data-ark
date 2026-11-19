@@ -94,6 +94,8 @@ SPIKE_SHARE = 10               # of which one network (an IPv4 /24, an IPv6 /48)
 TABLE_MAX = 10_000             # addresses kept for the rates and the spike shares, least recently seen dropped
 STATE_EVERY_S = 30             # while closed by a spike, the gateway is asked this often whether the user reopened it
 CALLS_AT_ONCE = 4              # tool calls going into the gateway at once (it answers one ask at a time)
+COUNTED = (421, 429)           # refusals a flood can send past every limit: counted, never a line each (DR-138)
+COUNTS_EVERY_S = 60            # and their totals written at most this often
 ORIGINS_EXTRA = ("https://claude.ai", "https://claude.com")
 GATED = ("/authorize", "/token", "/mcp")
 CLOSED = ("This connector is closed: the user closed it after many refused sign-ins. Nothing is answered "
@@ -189,6 +191,31 @@ def log(record: dict) -> None:
     """The connector's own output: routes, statuses and reasons; never a token, a code, a query, an
     address, a question or an answer."""
     print("connector: " + json.dumps(record, sort_keys=True), file=sys.stderr, flush=True)
+
+
+class Tally:
+    """The refusals a flood can send at any rate (COUNTED, and a foreign origin's 403, refused before
+    any limit), counted by route and status rather than written one line each, which let one address
+    fill the disk under the store with Docker's log (round 8 review, DR-138): one line of totals at
+    most every COUNTS_EVERY_S, written at the next request to a route once that much time has passed
+    since the last (the first refusal after a quiet minute at once)."""
+
+    def __init__(self, clock=time.monotonic, every: float = COUNTS_EVERY_S):
+        self.clock, self.every = clock, every
+        self.counts: dict[str, int] = {}
+        self.told = -float("inf")
+
+    def count(self, route: str, status) -> None:
+        key = f"{route} {status}"
+        self.counts[key] = self.counts.get(key, 0) + 1
+        self.due()
+
+    def due(self) -> None:
+        now = self.clock()
+        if self.counts and now - self.told >= self.every:
+            log({"refused": dict(self.counts)})
+            self.counts.clear()
+            self.told = now
 
 
 @dataclass
@@ -418,6 +445,7 @@ class Guard:
         self.reading_from: dict[str, int] = {}   # in flight now, by rate key
         self.reading_share: dict[str, int] = {}  # in flight now (within allowance), by share key
         self.live_shares: OrderedDict = OrderedDict()   # share keys seen carrying a live token
+        self.tally = Tally(door.clock)                  # the refusals counted, not written one by one
 
     def seen_live(self, share: str) -> None:
         self.live_shares[share] = True
@@ -452,11 +480,13 @@ class Guard:
             await send(message)
 
         address = client_address(headers, scope, self.settings.trusted_proxies)
+        foreign = False            # a foreign origin's 403, before any limit: counted (Tally)
         try:
             if (headers.get("host") or "").lower() not in self.settings.hosts:
                 return await Response(status_code=421)(scope, receive, sent)
             origin = headers.get("origin")
             if origin is not None and origin.lower() not in self.origins:
+                foreign = True
                 return await Response(status_code=403)(scope, receive, sent)
             if path not in self.routes:
                 # Before any rate: a bare 404 costs no more than a 429, and fills no limit.
@@ -552,7 +582,11 @@ class Guard:
                     await self.door.refused(f"{path.strip('/')}-{code}", address,
                                             guess=self._a_guess(path, headers, body))
             if path in self.routes:
-                log({"route": path, "status": code})
+                if foreign or code in COUNTED:
+                    self.tally.count(path, code)
+                else:
+                    log({"route": path, "status": code})
+                    self.tally.due()
 
     @staticmethod
     async def _read_body(path: str, headers: Headers, receive, within: float = BODY_READ_S):

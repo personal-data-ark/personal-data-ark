@@ -9,8 +9,9 @@
 # subnet's lower half, 10.240.74.0/29, to the other containers there) and on one ordinary network
 # of its own, `connector-egress`, publishing no port. Its serve configuration (funnel-serve.json,
 # checked in) proxies https://<its name on your tailnet> on 443 to the connector alone
-# (connector-for-funnel:7440), with Funnel on for that one address and nothing else. TLS ends in this
-# container; Tailscale's relays carry encrypted traffic.
+# (connector-for-funnel:7440), with Funnel on for that one address and nothing else; that name is
+# held to the connector's own fixed address (the one before the sidecar's, 10.240.74.13 by default;
+# DR-137). TLS ends in this container; Tailscale's relays carry encrypted traffic.
 #
 # Before the first start (deploy/README.md, "The connector on the internet"): tunnel.tailnet in
 # settings.yaml, then `python -m pda.settings env --write` (writes deploy/.env, which gives the
@@ -31,6 +32,13 @@
 #                      state in its own volume, memory and CPU capped. The image runs as root inside the
 #                      container (DR-48)
 
+# Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
+# (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
+# flood of requests or a chatty process never fills the disk under the store.
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+
 services:
   connector:
     environment:
@@ -39,9 +47,13 @@ services:
     networks:
       connector:
         aliases: [connector-for-gateway, connector-for-funnel]
+        # A fixed address too (the host before the sidecar's; DR-137), which the sidecar holds its
+        # proxy target's name to: while the connector is down, that name resolves nowhere else.
+        ipv4_address: ${PDA_CONNECTOR_ADDRESS:-10.240.74.13}
 
   connector-sidecar:
     image: tailscale/tailscale:v1.104.4@sha256:ed6480b33c6eb67c9cbd203ed42b9fb57e361986725b6856def71b7a3d9e276c
+    logging: *logging
     hostname: ${PDA_CONNECTOR_HOSTNAME:-pda-connector}
     # The auth key is read from the secret file at start (it reaches containerboot's own process
     # alone), so it is never in the environment of the compose file, in .env or in `docker inspect`;
@@ -57,6 +69,13 @@ services:
       # Tailscale's client keeps its logs to itself (round 1 review, privacy L1): no upload to
       # Tailscale's log service (the cost: Tailscale's support cannot read this node's logs).
       TS_TAILSCALED_EXTRA_ARGS: "--no-logs-no-support"
+    # Its proxy target's name (funnel-serve.json's connector-for-funnel) held to the connector's fixed
+    # address in /etc/hosts, which tailscaled reads before any name server (DR-137): Docker's name
+    # server answers only for containers that are up, and on a container with an ordinary network it
+    # asks the outside for any other name, so with the connector down (a crash, a restart, an upgrade's
+    # recreate) the name could reach a machine on the LAN calling itself connector-for-funnel.
+    extra_hosts:
+      - "connector-for-funnel:${PDA_CONNECTOR_ADDRESS:-10.240.74.13}"
     volumes:
       - connector-tailscale:/var/lib/tailscale
       - ./funnel-serve.json:/config/serve.json:ro
