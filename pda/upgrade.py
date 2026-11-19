@@ -86,8 +86,12 @@ def npm_command() -> list[str] | None:
 
 
 _URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s'\"<>]+")
-_USER_PART = re.compile(r"(?i)^((?:https?|ftps?)://)[^'\"<>\r\n]*@")   # to the last @ (DR-134)
+_USER_PART = re.compile(r"(?i)^((?:https?|ftps?)://)([^\r\n]*)@")       # to the last @ (DR-134, DR-136)
+_HOST = re.compile(r"(?i)(\[[0-9a-f:.]+\]|localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:\d+)?")
 NO_HELPER = ("-c", "credential.helper=")         # git: no credential helper (an empty value resets the list)
+_NO_HELPER_HINT = ("; the URL names a user or a token, so git ran it with no credential helper (DR-134): if that "
+                   "user is only a login name (as Azure DevOps' and Bitbucket's clone URLs give), set the origin "
+                   "without it (git remote set-url origin https://HOST/PATH) so git's helper can sign in")
 
 
 def _strip(url: str) -> tuple[str, bool]:
@@ -97,8 +101,18 @@ def _strip(url: str) -> tuple[str, bool]:
     `?access_token=`) are credentials; the user of an ssh URL is a login name, kept. A fragment goes too.
     An http(s)/ftp(s) user part runs to the last @ before a quote or a line's end, "/", "?" and "#" included: a
     pasted password may hold them raw, which urlsplit alone reads as the path, the query or the fragment
-    (DR-134)."""
+    (DR-134). That reading is taken only when it is one (DR-136): a user part holding "/", "?" or "#" counts
+    when what comes before the first of them holds a ":" (user:password, the password holding them raw) and
+    a host and a path follow the last @; else the @ is the path's or the query's (`/repo@v1`,
+    `/@scope/`, `?ref=a@b`, `#x@other.invalid`) and urlsplit reads the URL as it is."""
+    url = url.strip()
     whole = _USER_PART.match(url)
+    if whole:
+        userinfo, rest = whole.group(2), url[whole.end():]
+        cut = re.search(r"[/?#]", userinfo)
+        host = re.split(r"[/?#]", rest, maxsplit=1)[0]
+        if cut and not (":" in userinfo[:cut.start()] and "/" in rest and _HOST.fullmatch(host)):
+            whole = None
     if whole:
         url = whole.group(1) + url[whole.end():]
     try:
@@ -117,7 +131,7 @@ def _strip(url: str) -> tuple[str, bool]:
 
 # to the last @ on the line, "/" and spaces included (a password may hold them): an error line may lose more
 # than the credential, never less (DR-134)
-_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^'\"<>\r\n]*@")
+_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\r\n]*@")     # quotes too: a password may hold one (DR-136)
 
 
 def scrub(text: str) -> str:
@@ -382,17 +396,24 @@ def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = ()
             _run(["git", *release_module.GIT_FLAGS, *(NO_HELPER if credential else ()), "clone", "--quiet",
                   "--no-checkout", given, str(release)],
                  timeout=1800, env=release_module.git_env())
-        except Refused:
+            if credential:
+                git(release, "remote", "set-url", "origin", shown)
+            git(release, "config", "--local", MARK, "true")
+        except (Refused, KeyboardInterrupt) as exc:  # Ctrl+C too: the half-made copy goes, its URL with it (DR-136)
             shutil.rmtree(release, ignore_errors=True)
-            raise
-        if credential:
-            git(release, "remote", "set-url", "origin", shown)
-        git(release, "config", "--local", MARK, "true")
+            if isinstance(exc, KeyboardInterrupt):
+                raise Refused(f"interrupted (Ctrl+C) while making the copy: nothing was made ({release} removed)") from None
+            raise Refused(f"{exc}{_NO_HELPER_HINT if credential else ''}") from None
         say(f"upgrade: step 1: made the release copy {release}")
     else:
         _lock(release, say)
     # never --force: a tag moved upstream since this copy fetched it is refused here
-    git(release, *(NO_HELPER if credential else ()), "fetch", "--tags", given if credential else "origin")
+    try:
+        git(release, *(NO_HELPER if credential else ()), "fetch", "--tags", given if credential else "origin")
+    except KeyboardInterrupt:
+        raise Refused("interrupted (Ctrl+C) while fetching the tags: nothing changed") from None
+    except Refused as exc:
+        raise Refused(f"{exc}{_NO_HELPER_HINT if credential else ''}") from None
     say("upgrade: step 1: fetched the tags")
     # 2. check: a tag, and a copy with no change of its own
     sha = git(release, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}", check=False).stdout.strip()
@@ -509,28 +530,48 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
                       + (f"; what was built for {tag} stays tagged {project}-next, unused" if built else "")) from None
 
     def back(why: str) -> Refused:
+        # Said first: putting it back may take a while (a build, a start), and a second Ctrl+C during it is
+        # caught too, said with what is left to do by hand, never a traceback (DR-136).
+        say(f"upgrade: {why}: putting the copy and the stack back as they were; let it finish")
         said = [why]
-        page.back()
-        page.clear()
+        command = " ".join(prefix)
+        by_hand = f"build and start it by hand, in {deploy}: {command} build, then {command} up -d --force-recreate"
+        try:
+            page.back()
+            page.clear()
+        except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001
+            said.append(f"the page could NOT be put back ({type(exc).__name__}): run this again")
         if head:
             try:
                 git(release, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", head)
                 said.append(f"the copy is back at {old or head[:12]}")
-            except Refused as exc:
-                said.append(f"the copy could NOT be put back ({exc}): check it out by hand at {old or head[:12]}")
+            except (Refused, KeyboardInterrupt) as exc:
+                said.append(f"the copy could NOT be put back ({exc or 'interrupted'}): check it out by hand at "
+                            f"{old or head[:12]}")
         else:
             said.append(f"nothing was there before: the copy stays at {tag}, never started")
-        if not state["started"]:
+        ran_here = bool(head and before is not None and _same(before, deploy))
+        if not state["started"] and state["switched"] and ran_here:
+            # the running services saw the new tag's files from the switch on (lazy imports): they start
+            # again on their own release's code (DR-136)
+            try:
+                _run(up, cwd=deploy, env=env, timeout=WAIT_S + 300)
+                said.append(f"the old stack ({old or head[:12]}) restarted on its own code; " + (
+                    "the store was migrated (a release's schema keeps the previous release's code working, "
+                    "DR-126)" if state["migrated"] else "the store was not migrated"))
+            except (Refused, KeyboardInterrupt) as exc:
+                said.append(f"the old stack did NOT restart ({exc or 'interrupted'}): {by_hand}")
+        elif not state["started"]:
             said.append("nothing restarted; " + ("the store was migrated (a release's schema keeps the previous "
                                                  "release's code working, DR-126)" if state["migrated"]
                                                  else "the store was not migrated"))
-        elif head and before is not None and _same(before, deploy):
+        elif ran_here:
             try:
                 _run([*prefix, "build"], cwd=deploy, env=env, timeout=3600)
                 _run(up, cwd=deploy, env=env, timeout=WAIT_S + 300)
                 said.append(f"the old stack ({old or head[:12]}) is back up")
-            except Refused as exc:
-                said.append(f"the old stack did NOT come back up ({exc}): start it from {deploy} by hand")
+            except (Refused, KeyboardInterrupt) as exc:
+                said.append(f"the old stack did NOT come back up ({exc or 'interrupted'}): {by_hand}")
         elif before is not None:
             said.append(f"the live project ran from {before} before; it was not started from there again (the live "
                         "stack's private files are in the copy now): fix the cause and run this again")

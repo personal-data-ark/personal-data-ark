@@ -5081,3 +5081,57 @@ Ctrl+C at the build, migrate and the start; a URL with a raw `/`, `?`, `#` or `[
 URL; no hook folder), `pda/tests/test_upgrade.py::test_the_build_stage_is_never_taken_for_a_release_copy`,
 `pda/tests/test_release.py` (the demo refused with no `.venv` made), `action_agent/tests/test_gate.py` (a key
 vanished during a run: `gone`, never re-pinned).
+
+## DR-135: One stranger's mail or event never stops a source's run (round 8)
+
+**Status:** accepted, 2026-11-19. Round 8's attacker MEDIUM and its calendar LOW.
+
+- **Mail.** CPython's header parser (policy.default) raises inside some malformed address headers (`Cc: "` an
+  IndexError, `Cc: =?utf-8?b??=` the same, `Cc: ann@[` an AttributeError, `To: a@[` and `Message-ID: <a@[` an
+  UnboundLocalError), and `bronze._text`'s fallback called `get_all`, which runs the same parser, so the error
+  reached the runner, which rolled back the whole account: one mail anyone could send stopped the mailbox's
+  import on every run (no new mail, no `\Answered` changes, deleted mail kept crossing) until the user found
+  it, with nothing naming which message. Such a header is now read as written through `raw_items()` (never
+  the parser again); the Date's fallback catches anything; and `sync_account` reads each new message in its
+  own guard: one that still raises is skipped, counted as `unreadable` in the run's counts, and tried again
+  next run, never the account's run.
+- **Calendar.** `ZoneInfo("Europe")` opens a folder of the zone database (IsADirectoryError, or
+  PermissionError on Windows) and a name too long for the file system raises OSError, past `_Zones.get`'s
+  catch, failing the whole calendar: any error there now reads the zone as unknown (the default zone, with a
+  warning), and whatever one event raises skips that event alone.
+
+Tested without Docker: `sources/tests/test_robust.py` (the five header shapes kept as written; a From the
+parser cannot model; one message that raises skipped and counted while the others are kept; three zone names
+that raise).
+
+## DR-136: Round 7's lows, a repeated field at `/token`, and the certificate logs (round 8)
+
+**Status:** accepted, 2026-11-19. Round 7's lows (every lens) and round 8's crypto-auth and privacy lows.
+
+- **The upgrade's way back.** It says first that it is putting things back; a second Ctrl+C during it (or
+  during the copy's checkout) is caught and said with the commands to build and start the old stack by hand,
+  never a traceback. A Ctrl+C while the copy is first made removes the half-made folder (and the URL its
+  config held) and says so; one while fetching says nothing changed. When migrate fails after the switch and
+  the live project ran from the copy, the old stack is started again on its own code (the running services
+  had seen the new tag's files).
+- **URLs.** DR-134's user part ran to the last `@`, so an `@` in the path or the query (`/repo@v1`,
+  `/@scope/`, `?ref=a@b`, `#x@other.invalid`) was taken for one and the stored origin rewritten to another
+  host. Now a user part holding `/`, `?` or `#` counts only when what comes before the first of them holds a
+  `:` (user:password, the password holding them raw) and a host and a path follow the last `@`; else urlsplit
+  reads the URL as it is. A quote or angle bracket in a password no longer stops the match (the argument is one
+  URL), `scrub` crosses quotes, and leading space is stripped. An origin that names a user (Azure DevOps' and
+  Bitbucket's clone URLs) runs with no helper as before (DR-134: a token is often given as the user); its
+  failure now says to set the origin without the user so git's helper can sign in.
+- **The approval key.** A key file at the host side's start that is broken or weak counted as no key, so
+  deleting it during the run let the act link pin the page's key in silence: any file there at the start now
+  counts as a key had.
+- **`/token`** (round 8's crypto-auth LOW): the token handler reads the last of a field sent twice, so
+  `code=x&code=<guess>` was a guess the guard never counted and a spike of them never closed the connector;
+  any value of the token's shape counts now.
+- **The certificate logs** (round 8's privacy LOW): the page's and the connector's HTTPS certificates are
+  public in the Certificate Transparency logs; deploy/README.md (stages D and I) and threat-model §4 say so and
+  suggest names other than the defaults.
+
+Tested without Docker: `pda/tests/test_upgrade.py` (the URL cases, a quote in an error, a Ctrl+C while making
+the copy, a second Ctrl+C on the way back, a failed migrate restarting the old stack), `pda/tests/test_release.py`
+(the starting key state), `connector/tests/test_guard.py` (a guess after a junk copy closes the connector).

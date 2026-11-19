@@ -217,6 +217,21 @@ def test_junk_and_shut_windows_from_many_networks_do_not_close_it(tmp_path):
         assert r.built.door.refusals.count() == 0 and r.link.spikes == [] and not r.built.door.closed
 
 
+def test_a_guessed_code_after_a_junk_copy_of_the_field_still_counts(tmp_path):
+    """Round 8, crypto-auth L1 (DR-136): the token handler reads the last of a field sent twice, so
+    `code=x&code=<guess>` was a guess the guard never counted, and a spike of them never closed the
+    connector. Any value of the token's shape counts now."""
+    with Running(tmp_path, trusted=("127.0.0.1",)) as r:
+        for i, guess in enumerate(guesses(guard.SPIKE[0])):
+            body = (f"grant_type=authorization_code&client_id={CLIENT}&redirect_uri={CALLBACK}"
+                    f"&code_verifier={'v' * 48}&code=x&code={guess}")
+            assert r.http.post("/token", content=body, headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-Forwarded-For": f"203.0.{i % 5 + 1}.{i + 1}"}).status_code in (400, 401)
+        assert until(lambda: r.link.spikes == [guard.SPIKE[0]]), "the spike closes it, as with single fields"
+        assert r.store.closed()["closed"]
+
+
 def test_a_spike_close_shuts_sign_in_not_a_live_sign_in(tmp_path):
     """The security review: a spike close refused the user's own signed-in client too. Now it closes
     sign-in (/authorize, a code's exchange, an unknown token); a live token's MCP requests and a live

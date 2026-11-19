@@ -867,6 +867,13 @@ its signature; they see no content (the fixed words are encrypted to the device 
 
 ## 4. What it does not defend against
 
+- **That an Ark is there.** The page's and the connector's HTTPS certificates
+  (`<hostname>.<tailnet>.ts.net`) are published in the public Certificate Transparency
+  logs, as every certificate is: anyone can list the installs that kept the default
+  names (`pda-page`, `pda-connector`), with their tailnet's name and the day each was
+  set up. No record, contact or secret is in a certificate; the page stays reachable
+  on the tailnet alone. Names other than the defaults make the listing less telling
+  (deploy/README.md, DR-136).
 - **A compromised host.** Anyone with administrator rights on the user's machine, or
   inside Docker's VM, has the data store. The Ark is an application, not an
   operating system.

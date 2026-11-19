@@ -21,7 +21,7 @@ import datetime as dt
 import hashlib
 import re
 from dataclasses import dataclass, field
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from sources.calendar_ics import recur
 
@@ -100,7 +100,9 @@ class _Zones:
         name = tzid.lstrip("/")
         try:
             return ZoneInfo(name), name
-        except (ZoneInfoNotFoundError, ValueError):
+        except Exception:  # noqa: BLE001 - not found, a folder of tzdata ("Europe": IsADirectoryError or
+            # PermissionError), a name too long for the file system (OSError): an unknown zone, never a
+            # calendar's run stopped (DR-135)
             self.unknown.add(tzid)
             return ZoneInfo(self.default), self.default
 
@@ -293,7 +295,7 @@ def _event(lines: list[tuple[str, bytes]], calendar: str, zones: _Zones, loaded_
         sequence = int(seq_text)
         if abs(utc_of(end) - utc_of(start)) > MAX_LENGTH:
             raise ValueError("an event longer than the longest read")
-    except (ValueError, OverflowError):
+    except Exception:  # noqa: BLE001 - whatever one event's times raise, that event alone is skipped (DR-135)
         warnings.append("an event with a time, duration or sequence that cannot be read is skipped")
         return None
     rrule = (one("RRULE")[1] or "").strip() or None

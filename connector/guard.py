@@ -606,7 +606,9 @@ class Guard:
             return shaped(bearer(headers))
         if path == "/token":
             form = self._form(body)
-            return any(len(form.get(k) or []) == 1 and shaped(form[k][0]) for k in ("code", "refresh_token"))
+            # any value of the shape, a field sent twice included: the token handler reads the last of them,
+            # so a junk first copy never keeps a guess out of the count (DR-136)
+            return any(shaped(value) for k in ("code", "refresh_token") for value in form.get(k) or [])
         return False
 
     def _ended(self, path: str, headers: Headers, body: bytes | None) -> bool:

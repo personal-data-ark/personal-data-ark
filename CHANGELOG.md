@@ -56,6 +56,27 @@ No runner, page or night yet (the design's parts 3 to 7).
   with no turn as not made, and a card's rubric is its fixed form alone (DR-122); the strangers check
   is widened and its limits said (DR-123); the fixture's occurrences are recur's (DR-124).
 
+### Round 8 fixes: one odd mail never stops the mailbox
+
+- **One stranger's mail never stops a mailbox's import** (DR-135, round 8's attacker MEDIUM): a header Python's
+  parser cannot model (`Cc: "`, an empty encoded word, an unclosed address literal) raised inside it, and the
+  fallback ran the same parser again, so one mail failed the whole mailbox on every run: no new mail, no flag
+  changes, no deletions applied, until the user found it. Such a header is now read as written, and a message
+  that still cannot be read is skipped and counted (`unreadable` in the run's counts), never the run. A
+  calendar event whose zone names a folder of the zone database (`TZID=Europe`) is read in the default zone,
+  and whatever one event raises skips that event alone.
+- **Round 7's lows** (DR-136): a second Ctrl+C while an upgrade puts things back is said with what to run by
+  hand, and the way back says it has started; a Ctrl+C while the copy is first made removes it; a failed
+  migrate restarts the old stack on its own code when it ran from the copy; an `@` in a URL's path or query is
+  the path's (the stored origin never rewritten to another host), and a password holding a quote or a
+  leading space is never printed; an origin that names a user is told how to let git's helper sign in; a
+  broken key file at the host side's start counts as a key had (never pinned anew in silence).
+- **A repeated field at `/token`** (DR-136, crypto-auth): a guess sent after a junk copy of its field now
+  counts toward the spike close.
+- **The certificate logs** (DR-136, privacy): deploy/README.md and the threat model say that the page's and the
+  connector's HTTPS names are public in the Certificate Transparency logs, and to pick names other than the
+  defaults.
+
 ### Round 6 fixes: an upgrade that restarts what it says
 
 - **Every service recreated** (DR-134, round 6's infrastructure and attacker MEDIUM): the images hold the

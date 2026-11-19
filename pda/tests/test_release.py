@@ -273,6 +273,9 @@ def test_the_host_side_writes_the_doors_record_at_its_first_start():
     assert "secret_files.write(HANDED_FILE, \"\")" in start and start.index("new_token") < start.index("HANDED_FILE, \"\"")
     assert "--anew: WITHOUT THE PINNED KEY OR THE DOOR'S RECORD" in start and "file still there is kept" in start, \
         "said loudly, and truly: a key file still there is kept (round 6, crypto-auth INFO 1)"
+    # round 7's L2 (DR-136): a broken or weak key file at the start counts as a key had, so deleting it during
+    # the run never lets the act link pin the page's key in silence
+    assert "PAGE_KEY_FILE.exists() or approval.PAGE_KEY_FILE.is_symlink()" in start
 
 
 # --- 2: after an upgrade, nothing of the live Ark points at the checkout ---------------------------------------

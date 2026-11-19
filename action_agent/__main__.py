@@ -218,7 +218,9 @@ def _host(args) -> int:
         except secret_files.Unsafe:
             return True                 # not trusted either way; refresh says why, and never pins over it
 
-    had_key = [pinned_now()]
+    # Any key file there at the start counts, a broken or weak one too: deleting it during the run is never
+    # a way to have the page's key pinned in silence (DR-136).
+    had_key = [pinned_now() or approval.PAGE_KEY_FILE.exists() or approval.PAGE_KEY_FILE.is_symlink()]
 
     def before() -> str:
         line = approval.refresh(c.project, may_pin=not had_key[0])

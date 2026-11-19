@@ -36,15 +36,31 @@ _PARSER = BytesParser(policy=policy.default)
 _CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # every control character but the tab
 
 
+def _raw(msg, name: str) -> str | None:
+    """A header's first value exactly as written, read without the header parser; None when missing or
+    when even that cannot be read."""
+    try:
+        for key, value in msg.raw_items():
+            if key.lower() == name.lower():
+                return value if isinstance(value, str) else None
+    except Exception:  # noqa: BLE001 - a header block that cannot even be listed: unknown
+        return None
+    return None
+
+
 def _text(msg, name: str) -> str | None:
-    """A header decoded (RFC 2047), or as written if it cannot be decoded; None when missing."""
+    """A header decoded (RFC 2047), or as written if it cannot be decoded; None when missing. A header the
+    parser cannot model raises inside it (`Cc: "` an IndexError, `To: a@[` an UnboundLocalError, and more;
+    `get_all` runs the same parser), so it is read as written, never through the parser again: one
+    stranger's malformed header never stops a mailbox's run (DR-135)."""
     try:
         value = msg[name]
-    except Exception:  # a header the parser cannot model: keep it as written
-        value = msg.get_all(name, [None])[0] if hasattr(msg, "get_all") else None
-    if value is None:
+        text = None if value is None else str(value)
+    except Exception:  # noqa: BLE001 - a header the parser cannot model: kept as written
+        text = _raw(msg, name)
+    if text is None:
         return None
-    return _CONTROL.sub("", str(value))  # NUL (which Postgres refuses) and other control characters
+    return _CONTROL.sub("", text)  # NUL (which Postgres refuses) and other control characters
 
 
 def sender(msg) -> str | None:
@@ -113,7 +129,7 @@ def header_row(account: str, folder: str, uidvalidity: int, f: Fetched, loaded_a
     if received is None:  # a server that gave no INTERNALDATE: the Date header, else the epoch
         try:
             received = msg["Date"].datetime if msg["Date"] is not None else None
-        except (AttributeError, TypeError, ValueError):
+        except Exception:  # noqa: BLE001 - a Date the parser cannot model: the epoch below
             received = None
     if received is None or received.tzinfo is None:
         received = dt.datetime(1970, 1, 1, tzinfo=UTC)
@@ -168,7 +184,13 @@ def sync_account(conn, account: MailAccount, loaded_at: dt.datetime, *, opener=R
                                 "and folder = %s and uidvalidity = %s and uid = %s", changed)
                 stats["flags_changed"] += len(changed)
             new = sorted(present - set(held))
-            rows = [header_row(account.account, folder, uidvalidity, f, loaded_at) for f in box.headers(new)] if new else []
+            rows = []
+            for f in box.headers(new) if new else []:
+                try:
+                    rows.append(header_row(account.account, folder, uidvalidity, f, loaded_at))
+                except Exception:  # noqa: BLE001 - one message that still cannot be read is skipped and counted,
+                    # never the whole mailbox's run (DR-135); it is tried again on the next run
+                    stats["unreadable"] = stats.get("unreadable", 0) + 1
             _insert(cur, rows)
             stats["new"] += len(rows)
     return stats

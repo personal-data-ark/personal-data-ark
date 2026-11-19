@@ -753,3 +753,85 @@ def test_a_token_in_the_url_is_never_handed_to_gits_credential_helper(world, mon
     world.run("v0.1.0", prepare=True, source=world.origin.as_uri())
     carrying = [c for c in seen if "clone" in c or "fetch" in c]
     assert carrying and all("credential.helper=" in c for c in carrying), carrying
+
+
+# --- round 7's lows (DR-136) ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://example.invalid/o/r@v1", ("https://example.invalid/o/r@v1", False)),
+    ("https://example.invalid/@scope/ark.git", ("https://example.invalid/@scope/ark.git", False)),
+    ("https://host.example/scm/~me@corp.example/repo.git", ("https://host.example/scm/~me@corp.example/repo.git", False)),
+    ("https://example.invalid/r.git?ref=a@b", ("https://example.invalid/r.git", True)),
+    ("https://tok@example.invalid/o/r.git#x@other.invalid", ("https://example.invalid/o/r.git", True)),
+    ("https://user:pa/ss+w=@git-codecommit.example.invalid/v1/repos/ark",
+     ("https://git-codecommit.example.invalid/v1/repos/ark", True)),
+    ('https://user:a"b/c@example.invalid/o/r.git', ("https://example.invalid/o/r.git", True)),
+    ("https://user:a>b?c@example.invalid/o/r.git", ("https://example.invalid/o/r.git", True)),
+    ("  https://tok:se/cret@host.example/r", ("https://host.example/r", True)),
+])
+def test_an_at_sign_in_the_path_is_the_paths_and_a_password_is_never_printed(url, expected):
+    """Round 7, every lens's L3: the greedy user part took an @ in the path or the query for a user part (the
+    stored origin rewritten to another host), and a quote or a leading space kept a password printed."""
+    assert upgrade.safe_url(url) == expected
+
+
+def test_a_quote_in_a_password_never_keeps_it_in_an_error():
+    said = upgrade.scrub("fatal: unable to access 'https://user:a\"b/c@example.invalid/o/r.git/': not found")
+    assert "user" not in said and 'a"b' not in said and "example.invalid/o/r.git/" in said, said
+
+
+def test_ctrl_c_while_making_the_copy_removes_it(world, monkeypatch):
+    """Round 7, infrastructure L2: a Ctrl+C during the first clone left the folder (and the given URL in its
+    config), and the next run refused it; now the half-made copy goes, said, never a traceback."""
+    real = upgrade._run
+
+    def interrupted(cmd, *args, **kw):
+        if "clone" in cmd:
+            raise KeyboardInterrupt
+        return real(cmd, *args, **kw)
+
+    monkeypatch.setattr(upgrade, "_run", interrupted)
+    with pytest.raises(upgrade.Refused, match=r"interrupted \(Ctrl\+C\) while making the copy: nothing was made"):
+        world.run("v0.1.0", prepare=True)
+    assert not world.release.exists()
+    monkeypatch.setattr(upgrade, "_run", real)
+    assert world.run("v0.1.0", prepare=True) == 0, "the next run makes it afresh"
+
+
+def test_a_second_ctrl_c_during_the_way_back_is_said_with_what_to_do_by_hand(world, monkeypatch):
+    """Round 7, attacker and infrastructure L1: a Ctrl+C at the start, then another while the old stack is
+    built again, escaped as a traceback; now said, with the commands to run by hand."""
+    world.first("v0.1.0")
+    deploy = world.release / "deploy"
+    monkeypatch.setenv("FAKE_CONFIG_FILES", f"{deploy / 'compose.yaml'}")
+    real = upgrade._run
+    fired = []
+
+    def interrupted(cmd, *args, **kw):
+        if ("up" in cmd and not fired) or (cmd[-1:] == ["build"] and fired and "--env-file" not in cmd):
+            fired.append(cmd)
+            raise KeyboardInterrupt
+        return real(cmd, *args, **kw)
+
+    monkeypatch.setattr(upgrade, "_run", interrupted)
+    with pytest.raises(upgrade.Refused) as caught:
+        world.run("v0.2.0")
+    said = str(caught.value)
+    assert len(fired) == 2, fired
+    assert "the copy is back at v0.1.0" in said and "did NOT come back up" in said and "by hand" in said, said
+    assert any("putting the copy and the stack back" in line for line in world.said)
+    assert _head(world.release) == "v0.1.0"
+
+
+def test_a_failed_migrate_restarts_the_old_stack_when_it_ran_from_the_copy(world, monkeypatch):
+    """Round 7, infrastructure L6: the running services saw the new tag's files from the switch on; when the
+    live project runs from the copy, a failed migrate starts them again on their own code."""
+    world.first("v0.1.0")
+    deploy = world.release / "deploy"
+    monkeypatch.setenv("FAKE_CONFIG_FILES", f"{deploy / 'compose.yaml'}")
+    monkeypatch.setenv("FAKE_MIGRATE_FAIL", "1")
+    before = len(world.entries())
+    with pytest.raises(upgrade.Refused, match="migrate failed.*the copy is back at v0.1.0.*restarted on its own code"):
+        world.run("v0.2.0")
+    steps = _steps(world.entries()[before:])
+    assert steps[steps.index("migrate") + 1:] == ["600"], steps

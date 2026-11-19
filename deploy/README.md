@@ -390,7 +390,11 @@ pinned; its state (its node key) is kept in the `page-tailscale` volume.
 What you need, once (the Tailscale admin console is at `login.tailscale.com/admin`):
 
 1. **A tailnet** with your phone in it (the Tailscale app, signed in as you), and HTTPS
-   certificates and MagicDNS switched on (admin console, DNS).
+   certificates and MagicDNS switched on (admin console, DNS). **An HTTPS certificate is public**:
+   its name (`<page.hostname>.<your tailnet>.ts.net`) goes into the Certificate Transparency logs
+   anyone can search, so the page's name, your tailnet's name and the day you set it up are listed
+   there, though the page stays reachable on your tailnet alone (DR-136). Pick a `page.hostname` that
+   is not the default `pda-page` if you would rather not be found by it.
 2. **Your login in the settings**: in `settings.yaml`, `page.owner_login: you@example.org`,
    written exactly as the admin console's Users page shows your login. Then write the compose
    values: `python -m pda.settings env --write`.
@@ -663,7 +667,9 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
 
    The admin console refuses to save a policy whose tests fail. DNS: MagicDNS and HTTPS
    certificates on (Part D's step 1 did this for the page). Note the **tailnet DNS name** shown
-   there (`<something>.ts.net`).
+   there (`<something>.ts.net`). The connector's certificate is published in the Certificate
+   Transparency logs as the page's is (`<connector hostname>.<tailnet>.ts.net`, DR-136): pick a
+   hostname other than the default `pda-connector` if you would rather it not say what it is.
 2. **The auth key.** Settings, Keys, "Generate auth key": reusable off, ephemeral off,
    **tagged** with that tag. Save it alone on one line in `secrets/connector_ts_authkey` (the folder
    is gitignored; nothing but the key in the file). Never paste it anywhere else. Then lock it:

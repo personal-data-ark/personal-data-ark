@@ -427,3 +427,98 @@ def test_the_demo_certificate_is_made_again_before_it_expires(tmp_path):
     assert subprocess.run(["openssl", "x509", "-checkend", str(800 * 86400), "-noout", "-in",
                            str(tmp_path / "tls" / "server.crt")], capture_output=True, env=SH_ENV).returncode == 0
     assert "already made" in make() and (tmp_path / "tls" / "server.crt").read_bytes() == renewed
+
+
+# --- round 8 (DR-135): one stranger's odd mail or event never stops a source's run ----------------------------
+
+MALFORMED = [b'Cc: "', b"Cc: =?utf-8?b??=", b"Cc: ann@[", b"To: yb@[ ", b"Message-ID: <abc@["]
+
+
+@pytest.mark.parametrize("line", MALFORMED)
+def test_a_header_the_parser_cannot_model_is_kept_as_written(line):
+    """CPython's header parser raises inside some malformed address headers (an IndexError, an
+    AttributeError, an UnboundLocalError), and `get_all` runs the same parser: the row is made, the header
+    kept as written, never the run stopped."""
+    from sources.mail_imap import bronze
+
+    header = b"From: Ann <ann@example.invalid>\r\nSubject: hi\r\n" + line + b"\r\n\r\n"
+    row = bronze.header_row("a", "INBOX", 1, client.Fetched(uid=7, flags=[], header=header), LOADED_AT)
+    name, _, written = line.decode().partition(":")
+    column = {"Cc": "header_cc", "To": "header_to", "Message-ID": "message_id"}[name]
+    assert row[column] == written.strip() or row[column] == written.lstrip(), row[column]
+    assert row["uid"] == 7 and row["subject"] == "hi"
+
+
+def test_a_from_the_parser_cannot_model_is_list_mail_never_a_failure():
+    from sources.mail_imap import bronze
+
+    header = b"From: ann@[\r\nSubject: hi\r\n\r\n"
+    row = bronze.header_row("a", "INBOX", 1, client.Fetched(uid=1, flags=[], header=header), LOADED_AT)
+    assert row["header_from"] is None and row["list_mail"] in (True, False)
+
+
+def test_one_message_that_still_cannot_be_read_is_skipped_and_counted(monkeypatch):
+    """Whatever one message raises, the mailbox's run goes on: that message is counted as unreadable and
+    tried again next run; the others are kept."""
+    from sources.mail_imap import bronze
+
+    good = [client.Fetched(uid=u, flags=[], header=b"From: a@example.invalid\r\nSubject: s\r\n\r\n") for u in (1, 2, 3)]
+    bad = client.Fetched(uid=4, flags=[], header=b"From: b@example.invalid\r\n\r\n")
+    real = bronze.header_row
+
+    def row(account, folder, uidvalidity, f, loaded_at):
+        if f.uid == 4:
+            raise IndexError("a parser fault")
+        return real(account, folder, uidvalidity, f, loaded_at)
+
+    monkeypatch.setattr(bronze, "header_row", row)
+
+    class Box:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def examine(self, folder):
+            return 1
+
+        def uids(self):
+            return [1, 2, 3, 4]
+
+        def flags(self, uids):
+            return []
+
+        def headers(self, uids):
+            return [f for f in [*good, bad] if f.uid in uids]
+
+    class Cursor:
+        rowcount = 0
+        inserted: list = []
+
+        def execute(self, sql, args=None):
+            self.rows = []
+
+        def fetchall(self):
+            return []
+
+        def executemany(self, sql, rows):
+            Cursor.inserted.extend(rows)
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+
+    account = config.MailAccount(account="a", host="h", port=993, username="u", password="made-up")
+    stats = bronze.sync_account(Conn(), account, LOADED_AT, opener=lambda acc: Box())
+    assert stats["new"] == 3 and stats["unreadable"] == 1, stats
+    assert sorted(r[3] for r in Cursor.inserted) == [1, 2, 3]
+
+
+@pytest.mark.parametrize("tzid", ["Europe", "America/Argentina", "A" * 300])
+def test_a_zone_that_names_a_folder_or_is_too_long_is_an_unknown_zone(tzid):
+    """`ZoneInfo("Europe")` opens a folder of tzdata (IsADirectoryError, or PermissionError on Windows); a
+    name over 255 characters is an OSError: the event is read in the default zone with a warning, never the
+    calendar's run stopped."""
+    parsed = parse(event(start=f"DTSTART;TZID={tzid}:20261121T090000"))
+    assert [r["uid"] for r in parsed.rows] == ["u1"], parsed.warnings
