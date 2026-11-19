@@ -188,7 +188,8 @@ def test_a_run_not_made_is_counted_as_not_made(judged, tmp_path, capsys, monkeyp
     path = tmp_path / "results.json"
     path.write_text(json.dumps(results, default=str), encoding="utf-8")
     again = card.rejudge(path)
-    assert again["runs"] == {"made": 10, "not_made": 1} and again["grades"]["accuracy"]["n"] == 10
+    assert again["runs"] == {"made": 10, "not_made": 1, "why_not": {"timeout": 1}}
+    assert again["grades"]["accuracy"]["n"] == 10
     assert main(["rejudge", str(path)]) == 0 and "10 made, 1 not made" in capsys.readouterr().out
     results["runs"] = results["runs"][-1:]                      # the probe's file: its one run not made
     path.write_text(json.dumps(results, default=str), encoding="utf-8")

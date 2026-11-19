@@ -23,6 +23,7 @@ pages:
   chat: Talk to the Keeper
   log: Logbook
   connector: Harbour gate
+  quality: Lamp trials
 
 domains:
   mail: Letters

@@ -39,6 +39,7 @@ services:
       - ../store:/src/store:ro
       - ../demo:/src/demo:ro
       - ../web:/src/web:ro
+      - ../quality:/src/quality:ro      # the demo's shipped model quality card is checked with it (DR-155)
       - ../settings.example.yaml:/src/settings.example.yaml:ro
       - ../names.example.yaml:/src/names.example.yaml:ro
       - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro

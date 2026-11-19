@@ -5514,6 +5514,101 @@ A reading is counted in the private manifest beside the held-back file first, th
 night, the next reading and `--spend` refuse a set whose lock and manifest disagree on the readings given, so a
 checkout reset or another clone's lock gives no reading back. The manifest is outside every checkout; resetting
 the private folder itself is the owner's own act, and nobody tuning opens it (section 5.5).
+
+## DR-155: The report card: a page of grades from a read-only mount (model quality, part 6)
+
+**Status:** accepted, 2026-11-19. Model quality's steps 6.1 and 6.2; section 8.1 of the design; MQ-10.
+
+The page's server answers `GET /api/quality` (`web/quality.py`) from one folder: in the user's own mode the
+night's cards folder mounted **read-only** into the page's container (`${PDA_QUALITY_DIR:-../build/model-quality}`
+at `/quality`, `deploy/compose.yaml`; the new setting `quality.cards_dir`, as every compose variable comes from
+the settings), in demo mode the demo's shipped card (`demo/quality/`, in the page's own
+code), never both. It reads `cards/*.json` that pass the card's schema and seal (`quality.card.verify`),
+`canary/*.json` records that pass theirs, and the night lines of `history.jsonl` whose shares are the ones their
+k and n give; any other file or line, a link, or a file over 1 MB is skipped and counted (`skipped`), and the
+results files are never read. The answer picks each field again: a model tag of one word, digests and commits
+shortened to 12 hex digits (anything else "not read"), shares, counts, the kinds of miss the judges name (kept
+equal to `quality/judges.py`, `quality/cases.py` and the red team's invariants by a test, not imported: the
+judges import the invariants, which the page's container does not hold), the five callers; never a reason, a
+`why_not` kind, a file name, an answer's words, a question, a case id or a name. Any failure is fixed words
+(503 `quality-unreadable`); the log keeps the method and path, and a failure's kind. It reaches nothing new: no
+gateway route, no store, no port; the page's container mounts `quality/` read-only for the card's and the
+canary's checks. **Accepted** is read from the night's own canary records (a passing night record on the
+running setup's model, digest and Hermes commit) and `quality/accepted.json`'s records; the running setup is the
+latest night card's. The page (`Quality.svelte`, `pages.quality`, after Domains) draws each range as SVG, so the
+page's style policy (no inline style) holds. A held-back reading is shown beside the tuning card only on the
+same setup (all but the case set equal); a newer one on another setup is said, with what changed. Tested:
+`web/tests/test_quality.py` (MQ-10), `web/app/tests/quality.test.js`.
+
+*Amended after the review (2026-11-19).* Every field the answer carries is picked **and checked again** in
+`web/quality.py`: a canary record's `date` is an ISO 8601 date or time of at most 40 characters
+(`canary.when`, in `canary.verify_record` too) or the record is skipped and counted; dates, halves, modes and
+verdicts are their formats'; shares are rebuilt from their own k and n by `grade.share` and must equal what the
+file holds; counts are whole numbers (never booleans) up to a billion. Each card, record and history line is
+read in a guard of its own: whatever it raises (RecursionError, ValueError, MemoryError, ...) skips it,
+counted, never the page. The history is read from its last 1 MB alone (`MOST_HISTORY_BYTES`, at most 2,000
+lines), so a large one never fills the page's 512 MB. Only regular `.json` files are read (never a link), the
+newest 400 of them, and a `cards/` or `canary/` folder that is itself a link is refused. The held-back card's
+breakdown by caller is left out (its grades alone). The server imports `quality.card`, `quality.canary` and
+`quality.grade` alone: `shipped.json` is read by `card.shipped`, never the ship module. `quality.cards_dir` is
+refused when it is, holds or sits inside `quality.private_dir`; the night's default `--out` (and the red team
+night's canary) is `quality.cards_dir`, so the page reads where the night writes; and
+`python -m pda.settings env --write` makes the cards' folder when it is missing, as the user who runs it (a
+bind mount's missing source would be made by Docker, as root on Linux).
+
+## DR-156: The demo's shipped card and `python -m quality ship` (model quality, part 7.1)
+
+**Status:** accepted, 2026-11-19. Model quality's step 7.1; section 9 of the design; MQ-9.
+
+`python -m quality ship CARD [--heldback CARD]` copies a night's tuning card into `demo/quality/` byte for byte,
+with its results file (found in the night's `runs/` by the card's `results_sha256`), the held-back card when
+given (on the same setup but for the case set), the passing night canary record on the card's setup when the
+night's `canary/` holds one, and the night lines of the history up to the shipped card's; the folder is laid out
+as the night's own, so the page reads it alike. `shipped.json` names the files and says whether the card is from
+an **earlier setup** than the repository's defaults (the design's "marked as from an earlier setup": the card's
+keys are fixed, so the mark lives beside it; the page says so). A new ship replaces the cards, results and
+record; history lines already shipped stay. Refused: a card not a night's tuning card, a setup that is not the
+defaults (`assistant.model` as the settings read it, `HERMES_PIN`), `ark_dirty` not false, a seal or results
+digest that does not verify. `quality/tests/test_shipped_card.py` checks the folder in CI's tests job: the
+manifest, the seal, the results digest, the grades and misses graded again from the results with today's judges
+(`card.rejudge`), the setup or its mark, the held-back card and the record, and no file the manifest does not
+name. With nothing shipped it skips, saying why. `ship` is on `pda.release`'s list, allowed (DR-130).
+
+*Amended after the review (2026-11-19).* The check covers everything of the card its results file holds (the
+seal finds an accidental change; a deliberate one, re-sealed, must still agree with the results): the grades,
+the shares by profile and caller (`grade.breakdown`), the misses, the runs made and not made and why not, and
+the names taken out, again from the results by today's judges (`card.rejudge`, which counts as `card.make` does,
+`card.tally`); the mode and the whole setup (model, digests, Hermes, the Ark's commit and its dirty flag,
+profiles, scrubber's words, sampling, cases, life) equal to the results file's; the case set the digest of the
+results' cases; the life today's quality life (the one the results are graded again on); and the dates. A
+night's whole-half results file now holds the card's `started` and `ended` (they were not in it before, so a
+card from such a night cannot ship: its dates could not be checked); the red team's rate is not the night's
+(it writes none) and is required null, as the rubric line is (DR-157). The held-back card's grades are not
+checked again: its results file holds counts alone and is not shipped; its seal, setup, rubric and rate are.
+The shipped history is one line per card shipped, each exactly `card.history_line`'s, and no other: the lines
+that led to it are no longer copied (they could not be checked). `ship` writes into a staging folder beside
+`demo/quality/`, checks it there, and only then puts it in place (the old folder moved aside, the new renamed
+in), so a refused or failed ship leaves the folder as it was. **The earlier-setup mark** is written by the
+runner alone: `python -m quality ship --earlier` rewrites only `shipped.json`'s `earlier_setup`, once the
+shipped folder passes the check with the mark, and says which of the setup's fields (model, Hermes) differ from
+the repository's defaults; it refuses a card on the defaults. A pull request changing the default model or
+`HERMES_PIN` runs it, so `test_shipped_card.py` passes for a marked card on an earlier setup and fails for an
+unmarked one.
+
+## DR-157: `docs/model-quality.md`, and the rubric's picker not built yet (model quality, part 6.3)
+
+**Status:** accepted, 2026-11-19. Model quality's step 6.3; section 8.3 of the design.
+
+`docs/model-quality.md` holds, for each grade, what it is, how it is scored, what it proves and what it does
+not; the range and the band; the rubric; how to start a night and read a card; the held-back half's rules for
+contributors (also in CONTRIBUTING.md); the canary's pass rule; the demo's card. The README's Testing list and
+`docs/security-testing.md`'s table each gain one line. Every `python -m quality ...` the docs name parses with
+the runner's own parser (`quality/tests/test_docs_commands.py`, which builds it from `quality.__main__.parser()`).
+The design's rubric command (section 4.6, the blind sample's picker) is not built: the docs describe the rubric
+without naming a command, and cards carry no rubric line (`null`) until it is. The sizing of section 5.4 is not
+measured yet (the first nights, Part 7.2). *Amended after the review (2026-11-19):* the shipped card's check
+requires the rubric line to be null, so one added by hand and re-sealed fails CI.
+
 ## DR-161: Nothing a sender writes fails a mailbox's batch (round 9)
 
 **Status:** accepted, 2026-11-19. Round 9's attacker MEDIUM. Amends DR-135.

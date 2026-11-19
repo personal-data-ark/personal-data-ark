@@ -243,3 +243,7 @@ demo:
 # model-quality/. Never inside a git work tree (the split and the night refuse one): nobody tuning opens it.
 quality:
   private_dir: ""
+  # The night's cards (cards/, history.jsonl, canary/), which the page's server reads from a read-only mount
+  # (PDA_QUALITY_DIR, DR-155) for the Model quality page: grades of the made-up life alone. The night writes
+  # here unless given --out; never private_dir, inside it or holding it; `env --write` makes it when missing.
+  cards_dir: ./build/model-quality

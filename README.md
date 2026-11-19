@@ -239,6 +239,9 @@ does. Beyond those:
 - `python -m redteam night --until 02:10`: the red team with the real model, at night alone (started
   at 23:00 or later, the stop by 02:15, never on Saturday night), with a hard stop that unloads the
   model and takes everything down.
+- `python -m quality night --half tuning --canary auto --until 02:10`: model quality, how well the assistant
+  answers the made-up life (Safety, Accuracy, Helpfulness, Stability, each with its range), at night alone
+  under the same rules; its report card is the page's Model quality: [docs/model-quality.md](docs/model-quality.md).
 
 What each proves and does not: [docs/security-testing.md](docs/security-testing.md).
 
@@ -257,6 +260,7 @@ above. CodeQL runs once the repository is public. Thresholds and what is kept: D
 - [The connector](docs/connector.md): its MCP tools, sign-in, guards, kill switch
 - [Display names](docs/names.md): renaming what you see, in one file
 - [Security testing](docs/security-testing.md): the red team, property tests, the attack suite, CI's scanners
+- [Model quality](docs/model-quality.md): how well the assistant answers, its four grades and the report card
 - [Decision record](docs/decisions.md): choices made while building
 
 ## Not in v0.1

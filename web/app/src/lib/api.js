@@ -60,3 +60,6 @@ export const unsubscribePush = (endpoint) => api('POST', '/api/push/unsubscribe'
 // Stage J: the action agent's VM, through the controller on the computer (start, stop, rebuild).
 export const loadVm = () => api('GET', '/api/vm');
 export const changeVm = (action) => api('POST', '/api/vm', { action });
+
+// Model quality's report card (DR-155): grades, ranges, the trend, the setup and the canary, read-only.
+export const loadQuality = () => api('GET', '/api/quality');

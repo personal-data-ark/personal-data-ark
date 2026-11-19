@@ -419,6 +419,8 @@ COMMANDS: dict[str, dict[str, Rule]] = {
         "watchdog": _allowed("the night's own helper, in the tests' project"),
         "split": _allowed("writes the made-up cases' halves: the tuning half and the lock in the checkout, the "
                           "held-back half in the private folder (refused inside any work tree)"),
+        "ship": _allowed("copies a verified night's card and its made-up results into demo/quality/ in this "
+                         "checkout: no stack, no store, nothing of the live Ark"),
     },
     "redteam": {
         "corpus": _allowed("read-only: lists the probes"),

@@ -27,6 +27,7 @@ pages:
   chat: Chat
   log: Log
   connector: Outside access        # the connector's page and its switch
+  quality: Model quality           # how well the assistant answers, graded at night on the made-up life
 
 domains:
   mail: Email

@@ -335,7 +335,10 @@ def finish(seg: Segment, *, half: str, mode: str, setup_: dict, cases: list, out
     if why:
         seg.entry["no_card"] = why
         return None, why
-    final = json.loads(json.dumps(results_of(half, mode, setup_, cases, seg.judged, whole=True), ensure_ascii=False))
+    # The card's dates go into the whole half's results file too, which its seal names (DR-156: the shipped
+    # card's dates are checked against it)
+    final = results_of(half, mode, setup_, cases, seg.judged, whole=True) | {"started": seg.started, "ended": seg.ended}
+    final = json.loads(json.dumps(final, ensure_ascii=False))
     found = card.make(mode=mode, half=half, started=seg.started, ended=seg.ended, setup=setup_,
                       cases={c.id: c for c in cases}, judged=seg.judged, stability=seg.stability or None,
                       results_sha256=card.results_digest(final), canary=canary)
@@ -415,6 +418,17 @@ def private_folder() -> Path | None:
         return None
 
 
+def cards_dir() -> Path | None:
+    """The night's default `--out`: the settings' `quality.cards_dir` (relative to the checkout), the folder the
+    page reads (DR-155), so the two never part; None when the settings cannot be read."""
+    from pda import settings
+
+    try:
+        return settings.load().cards_folder()
+    except settings.SettingsError:
+        return None
+
+
 def make_target(stack, day: bool):
     """The night's target: the connector for an outside caller, the page's sidecar for the chat."""
     from quality.remote import StackTarget
@@ -444,7 +458,7 @@ def canary_segment(hard: nightstack.HardStop, folder: Path, day: bool, out: Path
     own stack given back to the stop. Whatever else goes wrong in the segment (an error of any kind but the
     stop) is said and counted in the report, everything the canary started is taken down, and the red team's
     rounds go on (M6); only a project that cannot be taken down ends the night (its cleanup then)."""
-    out = out or OUT
+    out = out or cards_dir() or OUT
     own = hard.stack
     qstack = Stack(env_file(folder), day, own.project)
     qstack.keeper, hard.stack = own.keeper, qstack
@@ -555,7 +569,11 @@ def main(args, now: dt.datetime | None = None) -> int:
     from quality import card as card_module, cases as cases_module, split
 
     now = now or dt.datetime.now().astimezone()
-    out = Path(args.out).resolve()
+    out = cards_dir() if args.out is None else Path(args.out).resolve()
+    if out is None:
+        print("quality: night refused: the settings could not be read, so neither could quality.cards_dir "
+              "(the cards' folder): give --out", file=sys.stderr)
+        return 2
     if args.half == "heldback" and args.day:        # M1: a reading is the model's, never the machinery's
         print("quality: night refused: a held-back half is read at night alone, on the model; by day (the "
               "stand-in) it would tell nothing and spend a reading: check the machinery on the tuning half",

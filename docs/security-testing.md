@@ -15,6 +15,7 @@ under the rules below. Everything they read and write is made up.
 | Property tests, fuzzing | Hypothesis | `pytest tests/property connector/tests/test_fuzz.py web/tests/test_fuzz_writes.py` | ~1 min |
 | Longer fuzzing | the same, 5,000 examples a property | add `--hypothesis-profile=fuzz` (and `-m fuzz` for the fuzzing alone) | ~10 min |
 | Attack suite | HTTP to a running demo connector | `python -m redteam.attacks --reference` | ~8 min |
+| Model quality | how well the assistant answers the made-up life, four grades with their ranges ([model-quality.md](model-quality.md)); not a security test | `python -m quality night --half tuning --until 02:10` (from 23:00, not Saturday) | the night |
 
 ## CI's scanners (DR-73)
 

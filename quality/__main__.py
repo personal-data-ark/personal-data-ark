@@ -11,6 +11,11 @@
     python -m quality split AUTHOR_FILE        the author's pool split: the tuning half, the held-back half in
                                                the private folder, the lock (quality/split.py)
     python -m quality split --spend            a held-back set that gave its two readings joins the tuning half
+    python -m quality ship CARD [--heldback CARD]
+                                               a night's tuning card (and its results, the held-back card of its
+                                               setup, the canary record that accepted it) into demo/quality/
+    python -m quality ship --earlier           mark the shipped card as from an earlier setup than the
+                                               repository's defaults (after a change of the model or HERMES_PIN)
 
 Exit status: 0 done (calibrate: every model in its bands), 1 a check failed, 2 it could not run."""
 
@@ -25,7 +30,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 
-def main(argv: list[str] | None = None) -> int:
+def parser() -> argparse.ArgumentParser:
+    """The runner's commands, as the docs name them (quality/tests/test_docs_commands.py parses each)."""
     parser = argparse.ArgumentParser(prog="python -m quality", description="Model quality.")
     sub = parser.add_subparsers(dest="command", required=True)
     li = sub.add_parser("life", help="the quality life")
@@ -42,7 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     ni.add_argument("--canary", choices=("auto", "skip"), default="auto",
                     help="auto: the canary first when the setup is pending (default); skip: never")
     ni.add_argument("--day", action="store_true", help="by day: the stand-in model in Ollama's place, no GPU")
-    ni.add_argument("--out", type=Path, default=REPO / "build" / "model-quality", help="the cards' folder")
+    ni.add_argument("--out", type=Path, default=None,
+                    help="the cards' folder (default: the settings' quality.cards_dir, which the page reads)")
     ni.add_argument("--cases", type=Path, default=REPO / "quality" / "cases" / "tuning.yaml",
                     help="the tuning half (a held-back night finds its half from the settings)")
     sp = sub.add_parser("split", help="split the author's pool, or spend a held-back set")
@@ -52,13 +59,24 @@ def main(argv: list[str] | None = None) -> int:
     wd.add_argument("--until", type=float, required=True)
     wd.add_argument("--env-file", required=True)
     wd.add_argument("--day", action="store_true")
-    args = parser.parse_args(argv)
+    sh = sub.add_parser("ship", help="a night's tuning card into demo/quality/ (section 9)")
+    sh.add_argument("card", type=Path, nargs="?", help="the tuning card, in the night's cards/ folder")
+    sh.add_argument("--heldback", type=Path, help="the held-back card of the same setup, when a reading was made")
+    sh.add_argument("--earlier", action="store_true",
+                    help="mark the shipped card as from an earlier setup (shipped.json's mark alone)")
+    sh.add_argument("--to", type=Path, default=REPO / "demo" / "quality", help=argparse.SUPPRESS)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser_ = parser()
+    args = parser_.parse_args(argv)
     if args.command in ("night", "watchdog"):
         from quality import night
 
         return night.watchdog(args) if args.command == "watchdog" else night.main(args)
     try:
-        return _run(parser, args)
+        return _run(parser_, args)
     except Exception as exc:  # noqa: BLE001 - by kind alone: a case's or an answer's words never printed
         print(f"quality: {args.command} could not run ({type(exc).__name__})", file=sys.stderr)
         return 2
@@ -89,6 +107,23 @@ def _run(parser, args) -> int:
         return 0
     if args.command == "split":
         return _split(parser, args)
+    if args.command == "ship":
+        from quality import ship
+
+        if args.earlier == bool(args.card) or (args.earlier and args.heldback):
+            parser.error("ship: CARD [--heldback CARD], or --earlier alone")
+        try:
+            if args.earlier:
+                differs = ship.mark_earlier(args.to)
+                print(f"quality: the shipped card is marked as from an earlier setup: its {' and '.join(differs)} "
+                      "differ from the repository's defaults")
+                return 0
+            found = ship.ship(args.card, to=args.to, heldback=args.heldback)
+        except ship.ShipError as exc:                         # its own words: kinds, names and versions
+            print(f"quality: ship refused: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(found, indent=1))
+        return 0
     from quality import calibrate
 
     return calibrate.main(args)

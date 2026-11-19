@@ -230,6 +230,15 @@ catch:
   on a display name.
 - **No absolute paths of your machine**, no host names, ports or accounts of your
   own deployment. Defaults live in the settings file, with example values.
+- **Model quality's held-back half stays held back** ([docs/model-quality.md](docs/model-quality.md)):
+  tuning a profile, a setting or the scrubber's words reads the tuning half
+  (`quality/cases/tuning.yaml`) and its results alone; nobody opens the private
+  folder (`quality.private_dir`), and a coding session is never pointed at it. A
+  held-back wording found in the tuning half, a profile or the word lists fails
+  CI (the lock's tripwires). The demo's card (`demo/quality/`) is changed only by
+  `python -m quality ship CARD`, never by hand; a pull request that changes the
+  default model or `HERMES_PIN` marks the shipped card as from an earlier setup
+  with `python -m quality ship --earlier`.
 
 ## Changes
 

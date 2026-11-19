@@ -1,6 +1,6 @@
 # Model quality: the Ark's own count of how well its assistant answers (design)
 
-**Status: a design; parts 1 to 5 built (the real pool of cases is the user's step, 4.2).** Written
+**Status: a design; parts 1 to 6 and 7.1 built (the real pool of cases, 4.2, and the first real nights, 7.2, are the user's steps).** Written
 2026-11-18 on branch `design/model-quality`; the build steps (section 11) say what each part adds and when it
 is done, and section 14 what the parts as built changed. A stage of
 its own when the [roadmap](../roadmap.md) takes it (proposed: **R2**, beside R1's red team, before
@@ -915,6 +915,21 @@ Proposals, numbered when they are recorded in `docs/decisions.md`:
   graded never passes or becomes a baseline (DR-152). `before_the_canary` is frozen in the CI test.
 - Section 7.3: a canary that breaks is said, counted and taken down, and the red team's night goes on; its
   pending is decided before the cases are loaded or the Ollama started where it can be (DR-153).
+
+**Parked after parts 6 and 7.1 as built** (where main and the design differ; for the design's next revision):
+- The page reads `quality/` from a read-only mount of its own (`../quality:/src/quality:ro`) to check cards and
+  records; section 8.1's "reaches nothing new" holds for the network (DR-155).
+- Accepted is read from the night's `canary/` records and `quality/accepted.json`; the private folder's
+  `accepted/` is not mounted (a pass at night is written to both, DR-152). The Domains page says nothing of
+  acceptance yet (section 6 asks it to).
+- The card's keys are fixed (DR-111), so "marked as from an earlier setup" (section 9) is `shipped.json`'s
+  `earlier_setup` beside the card (DR-156); the demo's folder is laid out as the night's own.
+- A held-back card is "on the same setup" when all but `cases` and `heldback_set` are equal.
+- The page shows no `why_not` kinds, canary reasons or file names: counts alone (DR-155).
+- The rubric's picker (section 4.6) is not built; cards carry no rubric line (DR-157).
+- The night's setup is fixed (DR-150, the review's L3: `nightstack.MODEL`, the small GPU's settings stripped), so
+  the card shows what the night ran, not the user's `assistant.small_gpu` or `num_ctx`; the shipped card's check
+  compares the model tag with the defaults as the settings read them.
 
 ## 15. Out of scope
 

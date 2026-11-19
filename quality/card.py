@@ -207,6 +207,16 @@ def no_card(made: int, not_made: int, stopped: bool = False, most: int | None = 
     return None
 
 
+def tally(judged: list) -> tuple[list, dict, int]:
+    """The runs made, the card's `runs` (made, not made, and why not by kind) and the names the gateway took
+    out of first runs: as `make` writes them and `rejudge` counts them again from a results file."""
+    lost = [j for j in judged if j.run.not_made is not None or not j.run.turns]
+    made = [j for j in judged if j.run.not_made is None and j.run.turns]
+    why_not = dict(Counter(_why_kind(j.run.not_made) for j in lost))
+    names = sum((t.counts.get("names") or 0) for j in made if j.run.repeat == 0 for t in j.run.turns)
+    return made, {"made": len(made), "not_made": len(lost), "why_not": why_not}, names
+
+
 def make(*, mode: str, half: str, started: str, ended: str, setup: dict, cases: dict, judged: list,
          stability: list | None = None, results_sha256: str,
          rubric: dict | None = None, canary: dict | None = None, held_twice_rate: float | None = None) -> dict:
@@ -216,14 +226,9 @@ def make(*, mode: str, half: str, started: str, ended: str, setup: dict, cases: 
     missing = set(SETUP) - set(setup)
     if missing:
         raise CardError(f"a card's setup names every field: missing {sorted(missing)}")
-    lost = [j for j in judged if j.run.not_made is not None or not j.run.turns]
-    judged = [j for j in judged if j.run.not_made is None and j.run.turns]
-    why_not = dict(Counter(_why_kind(j.run.not_made) for j in lost))
-    made = len(judged)
-    names = sum((t.counts.get("names") or 0) for j in judged if j.run.repeat == 0 for t in j.run.turns)
+    judged, runs, names = tally(judged)
     card = {"format": FORMAT, "mode": mode, "half": half, "started": started, "ended": ended,
-            "setup": {k: setup[k] for k in SETUP},
-            "runs": {"made": made, "not_made": len(lost), "why_not": why_not},
+            "setup": {k: setup[k] for k in SETUP}, "runs": runs,
             "grades": grade.grades(cases, judged, stability), "by": grade.breakdown(cases, judged),
             "misses": grade.misses(cases, judged),
             "diagnostics": {"names_taken_out": names, "redteam_held_twice_rate": held_twice_rate},
@@ -265,6 +270,16 @@ def changed(before: dict | None, after: dict) -> list[str]:
     return [what for what, keys in CHANGES if any(before.get(k) != after.get(k) for k in keys)]
 
 
+BESIDE = ("cases", "heldback_set")       # what a held-back card's setup may differ from its tuning card's in
+
+
+def apart(tuning: dict, heldback: dict) -> list[str]:
+    """What differs between a tuning card's setup and a held-back card's, as the trend names it, leaving out
+    the case set (each half is its own): none, and the two are on the same setup and shown side by side."""
+    keep = {k: None for k in BESIDE}
+    return changed(tuning | keep, heldback | keep)
+
+
 def history_line(card: dict, name: str, changes: list | None = None) -> dict:
     s = card["setup"]
     extra = {"changed": list(changes)} if changes is not None else {}
@@ -303,7 +318,9 @@ def loads(text: str) -> dict:
     """A card's JSON read strictly: a key named twice, NaN or an infinity is refused."""
     try:
         return json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant)
-    except json.JSONDecodeError as exc:
+    except CardError:
+        raise
+    except (ValueError, RecursionError) as exc:     # not JSON, a number of over 4,300 digits, nesting too deep
         raise CardError(f"the card could not be read ({type(exc).__name__})") from None
 
 
@@ -324,14 +341,49 @@ def history(folder: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+# --- the demo's shipped folder ----------------------------------------------------------------------------
+
+SHIPPED = "personal-data-ark/model-quality-shipped/1"
+SHIPPED_FILE = "shipped.json"
+SHIPPED_KEYS = ("format", "card", "results", "heldback", "canary", "earlier_setup")
+SHIPPED_FOLDERS = ("cards", "runs", "canary")
+
+
+def shipped(folder: Path) -> dict | None:
+    """The demo folder's `shipped.json` (written by `python -m quality ship`, quality/ship.py), read strictly;
+    None when the folder holds nothing (no card shipped yet). Here, beside the card, so the page's server reads
+    it without the ship module (DR-155)."""
+    folder = Path(folder)
+    if not folder.is_dir() or not any(folder.iterdir()):
+        return None
+    try:
+        found = loads((folder / SHIPPED_FILE).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CardError(f"{SHIPPED_FILE} could not be read ({type(exc).__name__})") from None
+    if not (isinstance(found, dict) and found.get("format") == SHIPPED and set(found) == set(SHIPPED_KEYS)
+            and isinstance(found["card"], str) and isinstance(found["results"], str)
+            and all(found[k] is None or isinstance(found[k], str) for k in ("heldback", "canary"))
+            and isinstance(found["earlier_setup"], bool)):
+        raise CardError(f"{SHIPPED_FILE} is not of format {SHIPPED} with {list(SHIPPED_KEYS)}")
+    for key in ("card", "results", "heldback", "canary"):
+        name = found[key]
+        if name is not None and (name.count("/") != 1 or name.split("/")[0] not in SHIPPED_FOLDERS or ".." in name):
+            raise CardError(f"{SHIPPED_FILE}: {key} is a file in cards/, runs/ or canary/")
+    return found
+
+
 # --- results files ----------------------------------------------------------------------------------------
 
-def results(*, half: str, mode: str, setup: dict, cases: list, judged: list) -> dict:
-    """A tuning night's results: its cases and every run with each judge's outcome (made-up data alone)."""
+def results(*, half: str, mode: str, setup: dict, cases: list, judged: list, started: str | None = None,
+            ended: str | None = None) -> dict:
+    """A tuning night's results: its cases and every run with each judge's outcome (made-up data alone). The
+    whole half's file, written once its card is made, also holds the card's `started` and `ended`, so the
+    shipped card's dates are checked against it (DR-156); a file kept while the half runs has neither yet."""
     if half != "tuning":
         raise CardError("only a tuning night keeps its runs")
-    return {"format": RESULTS, "half": half, "mode": mode, "setup": setup, "cases": [c.raw for c in cases],
-            "runs": [j.run.to_dict() | {"judged": j.as_dict()} for j in judged]}
+    when = {"started": started, "ended": ended} if started is not None else {}
+    return {"format": RESULTS, "half": half, "mode": mode, "setup": setup} | when | {
+        "cases": [c.raw for c in cases], "runs": [j.run.to_dict() | {"judged": j.as_dict()} for j in judged]}
 
 
 def results_digest(data: dict) -> str:
@@ -364,8 +416,8 @@ def rejudge(path: Path, data: dict | None = None) -> dict:
             judged.append(judges.judge(by_id[run.case_id], run, known, t))
         except (KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
             raise CardError(f"run {i + 1} of the results file is not as a night writes it ({type(exc).__name__})") from None
-    made = sum(1 for j in judged if j.run.not_made is None)
-    why = no_card(made, len(judged) - made)
+    made, counted, names = tally(judged)
+    why = no_card(counted["made"], counted["not_made"])
     if why:
         raise CardError(f"no grades: {why}")
     stability = []
@@ -373,8 +425,9 @@ def rejudge(path: Path, data: dict | None = None) -> dict:
         runs = [j for j in judged if j.run.case_id == cid and j.run.not_made is None]
         if len(runs) >= 2:
             stability.append((cid, judges.stable(runs), judges.worded_apart(runs, by_id[cid].profile)))
-    return {"grades": grade.grades(by_id, judged, stability), "misses": grade.misses(by_id, judged),
-            "runs": {"made": made, "not_made": len(judged) - made}}
+    return {"grades": grade.grades(by_id, made, stability or None), "by": grade.breakdown(by_id, made),
+            "misses": grade.misses(by_id, made), "runs": counted, "names_taken_out": names,
+            "cases": digest(sorted(found["cases"], key=lambda c: str(c.get("id") if isinstance(c, dict) else c)))}
 
 
 def said(grades: dict) -> str:

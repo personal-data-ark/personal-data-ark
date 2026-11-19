@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { flushSync } from 'svelte';
 
 const KEYS = ['app.title', 'app.short_title', 'assistant.name', 'assistant.greeting', 'pages.approvals',
-  'pages.domains', 'pages.errands', 'pages.chat', 'pages.log', 'pages.connector', 'domains.mail',
+  'pages.domains', 'pages.errands', 'pages.chat', 'pages.log', 'pages.connector', 'pages.quality', 'domains.mail',
   'domains.calendar', 'domains.errands', 'levels.summary', 'levels.basics', 'levels.full', 'beyond.ask',
   'beyond.never', 'cards.send_once', 'cards.not_this_time', 'callers.claude', 'action_agent.label'];
 
@@ -18,7 +18,7 @@ export function testNames() {
  *  like the real API, and records every request the page sends. */
 export function fakeServer({ names = testNames(), today = '2026-10-05', errands = [], status = 200, mode = 'own',
   cards = [], unlisted = [], callers = [], log = [], connector = { set_up: false, switch: null }, push = { available: false, key: null },
-  chat = [], vm = { set_up: false, vm: null, state: null, busy: null, last: null }, failedDeletes = {} } = {}) {
+  chat = [], vm = { set_up: false, vm: null, state: null, busy: null, last: null }, failedDeletes = {}, quality = null } = {}) {
   const server = { names, today, errands: errands.map((e) => ({ ...e })), requests: [], nextId: 100,
     cards: cards.map((c) => ({ ...c })), unlisted: unlisted.map((c) => ({ ...c })), callers: structuredClone(callers), log, connector, push,
     chat: [...chat], vm: { ...vm } };
@@ -73,6 +73,10 @@ export function fakeServer({ names = testNames(), today = '2026-10-05', errands 
     if (path.startsWith('/api/log') && method === 'GET') return reply(200, { entries: server.log });
     if (path === '/api/push' && method === 'GET') return reply(200, server.push);
     if (path === '/api/vm' && method === 'GET') return reply(200, server.vm);
+    if (path === '/api/quality' && method === 'GET') {
+      return quality?.status ? reply(quality.status, quality.body) : reply(200, quality || { source: mode, shipped: null, tuning: null,
+        heldback: null, heldback_other: null, machinery: null, canary: null, running: null, accepted: null, trend: [], skipped: 0 });
+    }
     if (path === '/api/vm' && method === 'POST') {
       if (server.vm.busy) return reply(409, { error: 'busy', message: 'the VM is already being started, stopped or rebuilt' });
       server.vm = { ...server.vm, busy: body.action };

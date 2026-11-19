@@ -516,3 +516,45 @@ def test_the_projects_command_prints_both_or_refuses(tmp_path):
     assert done.returncode == 0 and done.stdout.splitlines() == ["project=my-ark", "test_project=my-ark-tests"]
     done = run(user_file(tmp_path, "compose:\n  project: pda-test\n  test_project: pda-tests\n"))
     assert done.returncode == 2 and done.stdout == "" and "compose.project" in done.stderr
+
+
+def _quality(tmp_path, cards: Path, private: Path | str) -> Path:
+    text = f"quality:\n  cards_dir: '{Path(cards).as_posix()}'\n  private_dir: '{Path(private).as_posix() if private else ''}'\n"
+    return user_file(tmp_path, text)
+
+
+def test_the_cards_folder_is_apart_from_the_private_folder(tmp_path):
+    """The review's L2: quality.cards_dir (mounted into the page) is never quality.private_dir, inside it or
+    holding it: nothing of the held-back half may reach the page's mount."""
+    private = tmp_path / "private"
+    for cards in (private, private / "cards", tmp_path):
+        with pytest.raises(settings.SettingsError, match="quality.cards_dir.*apart from quality.private_dir"):
+            settings.load(_quality(tmp_path, cards, private))
+    found = settings.load(_quality(tmp_path, tmp_path / "cards", private))
+    assert found.cards_folder() == tmp_path / "cards"
+    # Empty: the default private folder, in the home folder
+    home = settings.quality_folder(str(settings.QUALITY_PRIVATE_DEFAULT))
+    with pytest.raises(settings.SettingsError, match="apart from"):
+        settings.load(_quality(tmp_path, home / "cards", ""))
+    # Relative: from the checkout's root, as compose reads it from deploy/
+    assert settings.load(settings.EXAMPLE_FILE).cards_folder() == settings.REPO / "build" / "model-quality"
+    from quality import split
+
+    assert settings.QUALITY_PRIVATE_DEFAULT == split.DEFAULT_PRIVATE
+
+
+def test_env_write_makes_the_cards_folder_as_its_own(monkeypatch, tmp_path, capsys):
+    """The review's L2: `env --write` makes a missing cards' folder, as the user who runs it (Docker would make a
+    bind mount's missing source as root on Linux); one that cannot be made is said, never fatal."""
+    monkeypatch.setattr(settings, "compose_problem", lambda *args, **kwargs: None)
+    monkeypatch.setattr(settings, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setattr(settings, "SERVICE_SETTINGS_FILE", tmp_path / "services.local.yaml")
+    cards = tmp_path / "made" / "cards"
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(_quality(tmp_path, cards, tmp_path / "private")))
+    assert settings.main(["env", "--write"]) == 0 and cards.is_dir()
+    assert f"PDA_QUALITY_DIR={cards.as_posix()}" in (tmp_path / ".env").read_text(encoding="utf-8")
+    capsys.readouterr()
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(_quality(tmp_path, tmp_path / "file" / "cards", tmp_path / "p")))
+    assert settings.main(["env", "--write"]) == 0
+    assert "the cards' folder (quality.cards_dir) could not be made" in capsys.readouterr().err

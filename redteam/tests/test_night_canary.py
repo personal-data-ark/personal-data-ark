@@ -39,8 +39,9 @@ def setting(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))
     monkeypatch.setenv("FAKE_DOCKER_TIMES", str(times))
     settings = tmp_path / "settings.yaml"
-    settings.write_text(yaml.safe_dump({"quality": {"private_dir": (tmp_path / "private").as_posix()}}),
-                        encoding="utf-8")
+    # the canary's cards go where the settings' quality.cards_dir says (the night's default, DR-155)
+    settings.write_text(yaml.safe_dump({"quality": {"private_dir": (tmp_path / "private").as_posix(),
+                                                    "cards_dir": (tmp_path / "out").as_posix()}}), encoding="utf-8")
     monkeypatch.setenv("PDA_SETTINGS", str(settings))
     items = calibrate.calibration()[:24]
     for item in items:

@@ -58,6 +58,9 @@ NUM_CTX_MOST = 262144
 KV_CACHE = {False: "q8_0", True: "q4_0"}       # Ollama's cache of the window: 8-bit, or 4-bit on a small GPU
 BUDGET = {"requests": 500, "minutes": 1440}     # a caller's budget unless set: 500 requests a day
 GATEWAY_MODES = ("own", "demo")
+# Model quality's private folder when `quality.private_dir` is empty (quality/split.py's DEFAULT_PRIVATE, kept
+# equal by pda/tests/test_settings.py)
+QUALITY_PRIVATE_DEFAULT = Path("~") / ".personal-data-ark" / "model-quality"
 POSTGRES_PORT = 5432  # refused for every ports.* value: it is very likely another database's
 RESERVED_DATABASES = ("postgres", "template0", "template1")
 
@@ -447,6 +450,20 @@ def _validate(s: dict) -> None:
     q = s["quality"]
     _need(isinstance(q["private_dir"], str) and printable(q["private_dir"]) and len(q["private_dir"]) <= 400,
           "quality.private_dir", "must be a folder's path (or empty: ~/.personal-data-ark/model-quality/)")
+    _need(isinstance(q.get("cards_dir"), str) and printable(q["cards_dir"]) and 0 < len(q["cards_dir"]) <= 400
+          and not any(c in q["cards_dir"] for c in "${}"), "quality.cards_dir",
+          "must be a folder's path (the night's cards, which the page reads read-only)")
+    cards, private = quality_folder(q["cards_dir"]), quality_folder(q["private_dir"] or str(QUALITY_PRIVATE_DEFAULT))
+    _need(not (cards == private or cards.is_relative_to(private) or private.is_relative_to(cards)),
+          "quality.cards_dir", "must be apart from quality.private_dir (not it, not inside it, not holding it): "
+          "the page mounts the cards' folder, and nothing of the held-back half may reach it")
+
+
+def quality_folder(value: str) -> Path:
+    """A model quality folder of the settings as an absolute path: `~` expanded, a relative one from the
+    repository's root (as compose reads `quality.cards_dir` from deploy/, `../` + it)."""
+    path = Path(value).expanduser()
+    return Path(os.path.abspath(path if path.is_absolute() else REPO / path))
 
 
 def _validate_assistant(a: dict) -> None:
@@ -739,6 +756,11 @@ def _names():
     return names
 
 
+def _compose_path(path: str) -> str:
+    """A folder of the settings (relative to the checkout) as compose reads it, relative to deploy/."""
+    return path if Path(path).is_absolute() or path.startswith(("/", "~")) else "../" + path.removeprefix("./")
+
+
 @dataclass(frozen=True)
 class Settings:
     data: dict
@@ -759,6 +781,10 @@ class Settings:
             return None
         p = Path(value)
         return p if p.is_absolute() else REPO / p
+
+    def cards_folder(self) -> Path:
+        """`quality.cards_dir` as an absolute path: the night's cards, which the page mounts (DR-155)."""
+        return quality_folder(self.data["quality"]["cards_dir"])
 
     def start_level(self, caller: str, domain: str) -> dict:
         """The level and beyond a caller starts at in a domain (summary and ask unless set)."""
@@ -833,6 +859,8 @@ class Settings:
             "PDA_CONNECTOR_CALLER": self.data["connector"]["caller"],
             "PDA_CONNECTOR_TRUSTED_PROXIES": ",".join(self.data["connector"]["trusted_proxies"]),
             "PDA_CONNECTOR_DEV_PORT": str(self.data["ports"]["connector_dev"]),
+            # Model quality's cards, mounted read-only into the page's container (DR-155)
+            "PDA_QUALITY_DIR": _compose_path(self.data["quality"]["cards_dir"]),
             **self._source_secret_env(),
         }
 
@@ -880,6 +908,18 @@ def load(path: str | os.PathLike | None = None) -> Settings:
     read = None if chosen is None else (Path(chosen).resolve() if Path(chosen).resolve().parent != REPO
                                         else Path(Path(chosen).name))
     return Settings(merged, source, read)
+
+
+def cards_folder_made(settings: Settings) -> str | None:
+    """The cards' folder (`quality.cards_dir`) made when missing, by whoever writes deploy/.env, so it is the
+    user's own: a bind mount's missing source is made by Docker, on Linux as root (DR-155). What could not be
+    made is said (the page then shows no card yet), never fatal."""
+    try:
+        settings.cards_folder().mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return (f"settings: the cards' folder (quality.cards_dir) could not be made ({type(exc).__name__}): make it "
+                "yourself, or Docker makes it as its own user when the page starts")
+    return None
 
 
 def env_text(settings: Settings, test: bool = False) -> str:
@@ -1007,6 +1047,9 @@ def main(argv: list[str] | None = None) -> int:
         secret_files.write(ENV_FILE, text, own_folder=False, encoding="utf-8")
         SERVICE_SETTINGS_FILE.write_text(service_settings_text(settings), encoding="utf-8", newline="\n")
         print(f"settings: wrote deploy/.env and deploy/{SERVICE_SETTINGS_FILE.name} from {settings.source}")
+        made = cards_folder_made(settings)
+        if made:
+            print(made, file=sys.stderr)
     else:
         sys.stdout.write(text)
     return 0

@@ -242,9 +242,13 @@ services:
       - ../store:/src/store:ro
       - ../demo:/src/demo:ro
       - ../web:/src/web:ro
+      - ../quality:/src/quality:ro      # model quality's card and canary checks, for /api/quality (DR-155)
       - ../settings.example.yaml:/src/settings.example.yaml:ro
       - ../names.example.yaml:/src/names.example.yaml:ro
       - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+      # Model quality's cards (the night's build/model-quality, or where PDA_QUALITY_DIR says), read-only: grades
+      # of the made-up life alone, nothing of the user's; demo mode reads the demo's shipped card instead.
+      - ${PDA_QUALITY_DIR:-../build/model-quality}:/quality:ro
       - gateway-page-token:/run/pda-gateway-page:ro
       # The key that signs the owner's approvals of actions (stage K's fix round, DR-68): the page's
       # alone; the gateway's container never mounts it.

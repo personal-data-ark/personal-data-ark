@@ -39,6 +39,32 @@ here names the contract version a code release implements.
 - **Docs**: the certificate-log advice names `tunnel.page_hostname` and `tunnel.connector_hostname`;
   threat-model §4 names the model's door's timing lines; a zero or subnormal model timing never raises.
 
+### Model quality (parts 6 and 7.1)
+
+The report card and the demo's shipped card of [model quality](docs/model-quality.md). No card ships yet: the
+first real nights are the user's step (Part 7.2), so `demo/quality/` is empty and the demo's page says so.
+
+- **`GET /api/quality`** (`web/quality.py`, DR-155): the night's cards from a folder mounted read-only into the
+  page's container (the new setting `quality.cards_dir`, default `./build/model-quality`, as `PDA_QUALITY_DIR` at
+  `/quality`), or the demo's shipped
+  card in demo mode; only sealed cards and records, each field picked again; anything else skipped and
+  counted; fixed words on any failure; no gateway route, no store, no port (MQ-10).
+- **The Model quality page** (`Quality.svelte`, `pages.quality` in the names files): the latest tuning card and
+  the held-back reading on its setup side by side, ranges and bands, the criticals and kinds of miss, the
+  breakdown by caller, the trend ("within its range" unless the ranges part, the setup's changes marked), the
+  setup, the canary and whether the running setup is accepted, machinery cards as checks alone.
+- **`python -m quality ship CARD`** (DR-156): a night's tuning card, its results, the held-back card and the
+  canary record of its setup into `demo/quality/`; `quality/tests/test_shipped_card.py` re-grades it in CI.
+- **`docs/model-quality.md`** (DR-157): each grade's proof and limits, the rubric, starting a night, reading a
+  card, the held-back half's rules (CONTRIBUTING.md too), the canary; every command in it parses.
+- **The review's fixes** (DR-155 to DR-157 amended): a canary record's date is a date; every field the page
+  answers is checked again, each card, record and history line read in a guard of its own, the history from
+  its last megabyte alone, regular `.json` files alone (never a link); the held-back card's breakdown left out.
+  `ship` checks everything the results file holds (shares by caller, runs and why not, names taken out, setup,
+  dates, cases, life), no rubric line, and one history line per card shipped; it stages, then replaces;
+  `python -m quality ship --earlier` marks a card from an earlier setup. `quality.cards_dir` is never the
+  private folder, the night writes there by default, and `env --write` makes it.
+
 ### Model quality (parts 3 to 5)
 
 The runner, the split and the canary of [model quality](docs/designs/model-quality.md). No real pool of

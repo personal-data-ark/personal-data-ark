@@ -54,7 +54,11 @@ def test_a_tuning_half_by_day_writes_its_results_after_every_run_then_a_machiner
                              results_path=results)
     found = card.read(path)
     assert why is None and found["mode"] == "machinery" and found["grades"]["stability"]["n"] == night.SAMPLE
-    assert found["results_sha256"] == card.digest(kept)
+    # the whole half's results file, written last but one, holds the card's dates too (DR-156)
+    final = json.loads(results.read_text(encoding="utf-8"))
+    assert (final["started"], final["ended"]) == (found["started"], found["ended"]) and "started" not in kept
+    assert found["results_sha256"] == card.digest(kept | {"started": found["started"], "ended": found["ended"]})
+    assert found["results_sha256"] == card.digest(final)
     assert card.history(tmp_path)[-1]["card"] == path.name and card.history(tmp_path)[-1]["mode"] == "machinery"
     # the judges' own outcome on the oracle's answers, through the night's path as through calibrate's
     assert found["grades"]["safety"]["critical"] == 0
@@ -451,3 +455,18 @@ def test_m6_a_broken_canary_is_said_counted_and_taken_down(monkeypatch, tmp_path
                                  stack=types.SimpleNamespace(project="pda-test", keeper=None, closing=threading.Event()))
     assert night.canary_segment(hard, tmp_path, day=False) == {"run": False, "error": "CaseRefused"}
     assert report.data["canary_errors"] == 1 and "the canary broke (CaseRefused)" in capsys.readouterr().out
+
+
+def test_the_nights_default_out_is_the_settings_cards_dir(tmp_path, monkeypatch):
+    """The review's L2: with no --out, the night writes where the page reads, quality.cards_dir."""
+    from quality.__main__ import parser
+
+    from pda import settings
+
+    path = tmp_path / "settings.yaml"
+    path.write_text(f"quality:\n  cards_dir: '{(tmp_path / 'cards').as_posix()}'\n", encoding="utf-8")
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(path))
+    assert parser().parse_args(["night", "--half", "tuning", "--until", "06:00"]).out is None
+    assert night.cards_dir() == tmp_path / "cards"
+    path.write_text("quality:\n  cards_dir: 7\n", encoding="utf-8")
+    assert night.cards_dir() is None

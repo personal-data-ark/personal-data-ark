@@ -36,7 +36,7 @@ LINE, PERSONA, SHORT, NOTIFICATION = "line", "persona", "short", "notification"
 KEYS: dict[str, dict[str, str]] = {
     "assistant": {"name": LINE, "persona": PERSONA, "greeting": LINE},
     "app": {"title": LINE, "short_title": SHORT},
-    "pages": {k: LINE for k in ("approvals", "domains", "errands", "chat", "log", "connector")},
+    "pages": {k: LINE for k in ("approvals", "domains", "errands", "chat", "log", "connector", "quality")},
     "domains": {k: LINE for k in ("mail", "calendar", "errands")},
     "levels": {k: LINE for k in ("summary", "basics", "full")},
     "beyond": {k: LINE for k in ("ask", "never")},

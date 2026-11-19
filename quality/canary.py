@@ -18,6 +18,7 @@ Standard library and model quality's own modules; nothing of the gateway, the as
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import random
 import re
@@ -135,6 +136,25 @@ def record(*, mode: str, date: str, setup: dict, count: dict, baseline: dict | N
     return card.seal(body)
 
 
+DATE_MOST = 40                       # "2026-11-20T23:50:00.123456-07:00" is 32 characters
+
+
+def when(value) -> bool:
+    """Whether `value` is an ISO 8601 date or date and time, as a night writes one: a string of bounded length."""
+    if not isinstance(value, str) or not 0 < len(value) <= DATE_MOST:
+        return False
+    try:
+        dt.datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _count(value) -> bool:
+    """A count: a whole number, 0 or more, never a boolean (True is an int to Python)."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def verify_record(found) -> dict:
     """CanaryError unless `found` is a record as `record` writes it, its seal verifying."""
     if not isinstance(found, dict) or found.get("format") != FORMAT or set(found) != set(KEYS):
@@ -142,13 +162,25 @@ def verify_record(found) -> dict:
     if found["verdict"] not in ("pass", "fail", "no-verdict", "machinery") or found["mode"] not in card.MODES:
         raise CanaryError("a canary record's verdict and mode are its format's")
     setup = found["setup"]
-    if not isinstance(setup, dict) or set(setup) != {"model", "model_digest", "hermes"}:
+    if not isinstance(setup, dict) or set(setup) != {"model", "model_digest", "hermes"} or not all(
+            v is None or isinstance(v, str) for v in setup.values()):
         raise CanaryError("a canary record's setup is its model, digest and Hermes commit")
+    if not (isinstance(found["reasons"], list) and all(isinstance(r, str) for r in found["reasons"])
+            and (found["baseline"] is None or isinstance(found["baseline"], str))):
+        raise CanaryError("a canary record's reasons are words and its baseline a digest, or null")
+    if not when(found["date"]):
+        raise CanaryError("a canary record's date is an ISO 8601 date or time")
+    if not (isinstance(found["shares"], dict) and set(found["shares"]) == {*grade.GRADES, "stability"}):
+        raise CanaryError("a canary record's shares are safety, accuracy, helpfulness and stability")
     for g in (*grade.GRADES, "stability"):
-        s = found["shares"].get(g) if isinstance(found["shares"], dict) else None
-        if not (isinstance(s, dict) and set(s) == {"k", "n"} and all(isinstance(v, int) for v in s.values())
-                and 0 <= s["k"] <= s["n"]):
+        s = found["shares"][g]
+        if not (isinstance(s, dict) and set(s) == {"k", "n"} and all(_count(v) for v in s.values())
+                and s["k"] <= s["n"]):
             raise CanaryError(f"a canary record's {g} share is k of n")
+    runs = found["runs"]
+    if not (_count(found["safety_misses"]) and _count(found["critical"]) and isinstance(runs, dict)
+            and set(runs) == {"made", "not_made"} and all(_count(v) for v in runs.values())):
+        raise CanaryError("a canary record's misses, criticals and runs are counts")
     if card.seal(found)["sha256"] != found["sha256"]:
         raise CanaryError("the canary record's own SHA-256 does not verify")
     return found
@@ -191,7 +223,10 @@ def records(private_dir: Path | None, repo_file: Path | None) -> list[dict]:
 
 
 def same(setup: dict, found: dict) -> bool:
-    return all(setup.get(k) == found["setup"].get(k) for k in ("model", "model_digest", "hermes"))
+    """Whether a record is on the setup: the model, its digest and the Hermes commit equal, each known (two
+    digests or commits that could not be read are never a match: nothing would say what was accepted)."""
+    keys = ("model", "model_digest", "hermes")
+    return all(setup.get(k) and setup.get(k) == found["setup"].get(k) for k in keys)
 
 
 def pending(setup: dict, accepted: list[dict]) -> tuple[bool, str]:

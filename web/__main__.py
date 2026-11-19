@@ -199,10 +199,16 @@ def serve(args) -> int:
 
         vm_control = vm.VmControl()
         vm.start_link(vm_control)   # the controller's link, on this container's loopback (DR-55)
+    from web import quality
+
+    # Model quality's cards: the demo's shipped card in demo mode, else the night's folder mounted read-only
+    # (PDA_PAGE_QUALITY_DIR, compose: /quality); never both (DR-155).
+    quality_dir = quality.folder_for(mode, args.quality_dir or (Path(_env("PDA_PAGE_QUALITY_DIR"))
+                                                                 if _env("PDA_PAGE_QUALITY_DIR") else None))
     config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
                            dist=args.dist or server.DIST, hosts=hosts, gateway=client, push_key=push_key,
-                           subscriptions=subscriptions, vm=vm_control, approver=approver)
+                           subscriptions=subscriptions, vm=vm_control, approver=approver, quality_dir=quality_dir)
     httpd = server.PageServer((args.listen, port), config)
     print(f"page: serving the {mode} page on {args.listen}:{port}"
           f"{' (DEV: any peer is trusted; send the identity header yourself)' if dev else ''}"
@@ -254,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--approval-key-dir", type=Path,
                    help="where the key that signs approvals of actions is kept (default: PDA_PAGE_APPROVAL_DIR, "
                         "else the page's volume)")
+    s.add_argument("--quality-dir", type=Path,
+                   help="--mode own: model quality's cards folder (default: PDA_PAGE_QUALITY_DIR, else /quality)")
     s.add_argument("--vm-link", action="store_true",
                    help="listen for the action agent's VM controller on this container's loopback (PDA_PAGE_VM_LINK=1)")
     n = sub.add_parser("names", help="the display names the page is given, as JSON")

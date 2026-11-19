@@ -45,6 +45,8 @@ API:
                                     through the gateway (which holds the assistant): {text, proposals}
     GET   /api/vm                   the action agent's VM (stage J): its state, an action under way, the last outcome
     POST  /api/vm                   {action: start | stop | rebuild}: passed to the VM's controller (web/vm.py)
+    GET   /api/quality              model quality's report card: grades, ranges, bands, the trend, the setup and
+                                    the canary, from the night's cards (web/quality.py); never an answer's words
     GET   /api/push                 whether notifications are set up, and the push key to subscribe with
     POST  /api/push/subscribe       {endpoint, keys: {p256dh, auth}}: this device's subscription
     POST  /api/push/unsubscribe     {endpoint}
@@ -144,6 +146,7 @@ class Config:
     vm: object | None = None                 # web.vm.VmControl: the action agent's VM, through its controller
     approver: object | None = None           # web.approvals.Signer: signs the owner's Do it once on an action card
     clock: Callable = field(default=lambda: dt.datetime.now(dt.timezone.utc))   # what an action's lapse is checked against
+    quality_dir: Path | None = None          # model quality's cards: the read-only mount, or the demo's shipped card
 
 
 class PageServer(ThreadingHTTPServer):
@@ -452,7 +455,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._push(method, path)
         if path == "/api/vm":
             return self._vm(method)
+        if path == "/api/quality":
+            return self._quality(method)
         return self._gateway(method, path)
+
+    def _quality(self, method: str) -> None:
+        """Model quality's report card (DR-155): read from its folder alone, nothing of the gateway or the store;
+        fixed words on any failure."""
+        from web import quality
+
+        if method != "GET":
+            raise Refused(405, "not-allowed", "not with this method")
+        config = self.server.config
+        folder = config.quality_dir or quality.folder_for(config.mode)
+        try:
+            return self._json(200, quality.view(folder, demo=config.mode == "demo"))
+        except quality.Unreadable as exc:
+            sys.stderr.write(f"page: model quality could not be read ({exc})\n")
+            raise Refused(503, "quality-unreadable", quality.QUALITY_WORDS) from None
 
     def _vm(self, method: str) -> None:
         """The action agent's VM (stage J, DR-55): its state; start, stop or rebuild, passed to the
