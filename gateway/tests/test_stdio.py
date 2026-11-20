@@ -130,3 +130,37 @@ def test_the_token_file_is_new_at_each_start(tmp_path):
     assert first != second and path.read_text(encoding="ascii") == second and len(second) >= 40
     if os.name == "posix":
         assert (path.stat().st_mode & 0o777) == 0o600
+
+
+async def _speak_demo_only(port: int, token_file: Path, caller: str) -> dict:
+    params = StdioServerParameters(command=sys.executable,
+                                   args=["-m", "gateway", "stdio", "--caller", caller, "--demo-only", "--api",
+                                         f"http://127.0.0.1:{port}", "--token-file", str(token_file)],
+                                   cwd=str(REPO), env={**os.environ, "PYTHONPATH": str(REPO)})
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            errands = await session.call_tool("get_details", {"domain": "errands", "purpose": "planning the week"})
+            return {"tools": sorted(t.name for t in tools.tools), "errands": _texts(errands)}
+
+
+def test_the_demo_installers_line_serves_a_demo_gateway_at_the_callers_levels(gateway, connect, caller, tmp_path):
+    """The installer's line (`--demo-only`, DR-235) beside a listener that serves the made-up life: the three tools, an
+    answer at the local caller's own level (summary), in the log as that caller. Needs Docker (the tests' store)."""
+    token_file = tmp_path / "run" / "local.token"
+    server = api.LocalListener(("127.0.0.1", 0), gateway, api.make_token(token_file), connect, mode="demo")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        name = caller(kind="local", errands=("summary", "ask"))
+        got = asyncio.run(_speak_demo_only(server.server_address[1], token_file, name))
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert got["tools"] == ["ask", "get_answer", "get_details"]
+    footer = words.parse_footer(got["errands"])
+    assert (footer["status"], footer["level"]) == ("ok", "summary") and footer["contract"] == f"{name}@1"
+    with connect() as conn:         # in the Log as that caller: the one call, at its level
+        logged = conn.execute("select caller_id, tool, status, level from gateway.log where caller_id = %s",
+                              (name,)).fetchall()
+    assert [tuple(row) for row in logged] == [(name, "get_details", "ok", "summary")]

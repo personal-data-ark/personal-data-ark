@@ -35,6 +35,9 @@ done, exit 1: DR-228). A start with Funnel while its node runs already stops the
 again, so it is never up while the gateway or the connector is recreated beside it (DR-229). Its output carries
 Funnel's reminder for the moment it is set up (`FUNNEL_FOR_DEMO`, INS-31).
 
+With `connect.local: stdio` (Part 7.1, DR-234) nothing more is started: after the health has said demo, the output
+carries the client's line for the user's own terminal (`client`, `connect.local-line`), which the engine never runs.
+
 What Docker shows of the node (`nodes`) is read by compose's labels (`docker ps --all`), whatever files or answers
 say: `connect --off funnel`, `check --containers` and `secrets` go by it (DR-227).
 """
@@ -394,6 +397,11 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     ln = line(chosen, current.loaded)
     if ln.refused:
         raise engine.Refusal("refused.not-built", command=ln.refused[0], part=ln.refused[1])
+    if chosen.get("connect.local") == "stdio":
+        from pda.install import connect
+
+        # a clone whose path no line can carry safely is refused before anything starts (DR-250)
+        connect.client(clone.root, done="nothing was started or changed")
     funnel = SIDECAR in ln.services
     env = compose_env(current.loaded, chosen)
     if funnel:
@@ -463,7 +471,13 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     for name, address in addresses.items():
         if address:
             findings.append(("start.address", {"what": PUBLISHED[name], "address": address}))
-    out: dict = {"line": ln.shown(), "services": [], "addresses": addresses, "reminders": []}
+    out: dict = {"line": ln.shown(), "services": [], "addresses": addresses, "reminders": [], "client": None}
+    if chosen.get("connect.local") == "stdio":
+        from pda.install import connect
+
+        # the line for the user's own client, beside a gateway that has just said demo (DR-234, DR-235)
+        out["client"] = connect.client(clone.root)
+        connect.said_local(findings, out["client"])
     if funnel:
         from pda.install import tour_run
 

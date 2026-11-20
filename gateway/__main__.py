@@ -6,12 +6,13 @@
         and, with --page-bind, the page listener (gateway/page_api.py) on the network it shares
         with the page's server alone; with --connector-bind, the connector listener
         (gateway/connector_api.py) on the network it shares with the connector alone
-    python -m gateway stdio --caller ID [--api URL] [--token-file F]
+    python -m gateway stdio --caller ID [--api URL] [--token-file F] [--demo-only]
     python -m gateway health [--api URL] [--token-file F]
         the running gateway's health from its local listener, inside its container: one line of JSON,
         {"ok": true, "mode": "demo" | "own" | "unmarked"} (the served database's mark); what the demo
         installer reads through `docker compose exec -T gateway` (docs/designs/install.md, section 5.5)
-        the local MCP entry, run inside the gateway's container by a client on this machine
+        the local MCP entry, run inside the gateway's container by a client on this machine; with
+        --demo-only it serves a gateway that says `demo` alone (the demo installer's line, DR-235)
     python -m gateway serve --mode demo --conformance FIXTURE ...
         the conformance mode (stage H2, gateway/conformance.py): the fixture's callers, a short lapse
         and the suite's controls on the container's loopback; refused unless it serves the made-up life
@@ -359,6 +360,8 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--caller", required=True, help="the local caller this client is (its own contract and levels)")
     t.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")
     t.add_argument("--token-file", type=Path, default=TOKEN_FILE)
+    t.add_argument("--demo-only", action="store_true",
+                   help="serve only a gateway whose health says demo (the made-up life): the demo installer's line")
     h = sub.add_parser("health", help="the running gateway's health, in its container (the installer's read)")
     h.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")
     h.add_argument("--token-file", type=Path, default=TOKEN_FILE)
@@ -403,8 +406,7 @@ def main(argv: list[str] | None = None) -> int:
         from gateway import conformance
         return conformance.control(args.action, args.values, args.api, args.token_file)
     from gateway import stdio
-    stdio.run(args.caller, args.api, args.token_file)
-    return 0
+    return stdio.run(args.caller, args.api, args.token_file, args.demo_only)
 
 
 if __name__ == "__main__":

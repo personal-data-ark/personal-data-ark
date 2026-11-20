@@ -104,7 +104,8 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("secrets")                                            # no option needs one
     run("secrets", "--replace", "no_such_secret")             # refused
     run("connect", "--off", "funnel")                         # Funnel is not on: nothing done
-    run("connect", "--off", "local")                          # Part 7.1's: refused
+    run("connect", "--off", "local")                          # Part 7.1: back to none, the user's removal named
+    run("connect")                                            # neither option named: refused
     run("answer", "connect.funnel=true", "tunnel.tailnet=sample-tailnet-q7.ts.net", "--ack",
         ack(capsys, "connect.funnel"))
     run("secrets")                                            # the key is the user's step: not done

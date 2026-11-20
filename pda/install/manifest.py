@@ -239,11 +239,15 @@ QUESTIONS = (
                 "as the caller `desktop`, with its own levels on the Domains page and every call in the Log. "
                 "The client starts the gateway's local entry inside the demo's gateway container as its MCP "
                 "command: no sign-in, because only someone who can already start commands in that container can "
-                "start it (docs/connector.md, the local entry).",
-        exposes="Nothing on any network: no port is published. The made-up life alone.",
-        undo="Remove the server from your client (for Claude Code, `claude mcp remove ark`); `remove` takes "
-             "everything else.",
-        docs=("docs/connector.md#the-connector", "gateway/README.md#run-it"),
+                "start it (docs/connector.md, the local entry). The installer gives you one line for a terminal of "
+                "your own in this clone's folder, which adds the server to Claude Code there: it changes your "
+                "client's settings, so it is yours to type, never the agent's.",
+        exposes="Nothing on any network: no port is published. The made-up life alone: the entry refuses a gateway "
+                "that serves anything else.",
+        undo="Remove the server from your client (for Claude Code, `claude mcp remove --scope local ark`, in this "
+             "clone's folder); `python -m pda.install connect --off local` sets this answer back to none; `remove` "
+             "takes everything else.",
+        docs=("docs/connector.md#the-connector", "gateway/README.md#run-it", "docs/commands.md#the-local-entry"),
         downstream=("user-step:client-mcp-add",)),
     Question(
         "connect.funnel", "connect", (), "bool", False, secrets=("connector_ts_authkey",), needs_ack=True,

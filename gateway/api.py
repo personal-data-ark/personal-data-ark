@@ -4,13 +4,16 @@ local stdio entry (contract §11): bound to the gateway container's own loopback
 container can reach it), and admitting a request only with the token made at this start and
 written to a file readable inside the container alone. It serves local callers only.
 
-    POST /v1/call   {"caller": id, "session": id, "tool": name, "arguments": {...}}
+    POST /v1/call   {"caller": id, "session": id, "tool": name, "arguments": {...}, "demo_only"?: true}
                     -> 200 {"text": the result with its footer, "fields": the footer's fields}
+                    A call that says `demo_only` (the demo installer's line, `stdio --demo-only`) is refused with
+                    409 {"error": "not-demo"} unless this listener serves the made-up life (mode `demo`, DR-253).
     GET  /v1/health -> 200 {"ok": true, "mode": "demo" | "own" | "unmarked"}: the served database's mark, as
                     the page listener reports it (`python -m gateway health` prints it for the installer)
 
-Refusals of the listener itself (no token, a caller that is not local, a body that is not the
-shape above) are bare HTTP errors with a short code; everything a caller may see comes from the
+Refusals of the listener itself are bare HTTP errors with a short code: `no-token` (401),
+`not-found` (404), `bad-request` and `bad-json` (400, a body that is not the shape above), `too-large`
+(413), `not-demo` (409), `not-a-local-caller` (403), `unavailable` (503); everything a caller may see comes from the
 gateway's core, footer and all. Later stages add listeners on the same API: the connector's
 (stage H: its internal network, the shared secret, outside callers) and the page's (stage F:
 cards, levels, the log, the kill switch). See gateway/README.md.
@@ -145,8 +148,11 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reply(400, {"error": "bad-json"})
         if (not isinstance(body, dict) or not isinstance(body.get("caller"), str) or not CALLER.match(body["caller"])
                 or not isinstance(body.get("session"), str) or not SESSION.match(body["session"])
-                or not isinstance(body.get("tool"), str) or not isinstance(body.get("arguments", {}), dict)):
+                or not isinstance(body.get("tool"), str) or not isinstance(body.get("arguments", {}), dict)
+                or not isinstance(body.get("demo_only", False), bool)):
             return self._reply(400, {"error": "bad-request"})
+        if body.get("demo_only") and self.server.mode != "demo":
+            return self._reply(409, {"error": "not-demo"})
         try:
             if not self.server.admit_local(body["caller"]):
                 return self._reply(403, {"error": "not-a-local-caller"})

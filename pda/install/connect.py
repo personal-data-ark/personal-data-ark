@@ -26,14 +26,131 @@ It keeps the key's file and the node's identity (the `connector-tailscale` volum
 no new key; `remove --everything` (Part 9.3) removes both. The node, its tag and its policy in the tailnet, and the
 connector in an AI's settings, are the user's, named and never touched. It never runs a Tailscale command.
 
-`connect --off local` is Part 7.1's, with `connect.local`.
+`connect.local: stdio` (Part 7.1, DR-234 to DR-236) is Claude Code on this computer through the gateway's local entry
+(SP-1): nothing is started for it, and the engine never changes a client's settings. It gives the user one line for
+their own terminal, `claude mcp add --transport stdio --scope local ark -- docker compose -p pda -f
+<clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only` (`client`), only
+for this install's `pda` (the tie) beside a gateway whose health says demo: `answer connect.local=stdio --ack ...`
+gives it when the demo runs (`local_ready`), and `start` gives it after the health it holds to demo. It is given only
+for a clone whose absolute path is within one safe set of characters (`connect.local-path` otherwise, DR-250); on
+Windows the line is PowerShell's, `--` quoted, with a Git Bash form beside it (DR-251, DR-252). The entry itself
+refuses a gateway that is not on the made-up life (`--demo-only`, and the gateway's local listener refuses its calls
+unless it serves demo: DR-253), runs as the caller `desktop` with its levels, and is handed no token: the token stays
+on the gateway container's tmpfs. `connect --off local` sets the answer back to
+`none` and drops its explanation's nonce; what the user added to their client is theirs to remove, and the engine
+names the line (`claude mcp remove --scope local ark`), as `answer connect.local=none` does after `stdio` (DR-253). It
+touches no Docker: nothing runs for the option.
 """
 
 from __future__ import annotations
 
+import os
+import re
+import shlex
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
 from pda.install import engine, manifest, record, start
 
 OPTIONS = ("local", "funnel")
+# Claude Code's server entry (DR-234): its name, the local scope (kept in the user's own Claude Code file for this
+# folder, nothing written into the clone), the caller it runs as, and the entry's command inside the container.
+CLIENT_NAME = "ark"
+CLIENT_SCOPE = "local"
+CALLER = "desktop"
+ENTRY = ("exec", "-T", "gateway", "python", "-m", "gateway", "stdio", "--caller", CALLER, "--demo-only")
+# The one set of characters a clone's absolute path may hold for the line to be given (DR-250): ASCII letters, digits,
+# space and `_ . - : \ /`. Anything else (`$`, a backtick, a quote of any kind, a percent sign, `;`, `&`, `|`,
+# brackets, a newline, any non-ASCII letter) is refused, never quoted: a terminal could read it as more than a path.
+_SAFE_PATH = re.compile(r"[A-Za-z0-9 _.:\\/-]+")
+_PLAIN = re.compile(r"[A-Za-z0-9_.:\\/-]+")
+_PS_QUOTES = "'‘’‚‛"        # PowerShell's single quotes: each doubled inside a quoted argument
+SHELL, GIT_BASH = "PowerShell", "Git Bash"
+
+
+def powershell(arg: str) -> str:
+    """One argument as PowerShell reads it (DR-250): as itself when plain, else in single quotes, which PowerShell reads
+    literally (no `$`, backtick or subexpression inside), each of its single-quote characters doubled. `--` is quoted
+    too: both PowerShells drop a bare `--` before a .ps1's arguments, and npm's `claude` is `claude.ps1` (DR-251)."""
+    if arg != "--" and _PLAIN.fullmatch(arg):
+        return arg
+    return "'" + "".join(c * 2 if c in _PS_QUOTES else c for c in arg) + "'"
+
+
+def path_safe(root) -> bool:
+    """Whether a clone's absolute path is within the one safe set the line is given for (DR-250)."""
+    return bool(_SAFE_PATH.fullmatch(str(root)))
+
+
+def argv(root, windows: bool) -> list[str]:
+    """`claude mcp add`'s arguments for this clone, unquoted (SP-1's, DR-234)."""
+    folder = (PureWindowsPath if windows else PurePosixPath)(str(root))
+    return ["claude", "mcp", "add", "--transport", "stdio", "--scope", CLIENT_SCOPE, CLIENT_NAME, "--", "docker",
+            "compose", "-p", record.PROJECT, "-f", str(folder / "deploy" / "compose.yaml"), *ENTRY]
+
+
+def client(root, windows: bool | None = None, *, done: str = "nothing was kept") -> dict:
+    """The client's setup for the local entry, for this clone (SP-1's line, DR-234): the command and its arguments,
+    the `claude mcp add` line for the user's own terminal in this clone's folder, and its undo. No token, no
+    environment variable, no address: the entry reaches the gateway from inside its container alone.
+
+    The line is given only for a clone whose absolute path is within the safe set: `connect.local-path` (exit 2, no
+    line, `done` saying what was left as it was) otherwise (DR-250). On Windows it is PowerShell's, Windows' own
+    terminal (`shell`), and a second form for Git Bash is given beside it, with forward slashes and sh's quoting
+    (`git_bash`); on Linux it is sh's (DR-252)."""
+    if windows is None:                 # this computer's own clone: its absolute path, as the tie resolves it
+        windows, root = os.name == "nt", Path(root).resolve()
+    if not path_safe(root):
+        raise engine.Refusal("connect.local-path", done=done)
+    folder = (PureWindowsPath if windows else PurePosixPath)(str(root))
+    add = argv(root, windows)
+    if windows:
+        line = " ".join(powershell(a) for a in add)
+        posix = [*add[:14], folder.as_posix() + "/deploy/compose.yaml", *add[15:]]
+        git_bash = " ".join(shlex.quote(a) for a in posix)
+    else:
+        line, git_bash = " ".join(shlex.quote(a) for a in add), None
+    return {"name": CLIENT_NAME, "scope": CLIENT_SCOPE, "caller": CALLER, "folder": str(folder),
+            "command": "docker", "args": add[10:], "shell": SHELL if windows else "sh", "add": line,
+            "git_bash": git_bash, **removal(folder)}
+
+
+def removal(folder) -> dict:
+    """The user's undo for the client's setup: the line that removes the server, run in this clone's folder."""
+    return {"folder": str(folder), "remove": f"claude mcp remove --scope {CLIENT_SCOPE} {CLIENT_NAME}",
+            "list": "claude mcp list", "by": "user"}
+
+
+def local_ready(clone: engine.Clone, current: engine.SettingsFile, answers: dict) -> dict | None:
+    """Before `connect.local: stdio` is kept (DR-235): `pda` must be this install's (the tie; a `pda` it cannot tie,
+    `pda-test` or Docker that cannot be asked is refused, and nothing is kept), and, while it runs, its gateway's health
+    must say demo (`demo.health` otherwise, nothing kept). The client's setup when it runs, None when the demo is not
+    running yet: `start` gives it then."""
+    client(clone.root)                  # before Docker is asked: a path no line can carry is refused (DR-250)
+    seen, _ = start.tied(clone)
+    if seen is None or not seen.running:
+        return None
+    files = start.listed_files(seen)
+    mode = start.health(clone, start.Line(files, []), start.compose_env(current.loaded, engine.values(answers,
+                                                                                                     _facts())))
+    if mode != "demo":
+        raise engine.Refusal("demo.health", project=record.PROJECT, mode=mode,
+                             done="nothing was kept: the local entry is given beside the made-up life alone")
+    return client(clone.root)
+
+
+def said_local(found: list, setup: dict | None) -> None:
+    """The findings for the client's setup: the user's line, or that `start` gives it."""
+    if setup is None:
+        found.append(("connect.local-after-start", {}))
+    else:
+        other = f"; in {GIT_BASH}, this form instead: {setup['git_bash']}" if setup["git_bash"] else ""
+        found.append(("connect.local-line", {"folder": setup["folder"], "shell": setup["shell"], "other": other,
+                                             "run": setup["add"]}))
+
+
+def said_removal(found: list, folder) -> None:
+    """The user's removal of the server from their client, named, never run (DR-236, DR-253)."""
+    found.append(("connect.local-remove", {"folder": str(folder), "run": removal(folder)["remove"]}))
 
 
 def _facts() -> manifest.Facts:
@@ -48,7 +165,8 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
                              why="connect takes --off local or --off funnel; an option is set up by answer, apply and "
                                  "start")
     if what == "local":
-        raise engine.Refusal("refused.not-built", command="connect --off local", part="Part 7.1")
+        _off_local(clone, draft, r)
+        return
     seen, _ = start.tied(clone)
     running = start.listed_files(seen)
     on_line = start.has_funnel(running)
@@ -73,6 +191,23 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
         raise
     except record.Unknown as exc:
         raise engine.Refusal("install.unknown", exit=1, project=record.PROJECT, why=str(exc)) from None
+
+
+def _off_local(clone: engine.Clone, draft: engine.Draft, r) -> None:
+    """`connect --off local` (DR-236): nothing runs for the option, so nothing is stopped and Docker is not asked; the
+    answer goes back to `none` and its explanation's nonce is dropped (on again, it is explained again: DR-232). The
+    server the user added to their client is theirs: the engine names the line that removes it, never runs it."""
+    was = draft.answers.get("connect.local")
+    changed = was not in (None, "none") or "connect.local" in draft.explained
+    if changed:
+        draft.answers["connect.local"] = "none"
+        draft.explained.pop("connect.local", None)
+        engine.write_draft(clone, draft)
+    setup = removal(Path(clone.root).resolve())     # the undo alone: no line is given here, whatever the path holds
+    r.data = {"stopped": [], "started": [], "cleared": ["connect.local"] if changed else [], "client": setup}
+    r.add("connect.local-off", done="connect.local is none in the draft now" if changed
+          else "connect.local was not on: nothing was written")
+    said_removal(r.found, setup["folder"])
 
 
 def _remove(clone: engine.Clone, there: list[dict], env: dict) -> None:

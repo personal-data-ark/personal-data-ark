@@ -14,7 +14,8 @@ entry. Exit codes: 0 done (warnings allowed), 1 not done or not well, 2 refused 
 Built in parts (section 11). Part 2 builds `plan`, `prepare`, `questions`, `answer`, `explain`, `apply`, `check`
 and `start`, Part 4.1 `tour` (pda/install/tour_run.py, its words in pda/install/tour.py), Part 6.1 `secrets`
 (pda/install/secrets.py: the one secret, typed by the user in a window of their own, never taken from an agent)
-and `connect --off funnel` (pda/install/connect.py); every other subcommand is parsed and gated here, and says
+and `connect --off funnel` (pda/install/connect.py), Part 7.1 `connect.local: stdio`'s line for the user's own client
+and `connect --off local` (the same module); every other subcommand is parsed and gated here, and says
 which part builds it (exit 2, nothing done).
 """
 
@@ -319,7 +320,7 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
                 or (isinstance(raw, list) and any(engine.looks_secret(v) for v in raw)):
             raise engine.Refusal("refused.secret-answer", id=qid if qid in engine.SECRET_NAMES else "this answer")
     draft = engine.read_draft(clone)
-    check.settings_refusals(clone, draft)
+    current, _ = check.settings_refusals(clone, draft)
     results = []
     ready = [raw for qid, raw in given if qid == ORIENTATION_ID]
     given = [(qid, raw) for qid, raw in given if qid != ORIENTATION_ID]
@@ -352,6 +353,13 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
             if args.ack != ack_of(q, nonce):
                 raise engine.Refusal("refused.needs-ack", id=qid, state="not this explanation's")
         parsed.append((qid, value))
+    setup, local = None, ("connect.local", "stdio") in parsed
+    was_local = draft.answers.get("connect.local") == "stdio"
+    if local:
+        from pda.install import connect
+
+        # this install's pda, beside a gateway that says demo, before anything is kept (DR-235)
+        setup = connect.local_ready(clone, current, {**draft.answers, **dict(parsed)})
     kept = dict(draft.answers)
     for qid, value in parsed:
         trial = {**kept, qid: value}
@@ -371,6 +379,16 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
     chosen = engine.values(kept, _facts())
     stage = _next_stage(draft, chosen)
     r.data = {"answers": results, "next": f"{AGENT} questions" if stage else f"{AGENT} apply --dry-run"}
+    if local and kept.get("connect.local") == "stdio":
+        from pda.install import connect
+
+        connect.said_local(r.found, setup)
+        r.data["client"] = setup
+    elif was_local and kept.get("connect.local") == "none":
+        from pda.install import connect
+
+        # off by answer, as by `connect --off local`: the server in the user's client is theirs to remove (DR-253)
+        connect.said_removal(r.found, clone.root.resolve())
     r.exit = 1 if any(not e["ok"] for e in results) else 0
 
 
@@ -513,7 +531,7 @@ def _envelope(name: str, r: Result, refusal: engine.Refusal | None) -> dict:
     steps = []
     for f in found:
         fix = f["fix"]
-        if f["level"] == "fail" and fix and fix["by"] == "user":
+        if (f["level"] == "fail" or f["code"] in codes.USER_STEPS) and fix and fix["by"] == "user":
             steps.append({"say": f"{f['message']}: {fix.get('say') or fix.get('run')}",
                           **({"run": fix["run"]} if "run" in fix else {})})
     code = refusal.exit if refusal is not None else r.exit

@@ -33,6 +33,12 @@ gateway knows (from the settings' `callers`, or added by you later on the page) 
 other id is refused in fixed words (`caller-off`) and never added, so a client you switched off
 cannot come back under another id.
 
+The demo installer's line adds `--demo-only` and the project's name (`docker compose -p pda -f
+<clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only`): the entry then
+serves a gateway whose health says `demo` alone, asked when it starts and before each call, so the line never reaches
+an Ark that holds your own data (DR-235; docs/commands.md, "The local entry"). Each call it sends says `demo_only`,
+and the local listener refuses such a call itself (409 `not-demo`) unless it serves the made-up life (DR-253).
+
 **The gateway's health**, inside its container: `docker compose -p pda -f deploy/compose.yaml exec -T gateway
 python -m gateway health` prints one line, `{"ok": true, "mode": "demo"}` (the served database's mark: `demo`,
 `own` or `unmarked`), or `{"ok": false}` when the local listener does not answer. The demo installer reads it

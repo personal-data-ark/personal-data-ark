@@ -542,11 +542,11 @@ def test_connect_refuses_a_pda_that_is_not_this_installs_and_changes_nothing(clo
     assert (clone / "build" / "install" / "draft.yaml").read_bytes() == before
 
 
-def test_connect_takes_off_local_or_funnel_and_local_is_part_7s(clone, docker, capsys):
+def test_connect_takes_off_local_or_funnel_and_local_runs_nothing(clone, docker, capsys):
     assert codes_of(agent(capsys, "connect")) == ["refused.bad-argument"]
     assert codes_of(agent(capsys, "connect", "--off", "everything")) == ["refused.bad-argument"]
-    env = agent(capsys, "connect", "--off", "local")
-    assert env["exit"] == 2 and codes_of(env) == ["refused.not-built"] and "Part 7.1" in env["findings"][0]["message"]
+    env = agent(capsys, "connect", "--off", "local")        # Part 7.1 (DR-236): test_connect_local.py
+    assert env["exit"] == 0 and codes_of(env) == ["connect.local-off", "connect.local-remove"]
     assert docker.calls() == []
 
 

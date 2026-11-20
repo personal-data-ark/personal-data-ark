@@ -10,6 +10,26 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 7.1: Claude Code on this computer)
+
+- **`connect.local: stdio`** (DR-234, DR-235): answered after its explanation, the engine gives the one line for your
+  own terminal, in the clone's folder, that adds the demo to Claude Code through the gateway's local entry
+  (`claude mcp add --transport stdio --scope local ark -- docker compose -p pda -f <clone>/deploy/compose.yaml exec -T
+  gateway python -m gateway stdio --caller desktop --demo-only`), as the caller `desktop`; the engine never runs it. It
+  is given only for this install's `pda` beside a gateway that says demo, by `answer` while the demo runs and by
+  `start` (`connect.local-*` codes, new).
+- **`python -m gateway stdio --demo-only`** (DR-235): the local entry serves a gateway whose health says demo alone,
+  asked when it starts and before each call; the client is handed no token.
+- **`python -m pda.install connect --off local`** (DR-236): the answer back to none, nothing stopped, and the line that
+  removes the server from your client named as yours. The by-hand check on Windows and Linux is in the design's Part
+  7.1 (DR-237).
+- **The local-entry review's fixes** (DR-250 to DR-253): the line is given only for a clone whose path holds ASCII
+  letters, digits, spaces and `_ . - : \ /` alone (`connect.local-path`, new, exit 2, otherwise: no line, nothing kept
+  or started); on Windows it is PowerShell's and says so, single quotes for a path with a space and `'--'` quoted (npm's
+  `claude.ps1` dropped a bare `--`), with a Git Bash form beside it; the gateway's local listener refuses a call that
+  says `demo_only` unless it serves the made-up life (`409 not-demo`); `answer connect.local=none` names the same
+  removal as `connect --off local`.
+
 ### The installer (Part 6: the secret and Funnel)
 
 - **`python -m pda.install secrets`** (DR-218, DR-219): the one secret the demo can need, the Funnel node's Tailscale

@@ -82,6 +82,10 @@ async with stdio_client(params) as (read, write):
         await session.call_tool("get_details", {"domain": "errands", "purpose": "SP-1 spike"})
 ```
 
+**(Part 7.1, DR-234, DR-235)** The engine prints this line with `--demo-only` added at its end (the entry then serves a
+gateway that says `demo` alone) and the local scope; the by-hand try is written in the design's section 11, Part 7.1
+as built.
+
 **Conclusion.** The line above, on both systems; `exec` with `deploy/compose.yaml` alone (to be confirmed by
 the try, with and without the connector's file). Done when (section 11): the try on Windows and Linux.
 

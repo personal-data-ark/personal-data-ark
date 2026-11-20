@@ -7453,6 +7453,8 @@ need the docker command).
 change, and `connect.sidecar-left` is exit 1, not done: the order above, files first, is replaced. INS-22's stand-in
 records a tailscale call on Windows too, by standing in for `subprocess.Popen` and `shutil.which` beside the script
 on `PATH`; CI runs it on Ubuntu.)*
+*(Amended 2026-11-20, DR-236: `connect --off local` is built: the answer back to none, nothing stopped, the user's
+removal named.)*
 
 Tested without Docker: `pda/install/tests/test_connect.py`.
 
@@ -7688,6 +7690,91 @@ key.
 
 Tested without Docker: `test_secrets.py` (a lock forced to fail, and a leftover `.new`).
 
+## DR-234: `connect.local: stdio` gives SP-1's line, in the local scope, for the user's own terminal (the installer's Part 7.1) (amended by DR-250 to DR-252)
+
+**Status:** accepted, 2026-11-20. Design sections 4.4 and 11 (Part 7.1), SP-1; amends DR-175.
+
+- **The line** (`pda/install/connect.py`, `client`): `claude mcp add --transport stdio --scope local ark -- docker compose
+  -p pda -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only`, with this
+  clone's absolute path (backslashes on Windows, no `cmd /c`), quoted for the user's shell when it holds anything but
+  plain path characters (sh's quoting on Linux, double quotes on Windows). `data.client` carries the command and its
+  arguments too, for another client that takes them apart, and the remove line. `deploy/compose.yaml` alone: `exec`
+  finds the container by project and service (SP-1); the by-hand try checks it.
+- **The local scope**, the choice section 4.4 left to this part: the server goes into the user's own Claude Code file
+  for the clone's folder, nothing is written into the clone, and no `.gitignore` line is needed. Project scope would
+  put this computer's path into a `.mcp.json` the repository would show.
+- **Where it is given**: `answer connect.local=stdio --ack ...` while the demo runs, and `start` after the health it
+  holds to demo (DR-235 says when it is refused); before the demo runs `answer` keeps the answer and says `start` gives
+  it (`connect.local-after-start`). It is the finding `connect.local-line` (the user's, its fix the line) and a
+  `user_steps` entry, although the exit is 0: the engine's part is done, nothing waits on the step, and the engine cannot
+  see whether it was taken (`codes.USER_STEPS`). The engine never runs `claude`; a test watches every subprocess it
+  starts through a whole run.
+
+Tested without Docker: `pda/install/tests/test_connect_local.py`.
+
+*Amended by DR-250 to DR-252 (the local-entry review):* the line is given only for a clone whose absolute path is
+within one safe set of characters (`connect.local-path` otherwise); on Windows it is PowerShell's, single quotes for a
+path with a space and `'--'` quoted, never double quotes, with a Git Bash form beside it; the test watching the engine
+watches `Popen`, `os.system`, `os.startfile` and `shutil.which` too.
+
+## DR-235: The local entry reaches this install's `pda` alone, as `desktop`, with no token, and refuses a gateway not on the made-up life (the installer's Part 7.1) (amended by DR-253)
+
+**Status:** accepted, 2026-11-20. Design sections 4.4, 9.1, 9.4; INS-14, INS-21.
+
+- **This install's `pda`**: the line names the install record's project and this clone's compose file, and the engine
+  gives it only once the tie holds (`record.tie`: the record, compose's files under this clone, the volumes the record
+  holds). A `pda` it cannot tie, or Docker that cannot be asked, is refused before anything is kept (`install.not-ours`,
+  `install.unknown`, exit 2; `pda-test` is refused by the settings' own check first). The tie is the engine's when it
+  gives the line; when the client later starts the entry, the gateway's own health (below) is what holds.
+- **The made-up life alone**: `answer` refuses (`demo.health`, nothing kept) while the running gateway's health says
+  anything but `demo`; `start` gives the line only after its own demo health; settings that serve own data and a store
+  carrying the own-data mark are refused first, without Docker, as for every writing command. **The entry itself**:
+  `python -m gateway stdio --demo-only` (new, `gateway/stdio.py`) asks the local listener's `/v1/health` when it starts,
+  exits 2 with nothing on stdout when the gateway serves the `own` or an `unmarked` store, and before each call asks
+  again: a call is forwarded only when the health has just said `demo`, and is answered with the gateway's fixed
+  unavailable words otherwise. A gateway that does not answer yet is not refused at the start (each call asks). Without
+  the flag the entry is as stage E built it.
+- **The caller `desktop`**: `--caller desktop`, the example's local caller (summary everywhere, beyond ask), which the
+  engine's settings keep: its own levels on the Domains page and its calls in the Log.
+- **No token or secret to the client**: no token, token file, listener address or environment variable is in the line;
+  the entry reads the token inside the container from the gateway's tmpfs, and the client gets the protocol's answers
+  alone.
+- **INS-21**: the line comes only after the ack `explain connect.local` handed out for this draft (DR-232); nothing is
+  asked of the gateway before it.
+
+Tested without Docker: `pda/install/tests/test_connect_local.py`, `gateway/tests/test_stdio_demo_only.py`; with
+Docker (run in `pda-test`): `gateway/tests/test_stdio.py`, the SDK's own client through `--demo-only` against a
+listener serving the made-up life.
+
+*Amended by DR-253 (the local-entry review):* the entry's check holds at the gateway too: each call `--demo-only` sends
+says `demo_only`, and the local listener refuses such a call (409 `not-demo`) unless it serves the made-up life.
+
+## DR-236: `connect --off local` sets the answer back and names the user's removal (the installer's Part 7.1)
+
+**Status:** accepted, 2026-11-20. Design sections 4.4 ("How to undo it") and 5.3; amends DR-221's last item.
+
+Nothing runs for the local entry, so "off" stops nothing and asks Docker nothing: `connect.local` goes back to `none`
+in the draft and the explanation's kept nonce is dropped (turning it on again asks for the explanation again, as for
+Funnel), `connect.local-off`. What the user added to their client is theirs, as the design's undo says: the engine
+names `claude mcp remove --scope local ark`, in the clone's folder (`connect.local-remove`, a `user_steps` entry), and
+never runs it; `remove` takes everything else. With the answer already `none` it writes nothing and still names the
+removal.
+
+Tested without Docker: `pda/install/tests/test_connect_local.py`, `test_connect.py`.
+
+## DR-237: SP-1's line through the engine is checked by hand on both systems (the installer's Part 7.1)
+
+**Status:** accepted, 2026-11-20. Design section 11, Part 7.1's "Done when"; SP-1.
+
+"SP-1's line, printed by the engine, works on both systems" needs a running demo, Claude Code and the user's own
+client settings: it is the build session's and the user's, by hand, never an agent's for `claude mcp add`. The steps,
+on Windows 11 (PowerShell, Docker Desktop) and Linux (bash, Docker Engine), are written in the design's section 11,
+Part 7.1 as built: the engine's line, `claude mcp get ark`'s command and arguments, `/mcp`'s three tools, a
+`get_details` answered at `desktop`'s level and logged as `desktop`, `exec` with `deploy/compose.yaml` alone, and
+`connect --off local` with the user's removal. Until a try is noted in docs/designs/install-spikes.md, the line is
+claimed from the code and the tests alone. The tour's `connect` step names no later part now, and says the installer
+gives the one line that adds the entry to Claude Code.
+
 ## DR-238: Taking a client off ends its sign-in, and one value chooses the clients at both ends (Part 7.2 review)
 
 **Status:** accepted, 2026-11-20. Design sections 4.4 and 4.5; INS-33. Amends DR-223; builds on DR-216.
@@ -7747,3 +7834,79 @@ refusal of a bad value at the start, the compose file passing it to both, and bo
 Tested without Docker: `connector/tests/test_iss.py`, `connector/tests/test_untested.py`; the Docker half written,
 run in `pda-test`.
 
+## DR-250: The local entry's line is given only for a clone whose path is within one safe set (local-entry review, M1)
+
+**Status:** accepted, 2026-11-20. Design section 4.4 (Part 7.1); amends DR-234.
+
+The review found that the Windows line's double quotes are not literal in PowerShell: a clone under a folder named with
+`$(...)`, a curly quote (U+201D), `$env:X` or `%VAR%` made the pasted line run a second command or expand a variable,
+and a backtick was lost. Quoting every character safely for every terminal a user might paste into is not something
+the engine can see or check, so it is conservative:
+
+- **One safe set**: the clone's absolute path (as the tie resolves it) may hold ASCII letters, digits, space and
+  `_ . - : \ /` alone. Anything else (`$`, a backtick, a quote of any kind, `%`, `;`, `&`, `|`, brackets, a newline,
+  any non-ASCII letter) is refused, never quoted: `connect.local-path` (new, exit 2), no line given. It names the
+  characters' problem, never the path, and tells the user to move the clone to a plain folder. The same set holds on
+  Linux, where sh's quoting would carry anything: one rule, and the Git Bash form (DR-252) rides on it.
+- **Where**: `answer connect.local=stdio` refuses before Docker is asked (nothing kept); `start` with the answer
+  refuses before anything is started or changed; `connect --off local` gives no line, only the removal, so it is never
+  refused for the path.
+- **Behind it**, the quoting alone holds too: on Windows an argument beyond plain path characters is put in single
+  quotes, each of PowerShell's single-quote characters (`'`, U+2018 to U+201B) doubled.
+
+Tested without Docker: `pda/install/tests/test_connect_local.py`, which feeds each line to PowerShell's own parser
+(`Parser::ParseInput`, in `pwsh` and `powershell.exe` where they are; skipped with its reason otherwise), never running
+it: a safe path and a path with a space give one command and no subexpression, each argument as given; each refused
+class (`$`, `$env:`, a backtick, `"`, curly quotes, `%`, `;`, `&`, `|`, `(`, `)`, `'`, a newline, non-ASCII) gives no
+line, and the quoting alone would still give one command with no subexpression.
+
+## DR-251: The Windows line quotes `--` (local-entry review, L1)
+
+**Status:** accepted, 2026-11-20. Design section 4.4 (Part 7.1); amends DR-234.
+
+npm installs `claude` on Windows as `claude.ps1` too, which PowerShell prefers, and both PowerShells drop a bare `--`
+before a script's `$args`: `claude mcp add` then took `docker`'s `-p`, `-f` and `-T` as its own. The line quotes it as
+`'--'` (PowerShell's literal quotes, as DR-250), which PowerShell passes on as `--`, to a script or a program. The
+parse test reads it as a string argument, never the end of parameters. The design's by-hand step drops its "add it
+from `cmd`" fallback and checks that `claude mcp get ark` shows the arguments in order.
+
+## DR-252: The Windows line is PowerShell's, says so, and has a Git Bash form beside it (local-entry review, L4)
+
+**Status:** accepted, 2026-11-20. Design section 4.4 (Part 7.1); amends DR-234.
+
+Double quotes were meant for both PowerShell and `cmd`; single quotes are literal in PowerShell alone, and backslash
+paths lose their backslashes in Git Bash. One line cannot be honest for every shell, so the engine chooses:
+
+- **PowerShell**, Windows' own terminal: the Windows line is PowerShell's, `data.client.shell` says `PowerShell`, and
+  `connect.local-line` says "in PowerShell" in its words. `cmd` is not given a form: its quoting is different again,
+  and a user of `cmd` can open PowerShell.
+- **Git Bash, always given beside it** (`data.client.git_bash`, and in the finding's words): the same arguments with
+  the compose file's path in forward slashes (`C:/...`, which Docker Desktop reads and Git Bash leaves alone) and sh's
+  quoting. It is always given rather than detected: the engine's own environment (an agent's shell, often Git Bash)
+  says nothing of the terminal the user will type into.
+- **WSL** is not given a form: Docker there reads `/mnt/c/...`, not `C:/...`; a user in WSL runs the installer from a
+  clone inside WSL, where the engine is on Linux and gives sh's line from that clone's own path.
+- **Linux**: sh's line, as before (`shell` is `sh`, no second form).
+
+Tested without Docker: `pda/install/tests/test_connect_local.py`.
+
+## DR-253: The local listener refuses a `demo_only` call unless it serves the made-up life; the review's other lows (local-entry review, L2, L3, L5)
+
+**Status:** accepted, 2026-11-20. Design section 4.4 (Part 7.1); contract section 11; amends DR-235 and DR-25.
+
+- **The tie, at the gateway (L2)**: once Claude Code runs the line, `compose exec -p pda` reaches whatever `pda` is
+  running, an Ark of the user's own among them, and `--demo-only`'s health check was the one guard. Now each call the
+  entry sends with `--demo-only` says `"demo_only": true`, and the local listener refuses such a call itself, `409
+  {"error": "not-demo"}`, unless its own mode is `demo`; the core is never handed it, and the entry answers the client
+  with the gateway's unavailable words. `demo_only` that is not `true` or `false` is `400 bad-request`; a call that does
+  not say it is served as before, and every existing gateway test passes unchanged. The listener's error codes are
+  listed in `gateway/api.py` (DR-25's short codes). Tested in-process, without Docker:
+  `gateway/tests/test_stdio_demo_only.py` (a real `LocalListener` beside a stand-in core and callers table).
+- **Tests that claim what they check (L3)**: `test_the_engine_never_runs_claude` watches `subprocess.run` and
+  `Popen`, `os.system`, `os.startfile` and `shutil.which`, in those modules and wherever a module of the engine holds
+  them, through `answer`, `answer connect.local=none` and `connect --off local`, and a second test shows the watch sees
+  `claude` through each; the test of the line's project and file is named for what it checks; the Docker test of
+  `--demo-only` checks the Log row it claimed (`gateway/tests/test_stdio.py`).
+- **Docs (L5)**: docs/commands.md says `user_steps` carry a failure's fix and, with exit 0, a step the engine hands
+  over and cannot see taken; `answer connect.local=none` after `stdio` names the same removal `connect --off local`
+  names (`connect.local-remove`).

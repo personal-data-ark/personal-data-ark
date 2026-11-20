@@ -299,7 +299,8 @@ STEPS: tuple[Step, ...] = (
         user_does="answers the connect questions, or not",
         explain="Two ways to let your own AI play the caller, both optional and against the made-up life alone. "
                 "Locally, Claude Code on this computer asks through the gateway's local entry, as the caller "
-                "`desktop`, with nothing published on any network. Remotely, Funnel gives the demo's connector a "
+                "`desktop`, with nothing published on any network: the installer gives you the one line that adds it "
+                "to Claude Code, for a terminal of your own. Remotely, Funnel gives the demo's connector a "
                 "public address for claude.ai, and it stays on until you turn it off. Each is explained before it "
                 "is set up: what it does, what it exposes and how to undo it.",
         docs=("docs/connector.md#the-connector", "deploy/README.md#the-connector-on-the-internet"),
@@ -397,7 +398,6 @@ COME_BACK = "python -m pda.install --agent tour"      # the guide's command, sai
 UNDO = ("python -m pda.install stop", "python -m pda.install remove")
 # Commands a step names whose subcommand a later part builds: (what, the part).
 LATER = {
-    "connect": (("connecting Claude Code on this computer (connect.local)", "Part 7.1"),),
     "end": (("stopping and removing the demo (stop, remove)", "Part 9.3"),),
 }
 

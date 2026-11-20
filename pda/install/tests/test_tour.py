@@ -465,9 +465,9 @@ def test_the_stand_in_is_said_where_its_words_show(running, capsys):
 def test_the_connect_and_end_steps_name_what_a_later_part_builds(running, capsys):
     connect = agent(capsys, "tour", "--step", "connect")
     assert connect["data"]["step"]["commands"]["questions"] == tour.CONNECT_QUESTIONS
-    parts = [f["message"] for f in connect["findings"] if f["code"] == "later.part"]
-    # Part 6.1 built Funnel's set-up and its off command: only connect.local (Part 7.1) is still to come
-    assert any("Part 7.1" in p for p in parts) and not any("Part 6.1" in p for p in parts)
+    # Part 6.1 built Funnel's set-up and its off command, Part 7.1 connect.local: nothing of connect is still to come
+    assert not [f for f in connect["findings"] if f["code"] == "later.part"] and "connect" not in tour.LATER
+    assert "the one line that adds it to Claude Code" in connect["data"]["step"]["explain"]
     end = agent(capsys, "tour", "--step", "end")["data"]["step"]
     # the come-back command is the guide's, said as the guide's (DR-208)
     assert end["commands"]["come_back"] == {"run": "python -m pda.install --agent tour", "by": "agent",

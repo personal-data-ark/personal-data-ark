@@ -29,7 +29,9 @@ checks it:
   template with the values it names: a key, a file, a service, a count; never a secret's value), a `fix`
   (`run`, a command, or `say`, a step in words; `by`: `agent` when the agent may run it on the user's yes,
   `user` when only the user may) and `docs`.
-- `user_steps` are the steps waiting on the user, each `{"say", "run"?}`; `data` is the command's own payload.
+- `user_steps` are the steps that are the user's alone, each `{"say", "run"?}`: a failure's fix that waits on the
+  user, and, with exit 0, a step the engine hands over and cannot see taken (the line for the user's own client,
+  `connect.local-line`, and its removal, `connect.local-remove`: DR-234, DR-253); `data` is the command's own payload.
 
 ## Exit codes
 
@@ -57,7 +59,7 @@ parsed and gated, and refuses with `refused.not-built`, naming its part, until i
 | `python -m pda.install start` | 0, 1, 2 | Part 2.2 |
 | `python -m pda.install tour` | 0, 1, 2 | Part 4.1 |
 | `python -m pda.install secrets` | 0, 1, 2 | Part 6.1 |
-| `python -m pda.install connect` | 0, 1, 2 | Part 6.1 |
+| `python -m pda.install connect` | 0, 1, 2 | Part 6.1 (`--off funnel`), Part 7.1 (`--off local`) |
 | `python -m pda.install change` | 2 | Part 8.1 |
 | `python -m pda.install adopt` | 2 | Part 8.1 |
 | `python -m pda.install restore` | 2 | Part 8.1 |
@@ -243,8 +245,53 @@ held to demo, and the node's absence checked again. Anything that stops it after
 Turning Funnel on again asks for its explanation again.
 It keeps the key's file and the node's identity (`connector-tailscale`) and names the user's side
 (`connect.user-side`): the node, its tag and policy in the tailnet, and the connector in the AI's settings. With
-Funnel already off, and no node running, it changes nothing (`connect.off-already`, exit 0). `connect --off local` is Part 7.1's. It never
-runs a Tailscale command.
+Funnel already off, and no node running, it changes nothing (`connect.off-already`, exit 0). `connect --off local` is
+[the local entry](#the-local-entry)'s. It never runs a Tailscale command.
+
+## The local entry
+
+`connect.local: stdio` (design section 4.4; DR-234 to DR-236) is Claude Code on this computer, asking the demo as the
+caller `desktop` through the gateway's local entry: nothing is published and nothing is started for it. Answered with
+the ack its explanation was handed out with for this draft (INS-21, DR-232), the engine gives the client's setup, one
+line for the user's own terminal in this clone's folder (`connect.local-line`, in `user_steps` and in `data.client`
+with the command and its arguments), with this clone's absolute path. On Linux it is sh's line:
+
+```sh
+claude mcp add --transport stdio --scope local ark -- docker compose -p pda -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only
+```
+
+On Windows the line is for PowerShell, Windows' own terminal (`data.client.shell`, and the finding says so):
+backslashes, no `cmd /c`, a path with a space in single quotes (literal in PowerShell), and the `--` quoted as `'--'`
+(both PowerShells drop a bare `--` before a `.ps1`'s arguments, and npm's `claude` is `claude.ps1`). A second form
+for Git Bash is given beside it (`data.client.git_bash`, and in the finding's words): forward slashes and sh's quoting
+(DR-251, DR-252):
+
+```powershell
+claude mcp add --transport stdio --scope local ark '--' docker compose -p pda -f C:\ark\deploy\compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only
+```
+
+The line is given only for a clone whose absolute path holds ASCII letters, digits, spaces and `_ . - : \ /` alone:
+anything else (`$`, a backtick, a quote of any kind, a percent sign, `;`, `&`, `|`, brackets, a newline, a non-ASCII
+letter) is refused before Docker is asked, by `answer` (nothing kept) and by `start` (nothing started), and no line is
+given (`connect.local-path`, exit 2): the clone is moved to a plain folder first (DR-250).
+
+It changes the client's settings, so it is the user's to run, never the agent's, and the engine never runs it. The
+local scope keeps the server in the user's own Claude Code file for this folder alone and writes nothing into the
+clone. The engine gives it only for this install's `pda` (the tie: a `pda` it cannot tie, or Docker that cannot be
+asked, is refused and nothing is kept) beside a gateway whose health says demo (`demo.health` otherwise, nothing
+kept): `answer` gives it while the demo runs; before the demo runs it keeps the answer and says `start` gives it
+(`connect.local-after-start`), and `start` does, after the health it holds to demo. The entry itself serves the
+made-up life alone (`--demo-only`: it asks the gateway's health when it starts and before each call, and refuses a
+gateway serving anything else; each call it sends says `demo_only`, and the gateway's local listener refuses such a
+call itself, `409 {"error": "not-demo"}`, unless it serves the made-up life: DR-253); it runs as `desktop`, with `desktop`'s levels on the Domains page and its calls in the
+Log; it is handed no token: the token stays on the gateway container's tmpfs. Exit 0: the engine's part is done, and
+it cannot see whether the line was run.
+
+`python -m pda.install connect --off local` (DR-236) sets the answer back to `none` and drops its explanation's nonce
+(turning it on again asks for the explanation again). Nothing ran for it, so nothing is stopped and Docker is not asked
+(`connect.local-off`). The server added to the client is the user's to remove: the engine names `claude mcp remove
+--scope local ark`, run in the same folder (`connect.local-remove`); `remove` takes everything else. `answer
+connect.local=none`, when the answer was `stdio`, names the same removal (`connect.local-remove`, DR-253).
 
 ## The mock AI
 
@@ -395,6 +442,11 @@ sign-in, no answer from the connector), 2 refused.
 | `connect.off-already` | info | Funnel is not on in this install: nothing was stopped or written | - |
 | `connect.user-side` | info | the demo's node, its tag and its policy in your tailnet, and the connector in your AI's settings, are yours to remove; the key's file and the node's identity (the connector-tailscale volume) stay here until remove --everything | user |
 | `funnel.node-running` | fail | the Funnel node is {state} while {why}: the demo's connector may still be on the internet | agent |
+| `connect.local-line` | info | Claude Code on this computer: the line below is yours to run, in {shell}, in a terminal of your own in this clone's folder ({folder}){other}; it changes your client's settings, so the agent never runs it. Claude Code then asks the demo as the caller desktop through the gateway's local entry, and the entry refuses a gateway that is not on the made-up life | user |
+| `connect.local-path` | fail | this clone's folder has a character in its path beyond ASCII letters, digits, spaces and the marks _ . - : and slashes, which a terminal could read as more than a path, so no line for Claude Code is given: {done} | user |
+| `connect.local-after-start` | info | the line for Claude Code is given once the demo runs and its gateway says demo: start gives it | agent |
+| `connect.local-off` | pass | the local entry is off in the installer: {done}; nothing ran for it, so nothing was stopped | - |
+| `connect.local-remove` | info | the server you added to your client stays until you remove it: for Claude Code, the line below, in a terminal of your own in this clone's folder ({folder}); remove takes everything else | user |
 | `connect.sidecar-left` | fail | the Funnel node is still there after it was stopped ({state}): not done | user |
 | `containers.down` | fail | {service} is {state} | agent |
 | `ports.published` | fail | {service} publishes {address}, beyond 127.0.0.1 | user |

@@ -307,6 +307,29 @@ REGISTRY: dict[str, Code] = {
                                  ("user", "say", "turn Funnel off for the machine in the Tailscale admin console (from "
                                                  "your phone too), then have the agent run connect --off funnel again"),
                                  _D + "funnel"),
+    # --- the local entry (section 4.4; Part 7.1, DR-234 to DR-236) ------------------------------------------------
+    "connect.local-line": Code("info", "Claude Code on this computer: the line below is yours to run, in {shell}, in "
+                                       "a terminal of your own in this clone's folder ({folder}){other}; it changes "
+                                       "your client's "
+                                       "settings, so the agent never runs it. Claude Code then asks the demo as the "
+                                       "caller desktop through the gateway's local entry, and the entry refuses a "
+                                       "gateway that is not on the made-up life",
+                               ("user", "run", "{run}"), _D + "the-local-entry"),
+    "connect.local-path": Code("fail", "this clone's folder has a character in its path beyond ASCII letters, digits, "
+                                       "spaces and the marks _ . - : and slashes, which a terminal could read as more "
+                                       "than a path, so no line for Claude Code is given: {done}",
+                               ("user", "say", "move the clone to a plain folder (for example C:/ark or ~/ark), then "
+                                               "have the agent answer connect.local again from there"),
+                               _D + "the-local-entry"),
+    "connect.local-after-start": Code("info", "the line for Claude Code is given once the demo runs and its gateway "
+                                              "says demo: start gives it", ("agent", "run", f"{_I} start"),
+                                      _D + "the-local-entry"),
+    "connect.local-off": Code("pass", "the local entry is off in the installer: {done}; nothing ran for it, so "
+                                      "nothing was stopped", None, _D + "the-local-entry"),
+    "connect.local-remove": Code("info", "the server you added to your client stays until you remove it: for Claude "
+                                         "Code, the line below, in a terminal of your own in this clone's folder "
+                                         "({folder}); remove takes everything else",
+                                 ("user", "run", "{run}"), _D + "the-local-entry"),
     "containers.down": Code("fail", "{service} is {state}", ("agent", "run", f"{_I} start"), _D + "the-check"),
     "ports.published": Code("fail", "{service} publishes {address}, beyond 127.0.0.1",
                             ("user", "say", "take the demo down with docker compose stop yourself, and report it"),
@@ -330,6 +353,10 @@ REGISTRY: dict[str, Code] = {
                        _D + "the-existing-commands"),
     "leak.could-not-run": Code("fail", "the leak scan could not run ({why})", None, _D + "the-existing-commands"),
 }
+
+# Codes whose fix is a step only the user takes, given in `user_steps` although nothing waits on it: the engine's
+# part is done, and it cannot see whether the user took it (a line for their own client: DR-234).
+USER_STEPS = ("connect.local-line", "connect.local-remove")
 
 # Retired codes, never reused: {code: why}.
 RETIRED: dict[str, str] = {}

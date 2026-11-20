@@ -380,7 +380,9 @@ together:
   (docs/connector.md, the local entry)."
 - *What it exposes*: "Nothing on any network: no port is published. The made-up life alone."
 - *How to undo it*: "Remove the server from your client (for Claude Code, `claude mcp remove ark`);
-  `remove` takes everything else."
+  `remove` takes everything else." **(Part 7.1)** As built: `claude mcp remove --scope local ark`, in the clone's
+  folder; `python -m pda.install connect --off local` sets the answer back to none (DR-236); and *what it exposes*
+  adds that the entry refuses a gateway serving anything but the made-up life (DR-235).
 
 Downstream: nothing started; the engine prints the client's setup for the user (below).
 
@@ -409,6 +411,16 @@ claude mcp add --transport stdio --scope local ark -- docker compose -p pda \
 
 `--scope project` would write `.mcp.json` into the clone, with this computer's path in it, which the
 repository does not ignore today; Part 7.1 chooses between a `.gitignore` line for it and the local scope.
+
+**(Part 7.1, DR-234 to DR-236)** As built: **the local scope**, so nothing is written into the clone and no
+`.gitignore` line is needed; the server is there for Claude Code started in the clone's folder. The line ends
+`--caller desktop --demo-only`: the entry asks the gateway's health when it starts and before each call, and serves
+a gateway that says `demo` alone (DR-235). The engine gives it, as `connect.local-line` in `user_steps` and as
+`data.client` (the command, its arguments, the add and remove lines), only for this install's `pda` (the tie) beside a
+gateway whose health says demo: `answer connect.local=stdio --ack ...` gives it while the demo runs (a `pda` it cannot
+tie, Docker that cannot be asked, or a health that is not demo is refused, nothing kept), says `start` gives it before
+the demo runs (`connect.local-after-start`), and `start` does after the health it holds to demo. The path is quoted for
+the user's shell when it holds anything but plain path characters. The engine never runs `claude`.
 
 **`connect.funnel`: a remote AI through Tailscale Funnel?** Keys: `tunnel.tailnet`,
 `tunnel.connector_hostname`, each set by its own question below, asked with Funnel alone (in the manifest
@@ -1555,7 +1567,8 @@ pairing code and the card. The connector's container gets an ordinary network fo
 
 **The local entry** (`connect.local: stdio`): nothing on any network. Whoever can run `docker compose
 exec` in the demo's gateway container can start it, and such a person has the store anyway (docs/
-connector.md).
+connector.md). **(Part 7.1)** The installer's line carries `--demo-only`: the entry refuses a gateway serving anything
+but the made-up life, at its start and before each call (DR-235).
 
 **Funnel** (`connect.funnel`):
 - **Made-up data only.** The engine refuses Funnel unless the settings pass `demo-only` and the gateway
@@ -1623,7 +1636,7 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-18 | The mock AI runs against the installer's `pda` alone, and the walk-through keeps its role | `test_narrate.py`: it refuses a `pda` with no install record or one that does not match, `pda-test` by name, a project not listed from this clone, settings failing `demo-only`, a gateway health other than `demo`, and a store carrying the own-data mark; no Docker call but `ls` and `exec ... gateway` health; `demo/tests` holds the walk-through's and the narrated runner's tool calls equal for S1, S2, S3 and S5 from `demo/script.py`; the walk-through's existing tests pass unchanged. *(Amended 2026-11-20, DR-213: and `volume ls` and `volume inspect` of `pda`'s labelled volumes, the tie's reads, as the tour's since DR-204; a live project named `pda-test` is refused by `pda.settings`' own validation before any Docker call, and `record.tie` refuses it by name.)* *(Amended 2026-11-20, DR-213, DR-214: and `compose ps` of the line, the running connector's published address, which must be one address on 127.0.0.1 (`narrate.connector-address`); a second mock AI is refused while one runs (`narrate.running`), a crashed run's lock blocks nothing, and `--last --json` asks Docker nothing; the walk-through's calls are pinned to `demo/script.py` with every argument, `period` among them.)* |
 | INS-19 | The mock AI needs no account and its client is the dev connector's alone | `connector/tests`: `DEMO_MOCK` is in the providers of a connector started with plain http on 127.0.0.1 and absent from one started with https (Funnel's) or the `.invalid` placeholder; its callback is the one `demo/narrate.py` listens on; `test_narrate.py`: the mock AI opens no connection but to `127.0.0.1` *(Amended 2026-11-20, DR-215, DR-216: its listener binds its port for itself alone and drops a connection that sends nothing; its tokens are the host's own (0600 on POSIX), sent to `/token` once, refreshed before a request when about to lapse, and deleted by `--sign-out`; the connector honours an access token only while it lists the client it was issued to.)* |
 | INS-20 | The demo publishes nothing but on loopback | `test_compose_demo.py`: `docker compose config` of every line `start` can make (each answer combination of section 5.5): every published port's `host_ip` is `127.0.0.1`; no line holds both connector overrides; the dev connector's refusal beside a gateway serving own data stays (`connector/tests/test_compose_connector.py`, unchanged) |
-| INS-21 | An option is set up only after its explanation was given | `test_connect.py`: `answer connect.funnel=yes` and `connect.local=stdio` without `--ack`, with a stale digest, and with another question's digest: refused, exit 2; with the digest `explain` returned: kept |
+| INS-21 | An option is set up only after its explanation was given | `test_connect.py`: `answer connect.funnel=yes` and `connect.local=stdio` without `--ack`, with a stale digest, and with another question's digest: refused, exit 2; with the digest `explain` returned: kept *(Amended 2026-11-20, DR-234 to DR-236: and `test_connect_local.py`: no client's line is given without that digest, `connect --off local` drops the kept nonce so turning it on again needs the explanation again, and the line is given only for this install's `pda` beside a gateway that says demo.)* |
 | INS-22 | Funnel only on the made-up life, and the agent never touches Tailscale or the key | `test_connect.py`: with Funnel answered and settings or the gateway's health not on the made-up life, `start` refuses before compose runs; no subcommand calls `tailscale` (a stand-in on `PATH` records none); the key reaches no output (INS-5) *(Amended 2026-11-20, DR-220: "before compose runs" holds for the settings, the store's mark and a running gateway's health; when nothing answers yet, every service but the node comes up first and the node starts only after a demo health, so it never runs beside anything else.)* |
 | INS-23 | Doctor reads only and never takes a fix | `test_doctor.py`: against a fixture holding a problem for every area of section 5.7, with a stand-in Docker that records each call: every finding is reported; no Docker call but reads (and `exec ... test -r` with `--containers` alone); no `git fetch`; every file under the clone unchanged |
 | INS-24 | Every finding has a stable code, a message and a fix, and the codes are documented | `test_codes.py`: each code in `codes.py` has a level, a template, a fix with `by`, and docs that resolve; every finding any subcommand emits in the tests is registered; `docs/commands.md`'s table equals the registry; a released code is never missing |
@@ -1956,6 +1969,39 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
 **Part 7: connecting your own AI: the local entry and the untested clients** (about 700 lines)
 - 7.1 `connect.local: stdio` (the printed line, from SP-1). **Done when** INS-21 passes for it, and
   SP-1's line, printed by the engine, works on both systems.
+- **(Part 7.1, as built: DR-234 to DR-236)** `pda/install/connect.py`: `client` makes SP-1's line for this clone,
+  with `--demo-only` (the gateway's entry refuses a gateway not on the made-up life, at its start and before each call:
+  `gateway/stdio.py`), the local scope, `--caller desktop`, no token, no address, no environment; `answer
+  connect.local=stdio --ack ...` gives it for this install's running `pda` beside a demo health (refused, nothing kept,
+  otherwise), and `start` after its demo health; `connect --off local` sets the answer to none, drops the nonce, stops
+  nothing, asks Docker nothing and names `claude mcp remove --scope local ark` as the user's. The tour's `connect` step
+  no longer names a later part. Tested without Docker (`pda/install/tests/test_connect_local.py`,
+  `gateway/tests/test_stdio_demo_only.py`); the SDK's own client through `--demo-only` against a demo listener is
+  `gateway/tests/test_stdio.py`'s Docker test, run in `pda-test`. **SP-1's line, printed by the engine, by hand** (the
+  build session's and the user's: never an agent's for `claude mcp add`), on Windows 11 (PowerShell, Docker Desktop)
+  and on Linux (bash, Docker Engine), each against the installer's demo in `pda` with the mock AI and the page:
+  1. `python -m pda.install --agent explain connect.local`; then `answer connect.local=stdio --ack <its data.ack>`:
+     exit 0, `connect.local-line`, `user_steps[0].run` the line; on Windows the line is PowerShell's (the finding says
+     so), the compose file's path has backslashes, no `cmd /c`, the `--` is quoted as `'--'`, a folder with a space is
+     in single quotes, and a Git Bash form with forward slashes is given beside it; on Linux sh's line, forward
+     slashes; a clone under a folder with a character beyond the safe set (`$`, a quote, a non-ASCII letter) is
+     refused, `connect.local-path`, no line (DR-250 to DR-252);
+  2. in a terminal of the user's own, in the clone's folder (on Windows, PowerShell; once more in Git Bash with its
+     form, if the user has it), the line exactly as printed; `claude mcp get ark` shows the command `docker` and the
+     arguments from `compose` to `--demo-only`, in that order, with `claude` installed by npm (`claude.ps1`) as well as
+     by the native installer where both can be tried (the quoted `'--'` reaches a `.ps1`: DR-251); if the arguments are
+     wrong, say so and send what `claude mcp get ark` showed;
+  3. `claude mcp list`: `ark` connected; a new Claude Code session in that folder, `/mcp`: `ark` with `ask`,
+     `get_answer`, `get_details`;
+  4. "what errands do I have this week, for planning my weekend": a `get_details` call answered at `desktop`'s level
+     (`summary`); the demo page's Log shows the call as `desktop`, through the local entry;
+  5. `docker compose -p pda -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop
+     --demo-only`, with nothing typed after it, starts and waits (nothing on stdout; Ctrl+C ends it): the one file is
+     enough (SP-1's question);
+  6. `python -m pda.install --agent connect --off local`: exit 0, `connect.local-remove`; the user runs `claude mcp
+     remove --scope local ark` in the same folder; `claude mcp list` no longer shows `ark`.
+  Send back each step's exit and codes, `claude --version`, what `claude mcp get ark` showed (the clone's path may be
+  replaced by `<clone>`), and anything refused or unexpected. Until then "works on both systems" is unclaimed.
 - 7.2 The untested clients (section 4.5): `Provider.tested` and `origins`, `CHATGPT` (SP-4 found the RFC
   9207 change can be made: it was, in Part 1), `connector.clients` served by the connector
   (`PDA_CONNECTOR_CLIENTS`; the gateway's door reads it since Part 1), the guard's origins computed from the
