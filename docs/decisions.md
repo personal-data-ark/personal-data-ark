@@ -6876,3 +6876,219 @@ service: fail; published ports read from Docker's view; both named in the threat
 
 Tested without Docker: `pda/install/tests/test_start.py` (the versions and systems that warn and those that do
 not; `plan` with an Engine 27 on Linux warns and goes on, with 28 does not warn).
+
+## DR-200: The tour's words in one place, with the user's wording of the orientation (Part 4.1)
+
+**Status:** accepted, 2026-11-20. The installer's design, sections 4.00 and 8.2, as Part 4.1 builds it.
+
+- **`pda/install/tour.py` holds every word the orientation and the tour say**, as data: the orientation's four
+  parts, its question and its "more" topics; the request the tour follows (`STORY_QUESTION`, the walk-through's
+  `S1_QUESTION` word for word); the fifteen steps of section 8.2, in its order; what is said around a step
+  (`WORDS`: who acts, what it waits for, what stands in for a step this install cannot show); the user's controls
+  (`CONTROLS`) and Funnel's two reminders. `pda/install/tour_run.py` walks the steps and holds no sentence of its
+  own, so a wording change is an edit of `tour.py` alone.
+- **`Step` gains five fields** beside the design's: `title`; `story` (the step's part in the request, INS-36);
+  `also` (the other pages a step visits: `sign-in` is Domains and Approvals, `levels` and `switch` Domains and the
+  Log, `ticket` Approvals and Domains); `standin` and `alone` (said with the stand-in model, and when no mock AI
+  plays the caller: the Log then holds the page's own changes alone). Its `page` is still one key of `PAGES`.
+- **The orientation's words are the user's** (2026-11-20, the install mockup's comments): "What an Ark is" puts
+  privacy first and says "mail, calendar and any other personal data"; "Why someone would want one" says you
+  build your own, connect it to your own data services and host it yourself. "What today is" keeps "a made-up
+  person's mail, calendar and errands": it says what the made-up life holds, not what an Ark holds.
+  `real-use` says "your own mail, calendar and any other personal data". Section 4.00's own text is the docs
+  PR's to change; until then the design quotes the earlier words.
+- **The page's names** are the defaults (`names.example.yaml`'s `pages`, held equal by a test): the tour never
+  reads a theme of the user's (`names.yaml` is a private file, rule 4).
+
+Tested without Docker: `pda/install/tests/test_tour.py` (INS-12 for every word of the tour, INS-15, INS-36),
+`test_orientation.py` (INS-35).
+
+## DR-201: The tour asks Docker `compose ls` alone, and refuses what is not the made-up life's (Part 4.1)
+
+**Status:** accepted, 2026-11-20. INS-14's and INS-16's tour halves (the design's section 10).
+
+- **INS-16 holds the tour to Docker's reads**, so it never asks the gateway's health (`compose exec`) or anything
+  that acts. *(Amended 2026-11-20, DR-204: it was `compose ls` alone, which left out the volumes' half of the
+  tie; the tour now makes the tie's reads, `compose ls`, `volume ls` and `volume inspect`, as `start` does, then
+  `compose ps` of the line.)*
+- **What it refuses** (exit 2): settings that serve your own data, a store marked as holding it, a release copy
+  in use (`check.settings_refusals`, without Docker, as every writing command); and a `pda` that `record.tie`
+  does not hold to this install: no install record naming this clone (another clone's record among them),
+  compose files outside this clone's `deploy/`, or a labelled volume the record does not hold or holds with
+  another creation time (`install.not-ours`; the volumes amended 2026-11-20, DR-204). It never points the user
+  at a page it cannot tie to this install.
+- **What it leaves to the commands that act**: the gateway's demo health and the volumes' tie are asked by `start`
+  and the removals, which change something, by the page, and by the mock AI (Part 5.3), which reads the gateway;
+  the tour reads nothing of the gateway's and changes nothing in Docker, so INS-14's "a gateway health of own" is
+  not the tour's to ask, and the design's INS-14 row now says so (amended 2026-11-20). The volumes' tie is the
+  tour's too from DR-204. A demo not running is `tour.demo-down` (new, exit 1): nothing in `tour.json` changes,
+  and its fix is `start`.
+- **The orientation first**: `tour` joins the subcommands that wait for the user's ready (INS-35); it stays
+  among those an elevated run may use (INS-7).
+- **What it prints from this install** is the demo page's and the connector's addresses on 127.0.0.1 alone:
+  never a secret, the tailnet, the install record's folder or id, or the mock AI's tokens (INS-5, tested with
+  each planted).
+
+Tested without Docker: `pda/install/tests/test_tour.py` (every control and every step with every connection
+refused and every process recorded: no connection, no Docker call but the reads of DR-204; the refusals; the
+planted markers).
+
+## DR-202: The tour's controls and `tour.json` (Part 4.1)
+
+**Status:** accepted, 2026-11-20. Section 8.2's controls, as built.
+
+- **`tour`** marks the step it gave in order done and gives the next one neither done nor skipped. *(Amended
+  2026-11-20, DR-207: as first built, "stop" running nothing meant the next `tour` went past the unfinished step;
+  section 8.2 says `tour` next time resumes at the current step, and now it does: after `tour --end`, after a step
+  given aside, or more than 30 minutes after the step was given, the next `tour` gives that step again
+  (`resumed`).)* `--step` gives any step aside, a skipped or passed-over one included, and never marks it done;
+  `--repeat` the same, said as repeated; `--skip` marks a step skipped (offered again only by `--step`), and
+  skipping the current step gives the next; `--list` every step with its state (`current`, `done`, `skipped`,
+  `passed`, `needs`, `pending`) and whether it is new; `--reset` removes `tour.json` alone; `--end` gives the
+  closing words and works with no tour started (writing nothing then). One control at a time; a step by its exact
+  id.
+- **A step this install cannot show** (it needs the demo page, the mock AI or an assistant that were not chosen,
+  or the mock AI while Funnel is in the line, which replaces its connector) is passed over and said: a
+  `tour.needs` finding and a `passed_over` entry with its explanation and what stands in for it; without the mock
+  AI, the connect options' `explain` commands, so the user's own AI can play the caller. `real-use` and `end`
+  need nothing, so whatever was chosen the tour ends with them.
+- **`build/install/tour.json`**: `personal-data-ark/install-tour/1`, the tour's version, the current step, the
+  steps done, skipped and passed over, whether it was paused by `--end`, and (DR-207) when the current step was
+  given and the step given aside since, if any; a file without them is read as before, the current step then
+  resumed rather than gone past. One that does not parse, nested past the parser's depth among them, is
+  `tour.unreadable` (DR-208). A step renamed since is carried
+  under its new id (`tour.RENAMED`), a removed one dropped; one newer than the engine, or a file that is not the
+  tour's, is `tour.unreadable` (new), fixed by `--reset`. A step added by a newer tour (`since` above the file's
+  version) is listed and given as new (INS-13's tour half).
+- **Exit codes**: 0 a step given, the list, the end or the reset; 1 the demo not running; 2 refused.
+
+Tested without Docker: `pda/install/tests/test_tour.py`, `test_output.py` (the documented exit codes).
+
+## DR-203: Where the mock AI plugs in, Funnel's reminders from `compose ls`, and the by-hand check (Part 4.1)
+
+**Status:** accepted, 2026-11-20.
+
+- **The mock AI's steps** (`sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`) name `python -m demo.narrate
+  STEP` (in the user's window) and `STEP --json` (the guide's), both with `.venv`'s Python (amended 2026-11-20,
+  DR-208). Until Part 5.3 builds
+  `demo/narrate.py`, each is given all the same, its page actions being the user's either way, with
+  `mock_ai.built` false and a `later.part` finding naming Part 5.3. `tour.NARRATE_STEPS` is the design's list;
+  once `demo.narrate` exists, `test_tour.py` holds its own list equal to it and parses each command with its
+  parser.
+- **Funnel's reminders** are built now, from what the tour already reads: while `compose ls` lists the Funnel
+  override in `pda`'s line, or when Docker cannot be asked at `tour --end`, the `connect` and `end` steps and
+  `tour --end` carry `data.reminders`, and the `connect` step says `FUNNEL_FOR_DEMO`; while it is off, nothing
+  carries either. *(Amended 2026-11-20, DR-205: the reminder is `FUNNEL_CLOSE` while the demo runs, `FUNNEL_DOWN`
+  while it is down and `FUNNEL_UNKNOWN` when Docker could not be asked; it names `connect --off funnel` only once
+  Part 6.1 builds it, and until then says that part.)* INS-31 is completed by Part 6.1, which sets Funnel up and
+  builds `connect --off`.
+- **The connect and end steps** name what later parts build (`later.part`: `connect.local` Part 7.1, Funnel Part
+  6.1, `stop` and `remove` Part 9.3).
+- **The by-hand check** (section 11's Part 4 "Done when": the steps without the mock AI read correctly against a
+  running demo) is the build session's, on a computer running no Ark of the user's; its steps are in the design's
+  section 11, Part 4, as built.
+
+## DR-204: The tour holds a `pda` to this install as the tie does, and needs every service running (Part 4.1 review)
+
+**Status:** accepted, 2026-11-20. The review of Part 4.1 (M1, L6); amends DR-201 and the design's INS-14 and
+INS-16 rows.
+
+- **The whole tie**: the tour asked `compose ls` alone and checked the record and the compose files, so a `pda`
+  holding a volume the record did not (with a gateway health of `own`) still gave `welcome`, exit 0, where
+  `record.tie` refuses. The tour now calls `record.tie` itself, the one function `start`, `check` and the
+  preflight use, so it can never again hold less than they do: the record naming this clone, every compose file
+  under its `deploy/`, and every volume labelled `com.docker.compose.project=pda` in the record with the creation
+  time Docker reports. Anything else is `install.not-ours` (exit 2), naming the volume; "cannot tell" stays the
+  tour's own (`tour --end` says so, `tour` is `tour.demo-down`).
+- **Its reads, named exactly**: `compose ls --all`, `volume ls --filter label=com.docker.compose.project=pda` and
+  `volume inspect` of the volumes that lists (the tie's three, INS-8), then `compose ps --all` of the line. Each
+  reads and changes nothing; `volume inspect` is the one beside `ls` and `ps`, and it reads a volume's creation
+  time and labels alone, which is how the tie tells a volume made again from the one recorded. INS-16's row and
+  its test now name it. The tour still never runs `compose exec`, so it never asks the gateway's health: that is
+  `start`'s (which takes the project down on anything but `demo`) and the page's.
+- **Running is every service of the line**: `compose ls`'s Status counts containers by state, and the demo's
+  one-off containers (`demo-generate`, `demo-load`, `demo-certs`, `assistant-setup`) exit when done, so neither a
+  substring match ("exited(3), running(1)" counted as running) nor a strict parse of it can tell. The tour reads
+  `compose ps` of the start line its answers make (with Funnel's override when compose lists it) and needs every
+  service of that line running, as `check` does; otherwise `tour.demo-down`, naming the services that are not.
+
+Tested without Docker: `pda/install/tests/test_tour.py` (an unrecorded volume, one made again, and one alone
+with nothing listed, each refusing `tour`, `tour --end` and `tour --step` with the gateway's health `own`; a
+recorded volume going on; a service exited or missing refusing as down while the one-off containers' exits do
+not; every control's Docker calls within the four reads).
+
+## DR-205: The end step and Funnel's reminder say what was found (Part 4.1 review)
+
+**Status:** accepted, 2026-11-20. The review of Part 4.1 (M2, L2, L3); amends DR-203.
+
+- **Addresses after Funnel**: the demo's addresses were worked out before Funnel was merged into the answers, so
+  with Funnel on the end step said the connector was on 127.0.0.1 alone while `FUNNEL_CLOSE` said it was on the
+  internet. The addresses now come from the line with Funnel in it (which publishes no connector on loopback).
+- **The end step's middle sentence is what was found** (`tour.END_DEMO`, `tour.end_explain`): `loopback` (the
+  page and, with the mock AI, the connector on 127.0.0.1 alone, as before), `funnel` (the page on 127.0.0.1 alone,
+  the connector on the internet through Funnel until it is closed), `down` (not running now; what was on comes
+  back on with it) and `unknown` (Docker could not be asked). The step's `addresses` are given only while the demo
+  runs. Its opening and closing sentences are unchanged.
+- **Funnel's reminder in three wordings**: `FUNNEL_CLOSE` while the demo runs with Funnel in its line,
+  `FUNNEL_DOWN` while it is down (Funnel stays set up and comes back with it), and `FUNNEL_UNKNOWN` when Docker
+  could not be asked, which never says flatly that Funnel is on.
+- **No command this release refuses**: `connect --off funnel` is `refused.not-built` until Part 6.1, so a
+  reminder carries `run: null`, `built: false` and `part: "Part 6.1"`, with a `later.part` finding, as the mock
+  AI's steps name Part 5.3. `tour.FUNNEL_OFF_BUILT` is the plug; a test holds it equal to `connect` being built.
+
+Tested without Docker: `pda/install/tests/test_tour.py`.
+
+## DR-206: The three rules, said once (Part 4.1 review)
+
+**Status:** accepted, 2026-11-20. The review of Part 4.1 (L7).
+
+- One session gave two "three rules": the orientation's (section 4.00's plain words) and `welcome`'s
+  (README.md's). They are now one, `tour.THREE_RULES`, section 4.00's: nothing leaves without a rule that allows
+  it; what leaves is the least the question needs; everything that crosses is logged where you can read it. The
+  orientation's part is that constant, word for word as before (the user's orientation wording is unchanged), and
+  `welcome` says it.
+- **Section 4.00 and the README disagree**: README.md's "The three rules at the line" words them as real values
+  leaving only by your rules or on a card, outside parties working on placeholders, and outside content as data.
+  Section 4.00 is followed, as the brief for the orientation says; both still cite the README's section, and
+  bringing the two wordings together is the docs PR's.
+
+Tested without Docker: `pda/install/tests/test_tour.py`, `test_orientation.py`.
+
+## DR-207: "Stop, later" resumes at the step, and a step is done only when gone past in order (Part 4.1 review)
+
+**Status:** accepted, 2026-11-20. The review of Part 4.1 (L4, L5); amends DR-202 to section 8.2's table.
+
+- **The table says** "stop", "later": the guide runs nothing; `tour` next time resumes at the current step. As
+  built, the next `tour` marked the unfinished step done, which could drop `ticket`'s "lowers Email back to
+  `summary`". Because "stop" runs nothing, the engine cannot see it; it tells "next time" by time: `tour.json`
+  keeps when the current step was given, and a `tour` more than `tour_run.RESUME_AFTER` (30 minutes) after it
+  gives the step again, `resumed` and with `WORDS["resumed"]` among its notes; one sooner goes past it, as "next".
+  A step that holds the user longer is given once more, which loses nothing. A `tour.json` that does not say when
+  resumes rather than going past.
+- **A step given aside is never done**: `--step` (and `--repeat` of another step) gives a step without moving the
+  tour, and `tour.json` keeps it as `aside`; the next `tour` gives back the step the tour stood at (`resumed`)
+  rather than marking either done. `--repeat` of the step the tour stands at shows it again, so the next `tour`
+  goes past it. A skipped step given by `--step` stays skipped.
+- `tour --end` still pauses explicitly, and the next `tour` resumes at the step whatever the time.
+
+Tested without Docker: `pda/install/tests/test_tour.py` (stopping during `ticket`, then `tour` later: `ticket`
+again with "lowers Email back to `summary`", then `plate`; `--step levels` then `tour`: `welcome`, nothing done).
+
+## DR-208: The tour's smaller review fixes (Part 4.1 review)
+
+**Status:** accepted, 2026-11-20. The review of Part 4.1 (L1, L9, and INS-16's recorder).
+
+- **A `tour.json` that does not parse** is `tour.unreadable` whatever the failure: a file nested past the
+  parser's depth raised `RecursionError`, a traceback with no envelope; `ValueError`, `RecursionError` and
+  `MemoryError` from the parse are now caught, with `--reset` as the fix.
+- **One interpreter for the mock AI**: the user's window command named `.venv`'s Python and the guide's bare
+  `python`. Both now name the Python `prepare` names (`.venv\Scripts\python` on Windows, `.venv/bin/python`
+  elsewhere), as the guides say ("use the Python it names from then on") and scenario M shows; the guide's is the
+  window's with `--json`.
+- **The come-back command is the guide's**: `python -m pda.install tour` printed the step as JSON to a person.
+  The end step's `commands.come_back` is now `{"run": "python -m pda.install --agent tour", "by": "agent", "say":
+  WORDS["come_back"]}`: the tour is taken again through the guide.
+- **INS-16's recorder** also refuses and records `os.system`, `os.startfile` and `webbrowser.open` (and
+  `open_new`, `open_new_tab`), so a browser opened or a shell started for the user would fail the test.
+
+Tested without Docker: `pda/install/tests/test_tour.py`.

@@ -55,7 +55,7 @@ parsed and gated, and refuses with `refused.not-built`, naming its part, until i
 | `python -m pda.install apply` | 0, 2 | Part 2.1 |
 | `python -m pda.install check` | 0, 1, 2 | Part 2.1 |
 | `python -m pda.install start` | 0, 1, 2 | Part 2.2 |
-| `python -m pda.install tour` | 2 | Part 4.1 |
+| `python -m pda.install tour` | 0, 1, 2 | Part 4.1 |
 | `python -m pda.install secrets` | 2 | Part 6.1 |
 | `python -m pda.install connect` | 2 | Part 6.1 |
 | `python -m pda.install change` | 2 | Part 8.1 |
@@ -88,7 +88,7 @@ while this clone's Ark runs from a release copy; an elevated run is refused but 
 option that needs its explanation's ack (`connect.local`, `connect.funnel`) is refused without the digest
 `explain` returned; the settings variable `PDA_SETTINGS` naming another file is refused. Until the user says
 ready after the orientation (design section 4.00), recorded by `answer orientation.done=true`, every subcommand
-that checks the machine, asks a question, runs or writes (`questions` and `check` among them) refuses
+that checks the machine, asks a question, runs or writes (`questions`, `check` and `tour` among them) refuses
 (`refused.orientation`), and `plan` gives the orientation alone, checking nothing and running nothing, the GPU
 check included (INS-35).
 
@@ -140,6 +140,35 @@ only the volumes absent then are recorded; before the `down` that a failed healt
 `--containers` reads the running demo: each service's state, every published port on `127.0.0.1` alone, the
 gateway's health, and the install record's tie.
 
+## The tour
+
+`python -m pda.install --agent tour` gives the tour of the running demo one step at a time (design section 8.2),
+its words from the tour manifest (`pda/install/tour.py`), where it stands kept in `build/install/tour.json`. Each
+step names a page and what the user does there, says what happens and why from the documents it lists, and
+offers its topics for `explain`; every action on the page is the user's, and the tour waits. It never reads the
+page's API, the gateway or the store, and asks Docker reads alone (DR-204): the install's tie as `start` makes it
+(`compose ls`, `volume ls`, `volume inspect`; a `pda` with a volume the install record does not hold is
+`install.not-ours`), then `compose ps` of the line: whether every service of this install's `pda` is running
+(else `tour.demo-down`, exit 1, nothing changed) and whether Funnel is in its line. The end step says what was
+found (running on 127.0.0.1, running with Funnel, down, or not told) and names addresses only while it runs.
+While Funnel is on, or when that cannot be told, the `connect` and `end` steps and `tour --end` carry
+`data.reminders` with its closing words in the wording for what was found; they name `connect --off funnel`
+only once Part 6.1 builds it, and until then that part (DR-205). The end step's `commands.come_back` is the
+guide's command (`by: agent`). A step whose needs this install does not have (the demo page, the mock AI, an
+assistant) is passed over and said (`tour.needs`), with what it would show; `real-use` and `end` need nothing.
+The mock AI's steps name `python -m demo.narrate STEP`, which Part 5.3 builds (`later.part` until then).
+
+| The user says | The guide runs | The engine |
+|---|---|---|
+| "next", "go on" | `tour` | marks the step it gave in order done and gives the next; after `tour --end`, after a step given aside, or more than 30 minutes after the step was given, gives that step again (`resumed`, DR-207) |
+| "stop", "later" | nothing | keeps `tour.json`; `tour` next time resumes at the step |
+| "I'm done", "I'm leaving" | `tour --end` | the closing words; with Funnel on, its reminder; works with no tour started |
+| "skip this" | `tour --skip STEP` | marks it skipped, offered again only by `--step`; skipping the current step gives the next |
+| "again", "repeat that" | `tour --repeat STEP` | gives it again, from its start; a step given by `--step` or `--repeat` is never marked done by it |
+| "what is this?" | `explain TOPIC` | one of the step's topics, quoted from the documents |
+| "show me the list" | `tour --list` | every step, its state and what it needs |
+| "start over" | `tour --reset` | removes `tour.json` alone |
+
 ## The codes
 
 | Code | Level | Message | Fix by |
@@ -190,6 +219,10 @@ gateway's health, and the install record's tie.
 | `start.address` | info | {what} is at {address}, for this computer alone | - |
 | `start.failed` | fail | {step} did not succeed ({why}) | agent |
 | `start.unanswered` | fail | docker did not answer in time at {step} ({why}): the start is not done; {kept} | user |
+| `tour.demo-down` | fail | the tour walks the running demo, and it is not running ({why}): nothing was changed in the tour | agent |
+| `tour.needs` | info | {step}: it needs {needs}, which this install does not have: it is told, not shown | - |
+| `tour.finished` | info | the tour is done: every step was taken or skipped (tour --list shows them, tour --step gives one again, tour --reset starts over) | - |
+| `tour.unreadable` | fail | build/install/tour.json cannot be used: {why} | agent |
 | `containers.down` | fail | {service} is {state} | agent |
 | `ports.published` | fail | {service} publishes {address}, beyond 127.0.0.1 | user |
 | `check.passed` | pass | {check}: {said} | - |

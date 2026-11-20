@@ -156,6 +156,15 @@ REGISTRY: dict[str, Code] = {
     "start.unanswered": Code("fail", "docker did not answer in time at {step} ({why}): the start is not done; {kept}",
                              ("user", "say", "make sure Docker answers (docker info), then have the agent run "
                                              "start again"), _D + "starting-the-demo"),
+    # --- the tour (section 8.2) -------------------------------------------------------------------------------
+    "tour.demo-down": Code("fail", "the tour walks the running demo, and it is not running ({why}): nothing was "
+                                   "changed in the tour", ("agent", "run", f"{_I} start"), _D + "the-tour"),
+    "tour.needs": Code("info", "{step}: it needs {needs}, which this install does not have: it is told, not shown",
+                       None, _D + "the-tour"),
+    "tour.finished": Code("info", "the tour is done: every step was taken or skipped (tour --list shows them, "
+                                  "tour --step gives one again, tour --reset starts over)", None, _D + "the-tour"),
+    "tour.unreadable": Code("fail", "build/install/tour.json cannot be used: {why}",
+                            ("agent", "run", f"{_I} tour --reset"), _D + "the-tour"),
     "containers.down": Code("fail", "{service} is {state}", ("agent", "run", f"{_I} start"), _D + "the-check"),
     "ports.published": Code("fail", "{service} publishes {address}, beyond 127.0.0.1",
                             ("user", "say", "take the demo down with docker compose stop yourself, and report it"),

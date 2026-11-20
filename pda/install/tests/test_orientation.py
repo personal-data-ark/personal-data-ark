@@ -3,7 +3,7 @@ install.md, sections 4.00 and 10). `plan --agent`'s first step is of kind `orien
 its "more" topics, before the opt-in and before any check; every subcommand that runs or writes refuses while
 `orientation.done` is unset in the draft (exit 2, naming it); its text and every "more" topic resolve to the docs
 and pass INS-12's check. The wizard's half (it prints the orientation before its first question) is Part 8.1's;
-the rest of the tour manifest is Part 4.1's."""
+the tour's steps are test_tour.py's."""
 
 from __future__ import annotations
 

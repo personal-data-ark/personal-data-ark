@@ -92,8 +92,12 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("check")
     run("plan")
     run("start", "--dry-run")
+    run("tour")                                               # the demo is not running yet: not done
     docker.set(health="demo", up_volumes=["pda_store-data"])
     run("start")
+    run("tour")
+    run("tour", "--list")
+    run("tour", "--step", "no-such-step")                     # refused
     docker.set(up_fails=True)
     run("start")                                              # failing: not done
     docker.set(up_fails=False, health="own")
@@ -108,7 +112,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("prepare")
     run("check")
     run("questions")
-    for name in ("tour", "secrets", "connect", "change", "adopt", "restore", "doctor", "stop", "remove", "reset"):
+    for name in ("secrets", "connect", "change", "adopt", "restore", "doctor", "stop", "remove", "reset"):
         argv = {"change": ["change", "demo.page"]}.get(name, [name])
         assert agent(capsys, *argv)["exit"] == 2
         SEEN.setdefault(f"pda.install {name}", set()).add(2)

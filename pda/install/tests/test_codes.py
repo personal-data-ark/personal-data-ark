@@ -23,7 +23,7 @@ preflight.docker-missing preflight.docker-access preflight.compose-old preflight
 preflight.origin-other demo.not-demo demo.store-own demo.health install.not-ours install.unknown install.tied
 answer.invalid questions.unanswered draft.newer draft.unreadable draft.migrated settings.invalid files.hand-edit
 files.not-applied files.env-stale files.cards-folder later.part gpu.small gpu.said start.up start.failed
-start.unanswered start.address preflight.engine-old
+start.unanswered start.address preflight.engine-old tour.demo-down tour.needs tour.finished tour.unreadable
 containers.down ports.published check.passed settings.valid settings.refused settings.compose-unread
 settings.made-up-life settings.own-data gpu.fits release.may-run release.refused leak.passed leak.found
 leak.could-not-run

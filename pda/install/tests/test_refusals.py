@@ -41,7 +41,7 @@ def test_elevated_every_subcommand_but_explain_questions_and_tour_refuses(name, 
     if name in ("explain", "questions"):
         assert env["exit"] == 0 and "refused.elevated" not in codes_of(env)
     elif name == "tour":
-        assert codes_of(env) == ["refused.not-built"]          # Part 4.1's; never refused as elevated
+        assert "refused.elevated" not in codes_of(env)          # the demo is not running here: tour.demo-down
     else:
         assert env["exit"] == 2 and codes_of(env) == ["refused.elevated"], env
         assert env["user_steps"] and "ordinary" in env["user_steps"][0]["say"]

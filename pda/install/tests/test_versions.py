@@ -1,7 +1,7 @@
 """INS-13, its questions' half: a newer manifest asks only what is new (docs/designs/install.md, sections 5.8 and
 10). Files written at manifest N are read by a manifest N+1 with one question added and one renamed: `questions
 --new` lists the added one alone, and the renamed one carries its answer. The tour's half (a step added is offered
-as new) is Part 4.1's. A draft newer than the engine is refused."""
+as new) is test_tour.py's. A draft newer than the engine is refused."""
 
 from __future__ import annotations
 

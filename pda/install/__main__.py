@@ -12,8 +12,8 @@ and nothing else there; it never reads stdin and never prompts: a step only the 
 entry. Exit codes: 0 done (warnings allowed), 1 not done or not well, 2 refused (docs/commands.md).
 
 Built in parts (section 11). Part 2 builds `plan`, `prepare`, `questions`, `answer`, `explain`, `apply`, `check`
-and `start`; every other subcommand is parsed and gated here, and says which part builds it (exit 2, nothing
-done).
+and `start`, Part 4.1 `tour` (pda/install/tour_run.py, its words in pda/install/tour.py); every other
+subcommand is parsed and gated here, and says which part builds it (exit 2, nothing done).
 """
 
 from __future__ import annotations
@@ -30,15 +30,15 @@ from pda.install import codes, engine, manifest, record
 
 # Each subcommand not built yet, and the part of section 11 that builds it.
 PARTS = {
-    "tour": "Part 4.1", "secrets": "Part 6.1", "connect": "Part 6.1", "change": "Part 8.1", "adopt": "Part 8.1",
+    "secrets": "Part 6.1", "connect": "Part 6.1", "change": "Part 8.1", "adopt": "Part 8.1",
     "restore": "Part 8.1", "doctor": "Part 9.1", "stop": "Part 9.3", "remove": "Part 9.3", "reset": "Part 9.3",
 }
-BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start")
-ELEVATED_OK = ("explain", "questions", "tour")      # read the manifest alone (INS-7)
+BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start", "tour")
+ELEVATED_OK = ("explain", "questions", "tour")      # read the manifests, and the tour Docker's reads (INS-7)
 # What checks the machine, asks a question, runs or writes waits for the user's "ready" after the orientation
 # (section 4.00, INS-35); `answer` may record that ready alone; `plan` gives the orientation alone until then.
-AFTER_ORIENTATION = ("prepare", "questions", "answer", "apply", "check", "start", "connect", "secrets", "change",
-                     "adopt", "restore", "stop", "remove", "reset")
+AFTER_ORIENTATION = ("prepare", "questions", "answer", "apply", "check", "start", "tour", "connect", "secrets",
+                     "change", "adopt", "restore", "stop", "remove", "reset")
 ORIENTATION_ID = "orientation.done"
 ROOT: Path | None = None   # the clone (None: this repository); the tests point it at a folder of their own
 WIZARD = "start"   # the wizard ends in apply and start: it is gated as start is
@@ -428,8 +428,19 @@ def cmd_start(args, clone: engine.Clone, r: Result) -> None:
     r.data = start.start(clone, current, chosen, seen, r.found)
 
 
+def cmd_tour(args, clone: engine.Clone, r: Result) -> None:
+    """The tour, one step at a time (section 8.2): never acting for the user, never reading a record (INS-16)."""
+    from pda.install import check, tour_run
+
+    draft = engine.read_draft(clone)
+    for old, said in draft.said:
+        r.add("draft.migrated", old=old, said=said)
+    current, _ = check.settings_refusals(clone, draft)        # the made-up life alone (INS-14), without Docker
+    tour_run.run(args, clone, draft, current, r)
+
+
 COMMANDS = {"plan": cmd_plan, "prepare": cmd_prepare, "questions": cmd_questions, "answer": cmd_answer,
-            "explain": cmd_explain, "apply": cmd_apply, "check": cmd_check, "start": cmd_start}
+            "explain": cmd_explain, "apply": cmd_apply, "check": cmd_check, "start": cmd_start, "tour": cmd_tour}
 
 
 # --- the envelope, or words for a person ------------------------------------------------------------------------

@@ -10,6 +10,33 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 4: the tour)
+
+- **`python -m pda.install --agent tour`** (DR-200 to DR-202): the running demo, one step at a time, from
+  `welcome` (the made-up life, and the one request from an outside AI the tour follows) through the Errands page,
+  the sign-in, the levels, the ticket, the plate, the worded answer, the switch, the Log, Chat and Model quality,
+  to the action agent (told), the connect options, `real-use` (how you would use an Ark of your own) and `end`.
+  Each step names the page and what you do there, says what happens and why from the documents it lists, and
+  offers its topics for `explain`; every action on the page is yours, and the tour waits. Its controls: `--step`,
+  `--repeat`, `--skip`, `--list`, `--reset` and `--end`; where it stands is kept in `build/install/tour.json`. A
+  step this install cannot show (no demo page, no mock AI, no assistant) is passed over and said, with the connect
+  options for your own AI in the mock AI's place. It never reads the page's API, the gateway or the store, asks
+  Docker reads alone (the install's tie and `compose ps`), refuses what is not the made-up life's or not this
+  install's `pda`, and prints no secret and no personal value (`tour.demo-down`, `tour.needs`, `tour.finished`,
+  `tour.unreadable`, new).
+- **Every word of the orientation and the tour in one place** (`pda/install/tour.py`), the orientation in the
+  user's wording: "A private home for your personal data", your mail, calendar and any other personal data kept
+  on your own computer, and an Ark you build, connect and host yourself.
+- **The mock AI's steps** name `python -m demo.narrate STEP` and say Part 5.3 builds it; **Funnel's reminders**
+  ride on the `connect` and `end` steps and `tour --end` while the Funnel override is in the line (DR-203).
+- **The tour's review fixes** (DR-204 to DR-208): the tour holds a `pda` to this install as `start` does,
+  volumes included (`record.tie`), and needs every service of the line running (`compose ps`); the end step and
+  Funnel's reminder say what was found (never the connector on 127.0.0.1 alone while Funnel is on, never "still
+  on" when Docker could not be asked, and no `connect --off funnel` before Part 6.1 builds it); "stop, later"
+  resumes at the step, and a step given by `--step` is never marked done; one wording of the three rules; a
+  `tour.json` nested past the parser's depth is `tour.unreadable`; both mock AI commands name `.venv`'s Python,
+  and the come-back command is the guide's.
+
 ### The installer (Part 3: the demo page)
 
 - **The demo page** (DR-191, DR-192): `deploy/compose.page-demo.yaml` (new) publishes the page on

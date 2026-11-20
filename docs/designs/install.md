@@ -1586,9 +1586,9 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-11 | Every explanation and topic points somewhere real | `test_manifest.py`: every `docs` entry of both manifests and every `TOPICS` passage names a file and a heading that exist (Markdown headings slugged as GitHub does) |
 | INS-12 | The explanations and steps hold no instruction to an agent | `test_manifest.py`: no `explain` of a question or a step matches the imperative patterns of section 9.2 outside code spans; `RULES` appear verbatim in AGENTS.md and the skill |
 | INS-13 | A newer manifest asks only what is new | `test_versions.py`: files written at manifest N read by a manifest N+1 with one added question, one renamed and one tour step added: `questions --new` lists the added one alone; the renamed one carries its answer; `tour` offers the new step as new |
-| INS-14 | The demo installer runs on the made-up life alone | `test_demo_only.py`: with a settings file serving own data, with a would-be answer that would, with a stand-in gateway health of `own` and of no answer, and with a store marked as holding own data: `plan`, `apply`, `start`, `connect`, `tour` and `demo.narrate` each refuse, exit 2; after a start whose health is not `demo`, the stand-in Docker records the project taken down |
+| INS-14 | The demo installer runs on the made-up life alone | `test_demo_only.py`: with a settings file serving own data, with a would-be answer that would, with a stand-in gateway health of `own` and of no answer, and with a store marked as holding own data: `plan`, `apply`, `start`, `connect`, `tour` and `demo.narrate` each refuse, exit 2; after a start whose health is not `demo`, the stand-in Docker records the project taken down. *(Amended 2026-11-20, DR-201, DR-204: `tour` refuses on the settings, the store's mark, a release copy in use, another clone's install record and a volume the record does not hold, as the tie does (`test_tour.py`); the gateway's health is `start`'s and the page's, never the tour's (INS-16).)* |
 | INS-15 | The tour manifest is true to the code | `test_tour.py`: every step's page is a key of `PAGES` in `web/app/src/lib/pages.js` (read from the file), its scenarios rows of `docs/scenarios.md`, its mock AI step one of `demo.narrate`'s, its topics in `TOPICS`, its commands parse (INS-1) and its docs resolve (INS-11); every scenario S1, S2, S3, S5 and S6 has a step |
-| INS-16 | The tour never acts for the user | `test_tour.py`: `tour` and every step run against stand-ins record no request to the page's API, the gateway or the store, and no Docker call but `ls` and `ps`; no step's text names a page control as done |
+| INS-16 | The tour never acts for the user | `test_tour.py`: `tour` and every step run against stand-ins record no request to the page's API, the gateway or the store, and no Docker call but `ls` and `ps`; no step's text names a page control as done. *(Amended 2026-11-20, DR-204: and `volume inspect` of `pda`'s labelled volumes, the one read beside `ls` and `ps` that the install's tie makes (INS-8), so the tour holds a `pda` to this install exactly as `start` does; it reads a volume's creation time and labels, never a container, the gateway or the store.)* |
 | INS-17 | The narration is the gateway's answers, unaltered, and at `summary` and `basics` counts and placeholders alone | `demo/tests/test_narrate.py`: against a recorded MCP stand-in returning the gateway's own texts for the demo's life, every answer's text appears in the narration byte for byte; at `summary` and `basics` the narration holds no name, address or number of `walkthrough.made_up_people()`; the released detail appears only after the stand-in records the card's answer, once; `--json` holds no record text at all |
 | INS-18 | The mock AI runs against the installer's `pda` alone, and the walk-through keeps its role | `test_narrate.py`: it refuses a `pda` with no install record or one that does not match, `pda-test` by name, a project not listed from this clone, settings failing `demo-only`, a gateway health other than `demo`, and a store carrying the own-data mark; no Docker call but `ls` and `exec ... gateway` health; `demo/tests` holds the walk-through's and the narrated runner's tool calls equal for S1, S2, S3 and S5 from `demo/script.py`; the walk-through's existing tests pass unchanged |
 | INS-19 | The mock AI needs no account and its client is the dev connector's alone | `connector/tests`: `DEMO_MOCK` is in the providers of a connector started with plain http on 127.0.0.1 and absent from one started with https (Funnel's) or the `.invalid` placeholder; its callback is the one `demo/narrate.py` listens on; `test_narrate.py`: the mock AI opens no connection but to `127.0.0.1` |
@@ -1743,6 +1743,48 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
 - 4.1 `pda/install/tour.py`, `tour` and its controls, `tour.json`, the `orientation` entry and the
   `real-use` step (section 4.00, amended 2026-11-20). **Done when** INS-15, INS-16, INS-35 and INS-36 pass,
   and the steps without the mock AI read correctly against a running demo (by hand, once).
+- **(Part 4, as built: DR-200 to DR-208)** Every word the orientation and the tour say is data in `pda/install/tour.py`
+  (the orientation in the user's wording of 2026-11-20; section 4.00's own text waits for the docs PR);
+  `pda/install/tour_run.py` walks it and keeps `build/install/tour.json`. `Step` gains `title`, `story`, `also`,
+  `standin` and `alone`. The tour asks Docker reads alone (INS-16): the install's tie as `start` makes it (`compose
+  ls`, `volume ls`, `volume inspect`) and `compose ps` of the line, so it refuses settings or a store that are not
+  the made-up life's and a `pda` it cannot tie to this install by its record, compose files and volumes, needs
+  every service of the line running, and leaves the gateway's health to `start`, the page and the mock AI
+  (DR-201, DR-204); it waits for the orientation. `tour` goes on after the step it gave in order, and after
+  `tour --end`, after a step given aside or more than 30 minutes later ("stop" runs nothing) resumes at it
+  (DR-207); the end step says what was found of the demo, never the connector on loopback while Funnel is in
+  the line (DR-205); a step this install cannot show is passed over and said
+  (`tour.needs`); a demo not running is `tour.demo-down` (exit 1, nothing changed) (DR-202). The mock AI's steps are
+  given with a `later.part` naming Part 5.3 until `demo.narrate` exists (`tour.NARRATE_STEPS`, the plug); Funnel's
+  reminders are given from `compose ls` already, INS-31 completed by Part 6.1 (DR-203). Tested without Docker
+  (`pda/install/tests/test_tour.py`). **The by-hand check, once** (the build session's), on a computer running no Ark
+  of the user's, with the demo started by the engine with the stand-in, the demo page and no mock AI (`answer
+  machine.assistant=standin demo.page=true tour.mock_ai=false`, `apply`, `start`), each command `python -m
+  pda.install --agent ...`, reading each step's `data.step` against the page in a browser on that computer:
+  1. `tour`: `welcome`. Open `http://127.0.0.1:7403`: the page opens on Errands with no sign-in, showing the made-up
+     life's errands; the step's words (one made-up person, about forty contacts, a calendar, a dozen errands) and its
+     `pages[0].address` (`http://127.0.0.1:7403/#/errands`) match;
+  2. `tour`: `errands`. Add `Pick up dry cleaning` for Friday and tick another errand off: both show and stay after a
+     reload, as "written by the page" says;
+  3. `tour`: `log`, with `passed_over` naming `sign-in`, `levels`, `ticket`, `plate`, `ask` and `switch` (six
+     `tour.needs`), each with its explanation and the connect options' `explain` commands. The Log page loads; its
+     entries are the page's own changes, if any, and no outside call, as the step's note without the mock AI says;
+  4. `tour`: `chat`. Ask the assistant about the week: the answer is the stand-in's scripted words, and the step's
+     note says so; the made-up life's stranger's message, if Chat shows it, is quoted data;
+  5. `tour`: `quality`. Model quality shows the demo's card, or says no card is shipped yet, as the step says;
+  6. `tour` three times: `action-agent` (told), `connect` (its `later.part` naming Parts 7.1 and 6.1; no reminder),
+     `real-use` (told; it says "any other personal data");
+  7. `tour`: `end`, its `addresses` the page's alone (`http://127.0.0.1:7403`, no connector without the mock AI);
+     `tour` again: `tour.finished`;
+  8. the controls: `tour --reset`, `tour`, `tour --skip welcome` (gives `errands`), `tour --repeat errands` (said as
+     repeated), `tour --end` (the closing words, no reminder), `tour` (`resumed`, the same step), `tour --list`
+     (each step's state), `tour --step levels` (`available` false, what stands in for it);
+  9. the names: the navigation's labels are the steps' `pages[].name` (Errands, Approvals, Domains, Model quality,
+     Chat, Log), and the controls the mock AI's steps name are on the page: `Open sign-ins` under Outside access on
+     Domains, the Outside access switch there, the Email level of the caller `claude`; on a card, `Allow` and `Send
+     once` (those two are seen in Part 5.3's by-hand run);
+  10. none of the steps' words says the guide or the tour did anything on the page, and no output holds a made-up
+     record's text.
 
 **Part 5: the mock AI** (about 900 lines)
 - 5.1 `DEMO_MOCK`, for the dev connector alone. **Done when** INS-19's connector half passes and every
