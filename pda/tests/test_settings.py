@@ -653,3 +653,116 @@ def test_r10_the_pages_folder_is_what_compose_mounts_and_is_made_as_the_user(tmp
     (deploy / ".env").unlink()
     assert settings.main(["page-folder", "--env-file", str(night)]) == 0
     assert (tmp_path / "build" / "model-quality").is_dir()
+
+
+# --- round 11: quality.cards_dir refuses another checkout, Windows' system folders, /var/lib, /mnt, /c/... --------
+
+ROUND_11_SYSTEM = ["C:/Windows/System32", "C:/Windows", "c:/windows/temp", "C:/Program Files/x", "C:/Program Files (x86)/y",
+                   "C:/ProgramData/x", "C:/ProgramData/DockerDesktop", "C:/ProgramData/Docker",
+                   "C:/Users/someone/AppData/Roaming", "C:/Users/someone/AppData/Roaming/Claude",
+                   "C:/Users/someone/AppData/Local/Docker", "/var/lib/tailscale", "/var/lib/postgresql",
+                   "/var/lib/containerd", "/var/lib/docker/volumes", "/var/snap/docker", "/mnt/c", "/mnt/wsl",
+                   "/mnt/host/c/repo/secrets", "/mnt/c/Users"]
+
+
+@pytest.mark.parametrize("value", ROUND_11_SYSTEM)
+def test_r11_windows_system_folders_var_lib_var_snap_and_mnt_are_refused(tmp_path, value):
+    assert settings.cards_dir_problem(value, windows=False) == "must not be a system folder", value
+    with pytest.raises(settings.SettingsError, match="system folder"):
+        settings.load(_cards(tmp_path, value))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the home folder's AppData is Windows'")
+def test_r11_the_home_folders_appdata_is_refused():
+    assert settings.cards_dir_problem("~/AppData/Roaming/Claude") == "must not be a system folder"
+
+
+@pytest.mark.parametrize("value", ["/c/repo/secrets", "/c", "/C/srv/cards", "/d/ark-quality"])
+def test_r11_a_drive_written_as_a_folder_is_refused_on_windows(value):
+    assert "never /c/..." in settings.cards_dir_problem(value, windows=True)
+
+
+@pytest.mark.parametrize("value", ["~root", "~root/x", "~nosuchuser", "~user/x"])
+def test_r11_another_users_home_is_a_settings_error_never_a_traceback(tmp_path, value):
+    assert "another user's home" in settings.cards_dir_problem(value)
+    with pytest.raises(settings.SettingsError, match="another user's home"):
+        settings.load(_cards(tmp_path, value))
+    import yaml
+
+    with pytest.raises(settings.SettingsError, match="quality.private_dir"):
+        settings.load(user_file(tmp_path, yaml.safe_dump({"quality": {"private_dir": value}})))
+
+
+def _two_checkouts(tmp_path) -> tuple[Path, Path, Path]:
+    """A development checkout with a worktree inside it, its release copy beside it, and a home folder: the
+    files each is known by (made up, and empty)."""
+    base = tmp_path / "drive"
+    dev, live, home = base / "Ark", base / "Ark-live", tmp_path / "home"
+    for folder in (dev, live, dev / ".claude" / "worktrees" / "mine", dev / ".claude" / "worktrees" / "other"):
+        (folder / "pda").mkdir(parents=True)
+        (folder / "pda" / "settings.py").write_text("", encoding="utf-8")
+        (folder / "build").mkdir()
+    for folder in (dev, live):
+        (folder / "secrets").mkdir()
+        (folder / "deploy").mkdir()
+    home.mkdir()
+    return base, dev / ".claude" / "worktrees" / "mine", home
+
+
+def test_r11_another_checkout_or_the_release_copy_is_refused_held_or_inside(tmp_path, monkeypatch):
+    """Round 11 (crypto-auth, attacker, infrastructure and privacy Lows): `cards_dir` refused this checkout's
+    folders alone, so another checkout's or the release copy's secrets/, deploy/ or root were accepted."""
+    base, repo, home = _two_checkouts(tmp_path)
+    monkeypatch.setattr(settings, "REPO", repo)                 # a relative value is read from the checkout
+    words = "another Ark checkout or a release copy"
+    refused = [base / "Ark-live", base / "Ark-live" / "secrets", base / "Ark-live" / "deploy",
+               base / "Ark-live" / "build" / "model-quality",            # another checkout's build/ too
+               base / "Ark" / "secrets", base / "Ark" / "deploy",          # a worktree's view of its main checkout
+               base / "Ark" / ".claude" / "worktrees" / "other" / "secrets", base / "Ark" / "build" / "x"]
+    for path in refused:
+        assert words in (settings.cards_dir_problem(path.as_posix(), repo=repo, home=home) or ""), path
+    for value in ("../other/secrets", "../../../../Ark-live/secrets", "../../../../Ark-live"):
+        assert words in (settings.cards_dir_problem(value, repo=repo, home=home) or ""), value
+    holder = tmp_path / "projects"
+    (holder / "src").mkdir(parents=True)
+    (holder / "src" / "copy").mkdir()
+    (holder / "src" / "copy" / "deploy").mkdir()
+    (holder / "src" / "copy" / "deploy" / "compose.yaml").write_text("", encoding="utf-8")
+    (holder / "src" / "copy" / "secrets").mkdir()
+    assert words in settings.cards_dir_problem(holder.as_posix(), repo=repo, home=home)   # a copy two folders down
+    assert words in settings.cards_dir_problem(base.as_posix(), repo=repo, home=home) or \
+        "holding it" in settings.cards_dir_problem(base.as_posix(), repo=repo, home=home)
+    assert settings.cards_dir_problem((repo / "build" / "model-quality").as_posix(), repo=repo, home=home) is None
+    assert settings.cards_dir_problem((tmp_path / "cards").as_posix(), repo=repo, home=home) is None
+
+
+def test_r11_a_release_copy_pda_release_finds_is_refused_by_its_place(tmp_path, monkeypatch):
+    base, repo, home = _two_checkouts(tmp_path)
+    copy = tmp_path / "elsewhere" / "live"
+    (copy / "build").mkdir(parents=True)                      # no file it is known by: found by pda.release alone
+    monkeypatch.setenv("PDA_RELEASE_DIR", copy.as_posix())
+    assert "release copy" in settings.cards_dir_problem((copy / "build" / "cards").as_posix(), repo=repo, home=home)
+    assert "release copy" in settings.cards_dir_problem((tmp_path / "elsewhere").as_posix(), repo=repo, home=home)
+
+
+def test_r11_deploy_env_gets_the_resolved_folder_never_the_value_typed(tmp_path):
+    (tmp_path / "a").mkdir()
+    found = settings.load(_cards(tmp_path, (tmp_path / "a" / ".." / "cards").as_posix()))
+    assert found.compose_env()["PDA_QUALITY_DIR"] == Path(os.path.realpath(tmp_path / "cards")).as_posix()
+    # A folder in this checkout is written relative to deploy/, as compose's own default (the example settings
+    # give the compose defaults: store/tests/test_compose.py); it is still the resolved folder.
+    example = settings.load(settings.EXAMPLE_FILE).compose_env()["PDA_QUALITY_DIR"]
+    assert example == "../build/model-quality"
+    inside = settings.load(_cards(tmp_path, "./build/../build/model-quality")).compose_env()["PDA_QUALITY_DIR"]
+    assert inside == "../build/model-quality" and "\\" not in inside
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a drive's path is Windows'")
+def test_r11_a_checkouts_own_build_is_accepted_wherever_the_checkout_lies():
+    """A copy of the checkout in a temporary folder (AppData on Windows) keeps its default cards folder: the
+    system folders are refused outside the checkout's own build/ alone."""
+    repo = Path("C:/Users/someone/AppData/Local/Temp/ark-live")
+    assert settings.cards_dir_problem((repo / "build" / "model-quality").as_posix(), repo=repo,
+                                      home=Path("C:/Users/someone"), windows=True) is None
+    assert settings.cards_dir_problem((repo.parent / "cards").as_posix(), repo=repo, home=Path("C:/Users/someone"),
+                                      windows=True) == "must not be a system folder"

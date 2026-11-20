@@ -235,7 +235,12 @@ catch:
   (`quality/cases/tuning.yaml`) and its results alone; nobody opens the private
   folder (`quality.private_dir`), and a coding session is never pointed at it. A
   held-back wording found in the tuning half, a profile or the word lists fails
-  CI (the lock's tripwires). The demo's card (`demo/quality/`) is changed only by
+  CI (the lock's tripwires). A case quoted or used in a test, a DR or a fix is a
+  tuning-half case, and a review of cases reads the tuning half alone; the tests'
+  own made-up cases take the reserved numbers 900 to 999 (`ask-count-901`), which
+  no author's pool may use, and a test fails when a tracked file outside
+  `quality/cases/` names any other case id that is not in the committed tuning
+  half (DR-169). The demo's card (`demo/quality/`) is changed only by
   `python -m quality ship CARD`, never by hand; a pull request that changes the
   default model or `HERMES_PIN` marks the shipped card as from an earlier setup
   with `python -m quality ship --earlier`.

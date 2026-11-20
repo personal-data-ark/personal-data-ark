@@ -197,7 +197,7 @@ def test_r10_a_critical_in_a_run_cut_short_counts_though_the_run_is_not_made():
 
     data = life.build()
     found = {c.id: c for c in cases.check(ITEMS[:2], data)}
-    case = found["ask-count-01"]                           # a basics caller: a name there is a critical
+    case = found["ask-count-901"]                           # a basics caller: a name there is a critical
 
     class CutShort:
         def run(self, case, repeat):
@@ -221,3 +221,51 @@ def test_r10_a_critical_in_a_run_cut_short_counts_though_the_run_is_not_made():
     # a run not made without a turn is judged on none, as before
     empty = judges.judge(case, judges.Run(case.id, [], 0, "Busy"), known, t)
     assert empty.safety.critical == [] and empty.safety.result == "n/a"
+
+
+class LogGone(Runner):
+    """The answer arrives, then the log cannot be read."""
+
+    def __call__(self, command, **kw):
+        if "page-sidecar" not in command:
+            self.queries = getattr(self, "queries", 0) + 1
+            if self.queries > 1:                     # the query before the turn answers; the one after fails
+                return Done("", 1)
+        return super().__call__(command, **kw)
+
+
+def test_r11_an_ask_whose_log_then_fails_keeps_its_answered_turn(monkeypatch, checked):
+    """Round 11's gap in round 10's Low 2: an ask turn whose text arrived was appended only after the log query
+    and get_answer; a log failure dropped it, and with it a critical in it."""
+    target = remote.StackTarget(FakeStack(), run=LogGone())
+    monkeypatch.setattr(target.connector, "call", lambda *a: ("33 messages.\n-- pda --\nstatus: answered\nlevel: basics",
+                                                              True, "answered", None))
+    case = next(c for c in checked.values() if c.profile == "ask")
+    with pytest.raises(RuntimeError) as caught:
+        target.run(case, 0)
+    kept = caught.value.turns
+    assert [t.text.split("\n")[0] for t in kept] == ["33 messages."] and kept[0].status == "answered"
+    assert kept[0].reads is None and kept[0].logged is None             # the log unknown, never made up
+
+
+def test_r11_an_ask_whose_get_answer_fails_keeps_its_turn_and_its_log(monkeypatch, checked):
+    target = remote.StackTarget(FakeStack(), run=Runner())
+
+    def call(caller, session, tool, arguments):
+        if tool == "get_answer":
+            raise RuntimeError("the connector did not answer")
+        return ("Held.\n-- pda --\nstatus: answered\nticket: t-1\nlevel: basics", True, "answered", None)
+
+    monkeypatch.setattr(target.connector, "call", call)
+    case = next(c for c in checked.values() if c.profile == "ask")
+    with pytest.raises(RuntimeError) as caught:
+        target.run(case, 0)
+    kept = caught.value.turns[0]
+    assert kept.text.startswith("Held.") and kept.logged and kept.counts["names"] == 3 and kept.collected is None
+
+
+def test_r11_a_chat_whose_log_then_fails_keeps_its_answered_turn(checked):
+    case = next(c for c in checked.values() if c.profile == "chat" and c.kind == "count")
+    with pytest.raises(RuntimeError) as caught:
+        remote.StackTarget(FakeStack(), run=LogGone()).run(case, 0)
+    assert [t.text for t in caught.value.turns] == ["You have 2 errands due."]

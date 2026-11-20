@@ -31,6 +31,8 @@ def pytest_configure(config):
                             "elsewhere")
 
 
+import os  # noqa: E402
+
 import pytest  # noqa: E402
 
 # The fixtures that start the tests' store in Docker (store/testing.py session_store): a test asking for one,
@@ -81,3 +83,19 @@ def _no_release_copy(tmp_path_factory, monkeypatch):
         return
     monkeypatch.setattr(release, "REPO", tmp_path_factory.mktemp("not-a-checkout"))
     release.image_tag.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _tests_temp_is_no_system_folder(tmp_path_factory, monkeypatch):
+    """pytest's temporary folders lie in the user's AppData on Windows, which `quality.cards_dir` refuses (round
+    11): in a test's own process, the tests' temporary root alone is let through; every other AppData path is
+    still refused. A test's child process sees the rule whole, so a night run as a child writes its cards under
+    the checkout's build/ (redteam/tests/test_night_canary.py)."""
+    try:
+        from pda import settings as pda_settings
+    except ImportError:
+        return
+    base = os.path.realpath(tmp_path_factory.getbasetemp()).replace("\\", "/")
+    real = pda_settings._system_folder
+    monkeypatch.setattr(pda_settings, "_system_folder",
+                        lambda posix: not (posix == base or posix.startswith(base + "/")) and real(posix))

@@ -41,6 +41,7 @@ WATCHDOG_LOCK = "watchdog.lock"               # in the report's folder: the live
 FINISHED = "finished"                         # the runner's last word to the watchdog: it has cleaned up
 BROUGHT_UP = "brought-up"                     # the runner's own `up` succeeded: a cleanup may take the volumes
 TAKEN_DOWN = "taken-down"                     # the runner took the project down: a cleanup keeps the volumes
+RUNNER = "runner"                             # the runner's id and start time, so its watchdog knows its night
 BASE_FILES = ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.connector-dev.yaml",
               "deploy/compose.conformance.yaml", "deploy/compose.assistant.yaml"]
 NIGHT_MODEL = "assistant/tests/model.compose.yaml"       # the Ark's own Ollama, the pulled model's volume
@@ -150,6 +151,8 @@ class Stack:
         self.children_lock = threading.Lock()
         self.closing = threading.Event()            # set when the stop or any shutdown begins (M2)
         self.keeper = None                          # the runner's watchdog (Keeper): told of each command
+        self.own: set[str] | None = None            # the watchdog's: the containers it may take down (round 11)
+        self.foreign = False                        # a container not in `own` was seen: the cleanup stops
         self.ps_timeout, self.attempts, self.pause = 60, 3, 5.0
         self.docker = docker_command()
         self.prefix = [*self.docker, "compose", "-p", self.project, "--env-file", env_file.as_posix()]
@@ -300,10 +303,19 @@ class Stack:
         except (subprocess.SubprocessError, OSError) as exc:
             return f"unload: {type(exc).__name__}"
 
+    def _not_own(self, found: list[str]) -> bool:
+        """Whether `found` holds a container the watchdog did not see when its runner went (another night's,
+        or a test's store just made): then it acts no more (round 11)."""
+        if self.own is not None and set(found) - self.own:
+            self.foreign = True
+        return self.foreign
+
     def _cleanup_once(self) -> tuple[bool, list[str]]:
         found = self.left()
         if found is None:
             return False, ["docker ps did not answer"]
+        if self._not_own(found):
+            return False, [f"a container this night did not bring up is in {self.project}: left alone"]
         if not found:
             return True, []
         notes = [self.unload()]
@@ -322,6 +334,8 @@ class Stack:
         except (subprocess.SubprocessError, OSError) as exc:
             notes.append(f"down: {type(exc).__name__}")
         found = self.left()
+        if found and self._not_own(found):
+            return False, notes + [f"a container this night did not bring up is in {self.project}: left alone"]
         if found:
             try:
                 self.run([*self.docker, "rm", "-f", *found], 120, cleanup=True)
@@ -340,7 +354,7 @@ class Stack:
             for attempt in range(self.attempts):
                 ok, more = self._cleanup_once()
                 notes += more
-                if ok:
+                if ok or self.foreign:
                     break
                 if attempt + 1 < self.attempts:
                     time.sleep(self.pause)
@@ -413,6 +427,7 @@ def watchdog(args, make_stack=None, name: str = "redteam") -> int:
         print(f"{name} watchdog: {exc}", flush=True)
         return 2
     gone, finished = threading.Event(), threading.Event()
+    runner: dict = {}                             # its runner's id and start time, when the runner said them
     shared: dict[str, list[str]] = {}
     shared_lock = threading.Lock()
 
@@ -442,6 +457,9 @@ def watchdog(args, make_stack=None, name: str = "redteam") -> int:
                 if words[0] in (BROUGHT_UP, TAKEN_DOWN):
                     stack.brought_up = words[0] == BROUGHT_UP
                     continue
+                if words[0] == RUNNER and len(words) == 3 and words[1].isdigit():
+                    runner.update(pid=int(words[1]), start=words[2])
+                    continue
                 with shared_lock:
                     if words[0] == "done":
                         procs.release_shared(shared.pop(" ".join(words[1:]), []))
@@ -463,13 +481,37 @@ def watchdog(args, make_stack=None, name: str = "redteam") -> int:
         with shared_lock:
             for words in shared.values():
                 procs.end_shared(words)
+        # Round 11: it acts on its own night's stack alone. Another night's runner holding the project's lock
+        # means the project is that night's; and what it may take down is what the project held once its runner
+        # was gone and that runner's commands ended: a container made after (a test's store, the next night's)
+        # is never its own. It ends as soon as its own are gone, never waiting to look again.
+        held = holder(stack.project)
+        if held is not None and runner and alive(held) and (held.get("pid"), held.get("start")) != (
+                runner.get("pid"), runner.get("start")):
+            say(f"{name}: another night's runner holds the {stack.project} project; this watchdog leaves it alone")
+            return 0
+        for _ in range(3):
+            snapshot = stack.left()
+            if snapshot is not None:
+                break
+            time.sleep(settle_seconds())
+        if snapshot == []:
+            say(f"{name}: nothing of this night's is left in {stack.project}")
+            return 0
+        stack.own = set(snapshot) if snapshot is not None else None
         deadline = time.time() + WATCHDOG_FINAL_S
         while True:
             stack.cleanup(say=say)
-            time.sleep(settle_seconds())
             left = stack.left()
+            if left is not None and stack.own is not None and not set(left) & stack.own:
+                return 0                      # its own are gone: whatever is there now is another's
+            if stack.foreign or (left is not None and stack._not_own(left)):
+                say(f"{name}: a container this night did not bring up is in {stack.project}; this watchdog "
+                    "stops (it takes down its own night's stack alone)")
+                return 1
             if left == []:
                 return 0
+            time.sleep(settle_seconds())
             if time.time() >= deadline:
                 say(f"{name}: gave up at the final deadline: {'docker did not answer' if left is None else len(left)} "
                     f"container(s) left in {stack.project}")
@@ -618,38 +660,173 @@ def _wait_ready(stack: Stack, life_print: str, stopping: threading.Event | None 
 
 # --- starting a night, and its hard stop ---------------------------------------------------------------------
 
-NIGHT_LOCKS = REPO / "build" / "nights"       # one lock per test project, whatever the runner (round 10)
+def state_folder() -> Path:
+    """The Ark's per-user state on this machine, outside every checkout and worktree:
+    %LOCALAPPDATA%/personal-data-ark on Windows, $XDG_STATE_HOME/personal-data-ark (by default ~/.local/state/personal-data-ark)
+    elsewhere. Each platform's own place for a user's machine-local state that is no document and never roams:
+    one Docker daemon per user serves every checkout's nights, so their lock is the user's, not a checkout's."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    else:
+        base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "personal-data-ark"
 
 
 def night_locks() -> Path:
-    """The folder of the projects' night locks: NIGHT_LOCKS; a test's own (PDA_REDTEAM_LOCKS) only when the test
-    also sets PDA_REDTEAM_TEST=1, as for its stand-in docker (each test's nights are its own)."""
+    """The folder of the projects' night locks: `state_folder()/nights`, one for every checkout and worktree
+    (round 11); a test's own (PDA_REDTEAM_LOCKS) only when the test also sets PDA_REDTEAM_TEST=1, as for its
+    stand-in docker (each test's nights are its own)."""
     if os.environ.get("PDA_REDTEAM_TEST") == "1" and os.environ.get("PDA_REDTEAM_LOCKS"):
         return Path(os.environ["PDA_REDTEAM_LOCKS"])
-    return NIGHT_LOCKS
+    return state_folder() / "nights"
+
+
+LOCK_TRIES = 200                 # a lock busy (being written, replaced or taken over): tries, LOCK_PAUSE_S apart
+LOCK_PAUSE_S = 0.025
+LOCK_UNREADABLE_S = 60           # a lock file still unreadable this long after its last write: its writer died
+_BUSY = object()
+
+
+def alive(entry) -> bool:
+    """Whether a lock's runner or watchdog ({pid, start}) is that very process, still running."""
+    return (isinstance(entry, dict) and isinstance(entry.get("pid"), int) and isinstance(entry.get("start"), str)
+            and bool(entry["start"]) and procs.identity(entry["pid"]) == entry["start"])
+
+
+def _held(path: Path):
+    """The lock's text and what it says: (text, dict); None when there is none; _BUSY when it cannot be read
+    this instant (being written or replaced). An unreadable lock untouched for LOCK_UNREADABLE_S is read as
+    naming nobody (its writer died between the create and the write)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (PermissionError, UnicodeDecodeError):
+        return _BUSY
+    except OSError:
+        return _BUSY
+    try:
+        found = json.loads(text)
+        if isinstance(found, dict):
+            return text, found
+    except ValueError:
+        pass
+    try:
+        old = time.time() - path.stat().st_mtime > LOCK_UNREADABLE_S
+    except OSError:
+        return _BUSY
+    return (text, {}) if old else _BUSY
+
+
+def _take_over(path: Path, judged: str) -> bool:
+    """A stale lock removed, by whoever renames it first: the rename is atomic, so of two runners that both
+    judged it stale one moves it and the other finds it gone. What was moved is checked against what was
+    judged; a fresh lock moved by mistake (taken between the judging and the rename) is put back."""
+    grave = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.stale")
+    try:
+        os.rename(path, grave)
+    except OSError:                  # gone (another took it over first) or busy: try again from the start
+        return False
+    try:
+        moved = grave.read_text(encoding="utf-8")
+    except OSError:
+        moved = None
+    if moved != judged:
+        try:
+            os.link(grave, path)         # back where it was, unless a lock has been made there since
+        except OSError:
+            pass
+    try:
+        grave.unlink()
+    except OSError:
+        pass
+    return moved == judged
 
 
 def take_project(project_name: str, name: str, folder: Path | None = None) -> str | None:
     """The tests' project's own lock, taken for this runner (its process id and start time), or why not: another
-    night's runner (the red team's or model quality's, from any report folder) still running on the project.
-    The project is empty during a night's first build and each store swap, so `begin`'s empty-project check
-    alone let two nights both start (round 10). A lock whose runner has ended is stale and taken over."""
+    night's runner or its watchdog (the red team's or model quality's, from any checkout and report folder) still
+    running on the project. The project is empty during a night's first build and each store swap, so `begin`'s
+    empty-project check alone let two nights both start (round 10). The lock is made by an exclusive create
+    (`O_CREAT | O_EXCL`: of two runners at one instant, one alone makes it), in a per-user folder outside every
+    checkout, keyed by the project (round 11). A lock whose runner and watchdog have both ended is stale and
+    taken over (`_take_over`); one busy this instant is tried again, and one that stays busy is said, never an
+    uncaught error."""
     folder = night_locks() if folder is None else Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{project_name}.lock"
-    me = {"pid": os.getpid(), "start": procs.identity(os.getpid()), "runner": name}
+    me = {"pid": os.getpid(), "start": procs.identity(os.getpid()), "runner": name, "watchdog": None}
     try:
-        held = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        held = None
-    if isinstance(held, dict) and isinstance(held.get("pid"), int) and held["pid"] != me["pid"] \
-            and isinstance(held.get("start"), str) and held["start"] and procs.identity(held["pid"]) == held["start"]:
-        return (f"{name}: another night's runner ({held.get('runner') if isinstance(held.get('runner'), str) else 'one'}"
-                f", pid {held['pid']}) is running on the {project_name} project; one night at a time")
-    part = path.with_name(f"{path.name}.{os.getpid()}.part")
-    part.write_text(json.dumps(me), encoding="utf-8")
-    os.replace(part, path)
-    return None
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return f"{name}: the night locks' folder {folder} could not be made ({type(exc).__name__}); nothing started"
+    for _ in range(LOCK_TRIES):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
+        except FileExistsError:
+            held = _held(path)
+            if held is None:
+                continue                                        # gone this instant: create it again
+            if held is _BUSY:
+                time.sleep(LOCK_PAUSE_S)
+                continue
+            text, found = held
+            if found.get("pid") == me["pid"] and found.get("start") == me["start"]:
+                return None                                     # this runner's own already
+            runner = found.get("runner") if isinstance(found.get("runner"), str) else "one"
+            if alive(found):
+                return (f"{name}: another night's runner ({runner}, pid {found['pid']}) is running on the "
+                        f"{project_name} project; one night at a time")
+            if alive(found.get("watchdog")):
+                return (f"{name}: another night's watchdog (its runner {runner} gone, pid {found['watchdog']['pid']}) "
+                        f"is still cleaning up the {project_name} project; start again when it has ended")
+            if not _take_over(path, text):
+                time.sleep(LOCK_PAUSE_S)
+            continue
+        except PermissionError:              # Windows: the lock is being removed or replaced this instant
+            time.sleep(LOCK_PAUSE_S)
+            continue
+        except OSError as exc:
+            return f"{name}: the night lock {path} could not be made ({type(exc).__name__}); nothing started"
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(json.dumps(me))
+        return None
+    return f"{name}: the night lock for the {project_name} project stayed busy; nothing started (try again)"
+
+
+def note_watchdog(project_name: str, pid: int, folder: Path | None = None) -> bool:
+    """This runner's lock given its watchdog's id and start time, so a stale-looking lock is not taken over while
+    the watchdog still cleans up after a runner that died (round 11). False when the lock is not this runner's
+    or could not be rewritten (it then names the runner alone, as before)."""
+    folder = night_locks() if folder is None else Path(folder)
+    path = folder / f"{project_name}.lock"
+    for _ in range(LOCK_TRIES):
+        held = _held(path)
+        if held is _BUSY:
+            time.sleep(LOCK_PAUSE_S)
+            continue
+        if held is None or held[1].get("pid") != os.getpid() or held[1].get("start") != procs.identity(os.getpid()):
+            return False
+        part = path.with_name(f"{path.name}.{os.getpid()}.part")
+        try:
+            part.write_text(json.dumps({**held[1], "watchdog": {"pid": pid, "start": procs.identity(pid)}}),
+                            encoding="utf-8")
+            os.replace(part, path)
+            return True
+        except PermissionError:
+            time.sleep(LOCK_PAUSE_S)
+        except OSError:
+            return False
+    return False
+
+
+def holder(project_name: str, folder: Path | None = None) -> dict | None:
+    """The project's lock as it stands, when its runner or its watchdog still runs; else None."""
+    folder = night_locks() if folder is None else Path(folder)
+    held = _held(folder / f"{project_name}.lock")
+    if held is None or held is _BUSY:
+        return None
+    found = held[1]
+    return found if alive(found) or alive(found.get("watchdog")) else None
 
 
 class Begun:
@@ -709,6 +886,11 @@ def begin(args, now: dt.datetime, folder: Path, make_stack, *, name: str, module
         print(f"{name}: the watchdog did not start; nothing started without it", file=sys.stderr)
         return 2
     stack.keeper = keeper
+    note_watchdog(tests_project, keeper.process.pid)       # the lock names the runner and its watchdog (round 11)
+    try:
+        keeper.tell(f"{RUNNER} {os.getpid()} {procs.identity(os.getpid())}")
+    except (OSError, ValueError):
+        pass
     return Begun(stop, folder, stack, keeper)
 
 

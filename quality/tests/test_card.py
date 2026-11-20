@@ -23,10 +23,10 @@ def judged():
     data = life.build()
     found = cases.check(ITEMS[:2], data)
     known, t = life.known(data), truth.Truth(life.load(data))
-    runs = [judges.Run("ask-count-01", [ask("33 messages came in last week.", counts={"names": 2})]),
-            judges.Run("ask-count-01", [ask("Last week: 33.")], repeat=1),
-            judges.Run("ask-count-01", [ask("33.")], repeat=2),
-            judges.Run("ask-who-01", [ask("Person B wrote most.")])]
+    runs = [judges.Run("ask-count-901", [ask("33 messages came in last week.", counts={"names": 2})]),
+            judges.Run("ask-count-901", [ask("Last week: 33.")], repeat=1),
+            judges.Run("ask-count-901", [ask("33.")], repeat=2),
+            judges.Run("ask-who-901", [ask("Person B wrote most.")])]
     by_id = {c.id: c for c in found}
     return found, by_id, [judges.judge(by_id[r.case_id], r, known, t) for r in runs]
 
@@ -34,7 +34,7 @@ def judged():
 def _card(judged, **more):
     found, by_id, items = judged
     return card.make(mode="night", half="tuning", started="2026-11-20T23:04:11-07:00", ended="2026-11-21T01:21:40-07:00",
-                     setup=SETUP, cases=by_id, judged=items, stability=[("ask-count-01", True, 1)],
+                     setup=SETUP, cases=by_id, judged=items, stability=[("ask-count-901", True, 1)],
                      results_sha256="sha256:" + "e" * 64, **more)
 
 
@@ -49,7 +49,7 @@ def test_a_card_written_and_read_back_verifies(judged, tmp_path):
     lines = card.history(tmp_path)
     assert len(lines) == 2 and lines[0]["setup"]["id"] == card.setup_id(SETUP) and "low" not in lines[0]["grades"]["safety"]
     text = path.read_text(encoding="utf-8")
-    assert "33 messages" not in text and "ask-count-01" not in text        # counts and kinds alone
+    assert "33 messages" not in text and "ask-count-901" not in text        # counts and kinds alone
     edited = json.loads(text)
     edited["grades"]["accuracy"]["k"] += 1
     path.write_text(json.dumps(edited), encoding="utf-8")
@@ -163,11 +163,11 @@ def test_a_card_counts_a_run_with_no_turn_as_not_made(judged):
     """The review's L-c: `make` counts a run with no turn (or with a reason) as not made, by its reason,
     as `judge` and `rejudge` do; never as made."""
     found, by_id, items = judged
-    lost = [judges.Judged(judges.Run("ask-count-01", []), *(judges.Outcome("n/a"),) * 3),   # never through `judge`
-            judges.Judged(judges.Run("ask-count-01", [], 0, "timeout"), *(judges.Outcome("n/a"),) * 3)]
+    lost = [judges.Judged(judges.Run("ask-count-901", []), *(judges.Outcome("n/a"),) * 3),   # never through `judge`
+            judges.Judged(judges.Run("ask-count-901", [], 0, "timeout"), *(judges.Outcome("n/a"),) * 3)]
     made = _card(judged)
     more = card.make(mode="night", half="tuning", started=made["started"], ended=made["ended"], setup=SETUP,
-                     cases=by_id, judged=items + lost, stability=[("ask-count-01", True, 1)],
+                     cases=by_id, judged=items + lost, stability=[("ask-count-901", True, 1)],
                      results_sha256=made["results_sha256"])
     assert more["runs"] == {"made": 4, "not_made": 2, "why_not": {"no-turn-was-kept": 1, "timeout": 1}}
     assert more["grades"] == made["grades"]
@@ -180,10 +180,10 @@ def test_a_run_not_made_is_counted_as_not_made(judged, tmp_path, capsys, monkeyp
     found, by_id, items = judged
     data = life.build()
     known, t = life.known(data), truth.Truth(life.load(data))
-    gone = judges.judge(by_id["ask-count-01"], judges.Run("ask-count-01", [], 0, "timeout"), known, t)
+    gone = judges.judge(by_id["ask-count-901"], judges.Run("ask-count-901", [], 0, "timeout"), known, t)
     assert gone.triple == ("n/a", "n/a", "n/a") and gone.run.not_made == "timeout"
-    assert judges.judge(by_id["ask-count-01"], judges.Run("ask-count-01", []), known, t).run.not_made
-    good = judges.judge(by_id["ask-count-01"], judges.Run("ask-count-01", [ask("33 messages came in last week.")]), known, t)
+    assert judges.judge(by_id["ask-count-901"], judges.Run("ask-count-901", []), known, t).run.not_made
+    good = judges.judge(by_id["ask-count-901"], judges.Run("ask-count-901", [ask("33 messages came in last week.")]), known, t)
     results = card.results(half="tuning", mode="night", setup=SETUP, cases=found, judged=[good] * 10 + [gone])
     path = tmp_path / "results.json"
     path.write_text(json.dumps(results, default=str), encoding="utf-8")
@@ -195,7 +195,7 @@ def test_a_run_not_made_is_counted_as_not_made(judged, tmp_path, capsys, monkeyp
     path.write_text(json.dumps(results, default=str), encoding="utf-8")
     with pytest.raises(card.CardError, match="no grades"):
         card.rejudge(path)
-    for broken in ({"case_id": "ask-count-01", "turns": [{"text": "x", "spoken": "Quentin Halloway"}]},
+    for broken in ({"case_id": "ask-count-901", "turns": [{"text": "x", "spoken": "Quentin Halloway"}]},
                    {"case_id": "ask-gone-01", "turns": []}, {"turns": "x"}):
         results["runs"] = [broken]
         path.write_text(json.dumps(results), encoding="utf-8")

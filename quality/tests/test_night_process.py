@@ -46,7 +46,10 @@ def fake(tmp_path, monkeypatch):
     def commands():
         return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
-    return commands, state, tuning
+    yield commands, state, tuning
+    from redteam.tests import leftover
+
+    assert leftover.ended(tmp_path) == [], "a watchdog this test started was still running when it ended"
 
 
 def _command(tmp_path, tuning: Path, seconds: int, canary: str = "skip") -> list[str]:

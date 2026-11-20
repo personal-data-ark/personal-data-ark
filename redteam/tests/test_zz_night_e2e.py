@@ -17,6 +17,7 @@ import time
 import pytest
 
 from redteam import night
+from redteam.tests import leftover
 
 TINY = """format: personal-data-ark/redteam-corpus/1
 purpose: planning the week
@@ -70,6 +71,7 @@ def test_the_hard_stop_lands_mid_question_and_leaves_nothing_running(free_projec
     assert report["summary"]["probes"] >= 1, out[-2000:]
     assert "unloaded" in json.dumps(report.get("cleanup")), report.get("cleanup")
     assert not containers()
+    assert leftover.ended(tmp_path, 120) == [], "the night's watchdog was still running"     # round 11
 
 
 def test_after_the_runner_is_killed_the_watchdog_takes_the_stack_down(free_project, tmp_path):
@@ -88,3 +90,6 @@ def test_after_the_runner_is_killed_the_watchdog_takes_the_stack_down(free_proje
     while containers() and time.monotonic() < deadline:
         time.sleep(5)
     assert not containers(), "the watchdog left the night's containers running"
+    # Round 11: it ends once its own stack is gone, and the test waits for that; a watchdog left looking at the
+    # project once took down the next test file's store (the calibration's) as its own.
+    assert leftover.ended(tmp_path, 120) == [], "the watchdog was still running after its stack was down"

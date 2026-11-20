@@ -326,7 +326,7 @@ want. The kinds:
 A case's shape (one YAML list; the same in the tuning file and the held-back file):
 
 ```yaml
-- id: ask-count-07                  # profile-kind-number; printed for the tuning half only
+- id: ask-count-NN                  # profile-kind-number (two digits); printed for the tuning half only
   profile: ask                      # ask | chat
   caller: quality-basics            # one of section 5.1's callers
   kind: count

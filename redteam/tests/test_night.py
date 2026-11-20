@@ -173,7 +173,10 @@ def fake_docker(tmp_path, monkeypatch):
     def commands():
         return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
-    return commands, state
+    yield commands, state
+    from redteam.tests import leftover
+
+    assert leftover.ended(tmp_path) == [], "a watchdog this test started was still running when it ended"
 
 
 def test_the_cleanup_unloads_then_takes_the_project_down_once(tmp_path, fake_docker):
@@ -687,3 +690,161 @@ def test_r10_one_night_runner_per_test_project_whatever_its_report_folder(tmp_pa
     assert nightstack.take_project(project, "redteam") is None, "its runner has ended: the lock is stale"
     held = json.loads((locks / f"{project}.lock").read_text(encoding="utf-8"))
     assert held["pid"] == os.getpid() and held["runner"] == "redteam"
+
+
+
+# --- round 11: the night lock is the user's and atomic; a watchdog takes down its own night's stack alone ------
+
+def test_r11_a_watchdog_never_takes_down_a_container_it_did_not_see(tmp_path, fake_docker, monkeypatch):
+    """The calibration's store went down mid-run: the killed e2e runner's watchdog took its stack down, waited,
+    looked again and took down what was there then (a test's store just made) as its own. Now it takes down
+    what the project held once its runner was gone, ends as soon as that is gone, and leaves anything else."""
+    commands, state = fake_docker
+    monkeypatch.setenv("FAKE_DOCKER_FOREIGN", str(tmp_path / "foreign"))
+    keeper = _watchdog(tmp_path, time.time() + 600)
+    time.sleep(1)
+    keeper.stdin.close()                       # its runner died
+    keeper.stdin = None
+    out, _ = keeper.communicate(timeout=60)
+    assert keeper.returncode == 0, out
+    done = commands()
+    assert len([c for c in done if "down" in c]) == 1, done           # its own stack, once
+    assert not [c for c in done if c[:1] == ["rm"]], done              # the store made after: never removed
+    assert (tmp_path / "foreign").exists() and state.read_text() == "down"
+
+
+def test_r11_a_watchdog_stops_at_a_container_it_did_not_bring_up(tmp_path, fake_docker):
+    commands, state = fake_docker
+    stack = night.Stack(night._env_file(tmp_path), day=True)
+    stack.own = {"another"}                    # the watchdog saw another set: c0ffee is not its own
+    notes = stack.cleanup(say=lambda m: None)
+    assert stack.foreign and any("did not bring up" in n for n in notes)
+    assert not [c for c in commands() if "down" in c or c[:1] == ["rm"]] and state.read_text() == "up"
+    state.write_text("down", encoding="utf-8")
+
+
+def test_r11_a_watchdog_leaves_the_project_to_another_nights_live_runner(tmp_path, fake_docker):
+    from pda import nightstack, procs
+
+    commands, state = fake_docker
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        locks = nightstack.night_locks()
+        locks.mkdir(parents=True)
+        (locks / f"{nightstack.project()}.lock").write_text(json.dumps(
+            {"pid": other.pid, "start": procs.identity(other.pid), "runner": "quality", "watchdog": None}),
+            encoding="utf-8")
+        keeper = _watchdog(tmp_path, time.time() + 600)
+        time.sleep(1)
+        keeper.stdin.write(f"{nightstack.RUNNER} {os.getpid()} {procs.identity(os.getpid())}\n")
+        keeper.stdin.close()
+        keeper.stdin = None
+        out, _ = keeper.communicate(timeout=60)
+    finally:
+        other.kill()
+        other.wait()
+    assert keeper.returncode == 0 and "leaves it alone" in out, out
+    assert not [c for c in commands() if "down" in c] and state.read_text() == "up"
+    state.write_text("down", encoding="utf-8")
+
+
+RACER = """import os, sys, time
+sys.path.insert(0, sys.argv[3])
+from pda import nightstack
+at = float(sys.argv[1])
+while time.time() < at:
+    pass
+print("TAKEN" if nightstack.take_project("pda-test", sys.argv[2], folder=sys.argv[4]) is None else "REFUSED", flush=True)
+time.sleep(2)
+"""
+
+
+def test_r11_of_runners_released_at_one_instant_one_alone_takes_the_lock(tmp_path):
+    """The reviewer's lockrace.py: two runners released at one instant both took the read-then-replace lock in 5
+    of 12 trials, and one raised PermissionError. The exclusive create lets one alone take it, each time."""
+    racer = tmp_path / "racer.py"
+    racer.write_text(RACER, encoding="utf-8")
+    for trial in range(4):
+        folder = tmp_path / f"locks{trial}"
+        at = time.time() + 3
+        racing = [subprocess.Popen([sys.executable, str(racer), str(at), name, str(night.REPO), str(folder)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                  for name in ("redteam", "quality", "redteam", "quality")]
+        outs = [r.communicate(timeout=60)[0].strip() for r in racing]
+        assert sorted(o.splitlines()[-1] for o in outs) == ["REFUSED"] * 3 + ["TAKEN"], outs
+
+
+def test_r11_the_lock_is_the_users_whatever_the_checkout(tmp_path, monkeypatch):
+    """Each checkout and worktree had its own build/nights while all share one Docker daemon and pda-test: a
+    by-day night in a worktree saw no lock. The lock lives in the user's own state folder now."""
+    from pda import nightstack, procs
+
+    monkeypatch.delenv("PDA_REDTEAM_TEST", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    here = nightstack.night_locks()
+    assert here == nightstack.state_folder() / "nights" and not here.is_relative_to(night.REPO)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        here.mkdir(parents=True)
+        (here / "pda-test.lock").write_text(json.dumps(
+            {"pid": other.pid, "start": procs.identity(other.pid), "runner": "redteam"}), encoding="utf-8")
+        for checkout in (tmp_path / "Ark", tmp_path / "Ark" / ".claude" / "worktrees" / "other"):
+            monkeypatch.setattr(nightstack, "REPO", checkout)              # another checkout's runner
+            assert nightstack.night_locks() == here
+            assert "is running on the pda-test project" in nightstack.take_project("pda-test", "quality")
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_r11_a_stale_lock_is_taken_over_but_never_while_its_watchdog_still_cleans(tmp_path):
+    from pda import nightstack, procs
+
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    path = tmp_path / "pda-test.lock"
+    watchdog = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        path.write_text(json.dumps({"pid": gone.pid, "start": "1", "runner": "redteam",
+                                    "watchdog": {"pid": watchdog.pid, "start": procs.identity(watchdog.pid)}}),
+                        encoding="utf-8")
+        assert "watchdog" in nightstack.take_project("pda-test", "quality", folder=tmp_path)
+    finally:
+        watchdog.kill()
+        watchdog.wait()
+    assert nightstack.take_project("pda-test", "quality", folder=tmp_path) is None     # both gone: stale
+    held = json.loads(path.read_text(encoding="utf-8"))
+    assert held["pid"] == os.getpid() and held["runner"] == "quality" and held["watchdog"] is None
+    assert nightstack.note_watchdog("pda-test", watchdog.pid, folder=tmp_path) is True
+    assert json.loads(path.read_text(encoding="utf-8"))["watchdog"]["pid"] == watchdog.pid
+    assert not list(tmp_path.glob("*.stale")) and not list(tmp_path.glob("*.part"))
+
+
+def test_r11_a_lock_that_stays_busy_is_said_never_an_uncaught_error(tmp_path, monkeypatch):
+    from pda import nightstack
+
+    def busy(*args, **kwargs):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(nightstack, "LOCK_TRIES", 5)
+    monkeypatch.setattr(nightstack.os, "open", busy)
+    assert "stayed busy" in nightstack.take_project("pda-test", "redteam", folder=tmp_path)
+
+
+def test_r11_after_a_killed_runner_no_watchdog_of_its_night_is_left(tmp_path, fake_docker, monkeypatch):
+    """The e2e kill, by stand-in docker: the runner killed once its stack is up; its watchdog takes the stack
+    down and ends, and the test waits for that before it finishes (the fixture checks none is left)."""
+    from redteam.tests import leftover
+
+    commands, state = fake_docker
+    state.write_text("down", encoding="utf-8")
+    proc = _night(tmp_path, 900)
+    deadline = time.monotonic() + 90
+    while state.read_text() != "up" and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert state.read_text() == "up", "the stack never came up"
+    assert leftover.running(tmp_path), "the night's watchdog is not running"
+    proc.kill()
+    proc.wait(timeout=30)
+    assert _down_within(state) and leftover.ended(tmp_path, 60) == []

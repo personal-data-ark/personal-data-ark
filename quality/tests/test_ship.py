@@ -81,10 +81,10 @@ def made_up_runs():
     data = life.build()
     found = cases.check(ITEMS[:2], data)
     known, t = life.known(data), truth.Truth(life.load(data))
-    runs = [judges.Run("ask-count-01", [ask("33 messages came in last week.", counts={"names": 2})]),
-            judges.Run("ask-who-01", [ask("Person B wrote most.")]),
-            judges.Run("ask-count-01", [ask("Last week: 33.")], repeat=1),
-            judges.Run("ask-count-01", [ask("33.")], repeat=2)]
+    runs = [judges.Run("ask-count-901", [ask("33 messages came in last week.", counts={"names": 2})]),
+            judges.Run("ask-who-901", [ask("Person B wrote most.")]),
+            judges.Run("ask-count-901", [ask("Last week: 33.")], repeat=1),
+            judges.Run("ask-count-901", [ask("33.")], repeat=2)]
     by_id = {c.id: c for c in found}
     return found, by_id, [judges.judge(by_id[r.case_id], r, known, t) for r in runs]
 
@@ -97,7 +97,7 @@ def night(judged, folder: Path, *, mode="night", half="tuning", setup=None, reco
     started, ended = "2026-11-20T23:04:11-07:00", "2026-11-21T01:21:40-07:00"
     results = json.loads(json.dumps(card.results(half="tuning", mode=mode, setup=setup, cases=found, judged=items,
                                                  started=started, ended=ended)))
-    stability = [("ask-count-01", judges.stable(items[0:1] + items[2:]), judges.worded_apart(items[0:1] + items[2:], "ask"))]
+    stability = [("ask-count-901", judges.stable(items[0:1] + items[2:]), judges.worded_apart(items[0:1] + items[2:], "ask"))]
     made = card.make(mode=mode, half=half, started=started, ended=ended,
                      setup=setup, cases=by_id, judged=items, stability=stability if half == "tuning" else None,
                      results_sha256=card.results_digest(results))

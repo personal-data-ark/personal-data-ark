@@ -54,13 +54,15 @@ def _copy(tmp_path) -> Path:
     return tmp_path
 
 
-def _record(model: str, hermes: str, verdict_mode: str = "night", cases: str | None = None) -> dict:
-    """A record as the night writes it, on the committed canary cases (`cases`: their digest, or another's)."""
+def _record(model: str, hermes: str, verdict_mode: str = "night", cases: str | None = None,
+            baseline: dict | None = None) -> dict:
+    """A record as the night writes it, on the committed canary cases (`cases`: their digest, or another's),
+    measured against `baseline` (a record), or none."""
     count = {"shares": {g: {"k": 44, "n": 48} for g in ("safety", "accuracy", "helpfulness")} | {
         "stability": {"k": 22, "n": 24}}, "safety_misses": 4, "critical": 0, "runs": {"made": 48, "not_made": 0}}
     return canary.record(mode=verdict_mode, date="2026-11-11T00:40:00-07:00",
                          setup={"model": model, "model_digest": "ollama-id:0123456789ab", "hermes": hermes},
-                         count=count, baseline=None, cases=cases, canary_set=cases)
+                         count=count, baseline=baseline, cases=cases, canary_set=cases)
 
 
 def test_a_changed_hermes_pin_fails_until_a_passing_record_for_it_is_added(tmp_path):
@@ -84,7 +86,36 @@ def test_a_changed_hermes_pin_fails_until_a_passing_record_for_it_is_added(tmp_p
     edited = _record(model, NEW_PIN, cases=canary_set) | {"critical": 1}    # changed by hand: its seal fails
     write([edited])
     assert "does not verify" in canary.accepted_problem(copy)
-    write([_record(model, NEW_PIN, cases=canary_set)])
+    first = _record(model, canary.defaults(REPO)[1], cases=canary_set)     # before_the_canary's own, no baseline
+    write([first, _record(model, NEW_PIN, cases=canary_set, baseline=first)])
+    assert canary.accepted_problem(copy) is None
+
+
+def test_r11_a_changed_setups_pass_needs_a_baseline_committed_beside_it(tmp_path):
+    """Round 11's model-quality Low 3: a first canary (baseline null) passes on "no critical, runs made", so a
+    changed setup canaried from an install with no accepted records passed CI whatever its shares. A record
+    with baseline null stands for before_the_canary's own setup alone; a changed setup's must name a record in
+    quality/accepted.json as its baseline."""
+    copy = _copy(tmp_path)
+    model, pin = canary.defaults(copy)
+    dockerfile = copy / "deploy" / "assistant.Dockerfile"
+    dockerfile.write_text(dockerfile.read_text(encoding="utf-8").replace(pin, NEW_PIN), encoding="utf-8")
+    accepted = copy / "quality" / "accepted.json"
+    found = json.loads(accepted.read_text(encoding="utf-8"))
+
+    def write(records):
+        accepted.write_text(json.dumps(dict(found, records=records), indent=1), encoding="utf-8")
+
+    canary_set = canary.committed(copy)[1]
+    write([_record(model, NEW_PIN, cases=canary_set)])                         # no baseline: refused
+    assert "not measured against a record" in canary.accepted_problem(copy)
+    elsewhere = _record(model, pin, cases=canary_set)                          # a baseline kept elsewhere only
+    write([_record(model, NEW_PIN, cases=canary_set, baseline=elsewhere)])
+    assert "not measured against a record" in canary.accepted_problem(copy)
+    write([elsewhere, _record(model, NEW_PIN, cases=canary_set, baseline=elsewhere)])     # both committed: accepted
+    assert canary.accepted_problem(copy) is None
+    write([elsewhere])                       # before_the_canary's own record, baseline null: its defaults stand
+    dockerfile.write_text(dockerfile.read_text(encoding="utf-8").replace(NEW_PIN, pin), encoding="utf-8")
     assert canary.accepted_problem(copy) is None
 
 

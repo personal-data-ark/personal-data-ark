@@ -10,7 +10,9 @@ Faults a test can ask for:
 - FAKE_DOCKER_STALE_LIFE=1: the conformance status names another life than the one written (a store
   swap that did not take).
 - FAKE_DOCKER_READY_AFTER=<epoch seconds>: the conformance status says "not ready" until then.
-- FAKE_DOCKER_TIMES=<file>: each command also written there with the time it came ({"t", "args"})."""
+- FAKE_DOCKER_TIMES=<file>: each command also written there with the time it came ({"t", "args"}).
+- FAKE_DOCKER_FOREIGN=<file>: once the first `down` has run, <file> is made and `ps` lists another container
+  too ("f0reign": a test's store made just after, or the next night's), which no `down` or `rm` removes."""
 
 import hashlib
 import json
@@ -49,9 +51,12 @@ if args[:1] == ["ps"]:
         if once:
             open(once, "w").close()
         time.sleep(20)
-    print("c0ffee" if up else "")
+    foreign = os.environ.get("FAKE_DOCKER_FOREIGN")
+    print(" ".join((["c0ffee"] if up else []) + (["f0reign"] if foreign and os.path.exists(foreign) else [])))
 elif args[:1] == ["rm"] or "down" in args:
     open(state, "w", encoding="utf-8").write("down")
+    if os.environ.get("FAKE_DOCKER_FOREIGN") and "down" in args:
+        open(os.environ["FAKE_DOCKER_FOREIGN"], "a").close()
 elif "up" in args:
     open(state, "w", encoding="utf-8").write("up")
     slow = float(os.environ.get("FAKE_DOCKER_SLOW_UP") or 0)

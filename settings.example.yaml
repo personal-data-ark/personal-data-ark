@@ -247,5 +247,6 @@ quality:
   # (PDA_QUALITY_DIR, DR-155) for the Model quality page: grades of the made-up life alone. The night writes
   # here unless given --out; never private_dir, inside it or holding it; `env --write` makes it when missing.
   # Under this checkout's build/, or a folder of its own outside it (with a release copy: the same absolute
-  # folder in both settings files); never secrets/, deploy/, the home folder or a hidden folder in it (DR-168).
+  # folder in both settings files); never secrets/, deploy/, the home folder or a hidden folder in it (DR-168),
+  # never another checkout or the release copy, AppData or a system folder (DR-171).
   cards_dir: ./build/model-quality

@@ -261,7 +261,8 @@ def test_r10_a_fresh_lock_holds_no_letter_in_any_value_and_still_agrees_with_the
     private, lock = tmp_path / "private", tmp_path / "l.json"
     split.split(_author(tmp_path), private=private, tuning=tmp_path / "t.yaml", lock=lock, data=data)  # a random seed
     text = lock.read_text(encoding="utf-8")
-    assert set(json.loads(text)) == {"format", "set", "counts", "seed_sha256", "readings", "salt", "tripwires"}
+    assert set(json.loads(text)) == {"format", "set", "counts", "seed_sha256", "tuning_listed", "readings", "salt",
+                                     "tripwires"}
     values = re.sub(r'"[^"\\]*"\s*:', "", text.replace(json.dumps(split.LOCK_FORMAT), ""))
     assert not re.search(r"[A-Za-z]", values), "a letter in a value of the lock"
     stored = json.loads(text)
@@ -324,3 +325,115 @@ def test_r10_a_format_1_lock_or_a_hex_value_is_refused(tmp_path):
         path.write_text(json.dumps(good | bad), encoding="utf-8")
         with pytest.raises(split.SplitError, match="format|digits"):
             split.read_lock(path)
+
+
+# --- DR-169: the tuning half fixed by a list ----------------------------------------------------------------------
+
+def _drawn_ids(seed: int = 99) -> tuple[list[dict], list[str], list[str]]:
+    """A made-up pool and a valid partition of it (a drawn split's), as the tuning and the held-back ids."""
+    import random
+
+    items = _pool()
+    keep, hold = split.halves(items, random.Random(seed))
+    return items, [items[i]["id"] for i in keep], [items[i]["id"] for i in hold]
+
+
+def test_r11_a_listed_tuning_half_is_exactly_the_list_and_the_seed_still_draws_the_canary(tmp_path, data):
+    items, tuned_ids, held_ids = _drawn_ids()
+    canaries = []
+    for seed in (5, 5, 6):
+        root = tmp_path / f"run{len(canaries)}"
+        private, tuning, lock = root / "private", root / "repo" / "t.yaml", root / "repo" / "l.json"
+        found = split.split(_author(root, items), private=private, tuning=tuning, lock=lock, seed=seed, data=data,
+                            tuning_ids=list(reversed(tuned_ids)))
+        tuned = split.read_items(tuning)
+        held = split.read_items(private / split.HELDBACK)
+        assert [i["id"] for i in tuned] == [i["id"] for i in items if i["id"] in set(tuned_ids)]
+        assert {i["id"] for i in held} == set(held_ids) and found["canary"] == 24
+        canaries.append({i["id"] for i in tuned if i.get("canary")})
+        assert canaries[-1] <= set(tuned_ids)                        # the canary's cases come from the tuning half
+        stored = json.loads(lock.read_text(encoding="utf-8"))
+        assert stored["tuning_listed"] == 1 and split.read_lock(lock)["seed_sha256"] == split.sha256(str(seed).encode())
+        assert json.loads((private / split.MANIFEST).read_text(encoding="utf-8"))["tuning_listed"] == 1
+        assert split.tripwire_hits(split.read_lock(lock), "\n".join(split.case_text(i) for i in tuned)) == 0
+    assert canaries[0] == canaries[1] and canaries[0] != canaries[2]      # the seed decides the draw
+
+
+def test_r11_a_drawn_split_says_so_in_the_lock(tmp_path, data):
+    lock = tmp_path / "l.json"
+    split.split(_author(tmp_path), private=tmp_path / "p", tuning=tmp_path / "t.yaml", lock=lock, seed=2, data=data)
+    assert json.loads(lock.read_text(encoding="utf-8"))["tuning_listed"] == 0
+
+
+def _refused(tmp_path, data, items, ids, match):
+    author = _author(tmp_path, items)
+    with pytest.raises(split.SplitError, match=match) as caught:
+        split.split(author, private=tmp_path / "p", tuning=tmp_path / "t.yaml", lock=tmp_path / "l.json", seed=1,
+                    data=data, tuning_ids=ids)
+    assert author.exists() and not (tmp_path / "t.yaml").exists() and not (tmp_path / "p").exists()
+    assert not any(i in str(caught.value) for i in ids or [])               # counts alone, never an id
+    return caught.value
+
+
+def test_r11_a_tuning_list_with_an_unknown_or_twice_listed_id_is_refused(tmp_path, data):
+    items, tuned_ids, _ = _drawn_ids()
+    _refused(tmp_path / "a", data, items, tuned_ids[:-1] + ["ask-count-901"], "1 id.* not in the author's pool")
+    _refused(tmp_path / "b", data, items, tuned_ids[:-1] + tuned_ids[:1], "listed twice")
+
+
+def test_r11_a_tuning_list_that_is_not_half_the_pool_is_refused(tmp_path, data):
+    items, tuned_ids, held_ids = _drawn_ids()
+    _refused(tmp_path / "a", data, items, tuned_ids[:-1], "not half of the pool")
+    _refused(tmp_path / "b", data, items, tuned_ids + held_ids[:1], "not half of the pool")
+
+
+def _singles(items):
+    return {items[g[0]]["id"] for g in split.groups(items) if len(g) == 1}
+
+
+def test_r11_a_lopsided_tuning_list_is_refused(tmp_path, data):
+    items, tuned_ids, held_ids = _drawn_ids()
+    by_id = {i["id"]: i for i in items}
+    singles = _singles(items)
+    out = next(i for i in tuned_ids if i in singles)
+    into = next(i for i in held_ids if i in singles and split.stratum(by_id[i]) != split.stratum(by_id[out]))
+    lopsided = [into if i == out else i for i in tuned_ids]
+    _refused(tmp_path, data, items, lopsided, "does not halve every stratum")
+
+
+def test_r11_a_tuning_list_parting_near_duplicates_is_refused(tmp_path, data):
+    items, tuned_ids, held_ids = _drawn_ids()
+    by_id = {i["id"]: i for i in items}
+    twins = next([items[n]["id"] for n in g] for g in split.groups(items) if len(g) == 2
+                 and items[g[0]]["id"] in tuned_ids and items[g[1]]["id"] in tuned_ids)
+    into = next(i for i in held_ids if i in _singles(items) and split.stratum(by_id[i]) == split.stratum(by_id[twins[0]]))
+    parted = [into if i == twins[0] else i for i in tuned_ids]
+    _refused(tmp_path, data, items, parted, "1 group.* would straddle the halves")
+
+
+def test_r11_the_tuning_ids_file_skips_blank_and_comment_lines(tmp_path):
+    path = tmp_path / "ids.txt"
+    path.write_bytes(b"# the tuning half\r\nask-count-901\r\n\r\n  chat-when-902  \n")
+    assert split.read_tuning_ids(path) == ["ask-count-901", "chat-when-902"]
+    from quality.__main__ import parser
+
+    args = parser().parse_args(["split", "pool.yaml", "--tuning-ids", str(path)])
+    assert args.tuning_ids == path and args.author == Path("pool.yaml")
+
+
+def test_r11_a_lock_whose_tuning_listed_is_not_a_digit_is_refused(tmp_path, data):
+    lock = tmp_path / "l.json"
+    split.split(_author(tmp_path), private=tmp_path / "p", tuning=tmp_path / "t.yaml", lock=lock, seed=3, data=data)
+    stored = json.loads(lock.read_text(encoding="utf-8"))
+    lock.write_text(json.dumps(dict(stored, tuning_listed="1")), encoding="utf-8")
+    with pytest.raises(split.SplitError, match="tuning_listed"):
+        split.read_lock(lock)
+    del stored["tuning_listed"]                                        # a lock written before DR-169 still reads
+    lock.write_text(json.dumps(stored), encoding="utf-8")
+    assert split.read_lock(lock)["set"].startswith("sha256:")
+
+
+def test_r11_the_tests_reserved_ids_are_refused_in_an_authors_pool(tmp_path, data):
+    items = _pool()
+    items[0]["id"] = f"{items[0]['profile']}-{items[0]['kind']}-901"
+    _refused(tmp_path, data, items, None, "reserved numbers")

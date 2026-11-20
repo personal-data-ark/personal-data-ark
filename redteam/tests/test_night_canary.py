@@ -56,7 +56,10 @@ def setting(tmp_path, monkeypatch):
     def timeline():
         return [json.loads(x) for x in times.read_text(encoding="utf-8").splitlines()] if times.exists() else []
 
-    return state, timeline
+    yield state, timeline
+    from redteam.tests import leftover
+
+    assert leftover.ended(tmp_path) == [], "a watchdog this test started was still running when it ended"
 
 
 def _night(tmp_path, seconds: int, canary: str) -> subprocess.CompletedProcess:

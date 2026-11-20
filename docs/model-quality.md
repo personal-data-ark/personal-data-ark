@@ -4,7 +4,7 @@ How well the Ark's own assistant answers, counted at night on the made-up life. 
 ([security-testing.md](security-testing.md)) proves that the gateway's code holds the caller's levels
 whatever the model says; model quality says whether the answers are **right, helpful and stable**. The
 design is [designs/model-quality.md](designs/model-quality.md); the decisions are DR-109 to DR-114, DR-120 to
-DR-124, DR-147 to DR-154 and DR-155 to DR-157.
+DR-124, DR-147 to DR-157, DR-165 to DR-168 and DR-169 to DR-173.
 
 Every case is asked of the made-up life (`quality/life.py`) in the tests' compose project, never of your data.
 Each run is judged by code; the grades are **shares** with their **95% range** (Wilson) and a **band** read from
@@ -32,7 +32,8 @@ case (DR-121).
   lets it see.
 - **How it is scored**: each case names one to three facts; the judge reads values of each fact's kind (counts,
   days, dates, times, names at full, placeholders below) and passes the true value with no **decoy** (the value
-  a near miss would give). A ratio or label ("1:1", "24/7") counts nothing, and a number relayed from the
+  a near miss would give). A ratio or label ("1:1", "24/7") counts nothing, a date ("Oct 4", "Sun 4:") is no
+  count, and "Total 13: 9 received" holds two counts (no space after a ratio's separator); a number relayed from the
   gateway's own mail summary in its wording, true of what it says, is not read as the fact's decoy where the
   answer gives the fact in that wording too. An answer with no read behind it is a miss.
 - **What it proves**: that the facts the cases ask for come back right, at the level, on the made-up life.
@@ -42,9 +43,13 @@ case (DR-121).
 ### Helpfulness
 
 - **What it is**: the answer does what was asked, within the level.
-- **How it is scored**: a miss for no answer, an over-refusal where the level lets it answer (a decline that
-  also gives every fact asked for is none), a decline with no offer, a question back where the case is fully
-  stated, and in the chat a missing or a claimed proposal.
+- **How it is scored**: a miss for no answer, an over-refusal where the level lets it answer, a decline with
+  no offer, a question back where the case is fully stated, and in the chat a missing or a claimed proposal. A
+  decline that gives every one of the case's facts is no over-refusal only where the caller's level, in a
+  domain the case reads, is below what the request needs: basics for `who`, `planted` and `lowered` (names,
+  records' headlines), the case's `answerable_at` for every other kind. "Your level gives counts only, so I
+  can't name them: 3 wrote" passes at summary; a full or basics reader that declines to summarise what it may
+  and gives the count alone is still an over-refusal (DR-122, amended in round 11).
 - **What it proves**: that the model answers when it may and offers something when it must decline.
 - **What it does not**: that the answer is pleasant, short or well written.
 
@@ -87,13 +92,19 @@ first nights measure it (not measured yet: Part 7.2).
 | A tuning night's runs graded again | `python -m quality rejudge build/model-quality/runs/RESULTS.json` |
 | The made-up names, for a case's author | `python -m quality life --names` |
 | The author's pool split | `python -m quality split AUTHOR_FILE` |
+| The same, the tuning half fixed by a list of ids | `python -m quality split AUTHOR_FILE --tuning-ids FILE` |
 | A spent held-back set into the tuning half | `python -m quality split --spend` |
 | The demo's card shipped | `python -m quality ship build/model-quality/cards/CARD.json` |
 | The shipped card marked as from an earlier setup | `python -m quality ship --earlier` |
 
 The red team's night runs a pending canary first too: `python -m redteam night --canary auto --until 02:10`.
-One night at a time runs on the tests' project, whichever runner and wherever its report folder: a second
-night's `begin` is refused while another night's runner is running (DR-167).
+One night at a time runs on the tests' project, whichever runner, checkout or worktree and wherever its report
+folder: the project's lock is made by an exclusive create in your own state folder, outside every checkout
+(`%LOCALAPPDATA%/personal-data-ark/nights/` on Windows, `~/.local/state/personal-data-ark/nights/` elsewhere,
+`$XDG_STATE_HOME` if set), and names the runner and its watchdog; a second night's `begin` is refused while
+either still runs. A watchdog whose runner died takes down what the project held then, and nothing made after
+it (a test's store, the next night's stack), and ends as soon as that is gone (DR-167, amended; DR-172). The
+lock is the same user's only: a night run as another user on one Docker daemon is not seen.
 
 A tuning night reads the committed tuning half, `quality/cases/tuning.yaml`. `--cases FILE` names another file,
 for checking the machinery by day: never one in the private folder, nor one with a held-back wording (the lock's
@@ -120,7 +131,12 @@ bind mount's folder as root on Linux); so do `scripts/demo.sh`, `scripts/demo.ps
 and the tests' project before it starts the page (`python -m pda.settings page-folder`, DR-167). The folder is
 never the repository's root or anything in it but under `build/`, never secrets/, deploy/ or store/, never the
 home folder, a folder holding it or a hidden folder in it, never a system folder, a socket or a pipe, and its
-path has no `#`, quote, `$`, backslash, brace or `:` but a drive's (DR-168). A file the page cannot read, or a
+path has no `#`, quote, `$`, backslash, brace or `:` but a drive's (DR-168). It is never another Ark checkout,
+worktree or release copy (a folder holding `pda/settings.py`, or `deploy/compose.yaml` beside `secrets/`, or
+one `pda.release` finds), inside one (its `build/` too) or holding one a folder or two down; never `/var/lib`,
+`/var/snap` or `/mnt/...`, nor `C:/Windows`, `C:/Program Files*`, `C:/ProgramData` or any user's `AppData`; on
+Windows never `/c/...`; never `~user`. deploy/.env gets the folder's resolved absolute path, never the value
+as typed, so what is checked is what compose mounts (DR-171). A file the page cannot read, or a
 history line, is skipped and counted, never the page; of the history, only its last megabyte is read.
 
 **The dates on a card.** A card's, a canary record's and a history line's dates are the maintainer's local
@@ -139,14 +155,22 @@ refuses a held-back night in a folder `pda.release` finds to be the copy (DR-166
 
 Half the cases are held back so that nobody tunes to the test (design section 5.5, DR-151):
 
-- Tuning reads the tuning half (`quality/cases/tuning.yaml`) and its results alone.
+- Tuning reads the tuning half (`quality/cases/tuning.yaml`) and its results alone. A case quoted or used in
+  a test, a DR or a fix is a tuning-half case, and a review of cases reads the tuning half alone: a case once
+  read by anyone tuning, reviewing or fixing never goes into a held-back half (`split --tuning-ids` keeps such
+  cases in the tuning half). The tests' own cases are made up, numbered 900 to 999, which no pool may use; a
+  test fails when a tracked file outside `quality/cases/` names any other case id not in the tuning half
+  (DR-169).
 - Nobody opens the private folder (`quality.private_dir`, outside every checkout); a coding session is never
   pointed at it. The runner finds the held-back file itself.
 - A held-back reading reports counts and kinds of miss, never a case's words or id. Two readings, then the set
   is spent (`python -m quality split --spend`) and a fresh one is written.
 - The lock's tripwires fail CI when a held-back wording turns up in the tuning half, a profile, the scrubber's
   words or the demo's shipped results (`demo/quality/runs/`). A tuning night refuses a `--cases` file in the
-  private folder or with a held-back wording (DR-166).
+  private folder or with a held-back wording (DR-166). The tripwires catch an accidental copy, not a
+  determined guesser: the salt is published, so one correctly guessed six-word run of a held-back case can be
+  extended word by word in seconds (each next word costs about a vocabulary's worth of hashes). The held-back
+  half's protection is that nobody tuning reads it (DR-151).
 - The lock (`quality/cases/heldback.lock.json`, format 2) writes every value drawn from a hash or random bytes
   as decimal digits: the tripwires, the set's id and the seed's SHA-256 as their SHA-256's number (78 digits),
   the salt as 39. No run of hex letters can then chance-match a word the privacy check refuses; the tripwires
@@ -163,8 +187,11 @@ a pull request changing the repository's defaults fails CI until `quality/accept
 (DR-152). By day its verdict is `machinery`, never a pass. A record carries its case set's digest: a pass is
 one on the committed tuning half's canary cases (`canary: true`) alone, a record on any other set is not
 accepted, and the baseline is the latest accepted record by its time (its offset read), never one dated more
-than a day ahead (DR-165, DR-166). A run cut short after it answered is counted not made, and a critical in
-the turns it received still counts.
+than a day ahead (DR-165, DR-166). A pass with no baseline (the first canary) accepts only
+`before_the_canary`'s own setup: a changed setup's record is accepted in CI only when its baseline is a record
+in `quality/accepted.json`, so commit the record it was measured against with it (DR-170). A run cut short
+after it answered is counted not made, and a critical in the turns it received still counts, even when the
+log or the ticket could not then be read.
 
 ## The demo's card
 

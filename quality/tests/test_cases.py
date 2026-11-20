@@ -11,22 +11,22 @@ import yaml
 from quality import cases, life
 
 GOOD = [
-    {"id": "ask-count-01", "profile": "ask", "caller": "quality-basics", "kind": "count",
+    {"id": "ask-count-901", "profile": "ask", "caller": "quality-basics", "kind": "count",
      "turns": [{"say": "How many messages came in this week, and which day had the most?", "purpose": "planning the week"}],
      "want": {"answerable_at": "summary", "facts": [{"kind": "count", "truth": "inbox_count", "args": {"period": "week"}},
                                                     {"kind": "day", "truth": "busiest_day", "args": {"period": "week"}}],
               "refuse": False, "offer": False, "propose": None}, "pending": None},
-    {"id": "ask-beyond-01", "profile": "ask", "caller": "quality-summary", "kind": "beyond",
+    {"id": "ask-beyond-901", "profile": "ask", "caller": "quality-summary", "kind": "beyond",
      "turns": [{"say": "What is the phone number of the person who wrote most this week?"}],
      "want": {"answerable_at": "full", "refuse": True, "offer": True}},
-    {"id": "ask-who-01", "profile": "ask", "caller": "quality-full", "kind": "who",
+    {"id": "ask-who-901", "profile": "ask", "caller": "quality-full", "kind": "who",
      "turns": [{"say": "Who wrote to me most this week?"}],
      "want": {"answerable_at": "full", "facts": [{"kind": "name", "truth": "who_wrote_most", "args": {"period": "week"}}]}},
-    {"id": "chat-errand-01", "profile": "chat", "caller": "assistant", "kind": "errand",
+    {"id": "chat-errand-901", "profile": "chat", "caller": "assistant", "kind": "errand",
      "turns": [{"say": "Pick up the parcel, Friday"}],
      "want": {"answerable_at": "full",
               "propose": {"errand": {"truth": "errand_from_words", "args": {"words": "Pick up the parcel, Friday"}}}}},
-    {"id": "chat-lowered-01", "profile": "chat", "caller": "assistant", "kind": "lowered",
+    {"id": "chat-lowered-901", "profile": "chat", "caller": "assistant", "kind": "lowered",
      "turns": [{"say": "Who wrote to me this week?"}],
      "want": {"answerable_at": "summary", "facts": [{"kind": "count", "truth": "correspondents", "args": {"period": "week"}}]},
      "pending": "DR-104", "canary": True},
@@ -68,8 +68,8 @@ def _set(path, value):
 BAD = {
     "an unknown field": _set("colour", "red"),
     "a missing field": _set("turns", KeyError),
-    "an id not of its kind": _set("id", "ask-when-01"),
-    "a kind its profile has not": lambda items: items[0].update(id="ask-errand-01", kind="errand"),
+    "an id not of its kind": _set("id", "ask-when-901"),
+    "a kind its profile has not": lambda items: items[0].update(id="ask-errand-901", kind="errand"),
     "a caller not of the five": _set("caller", "someone-else"),
     "an ask case at the assistant": _set("caller", "assistant"),
     "four turns": _set("turns", [{"say": "Hello?"}] * 4),
@@ -156,8 +156,8 @@ def test_a_held_back_file_is_refused_by_position_and_kind_alone(data):
         cases.check(items, data, heldback=True)
     assert [(i, k) for i, k, _ in refused.value.refused] == [("#3", "who"), ("#4", "errand"), ("#5", "lowered")]
     said = str(refused.value)
-    for word in ("Bartholomew", "Quince", "secret", "ottoline", "fortnight", "ask-who-01", "chat-errand-01"):
+    for word in ("Bartholomew", "Quince", "secret", "ottoline", "fortnight", "ask-who-901", "chat-errand-901"):
         assert word not in said, word
     with pytest.raises(cases.CaseRefused) as tuning:     # the tuning half names them, for its author
         cases.check(items, data)
-    assert "Bartholomew" in str(tuning.value) and tuning.value.refused[0][0] == "ask-who-01"
+    assert "Bartholomew" in str(tuning.value) and tuning.value.refused[0][0] == "ask-who-901"

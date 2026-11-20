@@ -1,6 +1,8 @@
 """The split and the held-back half (section 5.5 of the design, DR-151):
 
     python -m quality split AUTHOR_FILE     the author's pool, checked, split in two, the author's file deleted
+    python -m quality split AUTHOR_FILE --tuning-ids FILE
+                                            the same, the tuning half exactly the listed ids (DR-169)
     python -m quality split --spend         a held-back set given its two readings joins the tuning half
 
 `split`: every case checked (by position and kind alone: half of them will be held back), near-duplicates
@@ -51,8 +53,12 @@ DIGITS = 78                   # a SHA-256 as decimal digits, zero-padded (2**256
 SALT_DIGITS = 39              # the salt: 128 random bits as decimal digits, zero-padded
 RUN = 6                       # words in order: a near-duplicate's and a tripwire's run
 READINGS = 2                  # two readings, then spent
+LISTED = (0, 1)               # the lock's `tuning_listed`: 0, the seed drew the tuning half; 1, a list fixed it
+                              # (DR-169; a digit, as every value of the lock is: DR-151's format 2)
 TRIES = 200                   # the split's draws at halves within one in every stratum and profile
 WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
+RESERVED = re.compile(r"^(?:ask|chat)-[a-z]+-9[0-9]{2}$")   # the tests' own made-up ids (900 to 999): never a pool's
+                                                            # (DR-169), so a test can never name a real case
 HEADER = ("# Model quality's tuning half (docs/designs/model-quality.md, section 5.5), written by\n"
           "# `python -m quality split`: made-up questions about the made-up quality life alone. Tuning reads\n"
           "# this half and its results alone; the held-back half lives outside every checkout.\n")
@@ -203,6 +209,43 @@ def halves(items: list[dict], rng: random.Random) -> tuple[list[int], list[int]]
                      "near-duplicates as their own")
 
 
+def read_tuning_ids(path: Path) -> list[str]:
+    """The ids a forced split keeps in the tuning half: one per line, blank lines and `#` lines skipped."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SplitError(f"the tuning ids could not be read ({type(exc).__name__})") from None
+    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+
+
+def forced(items: list[dict], ids: list[str]) -> tuple[list[int], list[int]]:
+    """Positions of the tuning and the held-back half when the tuning half is fixed by a list (DR-169): exactly
+    the listed ids in the tuning half, the rest held back. SplitError, by counts alone, when an id is listed twice
+    or is not in the pool, when the list is not half the pool, when a group of near-duplicates would straddle the
+    halves, or when a stratum or a profile would differ by more than one case (the drawn split's rule)."""
+    wanted = list(ids)
+    if len(set(wanted)) != len(wanted):
+        raise SplitError(f"{len(wanted) - len(set(wanted))} id(s) of the tuning list are listed twice")
+    known = {item.get("id") for item in items}
+    unknown = [i for i in wanted if i not in known]
+    if unknown:
+        raise SplitError(f"{len(unknown)} id(s) of the tuning list are not in the author's pool")
+    if len(wanted) not in {len(items) // 2, (len(items) + 1) // 2}:
+        raise SplitError(f"the tuning list holds {len(wanted)} ids, not half of the pool's {len(items)}")
+    chosen = set(wanted)
+    keep = [n for n, item in enumerate(items) if item.get("id") in chosen]
+    hold = [n for n, item in enumerate(items) if item.get("id") not in chosen]
+    kept = set(keep)
+    straddle = [g for g in groups(items) if len({n in kept for n in g}) > 1]
+    if straddle:
+        raise SplitError(f"{len(straddle)} group(s) of cases sharing runs of six words would straddle the halves: "
+                         "list each group whole, or word its cases as their own")
+    why = uneven([items[i] for i in keep], [items[i] for i in hold])
+    if why:
+        raise SplitError(f"the tuning list does not halve every stratum and profile within one ({why})")
+    return keep, hold
+
+
 def tally(items: list[dict]) -> dict:
     """Counts by profile, kind and caller ("ask/count/quality-basics": n)."""
     return dict(sorted(Counter("/".join(stratum(i)) for i in items).items()))
@@ -312,6 +355,9 @@ def read_lock(path: Path = LOCK) -> dict | None:
         raise SplitError(f"the lock's tripwires are not {DIGITS} decimal digits each")
     if not isinstance(salt, str) or not re.fullmatch(r"[0-9]*", salt):
         raise SplitError("the lock's salt is not decimal digits")
+    listed = found.get("tuning_listed", 0)                  # absent in a lock written before DR-169: drawn
+    if type(listed) is not int or listed not in LISTED:
+        raise SplitError("the lock's tuning_listed is not 0 or 1")
     given = found.get("readings") or []
     if not isinstance(given, list) or not all(isinstance(r, dict) for r in given):
         raise SplitError("the lock's readings are not a list of readings")
@@ -329,10 +375,11 @@ def _write(path: Path, text: str) -> None:
 # --- the split, the spend and the readings -------------------------------------------------------------------
 
 def split(author_file: Path, *, private: Path, tuning: Path = TUNING, lock: Path = LOCK, seed: int | None = None,
-          data: dict | None = None) -> dict:
+          data: dict | None = None, tuning_ids: list[str] | None = None) -> dict:
     """The author's pool split (steps 1 to 6 of section 5.5); the counts. A held-back set still unspent, a
     private folder inside a work tree or a case that fails its checks refuses the whole file, before anything
-    is written."""
+    is written. With `tuning_ids` the tuning half is exactly those cases (`forced`, DR-169), the canary's draw
+    from it still decided by the seed, and the lock says so (`tuning_listed`: 1, else 0)."""
     from quality import canary, cases as cases_module, life
 
     if inside_work_tree(private):
@@ -346,10 +393,15 @@ def split(author_file: Path, *, private: Path, tuning: Path = TUNING, lock: Path
     clash = [n for n, i in enumerate(items, 1) if isinstance(i, dict) and i.get("id") in ids]
     if clash:
         raise SplitError(f"{len(clash)} case(s) of the author's file reuse an id of the tuning half")
+    reserved = [n for n, i in enumerate(items, 1) if isinstance(i, dict) and RESERVED.match(str(i.get("id")))]
+    if reserved:
+        raise SplitError(f"{len(reserved)} case(s) of the author's file use the tests' reserved numbers (900 to 999): "
+                         "number the pool's cases from 01")
     cases_module.check(items, data, path="the author's file", heldback=True)    # by position and kind alone
     seed = secrets.SystemRandom().getrandbits(64) if seed is None else seed
     rng = random.Random(seed)
-    keep, hold = halves(items, rng)
+    keep, hold = halves(items, rng) if tuning_ids is None else forced(items, tuning_ids)
+    listed = 0 if tuning_ids is None else 1
     tuned = [dict(items[i]) for i in keep]
     held = [dict(items[i]) for i in hold]
     for item in tuned + held:
@@ -370,10 +422,10 @@ def split(author_file: Path, *, private: Path, tuning: Path = TUNING, lock: Path
     salt = f"{secrets.randbits(128):0{SALT_DIGITS}d}"
     date = dt.date.today().isoformat()
     sealed = {"format": LOCK_FORMAT, "set": sha256(held_text.encode("utf-8")), "counts": tally(held),
-              "seed_sha256": sha256(str(seed).encode("ascii")), "readings": [], "salt": salt,
+              "seed_sha256": sha256(str(seed).encode("ascii")), "tuning_listed": listed, "readings": [], "salt": salt,
               "tripwires": tripwires(held, salt)}
     sealed_text = lock_text(sealed)
-    manifest = {"format": MANIFEST_FORMAT, "seed": seed, "date": date,
+    manifest = {"format": MANIFEST_FORMAT, "seed": seed, "date": date, "tuning_listed": listed,
                 "counts": {"tuning": tally(tuned), "heldback": tally(held)},
                 "sha256": {"tuning": sha256(tuning_text.encode("utf-8")), "heldback": sealed["set"]}, "readings": []}
     Path(private).mkdir(parents=True, exist_ok=True)

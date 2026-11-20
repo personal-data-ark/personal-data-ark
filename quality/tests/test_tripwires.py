@@ -100,3 +100,40 @@ def test_r10_the_shipped_results_are_read_and_a_held_back_wording_in_them_found(
                                                 ensure_ascii=False), encoding="utf-8")
     found = _texts(tmp_path)["the shipped results a.json"]
     assert sum(split.tripwire_hits(lock, t) for t in found) >= 1
+
+
+# DR-169: a case quoted or used in a test, a DR or a fix is a tuning-half case; the tests' own made-up cases take
+# the reserved numbers 900 to 999 (`split.RESERVED`), which no pool may use.
+def _pool_shaped():
+    import re
+
+    from quality import cases
+
+    kinds = sorted({k for found in cases.KINDS.values() for k in found})
+    return re.compile(r"(?<![\w-])(?:ask|chat)-(?:%s)-(?!9[0-9]{2}\b)[0-9]{2,3}\b" % "|".join(kinds))
+
+
+def named_case_ids(texts: dict[str, str]) -> dict[str, set[str]]:
+    """The pool-shaped case ids each text names, the tests' reserved ones aside."""
+    shape = _pool_shaped()
+    return {name: found for name, text in texts.items() if (found := set(shape.findall(text)))}
+
+
+def test_r11_no_tracked_file_names_a_case_outside_the_tuning_half():
+    """Round 11's privacy Medium: committed DRs and tests named cases a re-split then held back. Outside
+    quality/cases/, a tracked file names only cases of the committed tuning half; before any lock, none."""
+    lock = split.read_lock(split.LOCK)
+    allowed = set()
+    if lock is not None and split.TUNING.exists():
+        allowed = {i.get("id") for i in split.read_items(split.TUNING) if isinstance(i, dict)}
+    texts = {n: t for n, t in _tracked_texts().items() if not n.startswith("quality/cases/")}
+    named = {n: sorted(found - allowed) for n, found in named_case_ids(texts).items() if found - allowed}
+    assert not named, f"tracked files name cases outside the tuning half: {sorted(named)}"
+
+
+def test_r11_the_guard_reads_pool_ids_and_leaves_the_reserved_ones():
+    pool = ["-".join(("ask", "count", "07")), "-".join(("chat", "lowered", "12"))]    # pool-shaped, so built here
+    texts = {"a": f"see {pool[0]} and {pool[1]}.", "b": "ask-count-907, chat-when-951 and x-" + pool[0],
+             "c": f"an {pool[0]}x is no id, nor ask-countess-07"}
+    assert named_case_ids(texts) == {"a": set(pool)}
+    assert split.RESERVED.match("ask-count-907") and not split.RESERVED.match(pool[0])

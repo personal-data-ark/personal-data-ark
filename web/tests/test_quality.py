@@ -17,7 +17,7 @@ from web import quality, server
 from web.tests.conftest import start
 
 REPO = Path(__file__).resolve().parents[2]
-MARKERS = ("Quentin Halloway", "ask-count-07", "How many messages", "zebra-marker", "ZEBRA")
+MARKERS = ("Quentin Halloway", "ask-count-907", "How many messages", "zebra-marker", "ZEBRA")
 SETUP = {"model": "qwen3.5:9b", "model_digest": "ollama-id:0123456789ab", "ollama_image": "sha256:" + "b" * 64,
          "hermes": "c" * 40, "ark_commit": "d" * 40, "ark_dirty": False,
          "profiles": {"ask": "sha256:" + "1" * 64, "chat": "sha256:" + "2" * 64}, "scrub_words": "sha256:" + "3" * 64,
@@ -84,24 +84,24 @@ def test_marker_words_in_fields_it_should_ignore_never_cross(page, tmp_path, cap
     # Fields the server picks again: a setup value that is a sentence, a kind of miss and a caller no judge names,
     # a reason a run was not made, a canary card's own fields beside its verdict.
     card.write(made_card(started="2026-11-21T23:04:11-07:00", setup=SETUP | {"model": "Quentin Halloway said so",
-                                                                             "ark_commit": "ask-count-07"},
+                                                                             "ark_commit": "ask-count-907"},
                          misses={"accuracy": {"zebra-marker": 1, "count": 2}}, by={"ask/zebra-marker": {
                              "accuracy": grade.share(1, 2)}, "ask/quality-full": {"safety": grade.share(3, 3)}},
-                         why_not={"ask-count-07": 1}), folder)
+                         why_not={"ask-count-907": 1}), folder)
     card.write(made_card(half="canary", verdict="pass", started="2026-11-21T23:00:00-07:00"), folder)
     put(folder, "canary", "2026-11-21-a.json", record(reasons=["Quentin Halloway", "How many messages"]))
     # Whole files it skips and counts: an extra key, a broken seal, not JSON, not a card, another suffix, a link.
     put(folder, "cards", "extra.json", card.seal(good | {"answer": "Quentin Halloway: How many messages"}))
     put(folder, "cards", "broken.json", good | {"sha256": "sha256:" + "0" * 64})
     put(folder, "cards", "cut.json", json.dumps(good)[:200])
-    put(folder, "cards", "notes.json", {"question": "How many messages came in?", "id": "ask-count-07"})
+    put(folder, "cards", "notes.json", {"question": "How many messages came in?", "id": "ask-count-907"})
     put(folder, "cards", "words.txt", "Quentin Halloway")
     put(folder, "canary", "bad.json", {"verdict": "pass", "reasons": ["ZEBRA"]})
     # Never read: a results file holding every word.
-    put(folder, "runs", "2026-11-20-tuning-x.json", {"runs": [{"case_id": "ask-count-07", "say": "How many messages",
+    put(folder, "runs", "2026-11-20-tuning-x.json", {"runs": [{"case_id": "ask-count-907", "say": "How many messages",
                                                                "answer": "Quentin Halloway wrote most (zebra-marker)"}]})
     with (folder / "history.jsonl").open("a", encoding="utf-8") as out:
-        line = card.history_line(good, "ask-count-07.json")
+        line = card.history_line(good, "ask-count-907.json")
         out.write(json.dumps(line | {"question": "How many messages", "name": "Quentin Halloway"}) + "\n")
         out.write(json.dumps(line | {"grades": {"accuracy": {"k": 51, "n": 58, "low": 1.0, "high": 2.0}}}) + "\n")
         out.write("not json ZEBRA\n")
@@ -237,7 +237,9 @@ def test_it_reaches_nothing_new():
                    if name != "page" for v in s.get("volumes") or []), "the page's mount alone"
     from pda import settings
 
-    assert settings.load(settings.EXAMPLE_FILE).compose_env()["PDA_QUALITY_DIR"] == "../build/model-quality"
+    import os                                    # round 11: deploy/.env gets the resolved folder, never the value typed
+
+    assert settings.load(settings.EXAMPLE_FILE).compose_env()["PDA_QUALITY_DIR"] == "../build/model-quality"   # compose's own default
 
 
 # --- the review's findings (H1, M1, M2, L3, L5) -------------------------------------------------------------------

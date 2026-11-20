@@ -333,7 +333,16 @@ def accepted_problem(repo: Path) -> str | None:
         return str(exc)
     if half is None:
         return "no committed tuning half (quality/cases/tuning.yaml): no canary record can be checked against it"
-    if not any(r["cases"] == half[1] for r in mine):
+    mine = [r for r in mine if r["cases"] == half[1]]
+    if not mine:
         return ("the passing canary record for the defaults ran another case set than the committed tuning half's "
                 "canary cases (canary: true in quality/cases/tuning.yaml)")
+    # Round 11: a pass with no baseline is a first canary, which proves nothing about a changed setup. A record
+    # with baseline null stands only for before_the_canary's own setup (the defaults just returned above); a
+    # changed setup's record must have been measured against a record committed here.
+    committed_records = {r["sha256"] for r in found["records"]}
+    if not any(r["baseline"] is not None and r["baseline"] in committed_records for r in mine):
+        return ("the passing canary record for the defaults was not measured against a record in "
+                "quality/accepted.json (its baseline is null or another install's): commit the record it was "
+                "measured against with it (the first, on before_the_canary's setup)")
     return None

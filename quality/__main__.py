@@ -10,6 +10,8 @@
                                                is pending, then the half; a card and a history line
     python -m quality split AUTHOR_FILE        the author's pool split: the tuning half, the held-back half in
                                                the private folder, the lock (quality/split.py)
+    python -m quality split AUTHOR_FILE --tuning-ids FILE
+                                               the same, the tuning half exactly the listed ids (DR-169)
     python -m quality split --spend            a held-back set that gave its two readings joins the tuning half
     python -m quality ship CARD [--heldback CARD]
                                                a night's tuning card (and its results, the held-back card of its
@@ -57,6 +59,8 @@ def parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("split", help="split the author's pool, or spend a held-back set")
     sp.add_argument("author", nargs="?", type=Path, help="the author's file (deleted once split)")
     sp.add_argument("--spend", action="store_true", help="a held-back set given its two readings joins the tuning half")
+    sp.add_argument("--tuning-ids", type=Path, default=None,
+                    help="a file of ids, one per line: exactly these cases form the tuning half (DR-169)")
     wd = sub.add_parser("watchdog", help=argparse.SUPPRESS)
     wd.add_argument("--until", type=float, required=True)
     wd.add_argument("--env-file", required=True)
@@ -136,9 +140,13 @@ def _split(parser, args) -> int:
 
     if bool(args.author) == bool(args.spend):
         parser.error("split: AUTHOR_FILE or --spend")
+    if args.spend and args.tuning_ids:
+        parser.error("split: --tuning-ids goes with AUTHOR_FILE, not --spend")
     try:
         private = split.private_dir()
-        found = split.spend(private=private) if args.spend else split.split(args.author, private=private)
+        ids = split.read_tuning_ids(args.tuning_ids) if args.tuning_ids else None
+        found = (split.spend(private=private) if args.spend
+                 else split.split(args.author, private=private, tuning_ids=ids))
     except (split.SplitError, cases.CaseRefused) as exc:      # their own words: counts, positions and kinds
         print(f"quality: split refused: {exc}", file=sys.stderr)
         return 2

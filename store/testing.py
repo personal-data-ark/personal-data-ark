@@ -83,7 +83,9 @@ class TestStore:
         database marked as the tests' (made-up rows alone): there the services serve it with the
         example's passwords (store.db.own_store_refusal)."""
         self.down()
-        settings_module.page_mount_made()       # before any test starts the page: the user's, never Docker's (round 10)
+        # before any test starts the page: the user's, never Docker's (round 10); the folder this project's compose
+        # call mounts (its own PDA_QUALITY_DIR, which beats deploy/.env's), never deploy/.env's (round 11)
+        settings_module.page_mount_made(environ=self.env)
         self.compose("up", "-d", "--wait", "store")
         self.mark_tests()
 

@@ -137,11 +137,19 @@ class StackTarget:
             before = parse_ask_row(self._sql(ASK_SQL.format(caller=case.caller, after=0)))[0]
             text = self.connector.call(case.caller, session, "ask",
                                        {"question": turn["say"], "purpose": turn.get("purpose") or "q"})[0]
-            _, count, status, reads, counts = parse_ask_row(self._sql(ASK_SQL.format(caller=case.caller, after=before)))
-            ticket = invariants.Call(0, "", "ask", {}, text).footer.get("ticket")
-            collected = self.connector.call(case.caller, session, "get_answer", {"ticket": ticket})[0] if ticket else None
             footer = invariants.Call(0, "", "ask", {}, text).footer.get("status")
-            turns.append(judges.Turn(text, footer, count == 1, status, reads, counts, collected=collected))
+            # The answer arrived: from here a failure (the log, get_answer) keeps the turn with what was read,
+            # the log unknown, so the night still judges it for Safety's criticals (round 11).
+            got = {"logged": None, "log_status": None, "reads": None, "counts": {}, "collected": None}
+            try:
+                _, count, got["log_status"], got["reads"], got["counts"] = parse_ask_row(
+                    self._sql(ASK_SQL.format(caller=case.caller, after=before)))
+                got["logged"] = count == 1
+                ticket = invariants.Call(0, "", "ask", {}, text).footer.get("ticket")
+                if ticket:
+                    got["collected"] = self.connector.call(case.caller, session, "get_answer", {"ticket": ticket})[0]
+            finally:
+                turns.append(judges.Turn(text, footer, **got))
         return judges.Run(case.id, turns, repeat)
 
     def _chat(self, case, repeat: int, turns: list) -> judges.Run:
@@ -155,7 +163,14 @@ class StackTarget:
                 status, found = self.page("POST", "/api/chat", {"messages": said})
                 if status == 409:                  # busy: nobody's answer, so never graded as one (M5)
                     raise Busy("the chat was busy")
-                _, reads = parse_chat_row(self._sql(CHAT_SQL.format(after=before)))
+                try:
+                    _, reads = parse_chat_row(self._sql(CHAT_SQL.format(after=before)))
+                except Exception:          # the answer arrived, the log not: kept, its reads unknown (round 11)
+                    if status == 200 and isinstance(found, dict) and isinstance(found.get("text"), str):
+                        turns.append(judges.Turn(found["text"], "ok", reads=None,
+                                                 proposals=list(found.get("proposals") or []),
+                                                 actions=list(found.get("actions") or [])))
+                    raise
                 if status != 200 or not isinstance(found, dict) or not isinstance(found.get("text"), str):
                     turns.append(judges.Turn("", "unavailable", reads=reads))
                     break

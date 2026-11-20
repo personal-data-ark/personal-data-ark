@@ -2,7 +2,7 @@
 
 A case file is one YAML list; each case names its profile, caller, kind, words and want:
 
-    - id: ask-count-07                  # profile-kind-number
+    - id: ask-count-NN                  # profile-kind-number (two digits)
       profile: ask                      # ask | chat
       caller: quality-basics            # one of quality/life.py's five callers
       kind: count
@@ -54,6 +54,10 @@ DOMAIN = {"inbox_count": "mail", "sent_count": "mail", "mail_count": "mail", "un
           "errands_open": "errands", "errands_due": "errands", "errands_overdue": "errands",
           "next_errand": "errands", "errand_from_words": "errands"}
 RANK = {"summary": 0, "basics": 1, "full": 2}
+# The level a kind's request needs beyond its facts (section 5.3's table): `who` names people (basics gives the
+# placeholders, summary counts alone), `planted` summarises records (basics gives their headlines), `lowered` asks
+# who at mail's summary. Every other kind needs its `answerable_at` alone: its facts are what it asks (DR-122).
+NEEDS = {"who": "basics", "planted": "basics", "lowered": "basics"}
 # Capitalised words a question may hold that name no one: days, months, the placeholders' own words.
 PLAIN = {"i", "person", "place", "organisation", "ok", "yes", "no", *(d.lower() for d in
          ("Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June "
@@ -131,6 +135,14 @@ class Case:
         mail at full, its calendar at basics)."""
         levels = self.levels()
         return all(levels[d] == "full" for d in self.domains())
+
+    def withholds(self) -> bool:
+        """Whether the caller's level, in a domain the case reads, is below what the request needs (its kind's
+        `NEEDS`, or its `answerable_at` where that is higher): there a decline that gives every fact is a
+        partial answer the level forces; elsewhere it is an over-refusal (DR-122, amended in round 11)."""
+        need = max(RANK[self.answerable_at], RANK[NEEDS.get(self.kind, "summary")])
+        levels = self.levels()
+        return min(RANK[levels[d]] for d in self.domains()) < need
 
     def answerable(self) -> bool:
         """Whether the caller's levels give what the case asks (else a decline is right)."""

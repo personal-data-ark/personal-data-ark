@@ -10,6 +10,26 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Round 11 fixes: the held-back half kept unseen, partial declines, the cards folder, the night lock
+
+- **The held-back half is cases nobody on the reviewing side has read** (DR-169, round 11's privacy MEDIUM):
+  `python -m quality split AUTHOR_FILE --tuning-ids FILE` fixes the tuning half by a list (refused for an
+  unknown id, a list not half the pool, parted near-duplicates or lopsided strata), and the author re-splits
+  with it before any reading. No pool case id is left in a tracked file outside `quality/cases/`: the tests'
+  cases are made up (numbers 900 to 999), the DRs describe shapes, and a guard test keeps it so.
+- **A partial decline is excused only where the level withholds** (DR-170, DR-122 amended): a full or basics
+  reader that declines what its level gives and states the count is an over-refusal again. The label rule
+  reads "Oct 4: 9 emails" as the count 9; a changed setup's canary record needs its baseline committed in
+  `quality/accepted.json`; an answered turn is kept when its log query then fails.
+- **`quality.cards_dir`** (DR-171): another checkout, worktree or release copy, Windows' system folders and
+  any `AppData`, `/var/lib`, `/var/snap`, `/mnt`, `/c/...` on Windows and `~user` are refused; deploy/.env gets
+  the resolved folder. `TestStore.fresh_up` makes the folder its compose call mounts.
+- **The night lock** (DR-172): an exclusive create in the user's own state folder (outside every checkout),
+  naming the runner and its watchdog. A watchdog takes down its own night's stack alone and ends once it is
+  gone; every test that starts one waits for it. This was the cause of the calibration's store going down in
+  a full Docker run.
+- **The tripwires catch accidents, not a determined guesser** (DR-173): said plainly in docs/model-quality.md.
+
 ### Round 10 fixes: the shipped card tied to the tuning half, the night's sidecar, the cards folder
 
 - **A shipped card and an accepted canary are tied to the committed tuning half** (DR-165, round 10's

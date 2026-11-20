@@ -522,7 +522,7 @@ def test_r10_cases_in_the_private_folder_or_with_held_back_wording_is_refused(tm
     assert "wording of the held-back half" in capsys.readouterr().err
     assert night.cases_problem(tmp_path / "other.yaml", private) is not None, "a file not there is never read"
     other = tmp_path / "other.yaml"
-    other.write_text("- {id: ask-count-99, turns: [{say: Plan a quiet walk by the river on Sunday morning]}]\n",
+    other.write_text("- {id: ask-count-999, turns: [{say: Plan a quiet walk by the river on Sunday morning]}]\n",
                      encoding="utf-8")                  # no six-word run of the held-back cases
     assert night.cases_problem(other, private) is None
     assert not (tmp_path / "out").exists(), "nothing written"
