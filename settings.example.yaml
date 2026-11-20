@@ -112,6 +112,11 @@ connector:
   # The caller a sign-in through it enrols (an outside caller under callers below): its contract,
   # levels and budget apply to every call through the connector.
   caller: claude
+  # The clients it serves, chosen from the fixed list in its code (connector/oauth.py; DR-40, DR-176):
+  # claude.ai, always first, and any other listed client you choose, each signing in as a caller of
+  # its own under callers below (chatgpt: untested, docs/designs/install.md section 4.5). A name the
+  # code does not list is refused: this chooses among the connector's clients, it never adds one.
+  clients: [claude.ai]
   # The proxies whose X-Forwarded-For the connector believes (addresses or networks, such as
   # 172.30.0.5 or 172.30.0.0/28). Empty: the connection's own address counts for the rate limits,
   # whatever a request says it came from. The Funnel override (deploy/compose.funnel.yaml) sets its
@@ -189,6 +194,10 @@ action_agent:
 
 callers:
   claude:
+    mail: {level: summary, beyond: ask}
+    calendar: {level: summary, beyond: ask}
+    errands: {level: summary, beyond: ask}
+  chatgpt:                      # ChatGPT through the connector (untested): added only once connector.clients names it
     mail: {level: summary, beyond: ask}
     calendar: {level: summary, beyond: ask}
     errands: {level: summary, beyond: ask}

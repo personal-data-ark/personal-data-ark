@@ -88,10 +88,11 @@ def seed_assistant(conn) -> str | None:
 
 def seed(conn, settings) -> list[str]:
     """Copy each caller the settings list into the gateway's tables, if it is not there yet, with
-    its starting contract. Callers already there are left as the user set them."""
+    its starting contract. Callers already there are left as the user set them. A listed connector
+    client's own caller waits until `connector.clients` chooses that client (`seeded_callers`)."""
     added = []
     with conn.transaction():
-        for caller in settings.get("callers"):
+        for caller in settings.seeded_callers():
             levels = {d: settings.start_level(caller, d) for d in DOMAINS}
             if add_caller(conn, caller, kind=settings.caller_kind(caller), levels=levels,
                           budget=settings.caller_budget(caller)):

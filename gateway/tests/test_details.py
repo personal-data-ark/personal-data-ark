@@ -68,7 +68,7 @@ def test_a_new_caller_gets_errands_at_summary_by_default(gateway, connect, tmp_p
     settings = settings_module.load(settings_module.EXAMPLE_FILE)
     with connect() as conn:
         rules.seed(conn, settings)
-    for name in settings.get("callers"):
+    for name in settings.seeded_callers():     # a client's caller is seeded only while its client is chosen
         result = details(gateway, name, f"default-{name}", domain="errands")
         assert result.fields["level"] == "summary", name
         assert "Return the library books" not in result.text and '"' not in body(result).split("\n", 1)[1]

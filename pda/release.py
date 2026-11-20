@@ -395,6 +395,28 @@ COMMANDS: dict[str, dict[str, Rule]] = {
     "pda.release": {
         "check": _live("the check itself: scripts/demo.sh and demo.ps1 ask it before -p pda"),
     },
+    # The demo installer (docs/designs/install.md, section 5.3): what reads only is allowed; what writes this
+    # clone's files or starts containers in `pda` is refused while this clone's Ark runs from a release copy.
+    "pda.install": {
+        "plan": _allowed("read-only: the preflight and what the engine will and will not touch"),
+        "questions": _allowed("read-only: the manifest's questions and the draft's answers"),
+        "explain": _allowed("read-only: a question's explanation or the documents' quoted passages"),
+        "tour": _allowed("read-only on the Ark: the tour's step, kept in build/install/tour.json"),
+        "check": _allowed("read-only: the files against the engine's render, and the containers' state"),
+        "doctor": _allowed("read-only: the running demo's findings; the bundle is a file the user names"),
+        "prepare": _live("makes this clone's .venv for the installer, which a release copy's Ark does not use"),
+        "answer": _live("writes the installer's draft, the first step to the demo's settings"),
+        "apply": _live("writes settings.yaml, deploy/.env and deploy/services.local.yaml"),
+        "start": _live("starts the demo in the compose project pda, which a release copy's Ark owns"),
+        "connect": _live("stops and starts the demo's connector or its Funnel node in pda"),
+        "secrets": _live("writes secrets/connector_ts_authkey, the live stack's secrets folder"),
+        "change": _live("answers one question, then apply and start"),
+        "adopt": _live("writes settings.yaml in the engine's form"),
+        "restore": _live("writes the engine's settings.yaml back over a hand edit"),
+        "stop": _live("stops the containers of pda"),
+        "remove": _live("removes the containers, images and with --everything the volumes of pda"),
+        "reset": _live("removes the demo's configuration and its volumes but two"),
+    },
     "pda.gpu": {
         "check": _allowed("read-only: says the GPU's memory against the settings' model (DR-143)"),
         "env": _allowed("read-only: prints the assistant's model, window and cache type from the settings"),

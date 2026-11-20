@@ -6118,3 +6118,110 @@ With the salt published, one correctly guessed six-word run of a held-back case 
 seconds, so the tripwires catch accidental copies, not a determined guesser; the held-back half's protection is
 that nobody tuning reads it (DR-169). docs/model-quality.md and DR-151 say so. Nothing in the code changes: a
 secret salt would make the tripwire test impossible in CI, and the half is protected by who reads it.
+
+## DR-174: The installer installs the demo alone, from one manifest, checked by `pda.settings` (Part 1)
+
+**Status:** accepted, 2026-11-19. The installer's design (docs/designs/install.md, locked the same day),
+section 13's first two decisions, as Part 1 builds them.
+
+- **What it is**: `python -m pda.install` installs and runs the Ark's demo on the made-up life in the Ark's
+  own compose project (`pda`), tours it and, if the user chooses, connects their own AI to it. It refuses to
+  run or go on off the made-up life; bringing one's own data is a later design.
+- **One manifest in code** (`pda/install/manifest.py`): every question (its settings keys, its default,
+  computed or not, its condition over earlier answers, its explanation, its documents), the stages, `KEPT`
+  (every other setting of `settings.example.yaml`, each with why the demo leaves it at the example's value),
+  `RULES` (the guide's eleven hard lines) and `TOPICS` (the fixed table of documents' passages `explain`
+  quotes). Python, not YAML: a computed default and a condition are named functions, never code in a
+  string. A topic whose document a later part writes (`untested`, `doctor`, `bundle`, the removal topics)
+  waits in `TOPICS_LATER` until it is there.
+- **Validation is `pda.settings`'s own**: `pda.settings.validate(raw)` (new) is what `load` runs after
+  reading a file, so a dict and a file with the same keys give the same settings or the same
+  `SettingsError`. The engine maps an error's key back to the question that sets it, and adds only the
+  install's own rule (the would-be settings must pass `own_data`'s check).
+- **The render** (`pda/install/engine.py`): a fixed header naming the manifest's version, then the keys
+  whose value differs from the example's, in the example's order, `yaml.safe_dump` with fixed options, LF
+  line ends. Every answer the example's: no file at all. A question not asked (its condition false) leaves
+  its keys at the example's value, so the demo's `demo-mcp` is written only with Funnel. The read-back takes
+  the answers a file holds, for the questions that set keys, with the answer that asks a conditional one it
+  holds (`connect.funnel`, `machine.assistant`), so a render read back renders the same bytes.
+- **Every answer checked** (install-1 review, L2): `engine.check` checks the kind of every answer it is
+  given, asked or not, and refuses, with its key, an answer to a question the other answers do not ask
+  (it would otherwise be dropped from the settings without a word).
+- **The release gate**: `pda.install` and each subcommand of section 5.3 are in `pda.release.COMMANDS`
+  (reads allowed; writes and starts refused from a checkout while a release copy is in use), walked by
+  `pda/tests/test_one_check.py`. Until its part is built, a subcommand says which part builds it and does
+  nothing (exit 2).
+
+Tested without Docker: `pda/install/tests/test_manifest.py` (INS-2, INS-3, INS-11 and INS-12's manifest
+half), `pda/install/tests/test_engine.py` (the render and read-back), `pda/tests/test_settings_validate.py`,
+`pda/tests/test_one_check.py`.
+
+## DR-175: Claude Code connects locally through the gateway's local entry; a loopback connector only if it fits as it stands (spikes SP-1, SP-2)
+
+**Status:** accepted, 2026-11-19, from the code and public documents; the tries are the user's
+(docs/designs/install-spikes.md). The installer's decision 3.
+
+- **The local entry** (SP-1): `docker compose -p <project> -f <clone>/deploy/compose.yaml exec -T gateway
+  python -m gateway stdio --caller desktop`, the same on Windows and Linux (no `cmd /c`: `docker` is a
+  program of its own). `exec` finds the container by its project and service alone, so the overrides the
+  demo was started with are not needed. The entry runs inside the gateway's container and reaches the local
+  listener (`127.0.0.1:7410`) with the token on that container's tmpfs: from the host there is no route and
+  no token. The user adds it with `claude mcp add --transport stdio --scope local ark -- <that line>`:
+  the local scope keeps it in the user's own Claude Code file for this folder alone and writes nothing into
+  the clone, where project scope would write `.mcp.json` with the computer's path in it, which the
+  repository does not ignore (install-1 review, L4: the spikes' notes give the same line). Part 7.1 may
+  still choose project scope with a `.gitignore` line for `.mcp.json`.
+- **Claude Code through the connector** (SP-2): Claude Code signs in with its own client ID metadata document
+  (`https://claude.ai/oauth/claude-code-client-metadata`) and a loopback callback on a port that varies per
+  session unless `--callback-port` fixes it. A random port cannot be listed and the connector's callbacks
+  stay exact (DR-40): that path is dropped, not loosened. Claude Code documents `--callback-port` as an
+  option of its own, for a server with dynamic registration too, not only beside `--client-id`; whether it
+  holds in a metadata document sign-in, and the exact host form it sends, stays open: the user's try with
+  a recorder. Only if it holds is a provider for the dev connector alone drafted in Part 7.3. Until then
+  `connect.local` is `stdio` alone.
+
+## DR-176: RFC 9207's `iss` when a client that needs it is on, and a caller per client at the connector door (spike SP-4)
+
+**Status:** accepted, 2026-11-19; amended the same day by the install-1 review (M1, M2, L1, L4). The
+installer's decision 4 (untested clients), the two findings SP-4 was to settle. Amends DR-40 (what an
+authorization response carries) and DR-43 (which callers the connector door serves).
+
+- **`iss`, only when a listed client needs it**: a provider entry says so (`Provider.needs_iss`: ChatGPT's,
+  when Part 7.2 adds it with `connector.clients` choosing the connector's providers). Then every
+  authorization response the connector sends a client, a code or an error, claude.ai's included, carries
+  `iss`, exactly the issuer its metadata says (`str(metadata.issuer)`, which is also the protected
+  resource's `authorization_servers` entry), and the metadata says
+  `authorization_response_iss_parameter_supported: true`. ChatGPT's fixed client id and callback need it
+  (OpenAI's Apps SDK, "Authentication", read 2026-11-19); RFC 9207 section 2.4 has a client that does not
+  expect it ignore it. With claude.ai alone (`clients: [claude.ai]`, the default), neither is there: the
+  metadata and every response are byte for byte what they were before (a57a1fa), so the live product does
+  not change for anyone who has not turned such a client on. Without forking the SDK: the connector's code
+  and refusal redirects add it (`ConnectorProvider.consent_answer`), the `/authorize` route adds it to the
+  SDK's own error redirects when they go to a listed client's callback, and a subclass of the SDK's
+  metadata model carries the flag. The connector's own pages (the pairing form, the wait, the shut page)
+  are not authorization responses and never carry it. The MCP SDK's client reads the code and the state
+  alone. claude.ai's sign-in is the one tested path: it first meets `iss` in SP-3, run with a client that
+  needs it chosen (after Part 7.2), never in an update.
+- **A caller per client**: `pda.settings.CONNECTOR_CLIENTS` maps each client the connector may list to the
+  caller its sign-in enrols (`claude.ai`: the connector's own, `connector.caller`; `chatgpt`: `chatgpt`).
+  `connector.clients` (new, default `[claude.ai]`) chooses among them: claude.ai first, each named once, an
+  unknown name refused; it never adds a client (the list stays DR-40's, in code). The gateway's connector
+  door accepts the connector's caller and each chosen client's own (`Settings.connector_callers()`), and
+  still refuses every other (403 `not-the-connectors-caller`): an Ark that chooses no other client accepts
+  `connector.caller` alone, as before.
+- **One caller per client, checked by the settings** (install-1 review, M1 and L1): `connector.caller` may
+  not be any listed client's own caller (`caller: chatgpt` would have claude.ai's and ChatGPT's sign-ins
+  share one caller, each one's tokens acting as the other's), no two chosen clients may share a caller, and
+  each chosen client's caller must be set under `callers` as an outside caller; each is a settings error
+  naming its key, not a door that fails closed later. The example's `callers.chatgpt` starts at `claude`'s
+  values, and the gateway seeds a listed client's caller only while `connector.clients` chooses that client
+  (`Settings.seeded_callers()`, used by `gateway/rules.py`'s `seed`): an Ark gets no new caller, and no new
+  Domains row, while ChatGPT is off. ChatGPT's provider entry itself (untested, served only when chosen,
+  with `needs_iss`), `PDA_CONNECTOR_CLIENTS` for the connector, the guard's origins from the served
+  callbacks and the page's mark stay Part 7.2's.
+- **Grok and others** (SP-5): xAI publishes no client id, callback or registration method of Grok's own;
+  it stays a parked spike, with no provider entry, until it does.
+
+Tested without Docker: `connector/tests/test_iss.py` (both settings: claude.ai alone, byte for byte as
+before; a made-up client that needs `iss`), `pda/tests/test_settings_validate.py` (the callers' rules and
+the seeding); every existing connector test passes unchanged.

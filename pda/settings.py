@@ -21,6 +21,7 @@ variable PDA_SETTINGS may name another file.
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import ipaddress
 import os
@@ -85,6 +86,12 @@ _DOMAIN = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-
 _PAGE_HOST = re.compile(r"^(?:(?:[a-z0-9][a-z0-9-]{0,62}|\*)\.)*[a-z0-9][a-z0-9-]{0,62}(?::[0-9]{1,5})?$")
 PAGE_MODES = ("own", "demo")
 PAGE_SERVICES = ("page",)  # the page server's compose service name, which its sidecar's must differ from
+# The clients the connector may serve, by their provider's name in connector/oauth.py (`PROVIDERS`, but the
+# conformance suite's and the mock AI's), each with the caller its sign-in enrols: None, the connector's own
+# (connector.caller). `connector.clients` chooses among these; it never adds one (DR-40, DR-176). A test holds
+# the names and callers to connector/oauth.py once each provider is there (the installer's Part 7.2 adds ChatGPT's).
+CONNECTOR_CLIENTS = {"claude.ai": None, "chatgpt": "chatgpt"}
+CONNECTOR_CLIENT_FIRST = "claude.ai"   # the client the connector was built and checked for: always first
 # The connector's own names on its networks, which the Funnel sidecar's machine name must differ from
 # (in a container named like its proxy target, the target's name would point at the sidecar itself).
 CONNECTOR_SERVICES = ("connector", "connector-for-gateway", "connector-for-funnel", "gateway", "gateway-for-connector")
@@ -367,6 +374,30 @@ def _validate(s: dict) -> None:
           "connector.public_url", "must be null or an https address alone (no path)")
     _need(isinstance(cn["caller"], str) and bool(re.match(r"^[a-z][a-z0-9_-]{0,31}$", cn["caller"])),
           "connector.caller", "must be a caller id")
+    clients = cn["clients"]
+    _need(isinstance(clients, list) and bool(clients) and all(isinstance(c, str) for c in clients)
+          and len(set(clients)) == len(clients), "connector.clients",
+          "must be a list of the connector's clients, each named once")
+    unknown = [c for c in clients if c not in CONNECTOR_CLIENTS]
+    _need(not unknown, "connector.clients",
+          f"names a client the connector does not list ({', '.join(map(repr, unknown))}); it may name "
+          f"{', '.join(CONNECTOR_CLIENTS)}")
+    _need(clients[0] == CONNECTOR_CLIENT_FIRST, "connector.clients", f"must start with {CONNECTOR_CLIENT_FIRST}")
+    # One caller per client (install-1 review, M1; DR-176): the connector's own caller is never a listed
+    # client's, chosen or not, and no two chosen clients share one; else one client's tokens would act as the
+    # other's caller. Each chosen client's caller is an outside caller under `callers` (L1).
+    taken = {caller: client for client, caller in CONNECTOR_CLIENTS.items() if caller}
+    if cn["caller"] in taken:
+        _need(False, "connector.caller", f"must not be {cn['caller']!r}, the caller of the connector's client "
+                                         f"{taken[cn['caller']]!r}: each client signs in as a caller of its own")
+    chosen = [CONNECTOR_CLIENTS[c] for c in clients if CONNECTOR_CLIENTS[c]]
+    _need(len(set(chosen)) == len(chosen), "connector.clients", "names two clients that share one caller")
+    for caller in chosen:
+        _need(isinstance(s["callers"], dict) and caller in s["callers"], f"callers.{caller}",
+              "must be set: connector.clients names the client whose sign-in enrols it")
+        rule = s["callers"][caller]
+        _need(isinstance(rule, dict) and rule.get("kind", "outside") == "outside", f"callers.{caller}.kind",
+              "must be outside: a connector client's caller connects from outside")
     proxies = cn["trusted_proxies"]
     _need(isinstance(proxies, list) and len(proxies) <= 16 and all(isinstance(x, str) and _network(x) for x in proxies),
           "connector.trusted_proxies", "must be a list of IP addresses or networks (at most 16)")
@@ -948,6 +979,23 @@ class Settings:
             return given.rstrip("/")
         return f"https://{t['connector_hostname']}.{t['tailnet']}" if t["tailnet"] else None
 
+    def connector_callers(self) -> tuple[str, ...]:
+        """The callers the gateway's connector door accepts: the connector's own (connector.caller), then the
+        caller of each client `connector.clients` chooses that enrols one of its own (DR-176). Any other is
+        refused at the door (403 `not-the-connectors-caller`)."""
+        own = self.data["connector"]["caller"]
+        chosen = (CONNECTOR_CLIENTS[c] for c in self.data["connector"]["clients"])
+        return tuple(dict.fromkeys([own, *(c for c in chosen if c)]))
+
+    def seeded_callers(self) -> list[str]:
+        """The callers the gateway copies into its tables (gateway/rules.py `seed`): every caller listed, but a
+        listed client's own caller while `connector.clients` does not choose that client (install-1 review,
+        L1). The example's `callers.chatgpt` row so becomes a caller, and a Domains row, only once ChatGPT is
+        chosen; a caller already in the tables stays as the user set it."""
+        chosen = self.data["connector"]["clients"]
+        off = {caller for client, caller in CONNECTOR_CLIENTS.items() if caller and client not in chosen}
+        return [caller for caller in self.data["callers"] if caller not in off]
+
     def compose_env(self, test: bool = False) -> dict[str, str]:
         """The variables deploy/compose.yaml reads; `test` gives the tests' port."""
         st, d, pg = self.data["store"], self.data["demo"], self.data["page"]
@@ -1025,13 +1073,24 @@ class Settings:
         return "./" + SERVICE_SETTINGS_FILE.name
 
 
+def validate(raw: dict, source: str = "the given values") -> Settings:
+    """The settings `raw` would make over the example values, checked by the very rules `load` applies to a
+    file (`load` calls this after reading it): a SettingsError names the key. `raw` is not changed. The
+    installer checks each answer with it before anything is written (docs/designs/install.md, section 5.2)."""
+    if not isinstance(raw, dict):
+        raise SettingsError("settings: the settings must be a mapping of keys")
+    merged = _merge(_read(EXAMPLE_FILE), copy.deepcopy(raw))
+    _validate(merged)
+    return Settings(merged, source, None)
+
+
 def load(path: str | os.PathLike | None = None) -> Settings:
     """The settings: `path`, else the file PDA_SETTINGS names, else settings.yaml if it exists,
     each over the example values; else the example values alone."""
     base = _read(EXAMPLE_FILE)
     chosen = path or os.environ.get(PATH_VARIABLE) or (USER_FILE if USER_FILE.is_file() else None)
     if chosen is None:
-        merged, source = _merge(base, {}), "the example values"
+        checked = validate({}, "the example values")
     else:
         chosen = Path(chosen)
         if not chosen.is_file():
@@ -1043,11 +1102,10 @@ def load(path: str | os.PathLike | None = None) -> Settings:
             raise SettingsError(f"settings: the mounted settings file holds a password; a service mounts only "
                                 f"deploy/{SERVICE_SETTINGS_FILE.name} (run `python -m pda.settings env --write`, "
                                 "which also sets PDA_SETTINGS_FILE in deploy/.env)")
-        merged, source = _merge(base, raw), chosen.name
-    _validate(merged)
+        checked = validate(raw, chosen.name)
     read = None if chosen is None else (Path(chosen).resolve() if Path(chosen).resolve().parent != REPO
                                         else Path(Path(chosen).name))
-    return Settings(merged, source, read)
+    return Settings(checked.data, checked.source, read)
 
 
 def cards_folder_made(settings: Settings) -> str | None:

@@ -28,6 +28,13 @@ rules claude.ai keeps for a custom connector.
   each enrolling its own caller. Such a client is shut out unless the gateway says its conformance
   mode is on, which it refuses for anything but the made-up life; the gateway serves those callers
   only then.
+- **Issuer identification** (RFC 9207, DR-176): only when a listed client needs it (its entry's
+  `needs_iss`: ChatGPT's, once Part 7.2 adds it) does every authorization response the connector sends
+  a client, a code or an error, carry `iss`, this connector's issuer exactly as its metadata then says
+  it (`authorization_response_iss_parameter_supported`). With claude.ai alone, the default, neither is
+  there: its responses and metadata are what they were before (claude.ai first meets `iss` in spike
+  SP-3). The connector's own pages (the pairing form, the wait, the shut page) are not authorization
+  responses and never carry it. A client that does not expect `iss` ignores it (RFC 9207, section 2.4).
 - **Codes and tokens** are the store's (connector/store.py): hashed, short-lived, rotated; a code
   used twice with its client and PKCE verifier ends the sign-in it was exchanged for, and so does a
   refresh token used twice, by anyone, at any time (no grace: claude.ai's client id is public).
@@ -40,7 +47,7 @@ import threading
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from mcp.server.auth.provider import (
     AccessToken,
@@ -93,6 +100,12 @@ class Provider:
     callbacks: tuple[str, ...]
     caller: str | None = None        # the caller it enrols; None: the connector's own (connector.caller)
     conformance: bool = False        # served only while the gateway's conformance mode is on
+    needs_iss: bool = False          # it needs RFC 9207's `iss`: listed, the connector sends it to every client
+
+
+def needs_iss(providers) -> bool:
+    """Whether the connector sends RFC 9207's `iss` and says so: only when a listed client needs it (DR-176)."""
+    return any(p.needs_iss for p in providers)
 
 
 # claude.ai's client id (the address of the client metadata document it signs in with) and its
@@ -150,6 +163,7 @@ class ConnectorProvider:
     providers: tuple = PROVIDERS
     clock: object = time.time
     note: object = None               # (event, why) for the connector's own log and the spike count
+    issuer: str | None = None         # RFC 9207's `iss`, the metadata's issuer exactly; None: not sent (app.py)
     pending: dict = field(default_factory=dict)
     # A code's look-up, take and the tokens it is exchanged for, one exchange at a time: a second
     # exchange of the same code finds it taken, after the first one's tokens exist (round 1 review,
@@ -277,12 +291,22 @@ class ConnectorProvider:
                                 redirect_uri=str(found.params.redirect_uri),
                                 explicit=found.params.redirect_uri_provided_explicitly, family=family)
             return "allow", construct_redirect_uri(str(found.params.redirect_uri), code=code,
-                                                   state=found.params.state)
+                                                   state=found.params.state, iss=self.issuer)
         self.pending.pop(req, None)
         if state == "declined":
             return "refuse", construct_redirect_uri(str(found.params.redirect_uri), error="access_denied",
-                                                    state=found.params.state)
+                                                    state=found.params.state, iss=self.issuer)
         return "gone", None
+
+    def with_issuer(self, location: str) -> str:
+        """`location` with `iss` added when it is an authorization response: a redirect to a listed client's
+        callback (the SDK's own error redirects among them), never to one of the connector's own pages."""
+        base = urlsplit(location)._replace(query="", fragment="").geturl()
+        if not self.issuer or base not in {c for p in self.providers for c in p.callbacks}:
+            return location
+        if "iss" in parse_qs(urlsplit(location).query):
+            return location
+        return construct_redirect_uri(location, iss=self.issuer)
 
     def _purge(self) -> None:
         now = self.clock()

@@ -4,7 +4,8 @@ the sign-in's own two pages, behind the guard. See connector/README.md and docs/
     /mcp                                         MCP (streamable HTTP), a signed-in caller alone
     /.well-known/oauth-protected-resource[/mcp]  RFC 9728: this resource and its authorization server
     /.well-known/oauth-authorization-server      RFC 8414: no registration endpoint, S256 alone,
-                                                 client ID metadata documents, public clients
+                                                 client ID metadata documents, public clients (and
+                                                 RFC 9207's `iss`, only when a listed client needs it)
     /authorize                                   the SDK's handler, over connector/oauth.py
     /authorize/pair                              the form asking for the window's pairing code (DR-42),
                                                  which posts the request back to /authorize with it (the
@@ -43,7 +44,7 @@ from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOption
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.shared.auth import ProtectedResourceMetadata
+from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.authentication import AuthenticationMiddleware
@@ -53,7 +54,8 @@ from starlette.routing import Route
 
 from connector import guard
 from connector.link import LinkError
-from connector.oauth import PAIRING_MAX, PROVIDERS, REQUEST_FIELDS, REQUEST_NOTE, SCOPES, ConnectorProvider, same_url
+from connector.oauth import (PAIRING_MAX, PROVIDERS, REQUEST_FIELDS, REQUEST_NOTE, SCOPES, ConnectorProvider, needs_iss,
+                             same_url)
 from connector.store import Store
 from pda import tools
 
@@ -85,6 +87,11 @@ def page(title: str, body: str, refresh: str | None = None) -> str:
             f"{head}<title>{html.escape(title)}</title><style>body{{font:16px system-ui;max-width:32em;margin:3em "
             f"auto;padding:0 1em}}.code{{font:700 2em monospace;letter-spacing:.2em}}</style></head>"
             f"<body>{body}</body></html>")
+
+
+class Metadata(OAuthMetadata):
+    """RFC 8414's metadata with RFC 9207's flag, which the SDK's model does not carry (DR-176)."""
+    authorization_response_iss_parameter_supported: bool | None = None
 
 
 @dataclass
@@ -140,6 +147,13 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
     mcp.streamable_http_app()           # makes its session manager
     prm_url = build_resource_metadata_url(resource)
     as_meta = build_metadata(public, None, ClientRegistrationOptions(enabled=False), RevocationOptions(enabled=False))
+    if needs_iss(providers):
+        # RFC 9207, only when a listed client needs it (DR-176): `iss` in every authorization response, exactly
+        # the issuer said here (and the protected resource's authorization server, the same address), compared
+        # as a string. Otherwise the metadata and every response are what they were before it (claude.ai's).
+        as_meta = Metadata.model_validate(as_meta.model_dump())
+        as_meta.authorization_response_iss_parameter_supported = True
+        provider.issuer = str(as_meta.issuer)
     as_meta.client_id_metadata_document_supported = True
     as_meta.token_endpoint_auth_methods_supported = ["none"]
     as_meta.scopes_supported = SCOPES
@@ -195,6 +209,10 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
             response = await authorization_handler.handle(request)
         finally:
             REQUEST_NOTE.reset(mark)
+        # The SDK's own error redirects to the client's callback get RFC 9207's `iss` here, as the
+        # provider's code and refusal redirects do: one place decides, without changing the SDK's handler.
+        if provider.issuer and response.status_code in (302, 303) and response.headers.get("location"):
+            response.headers["location"] = provider.with_issuer(response.headers["location"])
         if note.get("refused"):
             request.scope["pda.refused"] = note["refused"]     # the guard reports and counts it
         return response

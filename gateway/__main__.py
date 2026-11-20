@@ -255,8 +255,8 @@ def serve(args) -> int:
         secret = ensure_secret(args.connector_secret_file, renew=True)
         door = connector_api.ConnectorListener((connector_bind_address(connector_bind), args.connector_port), gateway,
                                                secret, trusted_peers=args.connector_peer or (connector_api.PEER,),
-                                               callers=(settings.get("connector.caller"),
-                                                        *(c["id"] for c in fixture_callers)), mode=reported,
+                                               callers=connector_door_callers(settings, fixture_callers),
+                                               mode=reported,
                                                public_url=settings.connector_public_url()
                                                or settings_module.NO_PUBLIC_URL)
         gateway.connector_set_up = True
@@ -275,6 +275,13 @@ def serve(args) -> int:
         stop.set()
         listener.server_close()
     return 0
+
+
+def connector_door_callers(settings, fixture_callers=()) -> tuple[str, ...]:
+    """The callers the connector door serves: the connector's own, the caller of each client
+    `connector.clients` chooses that enrols one of its own (DR-176), and the conformance fixture's callers
+    while that mode is on. Every other caller is refused there (403 `not-the-connectors-caller`)."""
+    return (*settings.connector_callers(), *(c["id"] for c in fixture_callers))
 
 
 def main(argv: list[str] | None = None) -> int:

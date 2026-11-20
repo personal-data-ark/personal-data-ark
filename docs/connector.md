@@ -162,7 +162,11 @@ expects of a custom connector:
 3. **PKCE `S256` only**; no challenge or `plain` is refused (PDA-45).
 4. **Authorization codes go only to redirect addresses on the client's fixed list**,
    never to one the request names. For claude.ai, its published callback
-   (`https://claude.ai/api/mcp/auth_callback`).
+   (`https://claude.ai/api/mcp/auth_callback`). Only when a listed client needs it (none
+   today; ChatGPT's entry, once added), every authorization response, a code or an error,
+   carries RFC 9207's `iss` (the connector's issuer exactly, as its metadata then says, with
+   `authorization_response_iss_parameter_supported`), which a client that does not expect
+   it ignores. With claude.ai alone neither is there (DR-176).
 5. **Consent is an approval card, not a sign-in page.** `/authorize`, opened in the
    user's browser, shows a waiting page with a short code; the connector asks the
    gateway to raise a card on the user's page showing the client, its redirect
@@ -292,7 +296,8 @@ not interpret. Levels, placeholders, tickets and the log are the gateway's.
 The shared secret also makes the connector a trusted position. The connector names
 the signed-in caller a call is for, and carries callers' live tokens and every answer
 in transit. The gateway serves through it only the caller(s) the settings enrol for
-the connector (`connector.caller`; in the conformance mode, for the made-up life alone, also the
+the connector (`connector.caller`, and the own caller of each other listed client
+`connector.clients` chooses, DR-176; in the conformance mode, for the made-up life alone, also the
 conformance fixture's two callers, DR-46), refusing any other, and serves only a sign-in
 it registered itself from a consent card the user allowed, after the user's last sign-out
 (DR-43). So a taken-over connector could act as that one caller, within its contract and

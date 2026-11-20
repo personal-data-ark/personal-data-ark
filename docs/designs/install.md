@@ -1,6 +1,10 @@
 # The installer: from a clone to a running demo you understand (design)
 
 **Status: Locked for build, 2026-11-19, the user's decisions in section 14. Built before v0.1.0.**
+**Amended 2026-11-19 by Part 0's spikes** ([the notes](install-spikes.md); DR-175, DR-176): sections 4.4,
+4.5, 10 (INS-33, INS-34) and 11 (Part 0, Part 1.1, Part 7.2) say what changed, each marked "(spikes)";
+the install-1 review's fixes (DR-176 amended: `iss` on only when a client that needs it is on, a caller per
+client checked by the settings) are marked "(review)".
 
 Written 2026-11-19 on branch `design-install`, and rewritten the same
 day when the user narrowed its scope: **the installer installs and runs the demo**, on the made-up
@@ -374,20 +378,30 @@ Downstream: nothing started; the engine prints the client's setup for the user (
 a fixed callback the connector can list as it lists claude.ai's. If SP-2 finds it would need open
 registration (RFC 7591) or a callback on a random loopback port, **that path is dropped, not
 loosened**: the connector's sign-in rules (DR-40) do not change for it, on the dev connector or
-anywhere.
+anywhere. **(spikes)** Claude Code's documents say it signs in by its own client ID metadata document
+with a callback on a port that varies per session, unless `--callback-port` fixes it; whether that flag
+holds in such a sign-in is unknown until the user's try (SP-2's note, DR-175). Until then `connect.local`
+is `stdio` alone.
 
-The client's setup as the skill guides it, **unverified until spike SP-1**. The engine prints the line
-with this clone's absolute paths; the user runs it in their own terminal (it changes their client's
-configuration, so it is the user's):
+The client's setup as the skill guides it, **from the code, to be confirmed by SP-1's try** (the notes,
+SP-1). The engine prints the line with this clone's absolute paths; the user runs it in their own
+terminal (it changes their client's configuration, so it is the user's). `docker compose exec` finds the
+container by its project and service alone, so `deploy/compose.yaml` is the one file it needs, and the
+line is the same on Windows (backslashes in the path, no `cmd /c`) and Linux:
 
 ```sh
 # the gateway's local entry, inside the demo's gateway container, as the caller `desktop`
-claude mcp add ark -- docker compose -p pda -f <clone>/deploy/compose.yaml \
-  -f <clone>/deploy/compose.connector.yaml exec -T gateway python -m gateway stdio --caller desktop
+claude mcp add --transport stdio --scope local ark -- docker compose -p pda \
+  -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop
 ```
 
+`--scope project` would write `.mcp.json` into the clone, with this computer's path in it, which the
+repository does not ignore today; Part 7.1 chooses between a `.gitignore` line for it and the local scope.
+
 **`connect.funnel`: a remote AI through Tailscale Funnel?** Keys: `tunnel.tailnet`,
-`tunnel.connector_hostname`. Secret: `connector_ts_authkey` (section 6). Default: no. Explanation:
+`tunnel.connector_hostname`, each set by its own question below, asked with Funnel alone (in the manifest
+`connect.funnel` is install-only, so no key has two questions). Secret: `connector_ts_authkey` (section 6).
+Default: no. Explanation:
 - *What it does*: "A small Tailscale node beside the demo's connector gives it a public HTTPS address,
   `https://<name>.<your tailnet>`: TLS ends on this machine, the node reaches the connector alone, and
   the connector reaches the gateway alone. A remote AI the connector lists (claude.ai; ChatGPT,
@@ -502,7 +516,15 @@ commit's.
 - **One caller for every client.** Every sign-in enrols the connector's caller (`connector.caller`,
   `claude`; `oauth.py`, line 200), unless its provider names another (`Provider.caller`, line 94, used by
   the conformance clients alone). A second AI signed in through the same connector shares `claude`'s
-  contract, levels and budget, and docs/connector.md says the same of Claude's own surfaces.
+  contract, levels and budget, and docs/connector.md says the same of Claude's own surfaces. **(spikes)**
+  Since DR-176 the gateway's connector door accepts each chosen client's own caller beside
+  `connector.caller` (`pda.settings.CONNECTOR_CLIENTS`, `Settings.connector_callers()`).
+- **(spikes) Issuer identification.** Since DR-176, when a client that needs it is on (its provider
+  entry's `needs_iss`: ChatGPT's), every authorization response carries RFC 9207's `iss` and the metadata
+  says so, without forking the SDK's handler (SP-4's note). With claude.ai alone, the default, neither is
+  there: the live product is unchanged, and claude.ai first meets `iss` in SP-3's run after Part 7.2.
+  **(review)** `connector.caller` may not be a listed client's own caller, no two chosen clients share one,
+  and each chosen client's caller is an outside caller under `callers`, seeded only while it is chosen.
 - **The protocol.** The connector runs the MCP Python SDK 1.30.0 (`connector/requirements.txt`), which
   negotiates the protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`
   (`mcp/shared/version.py`, line 3). Streamable HTTP on `/mcp`; no SSE transport of the older kind.
@@ -516,10 +538,10 @@ commit's.
 |---|---|---|---|
 | The mock AI (this design) | not listed today | it is the repository's own client: its id and callback are chosen here | nothing: it is added as a provider served only by the dev connector (section 8.3) |
 | Claude Code, local, `stdio` | needs no sign-in: the gateway's local entry (`gateway/stdio.py`; docs/connector.md, "the local entry") | the stdio entry is built and tested (`gateway/tests/test_stdio.py`); Claude Code runs stdio MCP servers | SP-1: the exact `claude mcp add` line, on Windows and Linux, with `docker compose -p ... exec -T` |
-| Claude Code, local, through the connector | refused today: its client id is not on the list, and registration is off | not in the code: whether Claude Code signs in by a client ID metadata document (a fixed https id) or only by registration, and its redirect address (a loopback port, fixed or random) | SP-2; the path is dropped, not loosened, if it needs either (decision 3) |
+| Claude Code, local, through the connector | refused today: its client id is not on the list, and registration is off | **(spikes)** claude.com/docs/connectors/building/authentication and code.claude.com/docs/en/mcp (read 2026-11-19): its own client ID metadata document, `https://claude.ai/oauth/claude-code-client-metadata`, declaring `http://localhost/callback` and `http://127.0.0.1/callback`; a loopback port that varies per session unless `--callback-port` fixes it; no `Origin` or protocol version published | SP-2: (c), the user's try with a recorder: whether `--callback-port` holds without `--client-id`; dropped, not loosened, if not (decision 3, DR-175) |
 | claude.ai, through Funnel | listed: its id, both callbacks and its origins | the go-live checklist was written for it and says "Nothing here was tried before you do it" (deploy/README.md) | SP-3: the checklist on the demo's `pda`, end to end |
-| ChatGPT, through Funnel | refused today: not listed; the page stops it with that reason | OpenAI's Apps SDK documentation ("Authentication", developers.openai.com/apps-sdk/build/auth, read 2026-11-19): ChatGPT signs in by a client ID metadata document when the server advertises `client_id_metadata_document_supported`; its client id is `https://chatgpt.com/oauth/client.json` and its callback `https://chatgpt.com/connector_platform_oauth_redirect` **only when the server supports issuer identification** (RFC 9207: `authorization_response_iss_parameter_supported` and an exact `iss` in every authorization response); otherwise both carry a per-connection `callback_id`, which no fixed list can hold. PKCE `S256`, the `resource` parameter, and `none` among its token endpoint methods: all fit the connector | SP-4: whether it sends an `Origin`; its protocol version; the RFC 9207 change working with the SDK; a sign-in on a throwaway account |
-| Grok, through Funnel | refused today: not listed | xAI documents custom MCP connectors in Grok (docs.x.ai, "Connectors", read 2026-11-19: the server must be reachable from the internet; "complete any required authentication") but **publishes no client id, callback or registration method**. Users' reports elsewhere show a `grokbot://` callback and dynamic registration, which the connector does not take | stays a spike (SP-5): no provider entry until xAI publishes its id and callbacks |
+| ChatGPT, through Funnel | refused today: not listed; the page stops it with that reason | OpenAI's Apps SDK documentation ("Authentication", developers.openai.com/apps-sdk/build/auth, read 2026-11-19): ChatGPT signs in by a client ID metadata document when the server advertises `client_id_metadata_document_supported`; its client id is `https://chatgpt.com/oauth/client.json` and its callback `https://chatgpt.com/connector_platform_oauth_redirect` **only when the server supports issuer identification** (RFC 9207: `authorization_response_iss_parameter_supported` and an exact `iss` in every authorization response); otherwise both carry a per-connection `callback_id`, which no fixed list can hold. PKCE `S256`, the `resource` parameter, and `none` among its token endpoint methods: all fit the connector. **(spikes)** The same page asks the metadata's `issuer` to equal the protected resource's `authorization_servers` entry exactly, and `iss` compared as a string | SP-4: whether it sends an `Origin`; its protocol version; a sign-in on a throwaway account, after Part 7.2. **(spikes)** The RFC 9207 change fits the SDK without forking it and is built (DR-176, `connector/tests/test_iss.py`) |
+| Grok, through Funnel | refused today: not listed | xAI documents custom MCP connectors in Grok (docs.x.ai, "Connectors", read 2026-11-19: the server must be reachable from the internet; "complete any required authentication") but **publishes no client id, callback or registration method**. Users' reports elsewhere show a `grokbot://` callback and dynamic registration, which the connector does not take. **(spikes)** X's documents for its own MCP server (docs.x.com/x-ads-api/mcp) have the user type into Grok a client id that server issued, with the callback `https://grok.com/connectors-oauth-exchange-code/`: X's instruction for X's server, not xAI's statement of Grok's client | stays a spike (SP-5): no provider entry until xAI publishes its id and callbacks |
 | Any other client | refused today: not listed | none found here with a published client id and callbacks | SP-5, per client; added by the same rule when they are public |
 
 **Adding the untested clients** (the user's decision 4). ChatGPT is added to `PROVIDERS` now, marked
@@ -534,8 +556,11 @@ then stay spikes. The rule, for each:
   id and callback are per connection. The connector adds `iss` (its own issuer, exactly) to every
   authorization response, success and error, and `authorization_response_iss_parameter_supported: true`
   to its metadata. That serves every client, claude.ai's included, and is a reviewed change to the
-  connector (Part 7). If the SDK cannot do it without forking its handler, ChatGPT stays a spike too and
-  the design says so in SP-4's note.
+  connector (Part 10.3 reviews it). **(spikes)** The SDK allows it without forking its handler, so it was
+  built with Part 1 (DR-176; SP-4's note says how) rather than in Part 7.2, and ChatGPT's entry goes ahead
+  in Part 7.2. **(review)** It goes on only when a client that needs it is on (`Provider.needs_iss`, set
+  on ChatGPT's entry): with claude.ai alone the metadata and responses are byte for byte as before, and
+  SP-3 is where claude.ai first meets `iss`.
 - **Off unless chosen**: the connector serves an untested provider only when `connector.clients`
   (section 4.4) names it; the list stays DR-40's fixed list in code, and the setting only chooses among
   its entries, never adds one.
@@ -1580,7 +1605,8 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-30 | Each level keeps what it says it keeps | `test_remove.py`: after each level against stand-ins, every volume, file and folder in its "keeps" column is untouched; after `reset`, the two kept volumes are in `kept.json` and the next first start takes them without the preflight refusing; the Tailscale and AI-side steps are named, never run |
 | INS-31 | While Funnel is on, the guide is given the reminder to close it at each moment the user chose, and never while it is off | `test_tour.py`: with a stand-in Docker showing the Funnel override running, the `connect` step after Funnel is set up carries `FUNNEL_FOR_DEMO`, and the `end` step and `tour --end` (in the tour and with no tour started) carry a `reminders` entry with `FUNNEL_CLOSE` and `connect --off funnel`, which parses (INS-1); with Funnel off, no output carries either; `doctor` reports `connector.funnel-on` on every run while it is on; the skill and AGENTS.md hold the "done or leaving" line that sends the guide to `tour --end` |
 | INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) |
-| INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients |
+| INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients. **(spikes)** The door's half is proved since Part 1 by `pda/tests/test_settings_validate.py` (the chosen clients' callers, `claude` alone by default; `CONNECTOR_CLIENTS` held to `PROVIDERS` with `chatgpt` pending until Part 7.2) |
+| INS-34 | **(spikes)** When a client that needs it is on, every authorization response the connector sends a client carries RFC 9207's `iss`, exactly its metadata's issuer, and nothing else does; with claude.ai alone, nothing changes | `connector/tests/test_iss.py`: with claude.ai alone, the metadata byte for byte as before and no `iss` in any response; with a client that needs it, the code and the refusal redirects, and the SDK's own error redirects, carry `iss` equal to the metadata's `issuer` and to the protected resource's `authorization_servers` entry; the metadata says `authorization_response_iss_parameter_supported`; the pairing form, the wait and the shut page carry none; an unknown client or callback gets no redirect at all; the MCP SDK's client reads the code and the state alone; every other connector test passes unchanged |
 
 | INS-35 | The orientation comes first, every time, and nothing runs before the user says ready | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its four parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
 | INS-36 | The tour opens with the story and ends with how a real Ark is used | `test_tour.py`: `welcome`'s explanation names the request the later steps follow, and each of `sign-in`, `levels`, `ticket`, `switch` and `log` names its part in it; `real-use` is the step before `end`, is never skipped by a missing answer (it needs nothing), and rests on docs that resolve |
@@ -1593,7 +1619,11 @@ built, and nothing they would find is assumed before.
 
 **Part 0: the spikes** (the user's steps and short scripts; no code merged but notes). Each ends in a
 note added to section 4.5: what was tried, on which version of the client, and what it showed. A client
-is claimed to work only from such a note.
+is claimed to work only from such a note. **(spikes)** The notes are [install-spikes.md](install-spikes.md),
+from the code and public documents on 2026-11-19; every try is still the user's (or the build session's,
+in `pda-test`). SP-3 cannot finish before Part 3: the consent card for claude.ai's sign-in is answered on
+a page that reaches the gateway, which the demo first has with the demo page, and it runs on a computer
+that runs no Ark of the user's. SP-4's `iss` and the door's callers were built with Part 1 (DR-176).
 - **SP-1: Claude Code over the local entry.** On Windows 11 and Linux, against a running demo: the
   `claude mcp add ark -- docker compose -p pda ... exec -T gateway python -m gateway stdio --caller
   desktop` line of section 4.4, and whether `docker compose -p` with `exec` needs every file the project
@@ -1630,7 +1660,10 @@ is claimed to work only from such a note.
 - 1.1 `pda.settings.validate(raw)`; `connector.clients` and `CONNECTOR_CLIENTS`; `callers.chatgpt` in
   `settings.example.yaml`. **Done when** the settings tests pass unchanged, a dict with a bad key gives
   the same `SettingsError` as a file with it, and a `connector.clients` naming an unknown client, or not
-  starting with `claude.ai`, is refused.
+  starting with `claude.ai`, is refused. **(spikes)** With it, SP-4's two findings: RFC 9207's `iss` in the
+  connector, and the gateway's connector door built from `Settings.connector_callers()` (DR-176; INS-34,
+  INS-33's door half); and `pda.install` in `pda.release.COMMANDS`, each subcommand saying which part
+  builds it until it is built.
 - 1.2 `pda/install/manifest.py`: section 4's questions, `KEPT`, `RULES`, `TOPICS`. **Done when** INS-2,
   INS-3, INS-11 and INS-12's manifest half pass.
 - 1.3 The render and the read-back (section 5.4). **Done when** a render of the example's answers loads to
@@ -1677,9 +1710,9 @@ is claimed to work only from such a note.
 **Part 7: connecting your own AI: the local entry and the untested clients** (about 700 lines)
 - 7.1 `connect.local: stdio` (the printed line, from SP-1). **Done when** INS-21 passes for it, and
   SP-1's line, printed by the engine, works on both systems.
-- 7.2 The untested clients (section 4.5): `Provider.tested` and `origins`, `CHATGPT` (only if SP-4
-  finds the RFC 9207 change can be made), RFC 9207's `iss` in the connector, `connector.clients` served
-  by the connector and read by the gateway's connector door, the guard's origins computed from the
+- 7.2 The untested clients (section 4.5): `Provider.tested` and `origins`, `CHATGPT` (SP-4 found the RFC
+  9207 change can be made: it was, in Part 1), `connector.clients` served by the connector
+  (`PDA_CONNECTOR_CLIENTS`; the gateway's door reads it since Part 1), the guard's origins computed from the
   served callbacks, the page's untested mark, docs/connector.md's "Untested clients". **Done when**
   INS-33 passes and every connector, gateway and page test passes unchanged (claude.ai's sign-in
   among them).
@@ -1822,6 +1855,8 @@ Proposals, numbered when they are recorded in `docs/decisions.md`:
   mistake in `connector.clients`'s handling would serve it elsewhere, which INS-33 and the review cover.
 - **The `iss` change touches claude.ai's sign-in too**: RFC 9207 says a client that does not expect it
   ignores it, but claude.ai's sign-in is the one tested path; SP-3 is run again after Part 7.2.
+  **(review)** So `iss` is on only while a client that needs it is chosen, and that run of SP-3 is
+  claude.ai's first sign-in with it.
 - **Installing into `pda` shares a name with an Ark of the user's own.** The engine proves a `pda` is its
   own before it touches it, but a user who later sets up their own data in the same project by hand
   inherits the made-up life's volumes, a store initialised with the demo passwords every clone shares

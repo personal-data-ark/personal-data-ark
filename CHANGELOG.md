@@ -10,6 +10,27 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 0's notes and Part 1: the questions and their check)
+
+- **The spikes' notes** (docs/designs/install-spikes.md): the local entry's line for Claude Code from the code
+  (DR-175); Claude Code's loopback connector path left to the user's try, dropped unless a fixed callback port
+  holds; ChatGPT's needs from OpenAI's documents; Grok parked, xAI publishing no client of its own.
+- **RFC 9207's `iss`** (DR-176), only when a listed client needs it (`Provider.needs_iss`, ChatGPT's
+  once Part 7.2 adds it): then every authorization response the connector sends a client carries its
+  issuer, and its metadata says so; the connector's own pages never do. With claude.ai alone, the default,
+  the metadata and responses are byte for byte as before; claude.ai first meets `iss` in spike SP-3.
+- **`connector.clients`** (new, default `[claude.ai]`): the connector's listed clients the settings choose,
+  claude.ai first, an unknown name refused; the gateway's connector door accepts each chosen client's own
+  caller beside `connector.caller` (DR-176). `connector.caller` may not be a client's own caller, no two
+  chosen clients share one, and each chosen client's caller must be an outside caller under `callers`.
+  `callers.chatgpt` starts at `claude`'s values and is seeded only while ChatGPT is chosen.
+- **`pda.settings.validate(raw)`**: the check `load` runs, for a dict (DR-174).
+- **`pda/install/`**: the questions manifest (the stages, every question, `KEPT`, `RULES`, `TOPICS`), the
+  documents' passages it quotes, and the render and read-back of `settings.yaml`, held to the example, the
+  settings' rules and the documents by tests (INS-2, INS-3, INS-11, INS-12's half). Every answer is checked,
+  asked or not; one to a question not asked is refused; a render read back renders the same bytes.
+  `python -m pda.install` is on pda.release's list; each subcommand says which part builds it (DR-174).
+
 ### Round 11 fixes: the held-back half kept unseen, partial declines, the cards folder, the night lock
 
 - **The held-back half is cases nobody on the reviewing side has read** (DR-169, round 11's privacy MEDIUM):
