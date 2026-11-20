@@ -238,3 +238,17 @@ def test_ci_runs_the_privacy_check_without_the_names_file_and_never_names_it():
     assert "secrets." not in text, "CI reads no secret"
     assert "scripts/ci_commits.py" in text and 'gitleaks" git --redact' in text
 
+
+def test_ci_runs_every_python_test_file_the_repository_tracks():
+    """No folder of tests is left out of CI's list (the installer's `pda/install/tests` was, from Part 1 to
+    Part 4): every tracked `test_*.py` is under a path the tests job passes to pytest. The page's own tests are
+    the page job's (vitest), not Python's."""
+    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    step = text.split("- name: The tests that need no Docker Engine", 1)[1].split("- name:", 1)[0]
+    listed = step.split("python -m pytest", 1)[1].split(" -m ", 1)[0].split()
+    tracked = subprocess.run(["git", "ls-files", "*test_*.py"], cwd=REPO, capture_output=True, text=True,
+                             check=True).stdout.split()
+    assert tracked, "no test file found: the check would pass on nothing"
+    left_out = [f for f in tracked
+                if not f.startswith("web/app/") and not any(f == p or f.startswith(p.rstrip("/") + "/") for p in listed)]
+    assert left_out == [], f"test files CI never runs: {left_out}"

@@ -62,7 +62,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: The tests that need no Docker Engine (the docker marker) and no model
         run: >
-          python -m pytest tests pda/tests store/tests demo/tests sources/tests web/tests gateway/tests push/tests
+          python -m pytest tests pda/tests pda/install/tests store/tests demo/tests sources/tests web/tests gateway/tests push/tests
           assistant/tests connector/tests conformance/tests action_agent redteam quality
           -m "not docker and not model" -q -p no:cacheprovider
       - name: The project builds (pyproject.toml)
