@@ -184,14 +184,26 @@ should ensure the user understands the background of what's happening and how th
 Most people who run this installer were asked to by someone else, and arrive knowing nothing of what an Ark
 is. Before the opt-in, the machine check or any question, the guide shows the **orientation**: about a
 minute of reading, from the tour manifest's `orientation` entry (section 8.2), never the guide's own words.
+*(Wording amended 2026-11-20, from the user's comments on the install mockup: privacy up front in "What an
+Ark is"; building, connecting and hosting your own in "Why"; "any other personal data" for what an Ark
+holds; and "only the answers you allow are sent" in place of "nothing is uploaded or kept anywhere else",
+since answers do leave, at the levels set. The words live in one place, `pda/install/tour.py`'s
+`ORIENTATION` (DR-200); "What today is" keeps "mail, calendar and errands", the made-up life's.)*
+
 It answers four things, in this order:
 
-1. **What an Ark is**, in two sentences: "The Ark keeps your mail, calendar and errands on your own
-   computer. The AI assistants you use can ask it questions, but they only get what you allow, and you
-   can see everything they asked."
-2. **Why someone would want one**: the AI assistants are useful with your life's details, and today that
-   means handing those details over; the Ark answers from your computer instead, at the level you choose
-   for each assistant, with a card on your phone before anything sensitive leaves.
+1. **What an Ark is**, privacy first (the user's words, 2026-11-20): "A private home for your personal
+   data. The Ark keeps your mail, calendar and any other personal data secured and local. Your data stays
+   on your own computer; only the answers you allow are sent, to the assistants you choose. The AI
+   assistants you use can ask it questions, and it hands out only what you've agreed to in advance (the
+   level you set for each assistant) or what you approve at the moment, on your phone. You can see
+   everything they ever asked."
+2. **Why someone would want one** (the user's words, 2026-11-20): "AI assistants are most useful when
+   they know your life's details, and today that means handing those details over. With an Ark you build
+   your own: you connect it to your own data services (your mail and calendar accounts) and host it
+   yourself, on your own computer, so your data stays private and in your hands. The Ark then answers
+   from there, at the level you choose for each assistant, and asks you on your phone before anything
+   sensitive leaves."
 3. **The three rules at the line**, in plain words (README.md "The three rules at the line"): nothing
    leaves without a rule that allows it; what leaves is the least the question needs; everything that
    crosses is logged where you can read it.

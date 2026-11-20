@@ -58,12 +58,15 @@ THREE_RULES = ("Nothing leaves without a rule that allows it. What leaves is the
                "that crosses is logged where you can read it.")
 
 # The user's wording (2026-11-20, from the install mockup's comments): privacy up front in "What an Ark is",
-# building, connecting and hosting your own in "Why", and "any other personal data" for what an Ark holds.
+# building, connecting and hosting your own in "Why", and "any other personal data" for what an Ark holds;
+# and (the user, later that day) "Your data stays on your own computer; only the answers you allow are sent,
+# to the assistants you choose" in place of "nothing is uploaded or kept anywhere else", which answers do.
 ORIENTATION = Orientation(
     parts=(
         Part("what", "What an Ark is",
              "A private home for your personal data. The Ark keeps your mail, calendar and any other personal data "
-             "on your own computer, secured and local: nothing is uploaded or kept anywhere else. The AI assistants "
+             "secured and local. Your data stays on your own computer; only the answers you allow are sent, to the "
+             "assistants you choose. The AI assistants "
              "you use can ask it questions, and it hands out only what you've agreed to in advance (the level you "
              "set for each assistant) or what you approve at the moment, on your phone. You can see everything they "
              "ever asked.",
