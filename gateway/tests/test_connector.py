@@ -364,6 +364,35 @@ def test_the_listener_serves_the_connectors_own_caller_alone(gateway, door, call
     gateway.window.close()
 
 
+def test_an_untested_clients_caller_is_refused_at_the_door_while_it_is_not_chosen(gateway, door, connect):
+    """INS-33's door half (the installer's Part 7.2, DR-223): the door built from the settings
+    (`connector_door_callers`) refuses ChatGPT's caller while `connector.clients` does not choose it, and lets it
+    past the caller check once it does."""
+    from gateway.__main__ import connector_door_callers
+    from pda import settings
+
+    consent = {"caller": "chatgpt", "client": "https://chatgpt.com/oauth/client.json",
+               "redirect": "https://chatgpt.com/connector_platform_oauth_redirect", "code": "K7Q2MX"}
+    gateway.window.open()
+    try:
+        door.callers = set(connector_door_callers(settings.validate({})))
+        assert send(door, "POST", "/v1/connector/consent", consent) == (403, {"error": "not-the-connectors-caller"})
+        assert gateway.window.left() > 0, "a refused caller does not take the window"
+        door.callers = set(connector_door_callers(settings.validate({"connector": {"clients": ["claude.ai", "chatgpt"]}})))
+        # Chosen: past the caller check, each path gives the next check's own answer, exactly (the Part 7.2 review,
+        # L4), whether or not this store holds a `chatgpt` caller: with the switch off, the consent's next check
+        # (the switch) refuses it; a sign-in for a card the gateway never raised is not registered.
+        with connect() as conn:
+            conn.execute("update gateway.connector set is_on = false where one")
+            conn.commit()
+        assert send(door, "POST", "/v1/connector/consent", consent) == (409, {"error": "closed"})
+        assert gateway.window.left() > 0, "the switch's refusal does not take the window either"
+        sign_in = {"caller": "chatgpt", "card": "c-" + "a" * 22, "session": "s-made-up-chatgpt-1"}
+        assert send(door, "POST", "/v1/connector/sign-in", sign_in) == (403, {"error": "no-sign-in"})
+    finally:
+        gateway.window.close()
+
+
 def test_the_window_holds_one_consent_card_and_answering_it_closes_the_window(gateway, door, page, caller):
     name = caller()
     door.callers.add(name)

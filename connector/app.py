@@ -54,8 +54,8 @@ from starlette.routing import Route
 
 from connector import guard
 from connector.link import LinkError
-from connector.oauth import (PAIRING_MAX, PROVIDERS, REQUEST_FIELDS, REQUEST_NOTE, SCOPES, ConnectorProvider, needs_iss,
-                             same_url)
+from connector.oauth import (DEFAULT_CLIENTS, PAIRING_MAX, PROVIDERS, REQUEST_FIELDS, REQUEST_NOTE, SCOPES,
+                             ConnectorProvider, client_origins, needs_iss, same_url, served)
 from connector.store import Store
 from pda import tools
 
@@ -142,14 +142,24 @@ def _loopback_http(public: str) -> bool:
     return found.scheme == "http" and found.hostname == "127.0.0.1"
 
 
-def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDERS, clock=time.monotonic,
-              wall=time.time, trusted_proxies=()) -> Built:
+def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDERS, clients=DEFAULT_CLIENTS,
+              clock=time.monotonic, wall=time.time, trusted_proxies=()) -> Built:
     """The connector at `public` (its address without /mcp), enrolling sign-ins as `caller`;
-    `trusted_proxies` (connector.trusted_proxies) are the proxies whose X-Forwarded-For it believes."""
+    `trusted_proxies` (connector.trusted_proxies) are the proxies whose X-Forwarded-For it believes. Of
+    `providers` it serves every tested client and an untested one only when `clients` (connector.clients) names it
+    (INS-33, DR-223); the guard's extra origins are the served clients' callbacks' origins (DR-224)."""
     public = public.rstrip("/")
+    providers = served(providers, clients)
     if any(getattr(p, "demo", False) for p in providers) and not _loopback_http(public):
         # The demo's mock AI is the dev override's alone (DR-209): never beside an https (Funnel's) address.
         raise ValueError("the demo's mock AI is listed only by a connector on plain http on 127.0.0.1")
+    # A client this connector no longer serves (taken off connector.clients, or one only another connector lists)
+    # has no sign-in here any more: its enrolment, codes and tokens are deleted at the start, so choosing it again
+    # starts from a new window, pairing code and card (DR-238). Its session at the gateway is not reachable without
+    # them; "Sign every client out" on the page ends it there too.
+    removed = store.forget_clients({c for p in providers for c in p.client_ids})
+    if removed:
+        guard.log({"event": "clients-removed", "count": len(removed)})
     door = guard.Door(store, link, clock=clock)
     provider = ConnectorProvider(public, caller, store, link, providers=providers, clock=wall)
     resource = public + "/mcp"
@@ -271,7 +281,7 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         Route("/authorize/shut", shut, methods=["GET"]),
         Route("/token", token, methods=["POST"]),
     ]
-    served = tuple(r.path for r in routes)
+    routed = tuple(r.path for r in routes)
 
     async def bare(request, exc):
         return Response(status_code=getattr(exc, "status_code", 404))
@@ -298,7 +308,8 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         routes=routes,
         middleware=[
             Middleware(guard.Guard, door=door,
-                       settings=guard.Settings(public, guard.trusted_networks(trusted_proxies)), routes=served),
+                       settings=guard.Settings(public, guard.trusted_networks(trusted_proxies),
+                                               client_origins=client_origins(providers)), routes=routed),
             Middleware(AuthenticationMiddleware,
                        backend=BearerAuthBackend(ProviderTokenVerifier(provider), resource_server_url=resource)),
             Middleware(AuthContextMiddleware),

@@ -272,8 +272,9 @@ connector over, or break out of its container.
   for refused sign-ins, whether an enrolment window is open, and, from
   `/authorize`, the request to raise a consent card (client, redirect address,
   short code); none of them is answered from the data store. OAuth 2.1 with PKCE
-  `S256` only; redirect addresses on a fixed list per client; claude.ai admitted by its client metadata document with open registration
-  off; registration only inside an enrolment window the user opens; consent as an
+  `S256` only; redirect addresses on a fixed list per client; the clients admitted by their client metadata
+  documents' addresses, on a fixed list in code (claude.ai's, served always; ChatGPT's, untested, served only
+  while `connector.clients` chooses it: DR-223), with open registration off; registration only inside an enrolment window the user opens; consent as an
   approval card, never a sign-in page on the internet (PDA-45, PDA-49).
 - **Tokens**: stored hashed, refresh tokens rotated on use, revocation at once
   (PDA-49).
@@ -339,9 +340,15 @@ connector over, or break out of its container.
   and consent card (with the card's own warning to allow only a sign-in started moments ago
   in one's own AI), and says "docked" only on the gateway's own record of the sign-in. The
   page's view of the connector gained its public address, read only, from the settings.
-- **As built (stage H, DR-40 to DR-44).** The clients that may sign in are a fixed
-  list written into the connector (claude.ai's client metadata document's address and
-  its callbacks): nothing is fetched at sign-in, and there is no registration at all, so
+- **As built (stage H, DR-40 to DR-44; the installer's Part 7.2, DR-223, DR-224, DR-238).** The clients that may
+  sign in are a fixed list written into the connector (each client metadata document's address and its callbacks:
+  claude.ai's, served always; ChatGPT's, untested, written from OpenAI's documents alone and served only while
+  `connector.clients` chooses it, as the caller `chatgpt`, which the gateway's door accepts only then). The guard's
+  extra origins are the served clients' https callbacks' origins, computed (`https://claude.ai` and
+  `https://claude.com`; `https://chatgpt.com` only while ChatGPT is chosen), so a client not chosen widens nothing.
+  A connector started without a client it served before deletes that client's enrolment, codes and tokens; its
+  session at the gateway can no longer be reached, and **Sign every outside client out** ends it there too. Nothing
+  is fetched at sign-in, and there is no registration at all, so
   "registration only inside a window" holds as "every sign-in only inside a window": a
   sign-in needs the user's tap on **Open sign-ins** (five minutes) and then **Allow** on
   a consent card showing the same code as the browser's waiting page. Tokens: an hour

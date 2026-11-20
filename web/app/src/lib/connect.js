@@ -3,18 +3,28 @@
 // sign-out) and adds none: every read and change goes through lib/api.js's existing calls.
 
 // The AIs the guide speaks of. Where a menu path cannot be checked from here, the words are generic.
+// `untested`: the connector lists it from its vendor's public documents alone and no one has signed it in to an
+// Ark yet (connector/oauth.py, `tested=False`; DR-223): the guide marks it so and says what that means first.
 export const AIS = [
   { key: 'claude', name: 'Claude', short: 'Claude',
     where: 'In Claude: Settings, then Connectors, then Add custom connector. Paste the address, name it after your Ark, and save it.' },
-  { key: 'chatgpt', name: 'ChatGPT', short: 'ChatGPT',
+  { key: 'chatgpt', name: 'ChatGPT', short: 'ChatGPT', untested: true,
     where: "In ChatGPT: its settings' connectors (in developer mode, where it has one). Add a connector by this address and save it." },
   { key: 'other', name: 'Another MCP client that signs in with OAuth', short: 'your AI',
     where: 'In that client: where it adds a remote MCP server or connector by its address. Paste the address and save it.' },
 ];
 
 // Whom the connector lets sign in: its list of clients is fixed in its code (connector/oauth.py,
-// PROVIDERS; DR-40), Claude's alone today. web/tests checks this list against it.
-export const SIGNS_IN = ['claude'];
+// PROVIDERS; DR-40): Claude's, and ChatGPT's, untested, served only where the Ark's settings choose it
+// (connector.clients; DR-223). web/tests checks this list against it.
+export const SIGNS_IN = ['claude', 'chatgpt'];
+
+// What untested means, shown before an untested AI goes past step 1 (the installer's design, section 4.5).
+export const UNTESTED = "Untested: the connector lists it from its maker's public documents alone, and no one has "
+  + 'signed it in to an Ark yet. The sign-in may fail, or work differently from what this guide says. It signs in only '
+  + "if this Ark's settings choose it (connector.clients); otherwise its sign-in is refused. It signs in as a caller of "
+  + 'its own, with its own levels on this page and its own lines in the Log, never as Claude. If it fails, please '
+  + 'report what happened in an issue.';
 
 export const TOOLS = [
   { name: 'ask', what: 'a question answered in words, from what its levels let it read (it takes a while)' },

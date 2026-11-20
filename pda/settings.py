@@ -89,7 +89,9 @@ PAGE_SERVICES = ("page",)  # the page server's compose service name, which its s
 # The clients the connector may serve, by their provider's name in connector/oauth.py (`PROVIDERS`, but the
 # conformance suite's and the mock AI's), each with the caller its sign-in enrols: None, the connector's own
 # (connector.caller). `connector.clients` chooses among these; it never adds one (DR-40, DR-176). A test holds
-# the names and callers to connector/oauth.py once each provider is there (the installer's Part 7.2 adds ChatGPT's).
+# the names and callers to connector/oauth.py (the installer's Part 7.2 added ChatGPT's, untested: DR-223). The
+# connector and the gateway's door both read the choice from PDA_CONNECTOR_CLIENTS, which `env --write` writes from
+# these settings and deploy/compose.connector.yaml passes to both (`with_connector_clients`, DR-238).
 CONNECTOR_CLIENTS = {"claude.ai": None, "chatgpt": "chatgpt"}
 CONNECTOR_CLIENT_FIRST = "claude.ai"   # the client the connector was built and checked for: always first
 # The connector's own names on its networks, which the Funnel sidecar's machine name must differ from
@@ -1129,6 +1131,8 @@ class Settings:
             "PDA_PAGE_IP_RANGE": _funnel_subnet(self.data["tunnel"]["page_subnet"])[2],
             "PDA_PAGE_ADDRESS": _funnel_subnet(self.data["tunnel"]["page_subnet"])[3],
             "PDA_CONNECTOR_CALLER": self.data["connector"]["caller"],
+            # connector.clients: which of its fixed list's clients the connector serves (DR-223)
+            "PDA_CONNECTOR_CLIENTS": ",".join(self.data["connector"]["clients"]),
             "PDA_CONNECTOR_TRUSTED_PROXIES": ",".join(self.data["connector"]["trusted_proxies"]),
             "PDA_CONNECTOR_DEV_PORT": str(self.data["ports"]["connector_dev"]),
             # Model quality's cards, mounted read-only into the page's container (DR-155)
@@ -1166,6 +1170,21 @@ def validate(raw: dict, source: str = "the given values") -> Settings:
     merged = _merge(_read(EXAMPLE_FILE), copy.deepcopy(raw))
     _validate(merged)
     return Settings(merged, source, None)
+
+
+def with_connector_clients(settings: Settings, value: str | None) -> Settings:
+    """The settings with `connector.clients` as PDA_CONNECTOR_CLIENTS gives it (comma-separated), checked by the
+    same rules: the one value the connector serves its clients from, which deploy/compose.connector.yaml passes to
+    the gateway too, so its connector door accepts exactly the callers of the clients the connector serves, whatever
+    a stale deploy/services.local.yaml says (DR-238). Unset or empty: the settings as they are (a gateway without the
+    connector). A value the rules refuse (a name the list does not hold; a client whose caller `callers` does not
+    set) is a SettingsError: the gateway does not start."""
+    if value is None or not value.strip():
+        return settings
+    data = copy.deepcopy(settings.data)
+    data["connector"]["clients"] = [x.strip() for x in value.split(",") if x.strip()]
+    _validate(data)
+    return Settings(data, settings.source, settings.path_read)
 
 
 def load(path: str | os.PathLike | None = None) -> Settings:

@@ -457,14 +457,15 @@ _TOPIC_ROWS = (
     (("own-data",), (
         Passage("deploy/README.md", None, "opening"),
         Passage(_INSTALL, "15. Out of scope", "lead:Bringing your own data"))),
+    # The installer's Part 7.2 (DR-223): what untested means, each untested client and the source of its entry.
+    (("untested", "connect.clients"), (
+        Passage("docs/connector.md", "Untested clients"),)),
 )
 TOPICS: dict[str, tuple[Passage, ...]] = {name: passages for names, passages in _TOPIC_ROWS for name in names}
 
 # Topics of section 8.1 whose documents a later part writes: each moves into TOPICS with its document, and a
 # test holds this list to what does not exist yet.
 TOPICS_LATER = {
-    "untested": "Part 7.2 writes docs/connector.md \"Untested clients\"",
-    "connect.clients": "Part 7.2 writes docs/connector.md \"Untested clients\"",
     "doctor": "Part 9.1 writes docs/commands.md \"Doctor\"",
     "bundle": "Part 9.2 writes docs/commands.md \"The support bundle\"",
     "remove": "Part 9.3 writes docs/commands.md \"Removing the demo\"",

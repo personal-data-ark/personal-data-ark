@@ -158,12 +158,10 @@ def test_the_door_accepts_the_connectors_caller_and_each_chosen_clients_own():
 
 def test_the_settings_clients_are_the_connectors_providers():
     """Each provider the connector lists (but the conformance suite's) is a client the settings may choose,
-    enrolling the same caller (None: the connector's own). A client the settings know before its provider is
-    in the code is listed in PENDING with the part that adds it; INS-33 (Part 7.2) empties it."""
+    enrolling the same caller (None: the connector's own), and no other. INS-33 (the installer's Part 7.2, DR-223):
+    ChatGPT's entry is in the code now, so nothing is pending."""
     from connector import oauth
 
-    PENDING = {"chatgpt": "the installer's Part 7.2 adds CHATGPT to PROVIDERS, untested, served only when chosen"}
-    listed = {p.name: p.caller for p in oauth.PROVIDERS if not p.conformance}
-    assert listed == {name: caller for name, caller in settings.CONNECTOR_CLIENTS.items() if name not in PENDING}
-    assert set(PENDING) <= set(settings.CONNECTOR_CLIENTS) and not set(PENDING) & set(listed)
+    listed = {p.name: p.caller for p in oauth.PROVIDERS if not p.conformance and not p.demo}
+    assert listed == settings.CONNECTOR_CLIENTS
     assert next(iter(settings.CONNECTOR_CLIENTS)) == settings.CONNECTOR_CLIENT_FIRST == oauth.PROVIDERS[0].name

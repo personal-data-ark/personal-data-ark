@@ -154,7 +154,8 @@ def test_ins11_the_topics_of_section_8_1_are_all_there_or_waiting_for_their_docu
     assert docs.anchor_exists("docs/commands.md")
     for later in ("doctor", "the-support-bundle", "removing-the-demo"):
         assert not docs.anchor_exists(f"docs/commands.md#{later}")
-    assert not docs.anchor_exists("docs/connector.md#untested-clients")
+    # docs/connector.md "Untested clients" is Part 7.2's (DR-223): its topics are in TOPICS now
+    assert docs.anchor_exists("docs/connector.md#untested-clients")
 
 
 def test_ins11_a_heading_that_is_renamed_is_found_missing(tmp_path, monkeypatch):

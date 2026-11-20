@@ -39,6 +39,27 @@ here names the contract version a code release implements.
   through the engine's docker. An option's ack is bound to the explanation `explain` handed out for this draft, and
   Funnel's carries design section 9.4 in full. A failed write of the key leaves no `.new` file, and a leftover is said
   as `secrets.partial` (new). The prompt takes the connector's machine name too, as personal.
+### The installer (Part 7.2: the untested clients)
+
+- **ChatGPT, untested** (DR-223): `CHATGPT` joins the connector's fixed list (`connector/oauth.py`), written from
+  OpenAI's public documents alone and marked `tested=False`. The connector serves it only when `connector.clients`
+  names it (`PDA_CONNECTOR_CLIENTS`, new, written by `python -m pda.settings env --write`; or `--client` on
+  `python -m connector serve`); by default it serves claude.ai alone, exactly as before. Chosen, it signs in through
+  the same window, pairing code and consent card, as the caller `chatgpt`, never `claude`, and every authorization
+  response then carries RFC 9207's `iss`.
+- **The guard's origins follow the served clients** (DR-224): an `Origin` is taken from the connector itself and
+  from the served clients' https callbacks' origins alone: `https://claude.ai` and `https://claude.com` as before,
+  `https://chatgpt.com` only while ChatGPT is chosen.
+- **Marked untested everywhere** (DR-225): the page's **Connect an AI** guide shows "untested" beside ChatGPT and
+  says what that means before it goes on; docs/connector.md has a new section, "Untested clients"; deploy/README.md
+  and connector/README.md list it as untested.
+- **Taking a client off ends its sign-in** (DR-238, the Part 7.2 review): a connector started without a client it
+  served before deletes that client's enrolment, codes and tokens, so choosing it again needs a new pairing code and
+  consent card; **Sign every outside client out** stays the full revocation. The gateway's connector door now reads
+  `PDA_CONNECTOR_CLIENTS` too (passed by `deploy/compose.connector.yaml`), so the two ends choose from one value
+  and `up -d` recreates both after a change; tests, the threat model and DR-223 follow (DR-239).
+- **Part 7.3 is not built** (DR-226, decision 3): Claude Code through the loopback connector waits for spike SP-2's
+  try; `connect.local` stays the gateway's local entry.
 
 ### The installer (Part 5: the narrated mock AI)
 

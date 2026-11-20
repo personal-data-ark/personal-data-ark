@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { mount, unmount } from 'svelte';
 import App from '../src/App.svelte';
-import { SIGNS_IN } from '../src/lib/connect.js';
+import { AIS, SIGNS_IN } from '../src/lib/connect.js';
 import { byText, fakeServer, settle, testNames } from './helpers.js';
 
 const names = testNames();
@@ -108,15 +108,37 @@ describe('Connect an AI', () => {
     await click(section().querySelector('[data-connect-ai]'));
     expect(guide().querySelector('[data-step-title]').textContent).toBe('Choose your AI');
     const choices = [...guide().querySelectorAll('.choice')].map((c) => c.textContent.trim());
-    expect(choices).toEqual(['Claude', 'ChatGPT', 'Another MCP client that signs in with OAuth']);
+    expect(choices).toEqual(['Claude', 'ChatGPT untested', 'Another MCP client that signs in with OAuth']);
     expect(guide().querySelector('[data-next]').disabled).toBe(false);
+    expect(guide().querySelector('[data-untested]')).toBeNull();
+    const pick = async (key) => {
+      const input = guide().querySelector(`input[value="${key}"]`);
+      input.checked = true;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    };
+    await pick('other');
+    expect(guide().querySelector('[data-not-yet]').textContent).toContain('Another MCP client that signs in with OAuth would be refused at its sign-in');
+    expect(guide().querySelector('[data-next]').disabled).toBe(true);
+    expect(SIGNS_IN).toEqual(['claude', 'chatgpt']);
+  });
+
+  test('step 1: an untested AI is marked so, and what untested means is shown before it goes on (DR-223)', async () => {
+    await open();
+    await click(section().querySelector('[data-connect-ai]'));
+    const marks = [...guide().querySelectorAll('[data-untested-mark]')].map((m) => m.closest('.choice').querySelector('input').value);
+    expect(marks).toEqual(AIS.filter((a) => a.untested).map((a) => a.key));
+    expect(marks).toEqual(['chatgpt']);
     const chatgpt = guide().querySelector('input[value="chatgpt"]');
     chatgpt.checked = true;
     chatgpt.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
-    expect(guide().querySelector('[data-not-yet]').textContent).toContain('ChatGPT would be refused at its sign-in');
-    expect(guide().querySelector('[data-next]').disabled).toBe(true);
-    expect(SIGNS_IN).toEqual(['claude']);
+    expect(guide().querySelector('[data-not-yet]')).toBeNull();
+    const said = guide().querySelector('[data-untested]').textContent;
+    expect(said).toContain('ChatGPT: Untested');
+    expect(said).toContain("only if this Ark's settings choose it");
+    expect(said).toContain('a caller of its own');
+    expect(guide().querySelector('[data-next]').disabled).toBe(false);
   });
 
   test("step 2: the connector's public address to copy, where to add it, and not to press Connect yet", async () => {

@@ -26,7 +26,8 @@
         connector's secret is made anew at each start of the gateway
 
 Values come from the flags, then the environment the compose file sets (PDA_GATEWAY_*), then the
-settings file. The gateway serves one database: the user's own (`own`, which must carry the
+settings file; `connector.clients` comes from PDA_CONNECTOR_CLIENTS when it is set (the connector's own value,
+which deploy/compose.connector.yaml passes to both: DR-238). The gateway serves one database: the user's own (`own`, which must carry the
 user's store mark) or the made-up life's (`demo`, which must carry the demo's mark and is never the
 user's), and refuses to start otherwise.
 """
@@ -195,6 +196,13 @@ def serve(args) -> int:
     from gateway import api, conformance, core, rules
 
     settings = settings_module.load()
+    try:
+        # connector.clients as the connector reads it (deploy/compose.connector.yaml passes both the one variable):
+        # its door's callers and the callers seeded follow the clients the connector serves (DR-238).
+        settings = settings_module.with_connector_clients(settings, os.environ.get("PDA_CONNECTOR_CLIENTS"))
+    except settings_module.SettingsError as exc:
+        print(f"gateway: refused: PDA_CONNECTOR_CLIENTS: {exc}", file=sys.stderr, flush=True)
+        return 2
     mode, database, user_database, today, zone = configure(args, settings)
     fixture_file = args.conformance or _env("PDA_GATEWAY_CONFORMANCE")
     fixture_callers: list = []
@@ -309,7 +317,8 @@ def serve(args) -> int:
 
 def connector_door_callers(settings, fixture_callers=()) -> tuple[str, ...]:
     """The callers the connector door serves: the connector's own, the caller of each client
-    `connector.clients` chooses that enrols one of its own (DR-176), and the conformance fixture's callers
+    `connector.clients` chooses that enrols one of its own (DR-176; PDA_CONNECTOR_CLIENTS when set, the
+    connector's own value: DR-238), and the conformance fixture's callers
     while that mode is on. Every other caller is refused there (403 `not-the-connectors-caller`)."""
     return (*settings.connector_callers(), *(c["id"] for c in fixture_callers))
 

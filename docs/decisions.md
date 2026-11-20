@@ -1086,7 +1086,7 @@ Outermost, before the SDK and before anything reaches the gateway (`connector/gu
 
 | Guard | Number | Answer |
 |---|---|---|
-| Host: the public name alone; an Origin, when sent, the connector's or claude.ai's | | 421, 403 |
+| Host: the public name alone; an Origin, when sent, the connector's or claude.ai's *(amended 2026-11-20, DR-224: or a served client's callback's origin)* | | 421, 403 |
 | Paths: `/mcp`, the two metadata documents (and RFC 9728's path form), `/authorize` and its two pages, `/token` | | anything else a bare 404, no body, no `Server` or `Date` header (PDA-44), before any rate counts it (the third review) |
 | Size of a request | 64,000 bytes on `/mcp`, 16,000 on the OAuth forms; headers 16 KB | 413 (PDA-47) |
 | Time for a body to arrive | 10 s | 408 |
@@ -7473,6 +7473,93 @@ Tested without Docker: `pda/install/tests/test_connect.py`.
 
 Tested without Docker: `pda/install/tests/test_tour.py`, `test_connect.py`.
 
+## DR-223: ChatGPT's entry, untested, served only when chosen (the installer's Part 7.2; amended by DR-238)
+
+**Status:** accepted, 2026-11-20. Design section 4.5 and decisions 4 and 14; INS-33. Builds on DR-40, DR-176.
+
+- **`Provider.tested`** (new, default true) in `connector/oauth.py`: false for an entry written from its vendor's
+  public documents alone, which no one has signed in to an Ark end to end. **`CHATGPT`**: the client id
+  `https://chatgpt.com/oauth/client.json`, the one callback `https://chatgpt.com/connector_platform_oauth_redirect`,
+  the caller `chatgpt`, `needs_iss` (its id and callback are fixed only for a server that sends RFC 9207's `iss`) and
+  `tested=False`, with the document's address and the day it was read (2026-11-19) beside it. `PROVIDERS =
+  (CLAUDE_AI, CHATGPT)`; `pda.settings.CONNECTOR_CLIENTS` now equals it but the conformance and mock AI clients, with
+  nothing pending.
+- **Served only when chosen, at one place**: `build_app(..., clients=DEFAULT_CLIENTS)` serves, of the list it is
+  handed, every tested entry and an untested one only when `clients` names it (`oauth.served`); a name the fixed list
+  does not hold is refused. So a connector built without the choice (every existing test's, and the default
+  `[claude.ai]`) serves claude.ai's list exactly as before: no `iss`, the same metadata, the same origins. Not
+  chosen, ChatGPT's sign-in is refused by the SDK before any page (an unknown client), and a token issued while it was
+  chosen is refused once it is not (`load_access_token`, DR-216's rule).
+- **The choice reaches the connector** as `PDA_CONNECTOR_CLIENTS` (new, comma-separated; `Settings.compose_env`
+  writes it from `connector.clients` through `python -m pda.settings env --write`; `deploy/compose.connector.yaml`
+  passes it, `claude.ai` when unset), or `--client NAME` on `python -m connector serve`, which refuses at the start
+  a name the list does not hold (`chosen_clients`). The default is handed to `build_app` as its own default, so
+  `serve`'s hand-off is otherwise unchanged. The Funnel override inherits the variable from the connector's file and
+  is not changed. The connector prints the untested clients it serves at its start.
+- **Its own caller, at both ends**: its sign-in enrols `chatgpt` (the consent card, the gateway's registration, the
+  store's tokens), never `claude`; the gateway's door accepts `chatgpt` only while `connector.clients` chooses it
+  (DR-176's `connector_door_callers`, unchanged), and `callers.chatgpt` is seeded only then.
+
+Tested without Docker: `connector/tests/test_untested.py` (INS-33); the door half also in
+`gateway/tests/test_connector.py` (Docker-marked, run in `pda-test`).
+
+*Amended by DR-238 (the Part 7.2 review):* the gateway's door no longer reads `connector.clients` from its mounted
+settings file but from `PDA_CONNECTOR_CLIENTS`, the connector's own value, which `deploy/compose.connector.yaml` now
+passes to both; and a client taken off is not only refused but has its sign-ins deleted at the connector's start.
+
+## DR-224: The guard's extra origins are the served clients' callbacks' origins (the installer's Part 7.2)
+
+**Status:** accepted, 2026-11-20. Design section 4.5 ("Origins consistent with the client"); INS-33. Amends DR-41's
+fixed `ORIGINS_EXTRA`.
+
+- `ORIGINS_EXTRA` is gone: `guard.Settings.client_origins` (new) carries `oauth.client_origins(served)`, the origins
+  of the served entries' callbacks, computed from `Provider.origins` (new, a property: not a second list). With
+  claude.ai alone that is exactly `https://claude.ai` and `https://claude.com`, as before; with ChatGPT chosen,
+  `https://chatgpt.com` too; an untested client not chosen adds none.
+- **Only an https callback gives an origin.** A loopback callback (the conformance suite's, the mock AI's) is a
+  native program's listener, not a page of another site that sends an `Origin`; adding `http://127.0.0.1:7406` or
+  `http://127.0.0.1` would loosen the dev connector's guard for nothing, so they add none and its guard is what it
+  was. The design said "the origins of the served providers' callbacks" without this case; this is its reading.
+
+Tested without Docker: `connector/tests/test_untested.py` (the computed set per choice, and the guard over HTTP:
+`https://chatgpt.com` refused 403 unless chosen, claude.ai's two and the connector's own always taken).
+
+## DR-225: The page marks ChatGPT untested and says what that means before it goes on (the installer's Part 7.2)
+
+**Status:** accepted, 2026-11-20. Design section 4.5 ("Marked untested everywhere"); INS-33; amends DR-57's step 1.
+
+- `AIS` gains `untested: true` on ChatGPT's entry, and `SIGNS_IN` is `['claude', 'chatgpt']` (web/tests holds it to
+  `PROVIDERS` as before). Step 1 of **Connect an AI** shows "untested" beside its name; chosen, it goes on, and the
+  guide first says what untested means (`UNTESTED`): from its maker's documents alone, may fail or differ, signs in
+  only if this Ark's settings choose it, as a caller of its own, and please report what happened.
+- The page does not learn whether this Ark's connector chose ChatGPT (the gateway's state gives no list, and no new
+  door is added for it), so the guide says so in words; a sign-in it has not chosen is refused at the connector's
+  sign-in, as before. Another MCP client is still stopped in step 1.
+- The manifest's `connect.clients` explanation already says ChatGPT is untested before anything else about it;
+  docs/connector.md gains "Untested clients" (what untested means, the entry and its source, how the connector holds it), which moves the
+  topics `untested` and `connect.clients` out of `TOPICS_LATER` into `TOPICS`; deploy/README.md and
+  connector/README.md list it as untested.
+
+Tested without Docker: `web/app/tests/connect.test.js`, `web/tests/test_page.py`,
+`connector/tests/test_untested.py` (the docs, the page's `AIS` and the manifest each mark it),
+`pda/install/tests/test_manifest.py`.
+
+## DR-226: Part 7.3 not built, and the tests that said "claude.ai alone" (the installer's Part 7.2)
+
+**Status:** accepted, 2026-11-20. Design sections 4.4 and 11 (Part 7.3), decision 3; spike SP-2.
+
+- **Part 7.3 is not built (decision 3).** SP-2 found (c): Claude Code's sign-in through the loopback connector is
+  unknown until the user's try with the recorder, and by default it does not fit (a callback on a random port). No
+  provider for it is added, the connector's sign-in rules are not loosened, and `connect.local` stays `stdio` alone
+  (Part 7.1's). Should the user's try find (a), Part 7.3 is built then, by the same rule.
+- **Every existing connector, gateway and page test passes, claude.ai's sign-in among them.** The few lines changed
+  are those that held, in so many words, that the list was claude.ai's alone until this part: `test_iss`'s
+  `not needs_iss(PROVIDERS)` (now of what is served by default, plus ChatGPT's turning it on when chosen); the
+  settings' `PENDING` (emptied, as its docstring said Part 7.2 would); the manifest's "`untested-clients` does not
+  exist yet"; the page's `SIGNS_IN == ['claude']` and step 1's "ChatGPT would be refused" (now "another client
+  would be refused", ChatGPT marked untested). The tests' `Running` helper gains a `clients` keyword, default
+  unchanged.
+
 ## DR-227: Funnel off goes by what Docker shows: the node gone first, then the files (Part 6 review, M1)
 
 **Status:** accepted, 2026-11-20. Design sections 4.4, 5.7 and 9.4; amends DR-221 and DR-218.
@@ -7600,3 +7687,63 @@ replaces it), never `missing`, and never reads or shows its contents; Funnel's `
 key.
 
 Tested without Docker: `test_secrets.py` (a lock forced to fail, and a leftover `.new`).
+
+## DR-238: Taking a client off ends its sign-in, and one value chooses the clients at both ends (Part 7.2 review)
+
+**Status:** accepted, 2026-11-20. Design sections 4.4 and 4.5; INS-33. Amends DR-223; builds on DR-216.
+
+- **Removal ends the sign-in at the connector (L1).** Taking ChatGPT off `connector.clients` used only to suspend
+  its sign-in: `load_access_token` and the SDK's `get_client` refused its tokens while it was not served, but they
+  stayed in the store, so choosing it again within thirty days (`REFRESH_S`) revived them with no new pairing code
+  or card. Now `build_app` calls `Store.forget_clients` (new) with the client ids it serves: every enrolment, code and
+  token of any other client id is deleted at the start, live or not, and the connector logs how many clients it
+  forgot (`clients-removed`, a count alone). Choosing the client again starts from nothing: the window, the pairing
+  code, the card. Any client the connector no longer lists is treated alike (the mock AI's, should the dev
+  connector's store meet a plain one; a conformance client, without its mode); claude.ai's, always served, is
+  never touched.
+- **What it does not end: the gateway's session.** The connector's door to the gateway has no request that ends a
+  sign-in, and this part adds none (a new door to the gateway is its own review). The session is unreachable all
+  the same: the gateway serves a call only with the session the connector's token carries, and the token is gone;
+  and once the gateway is restarted with the same value, its door refuses the client's caller anyway. The full
+  revocation, at both ends, stays the user's: **Sign every outside client out** on the Domains page.
+  `docs/connector.md` says both plainly. Left for the final round: whether the gateway should also end a removed
+  client's sessions itself at its start (it knows the callers it no longer accepts).
+- **One value for the connector and the gateway's door (L2).** The design (section 4.4) said both read
+  `PDA_CONNECTOR_CLIENTS`; the gateway's door read `connector.clients` from its mounted settings file
+  (`deploy/services.local.yaml`), which `up -d` does not notice when only the file's contents change, so a gateway
+  could keep a stale list while the connector was recreated. Now `deploy/compose.connector.yaml` passes the very
+  same `${PDA_CONNECTOR_CLIENTS:-claude.ai}` to the gateway, and `python -m gateway serve` applies it over the
+  settings (`pda.settings.with_connector_clients`, new) before anything else: the door's callers and the callers it
+  seeds follow it, checked by the settings' own rules, so a name the list does not hold, or a chosen client whose
+  caller `callers` does not set, stops the gateway (exit 2, before the store is reached). Unset (a gateway without
+  the connector's file), the settings are used as before. A change to the variable is a change to both services'
+  configuration, so `up -d` recreates both. Should they still disagree (one restarted by hand), each end fails
+  closed: a client the connector serves that the door does not accept gets 403 `not-the-connectors-caller` and no
+  card; one the door accepts that the connector does not serve is refused at the connector's sign-in, before any
+  page.
+
+Tested without Docker: `connector/tests/test_untested.py` (over HTTP: signed in while chosen, restarted without it,
+`/mcp` 401 and the refresh 401 and every row deleted, claude.ai's kept; chosen again, the old tokens still refused
+and a new sign-in starting at the pairing form; `Store.forget_clients`; the gateway's reading of the variable, its
+refusal of a bad value at the start, the compose file passing it to both, and both mismatches).
+
+## DR-239: The Part 7.2 review's tests and the threat model (Part 7.2 review)
+
+**Status:** accepted, 2026-11-20. INS-33; DR-223, DR-224.
+
+- **L3**: `test_iss`'s check that a made-up client needing `iss` turns it on was always true once `PROVIDERS` held
+  ChatGPT's entry; it now starts from the list without any client that needs it, shows that list does not, and adds
+  the made-up one.
+- **L4**: the door tests' "chosen" half asserted only "not refused as another caller". In process, every path now
+  asserts the stand-in store's exact answer once past the caller check (503 `unavailable`); in Docker
+  (`gateway/tests/test_connector.py`), with the switch off, the consent gets the switch's own 409 `closed` and a
+  sign-in for a card never raised gets 403 `no-sign-in`, whether or not the tests' store holds a `chatgpt` caller.
+- **L5**: `docs/threat-model.md`'s sign-in defences and "As built" no longer say the fixed list is claude.ai's
+  alone: ChatGPT's entry, untested and served only when chosen, its own caller, the guard's origins computed from
+  the served callbacks (DR-224), and what taking a client off does (DR-238).
+- **L6**: a token whose client is not served was refused only in `load_access_token`'s own test; over HTTP, a live
+  token of a client not served is now refused at `/mcp` (401) and at a refresh (401 `unauthorized_client`).
+
+Tested without Docker: `connector/tests/test_iss.py`, `connector/tests/test_untested.py`; the Docker half written,
+run in `pda-test`.
+

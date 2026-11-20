@@ -18,7 +18,7 @@ import uvicorn
 
 from connector.app import build_app
 from connector.link import LinkError
-from connector.oauth import CLAUDE_AI, PROVIDERS
+from connector.oauth import CLAUDE_AI, DEFAULT_CLIENTS, PROVIDERS
 from connector.store import Store
 
 CLIENT = CLAUDE_AI.client_ids[0]
@@ -118,13 +118,13 @@ def free_port() -> int:
 
 class Running:
     def __init__(self, tmp_path, link=None, clock=time.monotonic, wall=time.time, caller="claude", trusted=(),
-                 providers=PROVIDERS):
+                 providers=PROVIDERS, clients=DEFAULT_CLIENTS):
         self.port = free_port()
         self.public = f"http://127.0.0.1:{self.port}"
         self.link = link or FakeLink()
         self.store = Store(tmp_path / "connector.sqlite", clock=wall)
         self.built = build_app(self.public, caller, self.link, self.store, clock=clock, wall=wall,
-                               trusted_proxies=trusted, providers=providers)
+                               trusted_proxies=trusted, providers=providers, clients=clients)
         self.server = uvicorn.Server(uvicorn.Config(self.built.app, host="127.0.0.1", port=self.port,
                                                     log_level="warning", lifespan="on", server_header=False,
                                                     date_header=False, proxy_headers=False))

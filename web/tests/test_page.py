@@ -106,4 +106,4 @@ def test_the_guides_list_of_ais_that_sign_in_is_the_connectors():
     assert found, "connect.js names the AIs that sign in"
     page = [x.strip().strip("'\"") for x in found.group(1).split(",") if x.strip()]
     connector = ["claude" if p is oauth.CLAUDE_AI else p.name for p in oauth.PROVIDERS]
-    assert page == connector == ["claude"]
+    assert page == connector == ["claude", "chatgpt"]

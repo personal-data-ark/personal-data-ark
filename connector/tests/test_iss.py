@@ -23,7 +23,7 @@ from mcp.server.auth.json_response import PydanticJSONResponse
 from mcp.server.auth.routes import build_metadata
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 
-from connector.oauth import CLAUDE_AI, PROVIDERS, SCOPES, Provider, conformance_providers, needs_iss
+from connector.oauth import CLAUDE_AI, PROVIDERS, SCOPES, Provider, conformance_providers, needs_iss, served
 from connector.tests.conftest import CALLBACK, Running, authorize, pkce
 
 # A made-up client whose entry says it needs `iss`, as ChatGPT's will (docs/designs/install-spikes.md, SP-4).
@@ -77,9 +77,16 @@ def _sdk_refusals(r) -> list:
 # --- off: claude.ai alone, the default ------------------------------------------------------------------------
 
 def test_only_a_client_that_needs_it_turns_iss_on():
-    assert not CLAUDE_AI.needs_iss and not needs_iss(PROVIDERS)
-    assert not needs_iss(PROVIDERS + conformance_providers(["a", "b"]))
-    assert needs_iss(PROVIDERS + (NEEDS_ISS,))
+    # The installer's Part 7.2 (DR-223): PROVIDERS holds ChatGPT's entry, which needs it, served only when chosen;
+    # what a connector serves by default (claude.ai alone) does not.
+    assert not CLAUDE_AI.needs_iss and not needs_iss(served(PROVIDERS))
+    assert not needs_iss(served(PROVIDERS + conformance_providers(["a", "b"])))
+    assert needs_iss(served(PROVIDERS, ("claude.ai", "chatgpt")))
+    # A list without any client that needs it, then the made-up one added: the made-up one alone turns it on (the
+    # Part 7.2 review, L3: PROVIDERS itself now holds ChatGPT's entry, which needs it).
+    without = tuple(p for p in PROVIDERS if not p.needs_iss)
+    assert without and not needs_iss(without), "a list without any client that needs it"
+    assert needs_iss(without + (NEEDS_ISS,))
 
 
 def test_with_claude_ai_alone_the_metadata_is_byte_for_byte_as_before(running):

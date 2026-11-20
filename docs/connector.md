@@ -162,8 +162,8 @@ expects of a custom connector:
 3. **PKCE `S256` only**; no challenge or `plain` is refused (PDA-45).
 4. **Authorization codes go only to redirect addresses on the client's fixed list**,
    never to one the request names. For claude.ai, its published callback
-   (`https://claude.ai/api/mcp/auth_callback`). Only when a listed client needs it (none
-   today; ChatGPT's entry, once added), every authorization response, a code or an error,
+   (`https://claude.ai/api/mcp/auth_callback`). Only when a served client needs it (ChatGPT's,
+   untested, while `connector.clients` chooses it), every authorization response, a code or an error,
    carries RFC 9207's `iss` (the connector's issuer exactly, as its metadata then says, with
    `authorization_response_iss_parameter_supported`), which a client that does not expect
    it ignores. With claude.ai alone neither is there (DR-176).
@@ -208,8 +208,9 @@ its tokens.
 
 **How a user connects an AI now** (Part J2, DR-57): on the Domains page, Outside access, **Connect
 an AI** walks through those same doors in five steps, each headed by a picture of the AI's port
-docking with the Ark's: (1) choose the AI (Claude goes on; ChatGPT and other clients that sign in
-with OAuth are shown but refused while the fixed list above holds Claude's client alone); (2) line
+docking with the Ark's: (1) choose the AI (Claude goes on; ChatGPT goes on marked **untested**, with what untested
+means said first: below; another client that signs in with OAuth is shown but refused, as the
+fixed list above does not hold it); (2) line
 up: copy the connector's public address (`<public address>/mcp`, from the settings; "not on the
 internet yet" while there is none) and add it in the AI's connector settings (for Claude: Settings,
 Connectors, Add custom connector), without pressing Connect yet; (3) match the spin: Open sign-ins,
@@ -225,6 +226,61 @@ One caller id covers every surface of one AI account (Claude on the web, the pho
 and the desktop and coding clients a connector follows into): they share one
 callback, and what a client says about itself is not authenticated, so the
 connector cannot tell them apart. They share one contract and one budget.
+
+### Untested clients
+
+The fixed list holds one client that no one has signed in to an Ark end to end yet
+(the installer's Part 7.2, DR-223; its design's section 4.5):
+
+| Client | Its entry | Status |
+|---|---|---|
+| ChatGPT, `chatgpt` | `CHATGPT` in `connector/oauth.py`: the client id `https://chatgpt.com/oauth/client.json`, the one callback `https://chatgpt.com/connector_platform_oauth_redirect`, the caller `chatgpt`; from OpenAI's Apps SDK documentation ("Authentication", read 2026-11-19) | **untested** |
+
+What **untested** means: its entry was written from its maker's public documents alone; the
+sign-in may fail, or work differently from what the page's guide says; if it fails, nothing of
+yours is at risk beside the made-up life, and you can remove it from `connector.clients`;
+please report what happened in an issue. A vendor may also move its client id or callback,
+which breaks the sign-in silently: the entry carries the day its document was read.
+
+How the connector holds it, whatever the settings say:
+- **Off unless chosen.** The connector serves an untested client only while `connector.clients`
+  names it (`[claude.ai]` by default; the installer asks it as `connect.clients`, with Funnel).
+  The settings reach the connector as `PDA_CONNECTOR_CLIENTS` (`python -m pda.settings env
+  --write`; `deploy/compose.connector.yaml`), or `--client` on the command line; a name the list
+  does not hold is refused at the start. The gateway's connector door reads the very same variable
+  (the connector's file passes it to both, DR-238), so after a change to `connector.clients`, run
+  `python -m pda.settings env --write`, then bring the connector's files up again (`docker compose
+  ... up -d`), which recreates both the connector and the gateway. Should the two ever disagree
+  (one restarted, the other not), each refuses: a client the connector serves that the door does
+  not accept gets no card (403 `not-the-connectors-caller`), and one the door accepts that the
+  connector does not serve is refused at its sign-in. The list stays fixed in code (DR-40): the
+  setting chooses among its entries and never adds one, and admitting another client is a change
+  to the connector with its own review. Not chosen, its sign-in is refused before any page (as any
+  unknown client's), and a token it was issued while chosen is refused (DR-216's rule).
+- **What taking it off does.** When the connector starts without a client it served before, it
+  deletes that client's sign-ins from its own store: its enrolment, its codes and its tokens, live
+  or not (DR-238). Its access and refresh tokens never work again, and choosing it again later
+  starts from nothing: a new enrolment window, pairing code and consent card. What it does not do
+  is end the sign-in's record at the gateway (the connector has no door for that): that session can
+  no longer be reached, since every call needs the connector's token for it, but the full
+  revocation, of every outside client's every sign-in at both ends, is **Sign every outside client
+  out** on the Domains page. Use it whenever you take a client off because you no longer trust it.
+- **A caller of its own.** Its sign-in enrols `chatgpt`, never `claude`: its own levels on the
+  Domains page (`callers.chatgpt` starts at `claude`'s values, seeded only while it is chosen),
+  its own budget, its own lines in the Log. The gateway's connector door accepts that caller only
+  while the client is chosen (403 `not-the-connectors-caller` otherwise; DR-176).
+- **Its own origins, computed.** The guard takes an `Origin` from the connector itself and from
+  the served clients' callbacks' origins alone: with claude.ai alone, `https://claude.ai` and
+  `https://claude.com` (as before); with ChatGPT chosen, `https://chatgpt.com` too (DR-224).
+- **Issuer identification.** ChatGPT's fixed id and callback hold only for a server that sends
+  RFC 9207's `iss`, so while it is chosen every authorization response carries it, claude.ai's
+  included (DR-176); with claude.ai alone nothing changes.
+- **The same doors.** The enrolment window, the pairing code typed into the connector's own form,
+  the consent card on the page, PKCE `S256`, the exact callback and the `resource` check are
+  claude.ai's, unchanged.
+
+Grok and other clients publish no client id and callbacks a fixed list can hold; they are not
+listed (the installer's spike SP-5) and are refused like any unknown client.
 
 ## Guards
 

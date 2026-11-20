@@ -10,8 +10,8 @@
   import { onDestroy, onMount } from 'svelte';
   import { answerCard, changeConnector, getCard, listCards, loadDomains, loadLog } from '../lib/api.js';
   import { STEPS } from '../lib/dock.js';
-  import { aiOf, AIS, countdown, mcpAddress, newest, pairingShown, reading, SIGNS_IN, signedIn, TOOLS, TRY, WHY }
-    from '../lib/connect.js';
+  import { aiOf, AIS, countdown, mcpAddress, newest, pairingShown, reading, SIGNS_IN, signedIn, TOOLS, TRY, UNTESTED,
+    WHY } from '../lib/connect.js';
   import Card from './Card.svelte';
   import Dock from './Dock.svelte';
 
@@ -257,14 +257,16 @@
       {#each AIS as one (one.key)}
         <label class="choice" class:on={ai === one.key}>
           <input type="radio" name="connect-ai" value={one.key} checked={ai === one.key} onchange={() => (ai = one.key)} />
-          {one.name}
+          {one.name}{#if one.untested}{' '}<span class="untested" data-untested-mark>untested</span>{/if}
         </label>
       {/each}
     </div>
     {#if !takes}
-      <p class="problem" data-not-yet>Not yet: this Ark's connector lets one client sign in today, Claude (its list of
-        clients is fixed in its code). {chosen.name} would be refused at its sign-in. Choose Claude, or wait for a
-        version that lists {chosen.short}.</p>
+      <p class="problem" data-not-yet>Not yet: this Ark's connector lets only the clients on its list sign in, Claude
+        and ChatGPT (untested); the list is fixed in its code. {chosen.name} would be refused at its sign-in. Choose
+        one of those, or wait for a version that lists {chosen.short}.</p>
+    {:else if chosen.untested}
+      <p class="hint" data-untested>{chosen.name}: {UNTESTED}</p>
     {/if}
   {:else if step === 1}
     {#if address}
@@ -349,6 +351,8 @@
   .choice { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: var(--radius);
     padding: 8px 10px; }
   .choice.on { border-color: var(--accent); }
+  .untested { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 0 6px; }
   .address { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .address code { overflow-wrap: anywhere; }
   .steps-foot { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -1,7 +1,8 @@
 """The guards (DR-41), outermost, before anything reaches the SDK or the gateway (PDA-56):
 
-- **Host**: the public name alone (421 otherwise); an `Origin` sent must be the connector's or
-  claude.ai's (403).
+- **Host**: the public name alone (421 otherwise); an `Origin` sent must be the connector's or one of the
+  served clients' callbacks' origins (403): claude.ai's and claude.com's with claude.ai alone, ChatGPT's too only
+  while `connector.clients` chooses it (DR-224).
 - **Paths**: the MCP path and OAuth's own endpoints; anything else a bare 404, with no body naming
   software or a version (PDA-44), answered before any rate counts it (it costs no more than a 429,
   and so cannot fill a limit). The server sends no `Server` or `Date` header.
@@ -97,7 +98,6 @@ CALLS_AT_ONCE = 4              # tool calls going into the gateway at once (it a
 COUNTED = (408, 413, 421, 429)  # refusals a flood can send past every limit: counted, never a line each (DR-138, DR-163)
 COUNTS_EVERY_S = 60            # and their totals written at most this often, by a timer (DR-163)
 FORM_FIELDS_MAX = 20           # a /token form with more fields than this, a non-ASCII byte or a field twice: 400
-ORIGINS_EXTRA = ("https://claude.ai", "https://claude.com")
 GATED = ("/authorize", "/token", "/mcp")
 CLOSED = ("This connector is closed: the user closed it after many refused sign-ins. Nothing is answered "
           "through it until the user reopens it.")
@@ -240,6 +240,9 @@ class Tally:
 class Settings:
     public: str                    # https://<name> (or http://127.0.0.1:<port> for tests)
     trusted_proxies: tuple = field(default_factory=tuple)   # ip_network objects (connector.trusted_proxies)
+    # The served clients' callbacks' origins (connector.oauth.client_origins, DR-224): claude.ai's alone gives
+    # https://claude.ai and https://claude.com; an untested client adds its own only while it is chosen.
+    client_origins: tuple = field(default_factory=tuple)
 
     @property
     def hosts(self) -> frozenset:
@@ -458,7 +461,7 @@ async def _buffer(receive, cap: int):
 class Guard:
     def __init__(self, app, door: Door, settings: Settings, routes: tuple[str, ...]):
         self.app, self.door, self.settings, self.routes = app, door, settings, routes
-        self.origins = {settings.origin, *ORIGINS_EXTRA}
+        self.origins = {settings.origin, *(o.lower() for o in settings.client_origins)}
         self.reading = 0           # /token form reads before any rate limit, in flight now (within allowance)
         self.reading_past = 0      # those of addresses past their look-up allowance
         self.reading_from: dict[str, int] = {}   # in flight now, by rate key

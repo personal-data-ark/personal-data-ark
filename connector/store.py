@@ -283,6 +283,29 @@ class Store:
         elif family:
             self._run("update tokens set revoked = 1 where family = ?", (family,))
 
+    def forget_clients(self, keep) -> list[str]:
+        """Ends, by deleting them, every sign-in of a client not in `keep` (the client ids the connector serves now):
+        its enrolment, its codes and its tokens, live or not (DR-238). A client taken off `connector.clients` and
+        chosen again later starts from nothing: a new window, pairing code and consent card. Returns the client ids
+        whose rows were deleted, sorted."""
+        keep = sorted(set(keep))
+        marks = ", ".join("?" for _ in keep) or "''"
+        found = set()
+        with self._lock:
+            con = self._con()
+            try:
+                for table in ("clients", "codes", "tokens"):
+                    # The marks are "?" alone, one per kept id: no value is written into the statement.
+                    rows = con.execute(f"select distinct client_id from {table} "  # nosec B608
+                                       f"where client_id not in ({marks})", keep).fetchall()
+                    found.update(r[0] for r in rows)
+                    con.execute(f"delete from {table} where client_id not in ({marks})", keep)  # nosec B608
+            finally:
+                con.close()
+            if found:                       # memory only, a hint for the guard: kept honest
+                self._remembered.clear()
+        return sorted(found)
+
     def sign_out(self, at: float) -> bool:
         """The user signed every outside client out at `at` (the gateway's time): tokens made before
         it are refused from now on. True when this was news."""

@@ -585,7 +585,8 @@ then stay spikes. The rule, for each:
 - **Origins consistent with the client**: the guard's extra origins become the origins of the served
   providers' callbacks, computed, not a second list: claude.ai's callbacks give `https://claude.ai` and
   `https://claude.com` (exactly today's `ORIGINS_EXTRA`, `connector/guard.py`, line 100), ChatGPT's
-  `https://chatgpt.com`. An untested provider not chosen adds no origin. A test holds the guard's
+  `https://chatgpt.com`. An untested provider not chosen adds no origin. **(built)** Only https callbacks give
+  one: a loopback callback (the conformance suite's, the mock AI's) adds none (DR-224). A test holds the guard's
   origins to the connector's own plus the served callbacks' origins.
 - **Marked untested everywhere**: `tested=False` in code; the page's **Connect an AI** guide lists it
   with "untested" beside its name (`AIS` gains `untested: true`, and `SIGNS_IN` gains `chatgpt`, held to
@@ -1960,10 +1961,12 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
   (`PDA_CONNECTOR_CLIENTS`; the gateway's door reads it since Part 1), the guard's origins computed from the
   served callbacks, the page's untested mark, docs/connector.md's "Untested clients". **Done when**
   INS-33 passes and every connector, gateway and page test passes unchanged (claude.ai's sign-in
-  among them).
+  among them). **(built)** DR-223 to DR-226: `connector/tests/test_untested.py`; a loopback callback
+  (the conformance suite's, the mock AI's) gives the guard no origin (DR-224).
 - 7.3 Only if SP-2 finds (a), a client that fits without loosening: Claude Code's provider, on the dev
   connector alone. **Done when** its sign-in passes by hand and a connector test holds it there.
-  Otherwise not built (decision 3).
+  Otherwise not built (decision 3). **(built)** Not built (decision 3): SP-2 found (c), unknown until
+  the user's try (DR-226).
 
 **Part 8: the wizard** (about 400 lines)
 - 8.1 The terminal wizard; `change`; `adopt`; `restore`. **Done when** INS-4 and INS-9 pass and a scripted wizard run on

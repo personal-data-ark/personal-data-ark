@@ -83,6 +83,15 @@ every request (`X-Ark-Connector-Public`); a gateway serving your own store serve
 https address (`connector.public_url`, else the Funnel's), so a connector started with any other is
 refused `connector-url-refused`.
 
+## Untested clients (the installer's Part 7.2)
+
+The fixed list also holds ChatGPT's entry (`CHATGPT` in `oauth.py`), **untested**: written from OpenAI's public
+documents alone, which no one has signed in to an Ark yet. The connector serves it only while `connector.clients`
+names it (`PDA_CONNECTOR_CLIENTS`, or `--client`; claude.ai alone by default; a name the list does not hold is
+refused at the start), enrolling its own caller, `chatgpt`; the guard then takes `https://chatgpt.com` as an
+`Origin` too, and every authorization response carries RFC 9207's `iss`. Not chosen, it is refused like any unknown
+client. [docs/connector.md, "Untested clients"](../docs/connector.md#untested-clients), DR-223, DR-224.
+
 ## The conformance suite's clients (stage H2)
 
 Only with `--conformance-caller ID` (set by `deploy/compose.conformance.yaml` alone), the fixed list

@@ -28,6 +28,9 @@ services:
   gateway:
     environment:
       PDA_GATEWAY_CONNECTOR_BIND: gateway-for-connector
+      # connector.clients, the very value the connector reads below: the door accepts the callers of the clients
+      # the connector serves, and a change to it recreates both on the next `up -d` (DR-238).
+      PDA_CONNECTOR_CLIENTS: "${PDA_CONNECTOR_CLIENTS:-claude.ai}"
     volumes:
       - connector-secret:/run/pda-connector
     networks:
@@ -49,6 +52,9 @@ services:
     environment:
       # connector.trusted_proxies: the proxies whose X-Forwarded-For it believes (stage I's sidecar)
       PDA_CONNECTOR_TRUSTED_PROXIES: "${PDA_CONNECTOR_TRUSTED_PROXIES:-}"
+      # connector.clients: which of the fixed list's clients it serves; an untested one (chatgpt) only when
+      # named (the installer's Part 7.2, DR-223). claude.ai alone by default.
+      PDA_CONNECTOR_CLIENTS: "${PDA_CONNECTOR_CLIENTS:-claude.ai}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

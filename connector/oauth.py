@@ -35,8 +35,15 @@ rules claude.ai keeps for a custom connector.
   which starts only beside a gateway serving the made-up life and is refused by any other (DR-33's rule);
   an https connector never lists it, and `build_app` refuses it beside an https address. It signs in as the
   connector's own caller, through the same window, pairing code and card as claude.ai.
-- **Issuer identification** (RFC 9207, DR-176): only when a listed client needs it (its entry's
-  `needs_iss`: ChatGPT's, once Part 7.2 adds it) does every authorization response the connector sends
+- **Untested clients** (the installer's Part 7.2, decision 4, DR-223): an entry written from its vendor's public
+  documents alone, which no one has signed in to an Ark end to end, is marked `tested=False` (ChatGPT's, `CHATGPT`).
+  The list stays fixed in code; a connector serves such an entry only when `connector.clients` names it
+  (`PDA_CONNECTOR_CLIENTS`, `served`): never by default, never by a setting that adds one. Each enrols a caller of
+  its own (`Provider.caller`), and the guard's extra origins are the served entries' callbacks' origins
+  (`client_origins`), so a client not chosen adds none. Taken off, its sign-ins are deleted at the connector's start
+  (`Store.forget_clients`, from `build_app`), so choosing it again needs a new pairing code and card (DR-238).
+- **Issuer identification** (RFC 9207, DR-176): only when a served client needs it (its entry's
+  `needs_iss`: ChatGPT's, while `connector.clients` names it) does every authorization response the connector sends
   a client, a code or an error, carry `iss`, this connector's issuer exactly as its metadata then says
   it (`authorization_response_iss_parameter_supported`). With claude.ai alone, the default, neither is
   there: its responses and metadata are what they were before (claude.ai first meets `iss` in spike
@@ -109,6 +116,26 @@ class Provider:
     conformance: bool = False        # served only while the gateway's conformance mode is on
     needs_iss: bool = False          # it needs RFC 9207's `iss`: listed, the connector sends it to every client
     demo: bool = False               # the demo's own client: listed by the dev override's connector alone (DR-209)
+    # Signed in to an Ark end to end by someone. False: written from its vendor's public documents alone, served
+    # only while `connector.clients` names it, and marked untested wherever it is shown (INS-33, DR-223).
+    tested: bool = True
+
+    @property
+    def origins(self) -> tuple[str, ...]:
+        """The web origins of its callbacks, computed (never a second list): the pages that may send the connector
+        an `Origin`. Only https callbacks give one; a loopback callback (the conformance suite's, the mock AI's) is a
+        native program's listener, not a page of another site, and adds none (DR-224)."""
+        found = []
+        for callback in self.callbacks:
+            parts = urlsplit(callback)
+            if parts.scheme == "https" and parts.netloc:
+                found.append(f"https://{parts.netloc.lower()}")
+        return tuple(dict.fromkeys(found))
+
+
+def client_origins(providers) -> tuple[str, ...]:
+    """The guard's extra origins: the served clients' callbacks' origins, in order, each once (DR-224)."""
+    return tuple(dict.fromkeys(o for p in providers for o in p.origins))
 
 
 def needs_iss(providers) -> bool:
@@ -122,7 +149,32 @@ CLAUDE_AI = Provider(
     name="claude.ai",
     client_ids=("https://claude.ai/oauth/mcp-oauth-client-metadata",),
     callbacks=("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"))
-PROVIDERS = (CLAUDE_AI,)
+
+# ChatGPT, UNTESTED (the installer's Part 7.2, decision 4, DR-223): written from OpenAI's Apps SDK documentation
+# alone, "Authentication", https://developers.openai.com/apps-sdk/build/auth, read 2026-11-19. Its client id and
+# its callback are these fixed addresses only for a server that supports issuer identification (RFC 9207), hence
+# `needs_iss`; otherwise both carry a per-connection id no fixed list can hold. No one has signed it in to an Ark:
+# served only while `connector.clients` names it, as the caller `chatgpt`, never `claude`.
+CHATGPT = Provider(
+    name="chatgpt",
+    client_ids=("https://chatgpt.com/oauth/client.json",),
+    callbacks=("https://chatgpt.com/connector_platform_oauth_redirect",),
+    caller="chatgpt", needs_iss=True, tested=False)
+
+# The fixed list (DR-40): claude.ai's first. `connector.clients` chooses among these, never adds one.
+PROVIDERS = (CLAUDE_AI, CHATGPT)
+DEFAULT_CLIENTS = (CLAUDE_AI.name,)      # connector.clients' default: claude.ai alone
+
+
+def served(providers=PROVIDERS, clients=DEFAULT_CLIENTS) -> tuple[Provider, ...]:
+    """The clients a connector serves, from the list it is given: every tested one, and an untested one only when
+    `clients` (connector.clients, PDA_CONNECTOR_CLIENTS) names it (INS-33, DR-223). A name that is no listed
+    client's is refused: the setting chooses among the list, it never adds to it."""
+    names = {p.name for p in (*PROVIDERS, *providers)}
+    unknown = [c for c in clients if c not in names]
+    if unknown:
+        raise ValueError(f"connector.clients names a client the connector does not list: {', '.join(unknown)}")
+    return tuple(p for p in providers if p.tested or p.name in clients)
 
 # The conformance suite's clients (stage H2), one per fixture caller, only with --conformance-caller.
 CONFORMANCE_CLIENT = "http://localhost/pda-conformance/client"
@@ -177,7 +229,7 @@ class ConnectorProvider:
     caller: str                       # the caller a sign-in enrols (one for every surface of one AI account)
     store: Store
     link: object                      # connector.link.GatewayLink
-    providers: tuple = PROVIDERS
+    providers: tuple = served()       # what it serves: claude.ai alone unless built with a choice (build_app)
     clock: object = time.time
     note: object = None               # (event, why) for the connector's own log and the spike count
     issuer: str | None = None         # RFC 9207's `iss`, the metadata's issuer exactly; None: not sent (app.py)
@@ -390,7 +442,8 @@ class ConnectorProvider:
         found = self.store.token(token, "access")
         if found is None or self.provider_of(found["client_id"]) is None:
             # Unknown, or of a client this connector no longer lists (the mock AI's beside an https address,
-            # a client taken off the list): refused (DR-216).
+            # a client taken off the list): refused (DR-216). Such tokens are deleted at the start (DR-238); this
+            # holds for any written since.
             return None
         return AccessToken(token=token, client_id=found["client_id"], scopes=found["scopes"],
                            expires_at=int(found["expires"]), resource=self.resource, subject=found["family"])

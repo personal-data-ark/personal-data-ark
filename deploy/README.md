@@ -649,8 +649,12 @@ docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml up -d
   callers reach it at: by default derived from the Funnel sidecar's name and `tunnel.tailnet`; until
   that is set `https://pda-connector.invalid`, reachable from nowhere) and `connector.trusted_proxies`
   (the proxies whose `X-Forwarded-For` the rate limits believe; the Funnel override sets its own
-  sidecar's address; empty by default, so the connection's own address counts).
-  Run `python -m pda.settings env --write` after a change.
+  sidecar's address; empty by default, so the connection's own address counts), and `connector.clients`
+  (which of the connector's fixed list may sign in: `[claude.ai]` by default; `chatgpt`, **untested**,
+  only when you add it, as a caller of its own: [docs/connector.md](../docs/connector.md#untested-clients)).
+  Run `python -m pda.settings env --write` after a change; for `connector.clients`, then bring the connector's
+  files up again (`up -d`), which recreates the connector and the gateway, both reading `PDA_CONNECTOR_CLIENTS`.
+  A client taken off loses its sign-ins at the connector's start (DR-238).
 - **Its public address** is the Funnel sidecar's ([below](#the-connector-on-the-internet)). For
   tests on this machine alone, add `-f deploy/compose.connector-dev.yaml`: it serves the connector as `http://127.0.0.1:7405`
   (and gives it an ordinary network for that published port; never with your own data).
