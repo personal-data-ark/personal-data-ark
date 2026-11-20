@@ -165,6 +165,64 @@ REGISTRY: dict[str, Code] = {
                                   "tour --step gives one again, tour --reset starts over)", None, _D + "the-tour"),
     "tour.unreadable": Code("fail", "build/install/tour.json cannot be used: {why}",
                             ("agent", "run", f"{_I} tour --reset"), _D + "the-tour"),
+    # --- the mock AI (section 8.3) -------------------------------------------------------------------------------
+    "narrate.passed": Code("pass", "the mock AI's {step}: {said}", None, _D + "the-mock-ai"),
+    "narrate.failed": Code("fail", "the mock AI's {step}: {said}",
+                           ("user", "say", "run the step again in your window; if it fails the same way, the gateway's "
+                                           "answers differ from the scenario: report it"), _D + "the-mock-ai"),
+    "narrate.timeout": Code("fail", "the mock AI's {step}: {waiting_for} was not seen within ten minutes; nothing "
+                                    "was changed on the page by it",
+                            ("user", "say", "make the change on the page, then run the step again in your window"),
+                            _D + "the-mock-ai"),
+    "narrate.declined": Code("fail", "the mock AI's sign-in came back refused ({error}): it is not signed in",
+                             ("user", "say", "run python -m demo.narrate sign-in again, and allow its card on "
+                                             "Approvals if you started it"), _D + "the-mock-ai"),
+    "narrate.signed-out": Code("fail", "the mock AI is not signed in (or its sign-in has ended): nothing was asked",
+                               ("user", "say", "run python -m demo.narrate sign-in in a window of your own, then this "
+                                               "step again"), _D + "the-mock-ai"),
+    "narrate.callback-taken": Code("fail", "the mock AI's callback {address} cannot be listened on ({why}): nothing "
+                                           "was opened", ("user", "say", "stop what holds 127.0.0.1:7406, then run "
+                                                                         "the sign-in again"), _D + "the-mock-ai"),
+    "narrate.unanswered": Code("fail", "the demo's connector at {address} did not answer the mock AI ({why})",
+                               ("agent", "run", f"{_I} tour"), _D + "the-mock-ai"),
+    "narrate.no-mock-ai": Code("fail", "the demo runs without the mock AI's connector on 127.0.0.1 (tour.mock_ai, "
+                                       "deploy/compose.connector-dev.yaml): the mock AI asks nothing",
+                               ("agent", "say", "on the user's yes: python -m pda.install --agent answer "
+                                                "tour.mock_ai=true, then apply and start"), _D + "the-mock-ai"),
+    "narrate.funnel": Code("fail", "Funnel is in the demo's line: it replaces the mock AI's connector on 127.0.0.1, "
+                                   "so the mock AI asks nothing while it is on",
+                           ("agent", "say", "closing Funnel (connect --off funnel, Part 6.1 of "
+                                            "docs/designs/install.md) brings the mock AI's connector back"),
+                           _D + "the-mock-ai"),
+    "narrate.demo-down": Code("fail", "the mock AI asks the running demo, and it is not running ({why}): nothing was "
+                                      "asked", ("agent", "run", f"{_I} start"), _D + "the-mock-ai"),
+    "narrate.connector-address": Code("fail", "the demo's connector publishes {published}, not one address on "
+                                              "127.0.0.1: the mock AI asks nothing",
+                                      ("user", "say", "report it: the demo's connector should publish 127.0.0.1 "
+                                                      "alone"), _D + "the-mock-ai"),
+    "narrate.running": Code("fail", "the mock AI's {step} is running already, in another window: one mock AI at a "
+                                    "time, and nothing was done",
+                            ("user", "say", "let that step finish in its window (or stop it there with Ctrl+C), then "
+                                            "run this again"), _D + "the-mock-ai"),
+    "narrate.in-progress": Code("info", "the mock AI's {step} is still running in the user's window: its verdicts "
+                                        "come when it ends",
+                                ("agent", "say", "wait until the user says the step is done, then read its verdicts "
+                                                 "again with python -m demo.narrate --last --json"), _D + "the-mock-ai"),
+    "narrate.interrupted": Code("fail", "the mock AI's {step} stopped before it finished (its window was closed or "
+                                        "stopped): it left no verdicts",
+                                ("user", "say", "run the step again in your window"), _D + "the-mock-ai"),
+    "narrate.no-last": Code("fail", "no verdicts of the mock AI are kept here ({why})",
+                            ("user", "say", "run the step in your window first, with the command the tour gives"),
+                            _D + "the-mock-ai"),
+    "narrate.lapsed": Code("fail", "the mock AI's sign-in lapsed during {step} (its token was refused, or could not "
+                                   "be refreshed): nothing more was asked",
+                           ("user", "say", "run python -m demo.narrate sign-in in your window, then the step again"),
+                           _D + "the-mock-ai"),
+    "narrate.unsafe": Code("fail", "build/install/mock-ai/ could be changed by another account ({why}): the mock AI "
+                                   "keeps and reads nothing there",
+                           ("user", "say", "delete the folder build/install/mock-ai/ yourself, then run python -m "
+                                           "demo.narrate sign-in again"), _D + "the-mock-ai"),
+    "narrate.sign-out": Code("pass", "the mock AI is signed out: {said}", None, _D + "the-mock-ai"),
     "containers.down": Code("fail", "{service} is {state}", ("agent", "run", f"{_I} start"), _D + "the-check"),
     "ports.published": Code("fail", "{service} publishes {address}, beyond 127.0.0.1",
                             ("user", "say", "take the demo down with docker compose stop yourself, and report it"),

@@ -78,7 +78,7 @@ They gain `--json`, printing the same envelope; their exit codes stay as they ar
 | `python -m pda.release check --json` | 0, 1 |
 | `python -m deploy.leakscan --json` | 0, 1, 2 |
 
-`python -m demo.narrate STEP --json` is Part 5.3's.
+`python -m demo.narrate STEP --json`, `--last --json` and `--sign-out --json` are Part 5.3's: [The mock AI](#the-mock-ai).
 
 ## Refusals
 
@@ -156,7 +156,10 @@ While Funnel is on, or when that cannot be told, the `connect` and `end` steps a
 only once Part 6.1 builds it, and until then that part (DR-205). The end step's `commands.come_back` is the
 guide's command (`by: agent`). A step whose needs this install does not have (the demo page, the mock AI, an
 assistant) is passed over and said (`tour.needs`), with what it would show; `real-use` and `end` need nothing.
-The mock AI's steps name `python -m demo.narrate STEP`, which Part 5.3 builds (`later.part` until then).
+The mock AI's steps name `python -m demo.narrate STEP` (`mock_ai.window`, the user's window) and `python -m
+demo.narrate --last --json` (`mock_ai.verdicts`, the guide's: it reads the window's verdicts and runs no step); the
+end step, with the mock AI chosen, names `python -m demo.narrate --sign-out` (`commands.sign_out`): [The mock
+AI](#the-mock-ai).
 
 | The user says | The guide runs | The engine |
 |---|---|---|
@@ -168,6 +171,59 @@ The mock AI's steps name `python -m demo.narrate STEP`, which Part 5.3 builds (`
 | "what is this?" | `explain TOPIC` | one of the step's topics, quoted from the documents |
 | "show me the list" | `tour --list` | every step, its state and what it needs |
 | "start over" | `tour --reset` | removes `tour.json` alone |
+
+## The mock AI
+
+`python -m demo.narrate STEP [--json]` (design section 8.3; DR-209 to DR-216) plays an outside AI against the
+demo, as the caller `claude`, over the demo's connector on 127.0.0.1 (the dev override; `tour.mock_ai`). Its steps
+are the tour's: `sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`; their calls are `demo/script.py`'s, the
+walk-through's own script. In the user's window it prints each request, the gateway's answer exactly as returned,
+and lines of its own marked `mock AI`; where the user acts on the page it names the page and the control and asks
+the gateway again every 10 seconds, for up to ten minutes, until the answer shows the change. It never reads stdin,
+never drives the page and never answers a card.
+
+With `--json` it prints the envelope, its `data` the step's verdicts alone: for each answer its `status`, `level`,
+`reason`, whether it carried a ticket, and counts (`placeholders`, `contacts`, `made_up`: the made-up life's names
+and contacts found, none at `summary` or `basics`), each `passed` or not; each wait (`act`, `page`, `control`,
+`seen`, `polls`); never a record's text, a ticket's id or a token. Its own fixed lines go to stderr then, and no
+answer. `sign-in` opens the connector's sign-in page in the user's browser and listens on
+`http://127.0.0.1:7406/ark-demo/callback` (for itself alone: a port another program holds is
+`narrate.callback-taken`) until the callback on that path with its own `state` comes, anything else answered 404,
+each connection given five seconds, for up to ten minutes; the pairing code is typed in the browser, never into the
+mock AI. The code is exchanged at `/token` once, never sent again after a dropped connection; the tokens are kept
+locked in `build/install/mock-ai/`, the host's own (0600 on POSIX; rule 4: never read by a guide). Before each
+request an access token with less than ten minutes left is refreshed, once, and the new pair kept; a refresh refused
+or a 401 in the middle of a step is `narrate.lapsed` (exit 1).
+
+**One mock AI at a time** (DR-214). A step, or `--sign-out`, holds an exclusive lock in `build/install/mock-ai/`
+(the operating system's, let go when the process ends, however it ends); a second one is refused,
+`narrate.running` (exit 2), naming the step that runs. Every step's run keeps its verdicts, exactly what its
+`--json` prints, in `build/install/mock-ai/last.json`. **The guide never runs a step**: it gives the user the
+step's command for their window and, once the user says the step is done, reads that window's verdicts with
+`python -m demo.narrate --last --json`, which runs nothing, opens no connection, asks Docker nothing and holds no
+record's text. `--last` exits as the run it reports did; while the step still runs it is `narrate.in-progress`
+(info, exit 1), a run that ended without its verdicts `narrate.interrupted` and none `narrate.no-last` (exit 1).
+
+**`--sign-out`** (DR-216) deletes the mock AI's tokens from `build/install/mock-ai/`, asking nothing and opening
+no connection (`narrate.sign-out`, exit 0; exit 2 while a step runs). The connector has no revocation endpoint: the
+tokens it issued lapse there (the access token within an hour), or end at once with **Sign every outside client
+out** on the Domains page. Part 9.3's `remove` and `reset` are to call it.
+
+It refuses (exit 2) as the engine does: settings or a store not on the made-up life, a release copy in use, the
+tests' project, a `pda` the install record does not tie to this clone (`install.not-ours`, `install.unknown`), the
+demo without the mock AI's connector (`narrate.no-mock-ai`) or with Funnel (`narrate.funnel`), a gateway whose
+health is not `demo` (`demo.health`), and a connector publishing anything but one address on 127.0.0.1
+(`narrate.connector-address`: the address it asks is the running connector's, from `compose ps`, not the
+settings'); its Docker calls are the tie's reads, that health and `compose ps` alone. A demo that is not running is
+`narrate.demo-down` (exit 1). A `build/install/mock-ai/` another account could change is `narrate.unsafe` (exit 2).
+Exit codes: 0 the step passed (`narrate.passed`), 1 not (a check, a wait of ten minutes, not signed in, a lapsed
+sign-in, no answer from the connector), 2 refused.
+
+| Command | Exit codes | Built in |
+|---|---|---|
+| `python -m demo.narrate STEP` | 0, 1, 2 | Part 5.3 |
+| `python -m demo.narrate --last` | 0, 1, 2 | Part 5.3 |
+| `python -m demo.narrate --sign-out` | 0, 2 | Part 5.3 |
 
 ## The codes
 
@@ -223,6 +279,24 @@ The mock AI's steps name `python -m demo.narrate STEP`, which Part 5.3 builds (`
 | `tour.needs` | info | {step}: it needs {needs}, which this install does not have: it is told, not shown | - |
 | `tour.finished` | info | the tour is done: every step was taken or skipped (tour --list shows them, tour --step gives one again, tour --reset starts over) | - |
 | `tour.unreadable` | fail | build/install/tour.json cannot be used: {why} | agent |
+| `narrate.passed` | pass | the mock AI's {step}: {said} | - |
+| `narrate.failed` | fail | the mock AI's {step}: {said} | user |
+| `narrate.timeout` | fail | the mock AI's {step}: {waiting_for} was not seen within ten minutes; nothing was changed on the page by it | user |
+| `narrate.declined` | fail | the mock AI's sign-in came back refused ({error}): it is not signed in | user |
+| `narrate.signed-out` | fail | the mock AI is not signed in (or its sign-in has ended): nothing was asked | user |
+| `narrate.callback-taken` | fail | the mock AI's callback {address} cannot be listened on ({why}): nothing was opened | user |
+| `narrate.unanswered` | fail | the demo's connector at {address} did not answer the mock AI ({why}) | agent |
+| `narrate.no-mock-ai` | fail | the demo runs without the mock AI's connector on 127.0.0.1 (tour.mock_ai, deploy/compose.connector-dev.yaml): the mock AI asks nothing | agent |
+| `narrate.funnel` | fail | Funnel is in the demo's line: it replaces the mock AI's connector on 127.0.0.1, so the mock AI asks nothing while it is on | agent |
+| `narrate.demo-down` | fail | the mock AI asks the running demo, and it is not running ({why}): nothing was asked | agent |
+| `narrate.connector-address` | fail | the demo's connector publishes {published}, not one address on 127.0.0.1: the mock AI asks nothing | user |
+| `narrate.running` | fail | the mock AI's {step} is running already, in another window: one mock AI at a time, and nothing was done | user |
+| `narrate.in-progress` | info | the mock AI's {step} is still running in the user's window: its verdicts come when it ends | agent |
+| `narrate.interrupted` | fail | the mock AI's {step} stopped before it finished (its window was closed or stopped): it left no verdicts | user |
+| `narrate.no-last` | fail | no verdicts of the mock AI are kept here ({why}) | user |
+| `narrate.lapsed` | fail | the mock AI's sign-in lapsed during {step} (its token was refused, or could not be refreshed): nothing more was asked | user |
+| `narrate.unsafe` | fail | build/install/mock-ai/ could be changed by another account ({why}): the mock AI keeps and reads nothing there | user |
+| `narrate.sign-out` | pass | the mock AI is signed out: {said} | - |
 | `containers.down` | fail | {service} is {state} | agent |
 | `ports.published` | fail | {service} publishes {address}, beyond 127.0.0.1 | user |
 | `check.passed` | pass | {check}: {said} | - |

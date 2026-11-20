@@ -1,8 +1,8 @@
 """The tour (docs/designs/install.md, sections 8.2 and 10; Part 4.1, DR-200 to DR-208).
 
 INS-15: the tour manifest is true to the code: every step's page is a key of `PAGES` read from
-web/app/src/lib/pages.js, its scenarios rows of docs/scenarios.md, its mock AI step one of demo.narrate's (the
-design's list until Part 5.3 builds it), its topics in `TOPICS`, its commands parse (INS-1) and its docs resolve
+web/app/src/lib/pages.js, its scenarios rows of docs/scenarios.md, its mock AI step one of demo.narrate's (its own
+`STEPS`, Part 5.3), its topics in `TOPICS`, its commands parse (INS-1) and its docs resolve
 (INS-11); every scenario S1, S2, S3, S5 and S6 has a step.
 INS-16: the tour never acts for the user: `tour` and every step, run against stand-ins, make no request to the
 page's API, the gateway or the store (no connection at all, no browser opened, no shell), and no Docker call but the
@@ -125,11 +125,10 @@ def test_ins15_every_scenario_has_a_step_and_the_mock_ai_steps_are_demo_narrates
     assert {"S1", "S2", "S3", "S5", "S6"} <= covered
     assert [s.mock_ai for s in tour.STEPS if s.mock_ai] == list(tour.NARRATE_STEPS)
     assert len({s.id for s in tour.STEPS}) == len(tour.STEPS)
-    # PART 5 PLUGS IN HERE: once demo/narrate.py exists, its own steps are the tour's
-    import importlib.util
-    if importlib.util.find_spec("demo.narrate") is not None:
-        from demo import narrate
-        assert tuple(narrate.STEPS) == tour.NARRATE_STEPS
+    # demo/narrate.py's own steps are the tour's (Part 5.3), each a step of its parser
+    from demo import narrate
+    assert tuple(narrate.STEPS) == tour.NARRATE_STEPS
+    assert set(narrate.parser()._actions[1].choices) == set(tour.NARRATE_STEPS)
 
 
 def test_ins15_the_page_names_are_the_defaults():
@@ -161,22 +160,20 @@ def _parses(module: str, argv: list[str]) -> bool:
         except SystemExit:
             return False
         return True
-    import importlib.util
-    if importlib.util.find_spec("demo.narrate") is not None:      # Part 5.3: its own parser
-        from demo import narrate
-        try:
-            narrate.parser().parse_args(argv)
-        except SystemExit:
-            return False
-        return True
-    return bool(argv) and argv[0] in tour.NARRATE_STEPS and set(argv[1:]) <= {"--json"}
+    from demo import narrate                                       # Part 5.3: its own parser
+    try:
+        narrate.parser().parse_args(argv)
+    except SystemExit:
+        return False
+    return True
 
 
 def test_ins1_the_check_finds_a_command_that_does_not_parse():
     assert _parses("pda.install", ["--agent", "tour", "--skip", "levels"])
     assert not _parses("pda.install", ["--agent", "tour", "--no-such-flag"])
     assert not _parses("pda.install", ["--agent", "travel"])
-    assert not _parses("demo.narrate", ["dance"]) or _parses("demo.narrate", ["levels"])
+    assert not _parses("demo.narrate", ["dance"]) and _parses("demo.narrate", ["levels", "--json"])
+    assert not _parses("demo.narrate", ["levels", "--loud"]) and not _parses("demo.narrate", [])
 
 
 def test_ins1_every_command_the_manifest_names_parses():
@@ -421,18 +418,23 @@ def test_one_control_at_a_time_and_a_step_by_its_name(running, capsys):
     assert not (running / "build" / "install" / "tour.json").exists()
 
 
-def test_the_mock_ai_steps_say_part_5_builds_them_and_are_given_all_the_same(running, capsys):
+def test_the_mock_ai_steps_name_demo_narrate_and_no_later_part(running, capsys):
     env = agent(capsys, "tour", "--step", "levels")
     assert env["exit"] == 0
     mock = env["data"]["step"]["mock_ai"]
-    assert mock["step"] == "levels" and mock["json"].endswith("python -m demo.narrate levels --json")
-    assert mock["window"].endswith("python -m demo.narrate levels") and mock["by"] == "user"
+    assert mock["step"] == "levels" and mock["by"] == "user"
+    assert mock["window"].endswith("python -m demo.narrate levels")
+    # the guide never runs a second mock AI: it reads the window's verdicts with --last --json (DR-214)
+    assert mock["verdicts"].endswith("python -m demo.narrate --last --json") and "json" not in mock
     # one interpreter for both, the `.venv`'s that `prepare` names (DR-208)
-    assert mock["json"] == mock["window"] + " --json" and mock["window"].startswith(".venv")
-    import importlib.util
-    if importlib.util.find_spec("demo.narrate") is None:
-        assert mock["built"] is False and mock["part"] == "Part 5.3"
-        assert any(f["code"] == "later.part" and "Part 5.3" in f["message"] for f in env["findings"])
+    assert mock["window"].startswith(".venv") and mock["verdicts"].split(" -m ")[0] == mock["window"].split(" -m ")[0]
+    # Part 5.3 built it: no step says a later part builds it (DR-211)
+    assert "built" not in mock and "part" not in mock
+    assert not any(f["code"] == "later.part" and "Part 5.3" in f["message"] for f in env["findings"])
+    for step in tour.NARRATE_STEPS:
+        given = agent(capsys, "tour", "--step", step)
+        assert given["data"]["step"]["mock_ai"]["step"] == step
+        assert not any("Part 5" in f["message"] for f in given["findings"])
 
 
 def test_without_the_mock_ai_its_steps_are_said_and_the_connect_options_offered(clone, docker, capsys):
@@ -470,6 +472,9 @@ def test_the_connect_and_end_steps_name_what_a_later_part_builds(running, capsys
     assert end["commands"]["come_back"] == {"run": "python -m pda.install --agent tour", "by": "agent",
                                             "say": tour.WORDS["come_back"]}
     assert end["addresses"] == {"page": "http://127.0.0.1:7403", "connector": "http://127.0.0.1:7405"}
+    # the mock AI's sign-in is named, to sign it out (DR-216)
+    assert end["commands"]["sign_out"]["run"].endswith("python -m demo.narrate --sign-out")
+    assert end["commands"]["sign_out"]["say"] == tour.WORDS["sign_out"]
     assert end["explain"] == tour.end_explain("loopback") == tour.BY_ID["end"].explain
 
 

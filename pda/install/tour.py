@@ -12,11 +12,9 @@ code (INS-15), to the user's side of the page (INS-16) and to the story (INS-36)
 orientation (INS-35). No text here may hold an instruction to an agent (INS-12): no markup but `code`, no
 command line outside a code span.
 
-The mock AI's steps (`sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`) name `python -m demo.narrate STEP`,
-which Part 5.3 builds. Until then a step that names it says so (`later.part`) and is given all the same: its
-page actions are the user's either way. **PART 5 PLUGS IN HERE**: `NARRATE_STEPS` below is the design's list
-of demo.narrate's steps; once `demo/narrate.py` exists, its own list must equal it (test_tour.py checks that,
-and parses each command with its parser), and `NARRATE_PART` is no longer said.
+The mock AI's steps (`sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`) name `python -m demo.narrate STEP`
+(demo/narrate.py, the installer's Part 5.3, DR-211): `NARRATE_STEPS` below is the design's list of its steps, and
+test_tour.py holds demo.narrate's own list equal to it and parses each command with its parser.
 """
 
 from __future__ import annotations
@@ -118,9 +116,8 @@ NEEDS = {
 PAGE_NAMES = {"approvals": "Approvals", "errands": "Errands", "domains": "Domains", "quality": "Model quality",
               "chat": "Chat", "log": "Log"}
 
-# The mock AI's steps: PART 5 PLUGS IN HERE (see the module's docstring).
+# The mock AI's steps: demo/narrate.py's STEPS (see the module's docstring).
 NARRATE_STEPS = ("sign-in", "levels", "ticket", "plate", "ask", "switch")
-NARRATE_PART = "Part 5.3"
 
 
 @dataclass(frozen=True)
@@ -341,8 +338,12 @@ WORDS = {
     "passed_over": "This step needs {needs}, which this install does not have: it is told, not shown.",
     "without_mock_ai": "Without the mock AI this step is told, not shown: its explanation says what it would show. "
                        "Your own AI can play the caller instead, once connected (the connect step).",
-    "mock_ai_window": "The mock AI narrates in a window of the user's own; the guide reads its verdicts alone, never "
-                      "the answers' text.",
+    "mock_ai_window": "The mock AI narrates in a window of the user's own, one step at a time. Once the user says "
+                      "the step is done, the guide reads that window's verdicts with `verdicts`, which runs nothing "
+                      "and opens no connection; the guide never runs a step itself, and never reads the answers' "
+                      "text.",
+    "sign_out": "The mock AI's sign-in stays kept in build/install/mock-ai/ until it is signed out: this deletes its "
+                "tokens. Part 9.3's remove and reset will sign it out too.",
     "repeat": "The step again, from its start; the mock AI's step starts again from its first request.",
     "finished": "Every step is done or skipped.",
     "resumed": "The tour resumes where it stopped.",
@@ -386,6 +387,8 @@ FUNNEL_OFF_PART = "Part 6.1"
 
 AGENT = "python -m pda.install --agent"
 NARRATE = "python -m demo.narrate {step}"
+NARRATE_LAST = "python -m demo.narrate --last --json"     # the window's verdicts, as the guide reads them (DR-214)
+NARRATE_SIGN_OUT = "python -m demo.narrate --sign-out"    # the mock AI's tokens deleted (DR-216)
 CONNECT_QUESTIONS = "python -m pda.install --agent questions --stage connect"
 COME_BACK = "python -m pda.install --agent tour"      # the guide's command, said as the guide's (DR-208)
 UNDO = ("python -m pda.install stop", "python -m pda.install remove")

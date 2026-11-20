@@ -28,6 +28,13 @@ rules claude.ai keeps for a custom connector.
   each enrolling its own caller. Such a client is shut out unless the gateway says its conformance
   mode is on, which it refuses for anything but the made-up life; the gateway serves those callers
   only then.
+- **The demo's mock AI** (`DEMO_MOCK`, the installer's Part 5.1, DR-209): the repository's own client, which
+  plays an outside AI against the demo (`python -m demo.narrate`), its id `DEMO_MOCK_CLIENT` and its one
+  callback on the loopback (`DEMO_MOCK_CALLBACK`, `127.0.0.1:7406`, where the mock AI listens for one sign-in). It is
+  listed only by the dev override's connector (plain http on 127.0.0.1, `connector.__main__.providers_for`),
+  which starts only beside a gateway serving the made-up life and is refused by any other (DR-33's rule);
+  an https connector never lists it, and `build_app` refuses it beside an https address. It signs in as the
+  connector's own caller, through the same window, pairing code and card as claude.ai.
 - **Issuer identification** (RFC 9207, DR-176): only when a listed client needs it (its entry's
   `needs_iss`: ChatGPT's, once Part 7.2 adds it) does every authorization response the connector sends
   a client, a code or an error, carry `iss`, this connector's issuer exactly as its metadata then says
@@ -101,6 +108,7 @@ class Provider:
     caller: str | None = None        # the caller it enrols; None: the connector's own (connector.caller)
     conformance: bool = False        # served only while the gateway's conformance mode is on
     needs_iss: bool = False          # it needs RFC 9207's `iss`: listed, the connector sends it to every client
+    demo: bool = False               # the demo's own client: listed by the dev override's connector alone (DR-209)
 
 
 def needs_iss(providers) -> bool:
@@ -119,6 +127,15 @@ PROVIDERS = (CLAUDE_AI,)
 # The conformance suite's clients (stage H2), one per fixture caller, only with --conformance-caller.
 CONFORMANCE_CLIENT = "http://localhost/pda-conformance/client"
 CONFORMANCE_CALLBACK = "http://127.0.0.1/pda-conformance/callback"
+
+
+# The demo's mock AI (the installer's Part 5.1, DR-209): the repository's own client, listed by the dev override's
+# connector alone (plain http on 127.0.0.1, beside the made-up life); its one callback is where demo/narrate.py
+# listens, once, on the loopback.
+DEMO_MOCK_CLIENT = "http://localhost/ark-demo/mock-ai"
+DEMO_MOCK_CALLBACK = "http://127.0.0.1:7406/ark-demo/callback"
+DEMO_MOCK = Provider(name="the demo's mock AI", client_ids=(DEMO_MOCK_CLIENT,), callbacks=(DEMO_MOCK_CALLBACK,),
+                     demo=True)
 
 
 def conformance_providers(callers) -> tuple[Provider, ...]:
@@ -371,7 +388,9 @@ class ConnectorProvider:
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         found = self.store.token(token, "access")
-        if found is None:
+        if found is None or self.provider_of(found["client_id"]) is None:
+            # Unknown, or of a client this connector no longer lists (the mock AI's beside an https address,
+            # a client taken off the list): refused (DR-216).
             return None
         return AccessToken(token=token, client_id=found["client_id"], scopes=found["scopes"],
                            expires_at=int(found["expires"]), resource=self.resource, subject=found["family"])

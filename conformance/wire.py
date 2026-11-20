@@ -73,14 +73,16 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Raw:
-    """One HTTP request at a time, never following a redirect, paced, waiting out a 429."""
+    """One HTTP request at a time, never following a redirect, paced, waiting out a 429. A dropped connection is
+    tried again, unless `retry_dropped` is false: a request that spends something (a code or a refresh token at
+    /token) is never sent twice, since the first may have been taken before the connection dropped."""
 
     def __init__(self, pace: Pace):
         self.pace = pace
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     def send(self, method: str, url: str, *, headers: dict | None = None, body: bytes | None = None,
-             paced: bool = True, wait_429: bool = True) -> Answer:
+             paced: bool = True, wait_429: bool = True, retry_dropped: bool = True) -> Answer:
         for _ in range(6):
             if paced:
                 time.sleep(self.pace.delay())
@@ -92,7 +94,7 @@ class Raw:
                 found = Answer(exc.code, {k.lower(): v for k, v in exc.headers.items()}, exc.read())
             except OSError:            # a connection the build dropped (a burst): no answer, tried again
                 found = Answer(0, {}, b"")
-                if not wait_429:
+                if not wait_429 or not retry_dropped:
                     return found
                 time.sleep(2)
                 continue

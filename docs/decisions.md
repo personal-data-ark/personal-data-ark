@@ -6970,7 +6970,7 @@ Tested without Docker: `pda/install/tests/test_tour.py`, `test_output.py` (the d
 
 - **The mock AI's steps** (`sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`) name `python -m demo.narrate
   STEP` (in the user's window) and `STEP --json` (the guide's), both with `.venv`'s Python (amended 2026-11-20,
-  DR-208). Until Part 5.3 builds
+  DR-208; the guide's is `--last --json` since DR-214, which runs no step). Until Part 5.3 builds
   `demo/narrate.py`, each is given all the same, its page actions being the user's either way, with
   `mock_ai.built` false and a `later.part` finding naming Part 5.3. `tour.NARRATE_STEPS` is the design's list;
   once `demo.narrate` exists, `test_tour.py` holds its own list equal to it and parses each command with its
@@ -7084,7 +7084,8 @@ again with "lowers Email back to `summary`", then `plate`; `--step levels` then 
 - **One interpreter for the mock AI**: the user's window command named `.venv`'s Python and the guide's bare
   `python`. Both now name the Python `prepare` names (`.venv\Scripts\python` on Windows, `.venv/bin/python`
   elsewhere), as the guides say ("use the Python it names from then on") and scenario M shows; the guide's is the
-  window's with `--json`.
+  window's with `--json`. *(Amended 2026-11-20, DR-214: the guide's is `--last --json` with that same Python, which
+  reads the window's verdicts and runs no step.)*
 - **The come-back command is the guide's**: `python -m pda.install tour` printed the step as JSON to a person.
   The end step's `commands.come_back` is now `{"run": "python -m pda.install --agent tour", "by": "agent", "say":
   WORDS["come_back"]}`: the tour is taken again through the guide.
@@ -7092,3 +7093,250 @@ again with "lowers Email back to `summary`", then `plate`; `--step levels` then 
   `open_new`, `open_new_tab`), so a browser opened or a shell started for the user would fail the test.
 
 Tested without Docker: `pda/install/tests/test_tour.py`.
+
+## DR-209: The demo's mock AI is a client of the dev connector alone (the installer's Part 5.1)
+
+**Status:** accepted, 2026-11-20. Design section 8.3; INS-19's connector half.
+
+- **`DEMO_MOCK`** in `connector/oauth.py`: the repository's own client, its id `http://localhost/ark-demo/mock-ai`
+  and its one callback `http://127.0.0.1:7406/ark-demo/callback`, `Provider.demo` set (new field, default false).
+  It names no caller of its own, so a sign-in enrols the connector's (`claude`), as claude.ai's does: the mock AI
+  shows what claude.ai would get. It is not in `PROVIDERS`; `pda.settings.CONNECTOR_CLIENTS` and the page's
+  `SIGNS_IN` gain nothing.
+- **Listed by the dev override's connector alone**: `connector.__main__.providers_for(public, fixture_callers)`
+  gives `PROVIDERS`, then `DEMO_MOCK` only for plain http on 127.0.0.1, then the conformance clients; `serve` hands
+  `build_app` that list. That connector starts only once the gateway's health says `"mode": "demo"`, and a gateway
+  serving the user's own store refuses its every request (DR-43, DR-33's rule). As a second layer, `build_app`
+  raises on a demo provider beside any address but plain http on 127.0.0.1, so an https connector (Funnel's, the
+  `.invalid` placeholder) can never serve it, whoever builds it.
+- **Everything else is the sign-in as it is**: the window, the pairing code typed into the connector's own form,
+  one consent card (it shows the client id and the loopback callback, so the card names the mock AI), PKCE S256,
+  the exact callback (another port, path or host is refused before any page), and no RFC 9207 `iss` while
+  claude.ai's list alone is served (DR-176).
+
+Tested without Docker: `connector/tests/test_demo_mock.py` (the list per public address, the command's hand-off
+to `build_app`, `build_app`'s refusal, a whole sign-in through the window, code and card as `claude`, the
+refusals); every other connector test unchanged.
+
+## DR-210: The caller's script is shared, and the walk-through walks it unchanged (the installer's Part 5.2)
+
+**Status:** accepted, 2026-11-20. Design section 8.3; INS-18's script half.
+
+- **`demo/script.py`** holds S1, S2, S3 and S5 as data: each `Call` (the tool, its fixed arguments in order,
+  whether it carries the purpose, the call whose ticket it collects, what its answer must show) and each `Act`
+  (the page, the control, what the user's side changes, and what the next answer shows once it is done:
+  `released`, `level`, `connector-off`, `answered`). `PURPOSE`, `S1_QUESTION` and `ERRAND` moved there;
+  `demo.walkthrough` still names them.
+- **The walk-through walks it** (`caller_side`): each scenario's steps in order, each Call sent with the
+  conformance fixture's `period` added in the order it always sent it, each step followed by the walk-through's
+  own page control or check (`AFTER`), its words unchanged; a check that cannot go on (no ticket, no card) ends
+  the scenario as before. Its project, its refusal of `pda`, the stand-in, the conformance client, its build and
+  teardown, its exit codes and its CI job are untouched. Against a recorded stand-in, the walk-through before and
+  after this change made the same calls, with the same arguments in the same order, the same page requests and
+  the same rows, byte for byte.
+- **"The same tool calls in the same order"** (INS-18) is held per scenario: the walk-through's calls (without its
+  `period`) equal the mock AI's, which walks the tour's steps in the script's order (S1: `ask`, then `ticket`).
+  A wait asks the next call again until its answer shows the change; those askings are that call, repeated, and
+  the test expands them so: nothing else is sent.
+
+Tested without Docker: `demo/tests/test_narrate.py` (INS-18), `tests/test_demo_scripts.py` and
+`tests/test_standin_in_pda.py` unchanged.
+
+## DR-211: `python -m demo.narrate`, and the tour's mock AI steps (the installer's Part 5.3)
+
+**Status:** accepted, 2026-11-20. Design section 8.3. Amends DR-203.
+
+- **The steps are the tour's** (`STEPS` equals `tour.NARRATE_STEPS`), each a slice of the script (`WALKS`):
+  `levels` S2, `ticket` S1's detail (beyond, waiting, the card, released, collected), `plate` S3 (its errands Act
+  said, not waited for: the `errands` step did it), `ask` S1's words, `switch` S5. `sign-in` is the OAuth sign-in
+  and a `tools/list`.
+- **A wait** names the page and the control, then asks the next call again every 10 seconds (`POLL_S`) for up to
+  ten minutes (`WAIT_S`), never reading stdin, and goes on when the gateway's own answer shows the change. An
+  answer the same as the one before (but its `given_at`) is said as "Asked again: the same answer" rather than
+  printed again; every other answer is printed whole. Ten minutes without the change is `narrate.timeout` (exit
+  1); nothing was done on the page by the mock AI. Each asking is a call the gateway logs, at most 60 a wait,
+  below the connector's 60 a minute.
+- **`levels` asks the user to raise Email to `basics`** when the caller is at `summary`, and otherwise to change
+  it, and waits for any change of the answer's level. `ticket` ends by saying the user may lower Email back.
+- **The tour's plug is replaced**: a mock AI step's `data.step.mock_ai` no longer carries `built` or `part`, and
+  no `later.part` names Part 5.3; `test_tour.py` holds `narrate.STEPS` to the manifest and parses every command
+  with `narrate.parser()`. The window's command is as DR-208 made it. *(Amended 2026-11-20, DR-214: the guide no
+  longer runs the step with `--json`, which started a second mock AI; `mock_ai.verdicts` is `--last --json`, which
+  reads the window's verdicts and runs nothing, and a second step is refused while one runs.)*
+
+Tested without Docker: `demo/tests/test_narrate.py`, `pda/install/tests/test_tour.py`.
+
+## DR-212: What the narration and `--json` may hold (the installer's Part 5.3)
+
+**Status:** accepted, 2026-11-20. Design sections 8.3 and 9.2; INS-17.
+
+- **The narration** (stdout, the user's window) prints each request (`mock AI -> tool(arguments)`), then each
+  answer exactly as the gateway returned it, between two lines of its own (`gateway <- the answer, as returned:`
+  and `gateway <- (end of the answer)`), then a line of its own marked `mock AI`: what the answer shows and what
+  was held back. It never rewrites, shortens or fills in an answer. Its own words are fixed text in
+  `demo/narrate.py` and name no record. A released detail shows only after the user's Send once, once.
+- **`--json`** prints the envelope; `data` is the step's verdicts: per answer its id, tool, status, level, reason,
+  whether it carried a ticket, the counts of placeholders, contact placeholders and made-up values
+  (`walkthrough.made_up_people()`, none allowed at `summary` or `basics`), the askings, and pass or not; per wait
+  its act, page, control, whether it was seen and the askings. Never a record's text, a ticket's id or a token.
+  The mock AI's own fixed lines go to stderr then, and no answer at all, so a guide that reads both streams still
+  reads no record. *(Amended 2026-11-20, DR-214, DR-217: the guide reads them with `--last --json`, from the
+  window's run, and runs no step; an answer naming no level is held to "no made-up value" as `summary` and `basics`
+  are.)*
+- **The tokens** are kept in `build/install/mock-ai/tokens.json`, written locked in a locked folder
+  (`pda.secret_files.write`), refreshed (and the new pair kept) a minute before the access token lapses (the wall clock read for that alone, `narrate.wall`; the made-up life still reads none), never
+  printed. Rule 4 already keeps a guide out of that folder. *(Amended 2026-11-20, DR-216: the host's own, 0600 on
+  POSIX; refreshed before each request with ten minutes left, the session opened again, `narrate.lapsed` when it
+  cannot be; sent to `/token` once; `--sign-out` deletes them.)*
+- **Codes** (`pda/install/codes.py`, `docs/commands.md` "The mock AI"): `narrate.passed`, `narrate.failed`,
+  `narrate.timeout`, `narrate.declined`, `narrate.signed-out`, `narrate.callback-taken`, `narrate.unanswered`,
+  `narrate.no-mock-ai`, `narrate.funnel`, `narrate.demo-down` (new). Exit 0 passed, 1 not, 2 refused. *(Amended
+  2026-11-20: `narrate.running`, `narrate.in-progress`, `narrate.interrupted`, `narrate.no-last` (DR-214),
+  `narrate.lapsed`, `narrate.unsafe`, `narrate.sign-out` (DR-216) and `narrate.connector-address` (DR-217).)*
+
+Tested without Docker: `demo/tests/test_narrate.py` (every answer byte for byte; no made-up value below full;
+the detail once and only after the card; `--json` and stderr holding no answer, headline, ticket id, question or
+token). With Docker: `demo/tests/test_narrate_gateway.py`, the same over the gateway's own answers for the
+made-up life (run in `pda-test`).
+
+## DR-213: Where the mock AI runs, and what it reaches (the installer's Part 5.3)
+
+**Status:** accepted, 2026-11-20. Design sections 5.5 and 8.3; INS-18, INS-19. Amends INS-18's wording as DR-204
+amended INS-16's.
+
+- **The installer's `pda` alone**, through the engine's own checks in its own order: `check.settings_refusals`
+  (the settings serve the made-up life, as `pda.settings demo-only` says; no own-data mark; no release copy in
+  use; the settings' project is `pda`, not the tests'), `start.tied` (the record, `compose ls` listing `pda` from
+  this clone's compose files, every labelled volume's creation time; `pda-test` refused by name), the line running
+  holds `compose.connector-dev.yaml` and not `compose.funnel.yaml` and the answers chose the mock AI
+  (`narrate.no-mock-ai`, `narrate.funnel`: Funnel replaces its connector), `compose ls` says it runs
+  (`narrate.demo-down`, exit 1), and the gateway's health through `docker compose -p pda ... exec -T gateway
+  python -m gateway health` is `demo` (`demo.health`). **Its Docker calls**: `compose ls`, `volume ls` and `volume
+  inspect` (the tie's reads, as the tour's since DR-204) and that one `exec`; never `compose ps`, never a write.
+  *(Amended 2026-11-20, DR-217: and `compose ps` of the line, after the health, for the running connector's one
+  published address on 127.0.0.1, the address it asks; still never a write.)*
+- **It never acts for the user**: no request to the page's API, no card answered, no conformance control; the
+  user's side is the user's, and the mock AI only sees it in the gateway's next answer.
+- **Loopback alone** (INS-19): it talks to the connector's address on 127.0.0.1 (from the start line, the
+  settings' `ports.connector_dev`; since DR-217 from `compose ps`) and listens on `127.0.0.1:7406` alone, with the
+  standard library's `http.server`, for one request on the exact path with the sign-in's own `state` (anything else
+  a fixed 404, never echoing the query, and it listens on; no request logged; since DR-215 bound for itself alone,
+  each connection given five seconds); the browser is opened on the connector's `/authorize`; the pairing
+  code is typed in the browser, never into the mock AI. A test signs in for real against the connector in-process
+  and finds every host looked up or connected to is 127.0.0.1.
+- **The by-hand check** (section 11's Part 5.3 "Done when": the tour's mock AI steps against a running demo with
+  the stand-in) is the build session's, on a computer running no Ark of the user's; its steps are in the design's
+  section 11, Part 5, as built.
+
+## DR-214: One mock AI at a time, and the guide reads the window's verdicts (Part 5.3 review)
+
+**Status:** accepted, 2026-11-20. Design sections 8.3 and 9.1 (rule 5); amends DR-203, DR-208, DR-211 and DR-212.
+
+- **Why**: the guide used to run the same step with `--json` while the user's window ran it. Two mock AIs on one
+  step send the same request twice: in `ticket`, two tickets and two cards, so one run times out after ten
+  minutes; in `sign-in`, the second finds the callback taken or opens a second `/authorize`; in `levels` and
+  `switch`, the second waits for a change already made; and two refreshes of the same refresh token trip the
+  connector's reuse rule (`oauth.py`, `exchange_refresh_token`), which ends the sign-in for both.
+- **One at a time**: a step, or `--sign-out`, holds an exclusive lock on `build/install/mock-ai/running.lock` (the
+  operating system's: `msvcrt.locking` on Windows, `fcntl.flock` elsewhere), taken without waiting. It is let go
+  when the process ends, however it ends, so a crashed run blocks nothing (on Windows within moments of its end).
+  A second one is refused before it asks anything: `narrate.running` (exit 2), naming the step that holds the lock
+  (`running.json`, written by the holder: the step's name and its process, no secret). The lock is taken after
+  the argument check and before the readiness checks, so a refused run is kept as the last verdicts too.
+- **Its verdicts kept**: every step's run writes `build/install/mock-ai/last.json` (through `pda.secret_files.write`,
+  the host's own): `state: running` when it starts, then `state: done` with exactly what its `--json` prints, its
+  findings' codes and values, its `data` and its exit. Never a record's text, a ticket's id or a token (INS-17).
+- **The guide never runs a step**: `python -m demo.narrate --last [--json]` reads `last.json` alone and prints the
+  window's verdicts in the envelope (`command: demo.narrate --last`, `data.last: true`), exiting as that run did.
+  It runs nothing, opens no connection, asks Docker nothing and opens no browser. While the step still runs (the
+  lock tried and let go at once; the lock file is never made by it) it is `narrate.in-progress` (info, exit 1); a
+  run that ended without its verdicts is `narrate.interrupted`, and none, or verdicts that cannot be read (a code
+  not registered, a value missing), `narrate.no-last` (exit 1). Rule 4 still keeps the guide out of the folder:
+  `--last` reads it for the guide, verdicts alone.
+- **The tour**: a mock AI step's `data.step.mock_ai` carries `window` (the user's step) and `verdicts`
+  (`.venv`'s Python `-m demo.narrate --last --json`, replacing `json`), and `tour.WORDS["mock_ai_window"]` says the
+  guide reads the window's verdicts once the user says the step is done and never runs a step. The design's rule
+  5, section 9.2, the skill's draft ("The tour"), scenario row M and the by-hand check say the same.
+- **The command line**: one of `STEP`, `--last` or `--sign-out` (argparse refuses none or two); `--json` with any.
+
+Tested without Docker: `demo/tests/test_narrate.py` (a second run refused while another process holds the lock,
+and in the same process; the holder killed, the next run goes on; `--last --json` with every socket, process and
+readiness call refusing, holding no record text, the kept file neither; in progress, interrupted, none, unreadable;
+a refused step kept as the last verdicts), `pda/install/tests/test_tour.py`.
+
+## DR-215: The callback's listener: its own port, an idle connection dropped, its deadline kept (Part 5.3 review)
+
+**Status:** accepted, 2026-11-20. Design section 8.3; amends DR-213.
+
+- **An idle connection never holds it**: each accepted connection has `READ_S` (five) seconds to send its request,
+  and never past the wait's end (`StreamRequestHandler`'s timeout, set per connection); each wait for a connection
+  is a second at most and never past the deadline. So the sign-in's wait ends at ten minutes (`WAIT_S`) even
+  while something connects and sends nothing; before, `handle_request` blocked on such a connection without end.
+- **Its own port**: the listener is `http.server`'s, bound without `SO_REUSEADDR` (which `http.server` sets) and,
+  on Windows, with `SO_EXCLUSIVEADDRUSE`, so another program can neither share 7406 with it nor bind it after it;
+  a port already held is `narrate.callback-taken` and nothing is opened. Its name is not looked up (no reverse
+  lookup of 127.0.0.1).
+- **What it listens for**, as the code does it: requests until one on the exact path carries the sign-in's own
+  `state`; anything else is a fixed 404 and it listens on (DR-213 said "one request"); then it is closed.
+
+Tested without Docker: `demo/tests/test_narrate.py` (an idle socket and a callback after it, with a shortened wait;
+an idle socket with a read longer than the wait; a second bind with `SO_REUSEADDR` refused, a port held refused,
+`callback-taken` through the command with no browser opened).
+
+## DR-216: The mock AI's tokens: the host's own, sent once, refreshed in time, signed out (Part 5.3 review)
+
+**Status:** accepted, 2026-11-20. Design sections 5.4 and 8.3; amends DR-212.
+
+- **The host's own**: the tokens are written through `pda.secret_files.write(..., shared=False)` (a new keyword:
+  None, the default, decides by the file's name as before), so on Linux and macOS they are 0600 in a 0700 folder,
+  never 0640 with the containers' group 10001 (`for_a_container("tokens.json")` would have made them so): no
+  container reads them.
+- **Sent once**: a POST to `/token` (the code's exchange, a refresh) goes through `conformance.wire.Raw.send(...,
+  retry_dropped=False)` (a new keyword, default unchanged for the suite): a dropped connection is said (HTTP 0),
+  never sent again, since the code or refresh token may have been spent before it dropped.
+- **Refreshed in time**: before each request, an access token with less than `REFRESH_S` (ten minutes) left is
+  refreshed, once, its new pair kept at once and the MCP session opened again with the new token; the spent
+  refresh token is never sent again. A refresh refused, or a 401 from the connector, in the middle of a step is
+  `narrate.lapsed` (exit 1), not `narrate.unanswered`. (`switch` can wait twenty minutes; the access token lives an
+  hour.)
+- **A folder another account could change**: `secret_files.Unsafe`, from reading or keeping the tokens or the
+  verdicts, or from the lock's folder, is `narrate.unsafe` (exit 2, in the envelope), never a traceback; it is kept
+  as the step's last verdicts where that can still be written.
+- **`--sign-out`** deletes `build/install/mock-ai/tokens.json` (and a half-written `.new`) under the lock
+  (`narrate.running` while a step runs), whatever the folder, asking nothing and opening no connection
+  (`narrate.sign-out`, exit 0). **The connector has no revocation endpoint** (`RevocationOptions(enabled=False)`,
+  `revoke_token` a no-op: revocation is the user's, on the page): the tokens it issued lapse there (the access
+  token within an hour, the refresh token in 30 days) or end at once with **Sign every outside client out** on the
+  Domains page; with the copy here deleted, no one holds them. The tour's `end` step, with the mock AI chosen,
+  names it (`commands.sign_out`, the guide's on the user's yes). **Part 9.3's `remove`, and `reset`, must call
+  `python -m demo.narrate --sign-out`** before they remove anything (design section 5.9's table says so).
+- **The connector honours an access token only while it lists the client it was issued to**:
+  `ConnectorProvider.load_access_token` refuses one whose client `provider_of` no longer finds (the mock AI's,
+  should the connector come up beside an https address; a client taken off the list). No existing connector test
+  changed.
+
+Tested without Docker: `demo/tests/test_narrate.py` (the lock's `shared` false for the tokens; 0600 on POSIX with
+the readers' group free to give, skipped on Windows; the "locked" test asserts the file's and folder's permissions;
+sign-out; `Unsafe` on reading and on keeping; one POST on a drop; a refresh mid-step reopening the session with the
+new token and sending the old refresh token once; a refused refresh and a 401 as `narrate.lapsed`),
+`connector/tests/test_demo_mock.py` (a token of an unlisted client refused).
+
+## DR-217: The narration's checks and words (Part 5.3 review)
+
+**Status:** accepted, 2026-11-20. Design section 8.3, INS-17 and INS-18; amends DR-212 and DR-213.
+
+- **INS-17 fails closed**: an answer is held to "no made-up name or contact" unless its footer says `full`; one
+  naming no level is held to it as `summary` and `basics` are (it used to pass). A stand-in answer naming a
+  made-up person at `basics`, and one at no level, each fail the step (`narrate.failed`).
+- **The connector's address is the running container's**: after the gateway's health, `compose ps` of this
+  install's line (`docker compose -p pda -f ... ps --all --format json`, a read, `start.states`) gives the
+  connector's published addresses; exactly one, on 127.0.0.1, is the address the mock AI asks, whatever the
+  settings' port says; anything else is `narrate.connector-address` (exit 2). Its Docker calls are now the tie's
+  reads, the health's `exec` and that `ps` (DR-213 said "never `compose ps`"; INS-18 amended).
+- **The sign-in's words** say what happens: the browser opens at once, so `SIGN_IN["first"]` says that a sign-in
+  page showing "sign-ins are shut" can be reloaded once they are open (no longer "before the sign-in page loads").
+- **The walk-through's calls are pinned**: a test holds every call `demo.walkthrough` sends for S1, S2, S3 and S5,
+  against the stand-in, to a fixed list, in order, each argument named in the order sent, the fixture's `period`
+  among them.
+
+Tested without Docker: `demo/tests/test_narrate.py`.

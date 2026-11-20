@@ -201,19 +201,11 @@ def mock_ai_of(step: tour.Step) -> dict | None:
     if not step.mock_ai:
         return None
     narrate = tour.NARRATE.format(step=step.mock_ai)
-    built = _narrate_built()
     window = narrate.replace("python", _python(), 1)     # the Python `prepare` names, for both (DR-208)
-    return {"step": step.mock_ai, "window": window, "json": f"{window} --json",
-            "by": "user", "say": tour.WORDS["mock_ai_window"], "built": built,
-            "part": None if built else tour.NARRATE_PART}
-
-
-def _narrate_built() -> bool:
-    import importlib.util
-    try:
-        return importlib.util.find_spec("demo.narrate") is not None
-    except (ImportError, ValueError):
-        return False
+    # the user's window narrates; the guide never runs a second mock AI: it reads the window's verdicts with
+    # `--last --json`, which runs nothing and opens no connection (section 9.1, rule 5; DR-214)
+    return {"step": step.mock_ai, "window": window, "verdicts": tour.NARRATE_LAST.replace("python", _python(), 1),
+            "by": "user", "say": tour.WORDS["mock_ai_window"]}
 
 
 def instead(lacking: list[str]) -> tuple[str, list[str]]:
@@ -260,9 +252,6 @@ def given(step: tour.Step, chosen: dict, state: dict, addresses: dict, seen: Dem
             out["commands"]["connect"] = offer
     else:
         out["mock_ai"] = mock_ai_of(step)
-        if out["mock_ai"] and not out["mock_ai"]["built"]:
-            found.append(("later.part", {"what": f"the mock AI's {step.mock_ai} step ({out['mock_ai']['json']})",
-                                         "part": tour.NARRATE_PART}))
     if step.id == "connect":
         out["commands"]["questions"] = tour.CONNECT_QUESTIONS
         out["commands"]["explain"] = [f"{tour.AGENT} explain connect.local", f"{tour.AGENT} explain connect.funnel"]
@@ -271,6 +260,9 @@ def given(step: tour.Step, chosen: dict, state: dict, addresses: dict, seen: Dem
     if step.id == "end":
         out["commands"]["come_back"] = {"run": tour.COME_BACK, "by": "agent", "say": tour.WORDS["come_back"]}
         out["commands"]["undo"] = list(tour.UNDO)
+        if chosen.get("tour.mock_ai"):
+            out["commands"]["sign_out"] = {"run": tour.NARRATE_SIGN_OUT.replace("python", _python(), 1),
+                                           "by": "agent", "say": tour.WORDS["sign_out"]}
         # what answers on this computer now: nothing is said of a demo that is down or could not be asked
         out["addresses"] = {k: v for k, v in addresses.items() if v} if seen.running else {}
     for what, part in tour.LATER.get(step.id, ()):

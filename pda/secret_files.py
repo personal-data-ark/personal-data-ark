@@ -391,10 +391,12 @@ def locked_folder(folder: Path) -> Path:
     return folder
 
 
-def write(path: Path, text: str, own_folder: bool = True, encoding: str = "ascii") -> None:
+def write(path: Path, text: str, own_folder: bool = True, encoding: str = "ascii", shared: bool | None = None) -> None:
     """Write a secret, locked, in a locked folder: a file beside it first (locked), then put in place.
     `own_folder=False` (deploy/.env, crypto-auth L1): the folder is the checkout's own, neither made nor
-    checked; the file alone is written locked, over whatever was there."""
+    checked; the file alone is written locked, over whatever was there. `shared`: whether it is a container's
+    secret (POSIX: the readers' group, 0640); None decides by its name (`for_a_container`), False keeps it the host
+    side's own (0600), as the mock AI's tokens (DR-216)."""
     path = Path(path)
     if own_folder:
         locked_folder(path.parent)
@@ -408,7 +410,7 @@ def write(path: Path, text: str, own_folder: bool = True, encoding: str = "ascii
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
-    lock(new, shared=own_folder and for_a_container(path.name))
+    lock(new, shared=(own_folder and for_a_container(path.name)) if shared is None else shared)
     os.replace(new, path)
 
 

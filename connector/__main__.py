@@ -20,7 +20,9 @@ local test override) and the placeholder under `.invalid` (no one reaches it; th
 other name), which in turn takes no trusted proxy (a tunnel without its public address set). `--conformance-caller` (default:
 PDA_CONNECTOR_CONFORMANCE_CALLERS, comma-separated; only deploy/compose.conformance.yaml sets it)
 adds the conformance suite's client for that fixture caller, served only while the gateway's
-conformance mode is on (stage H2, DR-46).
+conformance mode is on (stage H2, DR-46). The dev override's connector (plain http on 127.0.0.1) also lists the
+demo's mock AI (`DEMO_MOCK`, DR-209), which `python -m demo.narrate` signs in with; any other connector never does
+(`providers_for`).
 """
 
 from __future__ import annotations
@@ -59,6 +61,17 @@ def check_proxies(public: str, trusted: tuple) -> None:
 def is_dev(public: str) -> bool:
     """Plain http (on 127.0.0.1 alone, check_public): the dev override, deploy/compose.connector-dev.yaml."""
     return urlparse(public).scheme == "http"
+
+
+def providers_for(public: str, fixture_callers=()) -> tuple:
+    """The clients this connector lists: `PROVIDERS`; the demo's mock AI for the dev override's connector alone (plain
+    http on 127.0.0.1, which starts only beside a gateway serving the made-up life: DR-209); and the conformance
+    suite's clients named."""
+    from connector.oauth import DEMO_MOCK, PROVIDERS, conformance_providers
+
+    found = urlparse(public)
+    dev = found.scheme == "http" and found.hostname == "127.0.0.1"
+    return PROVIDERS + ((DEMO_MOCK,) if dev else ()) + conformance_providers(fixture_callers)
 
 
 def check_dev(link, tries: int = 15, pause: float = 2.0) -> None:
@@ -114,7 +127,6 @@ def main(argv: list[str] | None = None) -> int:
 
     from connector.app import build_app
     from connector.link import GatewayLink
-    from connector.oauth import PROVIDERS, conformance_providers
     from connector.store import Store
 
     fixture_callers = args.conformance_caller or [
@@ -126,8 +138,11 @@ def main(argv: list[str] | None = None) -> int:
         check_dev(GatewayLink(args.gateway, args.secret_file, dev=True, public=public))
     built = build_app(public, args.caller, GatewayLink(args.gateway, args.secret_file, dev=is_dev(public), public=public),
                       Store(args.state_dir / "connector.sqlite"), trusted_proxies=trusted,
-                      providers=PROVIDERS + conformance_providers(fixture_callers))
+                      providers=providers_for(public, fixture_callers))
     print(f"connector: serving {public} on {args.bind}:{args.port}, as {args.caller}", file=sys.stderr, flush=True)
+    if is_dev(public):
+        print("connector: the demo's mock AI may sign in too (the dev override, beside the made-up life alone)",
+              file=sys.stderr, flush=True)
     if fixture_callers:
         print(f"connector: the conformance suite's clients for {', '.join(fixture_callers)}, while the gateway's "
               "conformance mode is on", file=sys.stderr, flush=True)

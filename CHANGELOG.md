@@ -10,6 +10,34 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 5: the narrated mock AI)
+
+- **`python -m demo.narrate STEP`** (DR-211, DR-212): a small program in this repository plays an outside AI against
+  the installer's demo, as the caller `claude`, over the demo's connector on 127.0.0.1, for the tour's steps
+  `sign-in`, `levels`, `ticket`, `plate`, `ask` and `switch`. In a window of your own it prints each request, the
+  gateway's answer exactly as returned and a line of its own on what was held back; where you act on the page it
+  says which page and which control, and waits up to ten minutes for the gateway's next answer to show your
+  change. `--json` gives the guide the verdicts alone (levels, statuses, counts), never a record's words, a ticket
+  or a token. It signs in the way a real AI does: your browser, the pairing code typed there, your **Allow**; its
+  tokens are kept locked in `build/install/mock-ai/` (`narrate.*` codes, new).
+- **The demo's mock AI's client** (DR-209): `DEMO_MOCK` in `connector/oauth.py`, listed by the dev override's
+  connector alone (plain http on 127.0.0.1, beside the made-up life); an https connector never lists it, and the
+  connector refuses to be built with it beside any other address.
+- **One caller's script for the walk-through and the mock AI** (DR-210): `demo/script.py`; `python -m
+  demo.walkthrough` walks it with its own checks, unchanged, and a test holds both to the same calls in the same
+  order.
+- **The mock AI runs against this install's `pda` alone** (DR-213): the engine's own checks (the made-up life, the
+  store's mark, the install record's tie, the gateway's demo health), Docker reads alone, nothing started or
+  driven, and no connection but to 127.0.0.1. The tour's mock AI steps no longer say a later part builds them.
+- **One mock AI at a time, and the guide only reads its verdicts** (DR-214 to DR-217, the Part 5.3 review): a second
+  `demo.narrate` step is refused while one runs (`narrate.running`), and a crashed run never blocks the next; the
+  guide reads your window's verdicts with `python -m demo.narrate --last --json`, which runs nothing and opens no
+  connection. `python -m demo.narrate --sign-out` deletes the mock AI's tokens, which are now yours alone on Linux
+  and macOS (0600), sent to the connector once, and refreshed before they lapse mid-step (`narrate.lapsed` when they
+  cannot be). The sign-in's listener keeps port 7406 to itself and drops a connection that sends nothing; the mock
+  AI asks the address the running connector publishes; an answer with no level is held to "no made-up name"; and
+  the connector refuses a token of a client it no longer lists.
+
 ### The installer (Part 4: the tour)
 
 - **`python -m pda.install --agent tour`** (DR-200 to DR-202): the running demo, one step at a time, from

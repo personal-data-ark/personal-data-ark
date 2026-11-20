@@ -135,11 +135,21 @@ def build_mcp(door: guard.Door) -> FastMCP:
     return server
 
 
+def _loopback_http(public: str) -> bool:
+    from urllib.parse import urlparse
+
+    found = urlparse(public)
+    return found.scheme == "http" and found.hostname == "127.0.0.1"
+
+
 def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDERS, clock=time.monotonic,
               wall=time.time, trusted_proxies=()) -> Built:
     """The connector at `public` (its address without /mcp), enrolling sign-ins as `caller`;
     `trusted_proxies` (connector.trusted_proxies) are the proxies whose X-Forwarded-For it believes."""
     public = public.rstrip("/")
+    if any(getattr(p, "demo", False) for p in providers) and not _loopback_http(public):
+        # The demo's mock AI is the dev override's alone (DR-209): never beside an https (Funnel's) address.
+        raise ValueError("the demo's mock AI is listed only by a connector on plain http on 127.0.0.1")
     door = guard.Door(store, link, clock=clock)
     provider = ConnectorProvider(public, caller, store, link, providers=providers, clock=wall)
     resource = public + "/mcp"

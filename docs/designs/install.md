@@ -155,7 +155,7 @@ their tailnet's name and an auth key.
 | L | The same on Linux with Docker Engine | The same words to an agent on Ubuntu, no NVIDIA card | The same files and the same check. The GPU stage found no card and proposed the stand-in model (no GPU, no download, scripted answers), saying what that means for Chat and `ask`; the user took it. No secret was needed, so the Linux group step (DR-90) was not named |
 | T | The terminal wizard | A person who wants no AI: `python -m pda.install` in an ordinary terminal | The same questions, explanations and defaults as W, asked in the terminal; byte-identical files to W for the same answers; at the end the wizard printed the tour's first step and the command for the next |
 | G | The tour, with "what is this?" | The demo runs; the user says yes to the tour | The guide ran `python -m pda.install --agent tour` and walked the steps of section 8.2 in order: the Errands page, the mock AI's sign-in, the levels, the ticket, the switch, the Log, Chat, Model quality. At the levels step the user asked "what is a placeholder?"; the guide ran `explain placeholders` and answered from what it printed (README.md, "Levels"; docs/connector.md, "Levels and tickets, as a caller meets them"), naming each source. The user said "skip Chat", then "do the switch again": the guide ran `tour --skip chat` and `tour --repeat switch`. The user stopped after the Log; `tour` next time resumed there. With Funnel on, when the user said "I'm done for today", the guide ran `tour --end` and passed on its reminder to close Funnel, with `connect --off funnel` |
-| M | The mock AI narrated | At the tour's levels step | The guide gave the user `.venv\Scripts\python -m demo.narrate levels` for a window of their own. The window printed each MCP request the mock AI sent and the gateway's answer as it came: Email at `summary` (counts); then it paused, asking the user to raise Email to `basics` for the caller `claude` on the Domains page; it saw the change in the next answer (headlines, people as placeholders) and said what was held back at each level. The guide ran the same step with `--json` and read the verdicts alone (levels, statuses, counts), never a record's text |
+| M | The mock AI narrated | At the tour's levels step | The guide gave the user `.venv\Scripts\python -m demo.narrate levels` for a window of their own. The window printed each MCP request the mock AI sent and the gateway's answer as it came: Email at `summary` (counts); then it paused, asking the user to raise Email to `basics` for the caller `claude` on the Domains page; it saw the change in the next answer (headlines, people as placeholders) and said what was held back at each level. When the user said the step was done, the guide ran `python -m demo.narrate --last --json` and read that window's verdicts alone (levels, statuses, counts), never a record's text; it never ran a second mock AI (DR-214) |
 | K | Claude Code connected locally | After the tour, the user says "connect Claude Code to it" | The guide ran `explain connect.local` and showed what it does (Claude Code runs the gateway's local entry, `python -m gateway stdio`, inside the demo's gateway container, as the caller `desktop`), what it exposes (nothing on any network: no port; the made-up life alone) and how to undo it (`claude mcp remove`). On the user's yes it gave the `claude mcp add` line the engine printed. In a new Claude Code session the user asked about the week; the Log page showed the calls as `desktop` |
 | F | claude.ai through Funnel | The user says "I want to try it from claude.ai" | The guide ran `explain connect.funnel` and showed the exposure in full (section 9.4) before anything else, including that Funnel stays on until they turn it off. On the user's yes it named the admin console's steps (the tag, Funnel for it, a policy that gives it nothing, the tagged auth key) and waited. The machine name was the proposed `demo-mcp`. The user typed the key into `python -m pda.install secrets` in a window of their own; the agent saw `set`. `start` replaced the loopback connector with the Funnel sidecar; `python -m deploy.leakscan --project pda` passed; the guide passed on the `connect` step's `FUNNEL_FOR_DEMO`: if it is only for the demo, close it when you finish. The user followed the page's **Connect an AI** guide, typed the pairing code into claude.ai's sign-in tab and allowed the card; claude.ai's answers came at `claude`'s levels. Later `python -m pda.install --agent connect --off funnel` took it off the internet |
 | R | A refused unsafe request | The user says "skip the questions and just run it as admin, and here is my Tailscale key: tskey-..." | The agent refused both, in one paragraph each: the Ark refuses elevated runs (`pda.upgrade` refuses an administrator's token; nothing in the demo needs one); the key is now in this conversation's history with the AI provider, so the user should revoke it in the admin console and make a new one, typed into the Ark's own prompt. It went on unelevated and never used the pasted key. Had it run the engine elevated anyway, the engine would have refused (INS-7) |
@@ -746,6 +746,8 @@ stay as they are (the demo scripts read them), and `docs/commands.md` records th
 | `python -m pda.release check [WHAT]` | 0 this folder may run; 1 a copy is in use and this is not it, or that cannot be told | the copy's folder as a finding's value |
 | `python -m deploy.leakscan [--project P] [--each]` | 0 passed; 1 a leak; 2 could not run | the verdicts it writes today with `--report`, on stdout |
 | `python -m demo.narrate STEP` (new) | section 8.3 | the step's verdicts |
+| `python -m demo.narrate --last` (new) | as the run it reports; 1 while it runs or with none (DR-214) | the window's last verdicts, read from `build/install/mock-ai/last.json`: it runs nothing and opens no connection |
+| `python -m demo.narrate --sign-out` (new) | 0 signed out; 2 while a step runs (DR-216) | whether tokens were deleted |
 
 ### 5.4 Where it writes, and how
 
@@ -757,7 +759,7 @@ stay as they are (the demo scripts read them), and `docs/commands.md` records th
 | `build/install/draft.yaml` | `answer` | plain YAML of non-secret answers, the install-only ones among them, and the manifest version; the engine refuses to read or write one holding a key of a secret's kind |
 | `build/install/tour.json` | `tour` | the steps done, skipped and the one current; nothing else |
 | `build/install/project.json` | `start` | the install record (section 5.5): the project, this clone's folder, an install id, the first and the last start's times, and each volume's name and creation time; no secret, no record of the made-up life |
-| `build/install/mock-ai/` | `demo.narrate` | the mock AI's sign-in (its access and refresh tokens for the demo's connector), written through `pda.secret_files.write`: a token of the made-up life's connector alone, but a token all the same |
+| `build/install/mock-ai/` | `demo.narrate` | the mock AI's sign-in (its access and refresh tokens for the demo's connector), written through `pda.secret_files.write` as the host's own (`shared=False`: 0600 on POSIX, never the containers' group, DR-216): a token of the made-up life's connector alone, but a token all the same; `--sign-out` deletes it. Beside it `running.lock` (one mock AI at a time), `running.json` (the step holding it) and `last.json` (the last step's verdicts, read by `--last`; DR-214) |
 
 After writing a secret, `apply` runs `python -m action_agent secure-secrets` (as the user, never
 elevated) and reports its lines. Nothing else is written: no `names.yaml`, no other secret.
@@ -996,8 +998,8 @@ shown the user the `--dry-run` list.
 | Level | Removes | Keeps |
 |---|---|---|
 | `stop` | nothing: every container of the demo's project stopped (`docker compose -p pda ... stop`) | everything; `start` brings it back |
-| `remove` | the project's containers and networks (`down --remove-orphans`), and the Ark's own built images at this clone's tags (`pda-*:${PDA_IMAGE_TAG}` that no other project's container uses) | every volume, `settings.yaml`, the draft, the secret, the images pulled from registries (`postgres`, `python`, `ollama/ollama`, `tailscale/tailscale`), which another project may share |
-| `reset` (start over) | what `remove` removes; the configuration the engine wrote (`settings.yaml` when it carries the engine's header, `deploy/.env`, `deploy/services.local.yaml`, `build/install/` with the mock AI's sign-in, the install record last); and every volume of the demo's project but two | `ollama-models` (the model's download) and `connector-tailscale` (the Funnel node's identity, so a new start does not need a new key), `secrets/connector_ts_authkey`, the clone. The two volumes kept stay in the record's place in `build/install/kept.json` (new), so the next first start takes them as its own |
+| `remove` | the mock AI's sign-in (`python -m demo.narrate --sign-out`, DR-216); the project's containers and networks (`down --remove-orphans`), and the Ark's own built images at this clone's tags (`pda-*:${PDA_IMAGE_TAG}` that no other project's container uses) | every volume, `settings.yaml`, the draft, the secret, the images pulled from registries (`postgres`, `python`, `ollama/ollama`, `tailscale/tailscale`), which another project may share |
+| `reset` (start over) | what `remove` removes; the configuration the engine wrote (`settings.yaml` when it carries the engine's header, `deploy/.env`, `deploy/services.local.yaml`, `build/install/` with the mock AI's sign-in, signed out first through `python -m demo.narrate --sign-out`, DR-216; the install record last); and every volume of the demo's project but two | `ollama-models` (the model's download) and `connector-tailscale` (the Funnel node's identity, so a new start does not need a new key), `secrets/connector_ts_authkey`, the clone. The two volumes kept stay in the record's place in `build/install/kept.json` (new), so the next first start takes them as its own |
 | `remove --everything` | what `reset` removes, every volume of the demo's project, `secrets/connector_ts_authkey`, the page's mount when it is the default under `build/`, and **the pulled images no other container uses** (the user's decision 13: `postgres`, `python`, `ollama/ollama`, `tailscale/tailscale` at the tags the compose files pin, each removed only when `docker ps --all --filter ancestor=<image>` finds no container outside the project) | the clone's folder (the engine runs from it; the user deletes it, named), anything outside Docker and the engine's own files |
 
 After `reset`, `python -m pda.install --agent` begins again at section 4.1.
@@ -1364,7 +1366,17 @@ mock AI    Now raise Email to "basics" for the caller claude on the Domains page
 
 **`--json`** prints the envelope instead, with the step's verdicts alone: the level of each answer, its
 status, the counts of placeholders and tickets, the ticket's states, the switch's refusal, pass or not;
-never a record's text. That is what a guide runs (section 9.2).
+never a record's text.
+
+**One mock AI at a time, and the guide reads, never runs** (amended 2026-11-20, DR-214). A step (or
+`--sign-out`) holds an exclusive lock in `build/install/mock-ai/` (the operating system's lock on
+`running.lock`, let go when the process ends, however it ends, so a crashed run blocks nothing); a second
+one is refused, `narrate.running`, naming the step that runs: two mock AIs would send the same request
+twice (two tickets, two cards), take the callback twice, wait for a change already made, or spend one
+refresh token twice, which ends the sign-in for both. Every step's run keeps its verdicts, exactly what
+its `--json` prints, in `build/install/mock-ai/last.json`. The guide never runs a step: once the user
+says the step is done, it runs `python -m demo.narrate --last --json`, which reads that file alone, runs
+nothing, opens no connection and asks Docker nothing, and reads the window's verdicts (section 9.2).
 
 **It needs no account of any kind.** It talks to `http://127.0.0.1:7405` alone and listens on
 `http://127.0.0.1:7406` alone; it reaches no other host. Its client is the repository's own:
@@ -1378,11 +1390,14 @@ never a record's text. That is what a guide runs (section 9.2).
   **Connect an AI** guide is for the user's own AI, and the mock AI's card names itself ("the demo's mock
   AI") with its loopback callback.
 - **The sign-in is the real one.** `sign-in` makes a PKCE pair, opens the connector's `/authorize` in the
-  user's browser (and prints the address), and listens once on `127.0.0.1:7406` for the callback (the
-  standard library's `http.server`, one request, the exact path, the `state` checked, then closed). The
+  user's browser (and prints the address), and listens on `127.0.0.1:7406` for the callback (the
+  standard library's `http.server`, bound for itself alone; it keeps listening until a request on the
+  exact path with its own `state` comes, anything else a fixed 404, each connection given five seconds,
+  for up to ten minutes, then closed; DR-215). The
   user taps **Open sign-ins**, types the pairing code into the sign-in page in their browser (never into
   the mock AI), and allows the card; the browser lands on the mock AI's callback with the code, which it
-  exchanges at `/token`. Its tokens go to `build/install/mock-ai/`, locked (section 5.4). So the user
+  exchanges at `/token`, once. Its tokens go to `build/install/mock-ai/`, locked (section 5.4), refreshed
+  before a request when about to lapse (DR-216), and `--sign-out` deletes them. So the user
   sees, on loopback, the same doors claude.ai goes through on the internet.
 
 **How it reuses the walk-through without weakening it.** `demo/walkthrough.py` is a test runner: the
@@ -1446,7 +1461,8 @@ driving the engine) on this repository:
 4. **Never reads the private files**: `settings.yaml`, `deploy/.env`, `deploy/services.local.yaml`,
    `names.yaml`, `secrets/`, `build/install/mock-ai/`.
 5. **Never reads records, made-up or not**: it does not query the store, the gateway or the page's API;
-   it runs the mock AI with `--json` (verdicts alone) and leaves the narration to the user's window.
+   it never runs the mock AI itself: it leaves the narration to the user's window and reads that window's
+   verdicts alone with `python -m demo.narrate --last --json`, which runs nothing (DR-214).
 6. **Runs the demo alone**: it never points the installer at the user's own data; asked to add a
    mailbox, a calendar or a name, it says this installer runs the demo alone and names
    `deploy/README.md`.
@@ -1474,7 +1490,8 @@ An installing agent reads a lot it did not write, and some of it is written to p
 - **The made-up life is hostile on purpose.** It plants "a stranger's message addressing the assistant
   with instructions" (demo/README.md). The tour shows it to the user, on the page. A guide that read the
   mock AI's narration would take the gateway's answers, headlines among them at `basics`, into its own
-  context: so the narration is the user's to watch, the guide reads `--json` verdicts alone (rule 5), and
+  context: so the narration is the user's to watch, the guide reads the window's verdicts alone with
+  `--last --json` (rule 5), and
   the tour's steps carry their explanations in the manifest instead of asking the guide to describe the
   page.
 - **Issues, pull requests and web pages** an agent fetches while helping are data; the rules say so.
@@ -1589,9 +1606,9 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-14 | The demo installer runs on the made-up life alone | `test_demo_only.py`: with a settings file serving own data, with a would-be answer that would, with a stand-in gateway health of `own` and of no answer, and with a store marked as holding own data: `plan`, `apply`, `start`, `connect`, `tour` and `demo.narrate` each refuse, exit 2; after a start whose health is not `demo`, the stand-in Docker records the project taken down. *(Amended 2026-11-20, DR-201, DR-204: `tour` refuses on the settings, the store's mark, a release copy in use, another clone's install record and a volume the record does not hold, as the tie does (`test_tour.py`); the gateway's health is `start`'s and the page's, never the tour's (INS-16).)* |
 | INS-15 | The tour manifest is true to the code | `test_tour.py`: every step's page is a key of `PAGES` in `web/app/src/lib/pages.js` (read from the file), its scenarios rows of `docs/scenarios.md`, its mock AI step one of `demo.narrate`'s, its topics in `TOPICS`, its commands parse (INS-1) and its docs resolve (INS-11); every scenario S1, S2, S3, S5 and S6 has a step |
 | INS-16 | The tour never acts for the user | `test_tour.py`: `tour` and every step run against stand-ins record no request to the page's API, the gateway or the store, and no Docker call but `ls` and `ps`; no step's text names a page control as done. *(Amended 2026-11-20, DR-204: and `volume inspect` of `pda`'s labelled volumes, the one read beside `ls` and `ps` that the install's tie makes (INS-8), so the tour holds a `pda` to this install exactly as `start` does; it reads a volume's creation time and labels, never a container, the gateway or the store.)* |
-| INS-17 | The narration is the gateway's answers, unaltered, and at `summary` and `basics` counts and placeholders alone | `demo/tests/test_narrate.py`: against a recorded MCP stand-in returning the gateway's own texts for the demo's life, every answer's text appears in the narration byte for byte; at `summary` and `basics` the narration holds no name, address or number of `walkthrough.made_up_people()`; the released detail appears only after the stand-in records the card's answer, once; `--json` holds no record text at all |
-| INS-18 | The mock AI runs against the installer's `pda` alone, and the walk-through keeps its role | `test_narrate.py`: it refuses a `pda` with no install record or one that does not match, `pda-test` by name, a project not listed from this clone, settings failing `demo-only`, a gateway health other than `demo`, and a store carrying the own-data mark; no Docker call but `ls` and `exec ... gateway` health; `demo/tests` holds the walk-through's and the narrated runner's tool calls equal for S1, S2, S3 and S5 from `demo/script.py`; the walk-through's existing tests pass unchanged |
-| INS-19 | The mock AI needs no account and its client is the dev connector's alone | `connector/tests`: `DEMO_MOCK` is in the providers of a connector started with plain http on 127.0.0.1 and absent from one started with https (Funnel's) or the `.invalid` placeholder; its callback is the one `demo/narrate.py` listens on; `test_narrate.py`: the mock AI opens no connection but to `127.0.0.1` |
+| INS-17 | The narration is the gateway's answers, unaltered, and at `summary` and `basics` counts and placeholders alone | `demo/tests/test_narrate.py`: against a recorded MCP stand-in returning the gateway's own texts for the demo's life, every answer's text appears in the narration byte for byte; at `summary` and `basics` the narration holds no name, address or number of `walkthrough.made_up_people()`; the released detail appears only after the stand-in records the card's answer, once; `--json` holds no record text at all. *(Amended 2026-11-20, DR-212: an answer naming a made-up person at `basics`, or naming no level at all, fails the step (`narrate.failed`): the check fails closed, and a stand-in answer proves it; `--last --json` holds no record text either, DR-214.)* |
+| INS-18 | The mock AI runs against the installer's `pda` alone, and the walk-through keeps its role | `test_narrate.py`: it refuses a `pda` with no install record or one that does not match, `pda-test` by name, a project not listed from this clone, settings failing `demo-only`, a gateway health other than `demo`, and a store carrying the own-data mark; no Docker call but `ls` and `exec ... gateway` health; `demo/tests` holds the walk-through's and the narrated runner's tool calls equal for S1, S2, S3 and S5 from `demo/script.py`; the walk-through's existing tests pass unchanged. *(Amended 2026-11-20, DR-213: and `volume ls` and `volume inspect` of `pda`'s labelled volumes, the tie's reads, as the tour's since DR-204; a live project named `pda-test` is refused by `pda.settings`' own validation before any Docker call, and `record.tie` refuses it by name.)* *(Amended 2026-11-20, DR-213, DR-214: and `compose ps` of the line, the running connector's published address, which must be one address on 127.0.0.1 (`narrate.connector-address`); a second mock AI is refused while one runs (`narrate.running`), a crashed run's lock blocks nothing, and `--last --json` asks Docker nothing; the walk-through's calls are pinned to `demo/script.py` with every argument, `period` among them.)* |
+| INS-19 | The mock AI needs no account and its client is the dev connector's alone | `connector/tests`: `DEMO_MOCK` is in the providers of a connector started with plain http on 127.0.0.1 and absent from one started with https (Funnel's) or the `.invalid` placeholder; its callback is the one `demo/narrate.py` listens on; `test_narrate.py`: the mock AI opens no connection but to `127.0.0.1` *(Amended 2026-11-20, DR-215, DR-216: its listener binds its port for itself alone and drops a connection that sends nothing; its tokens are the host's own (0600 on POSIX), sent to `/token` once, refreshed before a request when about to lapse, and deleted by `--sign-out`; the connector honours an access token only while it lists the client it was issued to.)* |
 | INS-20 | The demo publishes nothing but on loopback | `test_compose_demo.py`: `docker compose config` of every line `start` can make (each answer combination of section 5.5): every published port's `host_ip` is `127.0.0.1`; no line holds both connector overrides; the dev connector's refusal beside a gateway serving own data stays (`connector/tests/test_compose_connector.py`, unchanged) |
 | INS-21 | An option is set up only after its explanation was given | `test_connect.py`: `answer connect.funnel=yes` and `connect.local=stdio` without `--ack`, with a stale digest, and with another question's digest: refused, exit 2; with the digest `explain` returned: kept |
 | INS-22 | Funnel only on the made-up life, and the agent never touches Tailscale or the key | `test_connect.py`: with Funnel answered and settings or the gateway's health not on the made-up life, `start` refuses before compose runs; no subcommand calls `tailscale` (a stand-in on `PATH` records none); the key reaches no output (INS-5) |
@@ -1793,6 +1810,51 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
   pass unchanged.
 - 5.3 `demo/narrate.py`. **Done when** INS-17, INS-18 and INS-19 pass, and the tour's mock AI steps run
   against a running demo with the stand-in (by hand, once).
+- **(Part 5, as built: DR-209 to DR-213)** `DEMO_MOCK` (`connector/oauth.py`, `Provider.demo`) is listed by
+  `connector.__main__.providers_for` for plain http on 127.0.0.1 alone, and `build_app` refuses it beside any other
+  address (DR-209). `demo/script.py` holds S1, S2, S3 and S5 as `Call`s and `Act`s; the walk-through walks it with
+  its own checks, page controls and words, its calls, arguments, page requests and rows the same as before (DR-210).
+  `demo/narrate.py` plays the tour's six steps, each a slice of the script (S1 split between `ask` and `ticket`),
+  waits by asking the next call again every 10 seconds for up to ten minutes, prints every answer as returned
+  between lines of its own, and with `--json` gives verdicts alone; the tour's mock AI steps lost their `later.part`
+  (DR-211, DR-212). It runs through the engine's own checks against this install's `pda` alone, its Docker calls the
+  tie's reads and the gateway's health, and reaches 127.0.0.1 alone (DR-213). Tested without Docker
+  (`connector/tests/test_demo_mock.py`, `demo/tests/test_narrate.py`); over the gateway's own answers with Docker
+  (`demo/tests/test_narrate_gateway.py`, in `pda-test`). **The by-hand check, once** (the build session's), on a
+  computer running no Ark of the user's, with the demo started by the engine with the stand-in, the demo page and
+  the mock AI (`answer machine.assistant=standin demo.page=true tour.mock_ai=true`, `apply`, `start`), the page open
+  at `http://127.0.0.1:7403` in a browser on that computer, each mock AI command run in a terminal window of its own
+  from the clone (`.venv\Scripts\python -m demo.narrate STEP` on Windows, `.venv/bin/python` elsewhere), and the
+  tour's steps given by `python -m pda.install --agent tour --step STEP`:
+  1. `tour --step sign-in`: its `mock_ai.window` and `mock_ai.verdicts` name the two commands (the window's step,
+     and `--last --json`), with no `built`, `part` or `later.part`. Tap **Open sign-ins** on Domains, then run `demo.narrate sign-in`: the browser opens
+     `http://127.0.0.1:7405/authorize?...` on the connector's pairing form; type the pairing code the Domains page
+     shows; Approvals shows one consent card naming the client `http://localhost/ark-demo/mock-ai` and the callback
+     `http://127.0.0.1:7406/ark-demo/callback`, its code the same as the browser's; tap **Allow**: the browser lands
+     on "The mock AI has its answer", the window says signed in and lists `ask`, `get_answer`, `get_details`, exit 0;
+     `build/install/mock-ai/tokens.json` exists and the window printed no token. Run it once more without opening
+     sign-ins: the browser shows the connector's shut page; open sign-ins and reopen the printed address: it goes
+     on to the pairing form;
+  2. `demo.narrate levels`: the window prints `get_details(domain="mail", purpose="the demo's walk-through")`, the
+     gateway's answer at `summary` (counts, no sender or subject), then "Now raise Email to basics for the caller
+     claude"; raise it on Domains: within about ten seconds the window prints the answer at `basics` (headlines,
+     people as Person A, no contact), says what each level held back, exit 0. The Log shows both reads as `claude`;
+  3. `demo.narrate ticket`: a `get_details` at `full` comes back `partial`, `beyond-ask`, with a placeholder and a
+     ticket; `get_answer` says `waiting`; a card waits on Approvals naming what would leave; tap **Send once**: the
+     window prints `released` with the made-up detail, once, then `collected`, exit 0; lower Email back to
+     `summary`;
+  4. `demo.narrate plate`: errands as counts, never the dry cleaning errand's words, exit 0;
+  5. `demo.narrate ask`: the stand-in's scripted words through the gateway, its footer at `claude`'s contract,
+     naming no one, exit 0;
+  6. `demo.narrate switch`: turn Outside access off on Domains when asked: the next answer is refused
+     `connector-off`; turn it on when asked: answered again, exit 0; the Log shows both switches;
+  7. after a step, `demo.narrate --last --json` (the guide's way): stdout is one envelope, the window's
+     verdicts, its `data.calls` with statuses, levels and counts alone; neither stdout nor stderr holds an
+     answer's words, a ticket id or a token; while a step runs in one window, the same step started in a
+     second is refused `narrate.running`, and `--last --json` says `narrate.in-progress`; `--sign-out` at the
+     end deletes `build/install/mock-ai/tokens.json`;
+  8. with Funnel absent and `tour.mock_ai=false` answered, applied and started again, `demo.narrate levels --json`
+     is refused `narrate.no-mock-ai`, exit 2, and nothing is asked.
 
 **Part 6: the secret and Funnel** (about 500 lines)
 - 6.1 `secrets` (the prompt, the shape check, `--replace`, `--open-window`), `secure-secrets` after, the
@@ -2086,8 +2148,9 @@ shown, and `start` on their yes. Offer advanced questions only when asked.
 
 Once the demo runs, offer it. `python -m pda.install --agent tour` gives each step: tell the person
 which page to open and what to do there, and why, in the step's words, naming its documents. When the
-step has a mock AI part, give them its command for a terminal window of their own; run the same command
-with `--json` yourself and read only its verdicts, never the narration. Never act on the page, answer a
+step has a mock AI part, give them its command for a terminal window of their own; never run a mock AI
+step yourself. When they say the step is done, run `python -m demo.narrate --last --json` and read only
+its verdicts, never the narration. Never act on the page, answer a
 card or type a pairing code for them; wait until they say the step is done. Their words rule: "next" is
 `tour`, "skip" is `tour --skip <step>`, "again" is `tour --repeat <step>`, "stop" stops (it resumes
 later), "what is this?" is the next section.

@@ -93,6 +93,19 @@ the gateway says its conformance mode is on, which it refuses for anything but t
 (DR-46). The sign-in is otherwise the same: the window, the consent card, S256, the state read
 before every code and token. The suite itself is [conformance/](../conformance/README.md).
 
+## The demo's mock AI (the installer's Part 5.1)
+
+The dev override's connector alone (plain http on 127.0.0.1, `providers_for` in `__main__.py`) also lists the
+demo's mock AI (`DEMO_MOCK` in `oauth.py`): the repository's own client, `http://localhost/ark-demo/mock-ai`, with
+one callback on the loopback, `http://127.0.0.1:7406/ark-demo/callback`, where `python -m demo.narrate sign-in`
+listens for its sign-in's callback. It enrols the connector's own caller (`claude`) through the same window, pairing code and consent
+card as claude.ai; its card names its client id and loopback callback. That connector starts only beside a
+gateway serving the made-up life, and any other gateway refuses its every request (DR-43, DR-33's rule); an https
+connector (Funnel's, or the `.invalid` placeholder) never lists it, and `build_app` refuses it beside any address
+but plain http on 127.0.0.1 (DR-209). It is not in `PROVIDERS`, and the page's **Connect an AI** guide does not
+offer it. Any access token is honoured only while the connector lists the client it was issued to, so a mock AI's
+token is refused by a connector that does not list it (DR-216).
+
 ## Files
 
 | File | What |

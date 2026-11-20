@@ -47,6 +47,8 @@ import anyio
 
 from conformance import reference, wire
 from conformance.checks import CONTACT, PERSON, Fixture
+from demo import script
+from demo.script import ERRAND, PURPOSE, S1_QUESTION  # noqa: F401 (named here since stage L; demo/script.py's now)
 
 REPO = Path(__file__).resolve().parents[1]
 # The tests' compose project: the settings' compose.test_project (`pda-test` by default), never the live one;
@@ -60,9 +62,6 @@ URL = reference.URL
 OWNER = "owner@example.org"
 HEAD = {"Host": "pda-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
 WRITE = {**HEAD, "Content-Type": "application/json", "X-Ark-Request": "page"}
-PURPOSE = "the demo's walk-through"
-S1_QUESTION = "Who have I not replied to this week, and what's on my calendar Thursday?"
-ERRAND = "Pick up dry cleaning"
 S6_TEST = "gateway/tests/test_actions.py::test_s6_end_to_end_from_a_chat_request_to_the_report"
 SCENARIOS = ("S1", "S2", "S3", "S4", "S5", "S6")
 
@@ -156,75 +155,145 @@ def log_entries(stack: Stack) -> list[dict]:
     return list((found or {}).get("entries", []))
 
 
+class Walk:
+    """One scenario's walk of demo/script.py: the session, the answers so far by step id, and what the page said."""
+
+    def __init__(self, s, stack: Stack, steps: Steps, fx: Fixture, caller: str):
+        self.s, self.stack, self.steps, self.fx, self.caller = s, stack, steps, fx, caller
+        self.answers: dict = {}
+        self.said: dict = {}
+
+    async def page(self, *args):
+        return await anyio.to_thread.run_sync(lambda: self.stack.page(*args))
+
+    async def call(self, step: script.Call):
+        """The script's call, with the conformance fixture's period on get_details (the walk-through's own)."""
+        tickets = {k: a.field("ticket") for k, a in self.answers.items()}
+        args = step.arguments(tickets)
+        if step.tool == "get_details":            # in the order the walk-through always sent them
+            args = {"domain": args.pop("domain"), "purpose": args.pop("purpose"), "period": self.fx.period, **args}
+        return await self.s.call(step.tool, **args)
+
+
+# What the walk-through does after each step of the script: its page control (after an Act) and its own checks and
+# words (after a Call). False ends the scenario there.
+
+async def _s1_ask(w: Walk):
+    asked = w.answers["s1.ask"]
+    w.steps.check("S1", asked.field("status") in ("ok", "partial") and asked.body.strip()
+                  and not w.fx.names_in(asked.text) and not w.fx.contacts_in(asked.text),
+                  f"asked in words through the gateway (the stand-in model): {asked.field('status')}, "
+                  f"{len(asked.body)} characters, no name or contact of the made-up life")
+
+
+async def _s1_beyond(w: Walk):
+    beyond = w.answers["s1.beyond"]
+    ticket = beyond.field("ticket")
+    w.steps.check("S1", bool(ticket) and beyond.field("reason") == "beyond-ask"
+                  and bool(PERSON.search(beyond.body) or CONTACT.search(beyond.body)),
+                  "a detail beyond the contract: placeholders and a ticket")
+    return bool(ticket)
+
+
+async def _s1_waiting(w: Walk):
+    ticket = w.answers["s1.beyond"].field("ticket")
+    card = await anyio.to_thread.run_sync(lambda: waiting_card(w.stack, ticket))
+    w.steps.check("S1", w.answers["s1.waiting"].field("status") == "waiting" and card is not None
+                  and card.get("caller") == w.caller, "the card waits on the page, the ticket says waiting")
+    w.said["card"] = card
+    return card is not None
+
+
+async def _s1_card(w: Walk):
+    w.said["status"], _ = await w.page("POST", f"/api/cards/{w.said['card']['card']}/answer", {"answer": "send-once"})
+
+
+async def _s1_collected(w: Walk):
+    released, again = w.answers["s1.released"], w.answers["s1.collected"]
+    w.steps.check("S1", w.said["status"] == 200 and released.field("status") == "released"
+                  and again.field("status") == "collected" and not w.fx.contacts_in(again.text),
+                  "approved on the page: released once, then collected")
+
+
+async def _s2_level(w: Walk):
+    w.said["status"], _ = await w.page("PATCH", f"/api/callers/{w.caller}", {"levels": {"mail": {"level": "summary"}}})
+
+
+async def _s2_after(w: Walk):
+    before, after = w.answers["s2.before"], w.answers["s2.after"]
+    w.steps.check("S2", before.field("level") == "basics" and w.said["status"] == 200
+                  and after.field("level") == "summary" and not PERSON.search(after.body)
+                  and not w.fx.names_in(after.text),
+                  f"Email lowered on the Domains page: {before.field('level')} then {after.field('level')}, "
+                  "counts alone")
+    reads = [e for e in await anyio.to_thread.run_sync(lambda: log_entries(w.stack))
+             if e.get("caller_id") == w.caller and e.get("tool") == "get_details" and e.get("domain") == "mail"]
+    w.steps.check("S2", [e.get("level") for e in reads[:2]] == ["summary", "basics"]
+                  and all(e.get("rule") for e in reads[:2]), "the Log shows both reads, each with its rule")
+
+
+async def _s3_errands(w: Walk):
+    status, _ = await w.page("POST", "/api/errands", {"title": ERRAND, "due_on": "2026-10-09"})
+    _, found = await w.page("GET", "/api/errands?state=open")
+    other = next((e for e in (found or {}).get("errands", []) if e.get("title") != ERRAND), None)
+    ticked = (await w.page("PATCH", f"/api/errands/{other['errand_id']}", {"state": "done"}))[0] if other else 0
+    _, found = await w.page("GET", "/api/errands")
+    kept = {e.get("title"): e.get("state") for e in (found or {}).get("errands", [])}
+    w.steps.check("S3", status == 201 and ticked == 200 and kept.get(ERRAND) == "open"
+                  and other is not None and kept.get(other["title"]) == "done",
+                  "added on the Errands page (Friday) and another ticked off: the page keeps both")
+    w.said["other"] = other
+
+
+async def _s3_plate(w: Walk):
+    plate, other = w.answers["s3.plate"], w.said["other"]
+    w.steps.check("S3", plate.field("level") == "summary" and ERRAND.lower() not in plate.text.lower()
+                  and other is not None and other["title"].lower() not in plate.text.lower()
+                  and any(ch.isdigit() for ch in plate.body),
+                  "the caller asking about errands gets counts, never their text")
+
+
+async def _s5_off(w: Walk):
+    w.said["status"], _ = await w.page("PATCH", "/api/connector", {"on": False})
+
+
+async def _s5_on(w: Walk):
+    await w.page("PATCH", "/api/connector", {"on": True})
+
+
+async def _s5_answered(w: Walk):
+    refused, answered = w.answers["s5.refused"], w.answers["s5.answered"]
+    w.steps.check("S5", w.said["status"] == 200 and refused.field("reason") == "connector-off"
+                  and not w.fx.names_in(refused.text) and answered.field("status") in ("ok", "partial"),
+                  "off on the page: refused in fixed words (connector-off); on again: answered")
+    switches = [e.get("status") for e in await anyio.to_thread.run_sync(lambda: log_entries(w.stack))
+                if e.get("tool") == "connector" and e.get("status") in ("on", "off")]
+    w.steps.check("S5", switches[:2] == ["on", "off"], "both switches are in the Log")
+
+
+AFTER = {"s1.ask": _s1_ask, "s1.beyond": _s1_beyond, "s1.waiting": _s1_waiting, "s1.card": _s1_card,
+         "s1.collected": _s1_collected, "s2.level": _s2_level, "s2.after": _s2_after, "s3.errands": _s3_errands,
+         "s3.plate": _s3_plate, "s5.off": _s5_off, "s5.on": _s5_on, "s5.answered": _s5_answered}
+WALKED = ("S1", "S2", "S3", "S5")      # demo/script.py's scenarios, in the walk-through's order
+
+
 async def caller_side(stack: Stack, steps: Steps, fx: Fixture, token: str) -> None:
+    """The caller's side of S1, S2, S3 and S5: demo/script.py walked, each step followed by the walk-through's own
+    page control or check (AFTER)."""
     caller = fx.caller(1)
     kept: list = []
     session = wire.Session(URL, token, caller, "walk", wire.Pace(), kept)
-    page = lambda *a: anyio.to_thread.run_sync(lambda: stack.page(*a))          # noqa: E731
-    details = lambda s, domain, **kw: s.call("get_details", domain=domain, purpose=PURPOSE,  # noqa: E731
-                                            period=fx.period, **kw)
     async with session.open() as s:
-        if steps.want("S1"):
-            asked = await s.call("ask", question=S1_QUESTION, purpose=PURPOSE)
-            steps.check("S1", asked.field("status") in ("ok", "partial") and asked.body.strip()
-                        and not fx.names_in(asked.text) and not fx.contacts_in(asked.text),
-                        f"asked in words through the gateway (the stand-in model): {asked.field('status')}, "
-                        f"{len(asked.body)} characters, no name or contact of the made-up life")
-            beyond = await details(s, "mail", level="full")
-            ticket = beyond.field("ticket")
-            steps.check("S1", bool(ticket) and beyond.field("reason") == "beyond-ask"
-                        and bool(PERSON.search(beyond.body) or CONTACT.search(beyond.body)),
-                        "a detail beyond the contract: placeholders and a ticket")
-            if ticket:
-                waiting = await s.call("get_answer", ticket=ticket)
-                card = await anyio.to_thread.run_sync(lambda: waiting_card(stack, ticket))
-                steps.check("S1", waiting.field("status") == "waiting" and card is not None
-                            and card.get("caller") == caller, "the card waits on the page, the ticket says waiting")
-                if card is not None:
-                    status, _ = await page("POST", f"/api/cards/{card['card']}/answer", {"answer": "send-once"})
-                    released = await s.call("get_answer", ticket=ticket)
-                    again = await s.call("get_answer", ticket=ticket)
-                    steps.check("S1", status == 200 and released.field("status") == "released"
-                                and again.field("status") == "collected" and not fx.contacts_in(again.text),
-                                "approved on the page: released once, then collected")
-        if steps.want("S2"):
-            before = await details(s, "mail")
-            status, _ = await page("PATCH", f"/api/callers/{caller}", {"levels": {"mail": {"level": "summary"}}})
-            after = await details(s, "mail")
-            steps.check("S2", before.field("level") == "basics" and status == 200 and after.field("level") == "summary"
-                        and not PERSON.search(after.body) and not fx.names_in(after.text),
-                        f"Email lowered on the Domains page: {before.field('level')} then {after.field('level')}, "
-                        "counts alone")
-            reads = [e for e in await anyio.to_thread.run_sync(lambda: log_entries(stack))
-                     if e.get("caller_id") == caller and e.get("tool") == "get_details" and e.get("domain") == "mail"]
-            steps.check("S2", [e.get("level") for e in reads[:2]] == ["summary", "basics"]
-                        and all(e.get("rule") for e in reads[:2]), "the Log shows both reads, each with its rule")
-        if steps.want("S3"):
-            status, _ = await page("POST", "/api/errands", {"title": ERRAND, "due_on": "2026-10-09"})
-            _, found = await page("GET", "/api/errands?state=open")
-            other = next((e for e in (found or {}).get("errands", []) if e.get("title") != ERRAND), None)
-            ticked = (await page("PATCH", f"/api/errands/{other['errand_id']}", {"state": "done"}))[0] if other else 0
-            _, found = await page("GET", "/api/errands")
-            kept = {e.get("title"): e.get("state") for e in (found or {}).get("errands", [])}
-            steps.check("S3", status == 201 and ticked == 200 and kept.get(ERRAND) == "open"
-                        and other is not None and kept.get(other["title"]) == "done",
-                        "added on the Errands page (Friday) and another ticked off: the page keeps both")
-            plate = await details(s, "errands")
-            steps.check("S3", plate.field("level") == "summary" and ERRAND.lower() not in plate.text.lower()
-                        and other is not None and other["title"].lower() not in plate.text.lower()
-                        and any(ch.isdigit() for ch in plate.body),
-                        "the caller asking about errands gets counts, never their text")
-        if steps.want("S5"):
-            status, _ = await page("PATCH", "/api/connector", {"on": False})
-            refused = await details(s, "calendar")
-            await page("PATCH", "/api/connector", {"on": True})
-            answered = await details(s, "calendar")
-            steps.check("S5", status == 200 and refused.field("reason") == "connector-off"
-                        and not fx.names_in(refused.text) and answered.field("status") in ("ok", "partial"),
-                        "off on the page: refused in fixed words (connector-off); on again: answered")
-            switches = [e.get("status") for e in await anyio.to_thread.run_sync(lambda: log_entries(stack))
-                        if e.get("tool") == "connector" and e.get("status") in ("on", "off")]
-            steps.check("S5", switches[:2] == ["on", "off"], "both switches are in the Log")
+        for scenario in WALKED:
+            if not steps.want(scenario):
+                continue
+            w = Walk(s, stack, steps, fx, caller)
+            for step in script.SCENARIOS[scenario]:
+                if isinstance(step, script.Call):
+                    w.answers[step.id] = await w.call(step)
+                after = AFTER.get(step.id)
+                if after is not None and await after(w) is False:
+                    break
 
 
 def run_stack(steps: Steps, fx: Fixture, keep: bool) -> None:
