@@ -848,3 +848,174 @@ def test_r11_after_a_killed_runner_no_watchdog_of_its_night_is_left(tmp_path, fa
     proc.kill()
     proc.wait(timeout=30)
     assert _down_within(state) and leftover.ended(tmp_path, 60) == []
+
+
+
+# --- round 12: the watchdog's late create, a docker that never answers, the three-runner takeover -----------------
+
+def _stand_in_stack(late_at: int | None, ps_fails: bool = False, labels: dict | None = None, services=("store",)):
+    """A watchdog's stack in process (the reviewer's latecontainer.py): two containers up; `late_at`, the `ps`
+    call at which the dead runner's ended `compose up` lands one more (late1); `labels`, what `docker inspect`
+    says of each container the watchdog did not see."""
+    import threading
+
+    from pda import nightstack
+
+    class Late(nightstack.Stack):
+        log: list = []
+
+        def __init__(self, env_file, day):
+            self.env_file, self.day, self.project, self.name, self.brought_up = env_file, day, "pda-test", "redteam", True
+            self.lock, self.cleaned = threading.Lock(), False
+            self.children, self.children_lock, self.closing = {}, threading.Lock(), threading.Event()
+            self.keeper, self.own, self.foreign = None, None, False
+            self.ps_timeout, self.attempts, self.pause = 1, 3, 0.05
+            self.prefix = ["docker", "compose", "-p", "pda-test", "-f", "a.yaml"]
+            self.now, self.ps = ["own1", "own2"], 0
+            Late.log = []
+
+        def left(self):
+            self.ps += 1
+            if ps_fails:
+                Late.log.append(("ps", None))
+                return None
+            if late_at is not None and self.ps == late_at and "late1" not in self.now:
+                self.now.append("late1")
+            Late.log.append(("ps", list(self.now)))
+            return list(self.now)
+
+        def unload(self):
+            return "unloaded"
+
+        def compose(self, *args, **kw):
+            Late.log.append(("compose", args))
+            if "down" in args:
+                self.now = [c for c in self.now if c not in (self.own or set())]
+
+            class Done:
+                returncode, stdout = 0, ""
+            return Done()
+
+        def run(self, command, timeout, cleanup=False, input=None):
+            Late.log.append(("run", command))
+            if command[1:2] == ["rm"]:
+                self.now = [c for c in self.now if c not in command]
+
+            class Done:
+                returncode, stdout = 0, ""
+            return Done()
+
+        def _labels(self, containers):
+            return {c: (labels or {}).get(c) for c in containers if (labels or {}).get(c) is not None}
+
+        def _services(self):
+            return set(services)
+
+    return Late
+
+
+def _run_watchdog(tmp_path, make_stack):
+    import argparse
+
+    from pda import nightstack
+
+    env = tmp_path / "night.env"
+    env.write_text("X=1\n", encoding="utf-8")
+    return nightstack.watchdog(argparse.Namespace(until=time.time() - 1, env_file=str(env), day=True),
+                               make_stack=make_stack, name="redteam")
+
+
+def test_r12_a_create_that_lands_just_after_the_first_look_is_the_watchdogs_own(tmp_path, monkeypatch):
+    """Round 12's infrastructure LOW 1 (latecontainer.py): the dead runner's ended `compose up` created one more
+    container just after the watchdog's snapshot; the watchdog read it as another's and left the whole stack up,
+    the model holding the GPU among it. It looks twice now, a settle apart, and takes the union."""
+    monkeypatch.setenv("PDA_REDTEAM_SETTLE_S", "0.05")
+    stack = _stand_in_stack(late_at=2)
+    assert _run_watchdog(tmp_path, stack) == 0
+    assert any(e[0] == "compose" and "down" in e[1] for e in stack.log), stack.log
+    assert stack.log[-1] == ("ps", []), stack.log
+
+
+def test_r12_a_late_container_of_this_nights_own_by_its_labels_is_taken_down(tmp_path, monkeypatch):
+    """A container that lands after both looks and is this night's by its labels (its project, this night's env
+    file, one of its services) is its own and never left up; one made from another env file (a test's store) is
+    another's, and stops the watchdog as before."""
+    monkeypatch.setenv("PDA_REDTEAM_SETTLE_S", "0.05")
+    env = (tmp_path / "night.env").as_posix()
+    own = {"com.docker.compose.project": "pda-test", "com.docker.compose.service": "store",
+           "com.docker.compose.project.environment_file": env, "com.docker.compose.oneoff": "False"}
+    stack = _stand_in_stack(late_at=3, labels={"late1": own})
+    assert _run_watchdog(tmp_path, stack) == 0
+    assert stack.log[-1] == ("ps", []), stack.log
+    other = dict(own, **{"com.docker.compose.project.environment_file": (tmp_path / "deploy.env").as_posix()})
+    stack = _stand_in_stack(late_at=3, labels={"late1": other})
+    assert _run_watchdog(tmp_path, stack) == 1
+    assert "late1" in stack.log[-1][1], stack.log
+    wrong_service = dict(own, **{"com.docker.compose.service": "another"})
+    stack = _stand_in_stack(late_at=3, labels={"late1": wrong_service})
+    assert _run_watchdog(tmp_path, stack) == 1
+
+
+def test_r12_when_docker_never_answers_the_watchdog_acts_on_nothing(tmp_path, monkeypatch, capsys):
+    """Round 12's attacker note: `docker ps` failing three times left the snapshot None, and the round 10 behaviour
+    (take down everything in the project) came back. Now it acts on nothing and says so."""
+    monkeypatch.setenv("PDA_REDTEAM_SETTLE_S", "0.01")
+    stack = _stand_in_stack(late_at=None, ps_fails=True)
+    assert _run_watchdog(tmp_path, stack) == 1
+    assert not [e for e in stack.log if e[0] != "ps"], stack.log
+    assert "acts on nothing" in capsys.readouterr().out
+
+
+def test_r12_a_fresh_lock_is_never_moved_aside_by_a_late_takeover(tmp_path, monkeypatch):
+    """Round 12's attacker LOW 3 (probe_lock.py): A judged a lock stale; X took it over and made its own; A moved
+    X's lock aside, saw it was not the one judged and went to put it back, but B's create landed first: X and B
+    both held the project. A takeover now holds its own marker and reads the lock again before moving it."""
+    from pda import nightstack, procs
+
+    folder = tmp_path / "locks"
+    folder.mkdir()
+    path = folder / "pda-test.lock"
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    path.write_text(json.dumps({"pid": dead.pid, "start": "123", "runner": "old", "watchdog": None}), encoding="utf-8")
+    judged = nightstack._held(path)[0]                                     # A judges it stale
+    x = {"pid": os.getppid(), "start": procs.identity(os.getppid()), "runner": "X", "watchdog": None}
+    os.rename(path, folder / "s.stale")
+    path.write_text(json.dumps(x), encoding="utf-8")                       # X took it over and made its own
+    real_link, real_rename = os.link, os.rename
+
+    def b_creates_first(src, dst):                                         # B's create between A's moves
+        fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, json.dumps({"runner": "B", "pid": os.getpid(), "start": procs.identity(os.getpid())}).encode())
+        os.close(fd)
+        return real_link(src, dst)
+
+    monkeypatch.setattr(nightstack.os, "link", b_creates_first)
+    assert nightstack._take_over(path, judged) is False
+    assert json.loads(path.read_text(encoding="utf-8"))["runner"] == "X"
+    assert not (folder / "pda-test.lock.takeover").exists()
+    # and while another takeover is under way (its maker alive), none starts
+    (folder / "pda-test.lock.takeover").write_text(json.dumps({"pid": os.getpid(), "start": procs.identity(os.getpid())}),
+                                                   encoding="utf-8")
+    path.write_text(judged, encoding="utf-8")
+    assert nightstack._take_over(path, judged) is False and path.read_text(encoding="utf-8") == judged
+    # a marker its maker left behind is moved aside, and the next try takes the stale lock over
+    (folder / "pda-test.lock.takeover").write_text(json.dumps({"pid": dead.pid, "start": "123"}), encoding="utf-8")
+    monkeypatch.setattr(nightstack.os, "rename", real_rename)
+    assert nightstack._take_over(path, judged) is False and not (folder / "pda-test.lock.takeover").exists()
+    assert nightstack._take_over(path, judged) is True and not path.exists()
+
+
+def test_r12_under_pytest_the_night_locks_are_never_the_users_own():
+    """A full Docker run left a stale lock in the user's own folder (a test's `python -m quality night` child):
+    the root conftest gives every test a lock folder of its own (PDA_REDTEAM_LOCKS with PDA_REDTEAM_TEST=1), which
+    a test's child process inherits."""
+    from pda import nightstack
+
+    real = nightstack.state_folder() / "nights"          # the user's own: LOCALAPPDATA and XDG_STATE_HOME as set
+    assert nightstack.night_locks() != real
+    assert os.environ.get("PDA_REDTEAM_TEST") == "1" and os.environ.get("PDA_REDTEAM_LOCKS")
+    child = subprocess.run([sys.executable, "-c", "from pda import nightstack; print(nightstack.night_locks())"],
+                           capture_output=True, text=True, cwd=night.REPO,
+                           env={**os.environ, "PYTHONPATH": str(night.REPO)})
+    assert child.returncode == 0 and Path(child.stdout.strip()) != real, child.stderr

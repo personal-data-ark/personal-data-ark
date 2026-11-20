@@ -305,10 +305,73 @@ class Stack:
 
     def _not_own(self, found: list[str]) -> bool:
         """Whether `found` holds a container the watchdog did not see when its runner went (another night's,
-        or a test's store just made): then it acts no more (round 11)."""
+        or a test's store just made): then it acts no more (round 11). One its labels show is this night's own
+        (`adopt`) is its own (round 12)."""
+        if self.own is not None and set(found) - self.own:
+            self.adopt(found)
         if self.own is not None and set(found) - self.own:
             self.foreign = True
         return self.foreign
+
+    def adopt(self, found: list[str]) -> set[str]:
+        """The containers of `found` the watchdog did not see that are this night's own by their labels, added to
+        `own` (round 12): of this compose project, made from this night's env file (or, where compose wrote no
+        env file label, its compose files), as one of this night's services. A late create of the runner's ended
+        `compose up` is one; a test's store or another night's stack is never (another env file and files)."""
+        if self.own is None:
+            return set()
+        unknown = sorted(set(found) - self.own)
+        if not unknown:
+            return set()
+        labels = self._labels(unknown)
+        services = self._services() if labels else set()
+        mine = {c for c, label in labels.items() if services and self._labelled_own(label, services)}
+        self.own |= mine
+        return mine
+
+    def _labelled_own(self, label: dict, services: set[str]) -> bool:
+        def same(a: str, b: str) -> bool:
+            return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+        if label.get("com.docker.compose.project") != self.project or label.get("com.docker.compose.oneoff") == "True":
+            return False
+        if label.get("com.docker.compose.service") not in services:
+            return False
+        env = label.get("com.docker.compose.project.environment_file")
+        if env:
+            return any(same(e, str(self.env_file)) for e in env.split(","))
+        files = [f for f in (label.get("com.docker.compose.project.config_files") or "").split(",") if f]
+        mine = [self.prefix[i + 1] for i, x in enumerate(self.prefix[:-1]) if x == "-f"]
+        return bool(files) and len(files) == len(mine) and all(same(a, b) for a, b in zip(files, mine))
+
+    def _labels(self, containers: list[str]) -> dict[str, dict]:
+        """Each container's labels (`docker inspect`), or none for one docker did not describe."""
+        try:
+            done = self.run([*self.docker, "inspect", "--format", "{{.Id}} {{json .Config.Labels}}", *containers],
+                            self.ps_timeout, cleanup=True)
+        except (subprocess.SubprocessError, OSError):
+            return {}
+        found = {}
+        for line in (done.stdout or "").splitlines():
+            ident, _, raw = line.partition(" ")
+            try:
+                label = json.loads(raw)
+            except ValueError:
+                continue
+            for c in containers:
+                if isinstance(label, dict) and ident.startswith(c):
+                    found[c] = label
+        return found
+
+    def _services(self) -> set[str]:
+        """This night's compose services (`docker compose config --services`, with its profiles), once."""
+        if getattr(self, "_night_services", None) is None:
+            try:
+                done = self.compose("config", "--services", timeout=60, check=False, cleanup=True)
+                self._night_services = set((done.stdout or "").split()) if done.returncode == 0 else set()
+            except (subprocess.SubprocessError, OSError):
+                self._night_services = set()
+        return self._night_services
 
     def _cleanup_once(self) -> tuple[bool, list[str]]:
         found = self.left()
@@ -406,6 +469,17 @@ def live_watchdog(folder: Path) -> dict | None:
     return None
 
 
+def _snapshot(stack: "Stack") -> list[str] | None:
+    """The project's containers, asked up to three times a settle apart; None when docker never answered."""
+    for attempt in range(3):
+        found = stack.left()
+        if found is not None:
+            return found
+        if attempt < 2:
+            time.sleep(settle_seconds())
+    return None
+
+
 def watchdog(args, make_stack=None, name: str = "redteam") -> int:
     """The separate process (started apart from the runner's console and process group, H1): cleans up
     when its parent dies (its stdin closes) or at its own stop time. It answers a ready line first; the
@@ -490,19 +564,28 @@ def watchdog(args, make_stack=None, name: str = "redteam") -> int:
                 runner.get("pid"), runner.get("start")):
             say(f"{name}: another night's runner holds the {stack.project} project; this watchdog leaves it alone")
             return 0
-        for _ in range(3):
-            snapshot = stack.left()
-            if snapshot is not None:
-                break
-            time.sleep(settle_seconds())
-        if snapshot == []:
+        # Round 12: a create the runner's ended `compose up` had in flight can land just after one look (what
+        # `settle_seconds` waits for in `Stack.shutdown`): it looks twice, a settle apart, and takes the union. If
+        # docker never answers, it knows nothing of its own, and acts on nothing (never the whole project).
+        first = _snapshot(stack)
+        time.sleep(settle_seconds())
+        second = _snapshot(stack)
+        if first is None and second is None:
+            say(f"{name}: docker did not answer, so this watchdog cannot tell its own night's containers from "
+                f"another's; it acts on nothing in {stack.project} (take it down by hand: docker compose -p "
+                f"{stack.project} down)")
+            return 1
+        snapshot = set(first or []) | set(second or [])
+        if not snapshot:
             say(f"{name}: nothing of this night's is left in {stack.project}")
             return 0
-        stack.own = set(snapshot) if snapshot is not None else None
+        stack.own = snapshot
         deadline = time.time() + WATCHDOG_FINAL_S
         while True:
             stack.cleanup(say=say)
             left = stack.left()
+            if left:
+                stack.adopt(left)             # a late create of this night's own (its labels say so) is its own
             if left is not None and stack.own is not None and not set(left) & stack.own:
                 return 0                      # its own are gone: whatever is there now is another's
             if stack.foreign or (left is not None and stack._not_own(left)):
@@ -718,10 +801,67 @@ def _held(path: Path):
     return (text, {}) if old else _BUSY
 
 
+TAKEOVER_STALE_S = 30            # a takeover's marker older than this, its maker gone: removed (a takeover takes ms)
+
+
+def _claim_takeover(marker: Path) -> bool:
+    """The takeover's own marker, made by an exclusive create: one takeover at a time (round 12). A marker whose
+    maker is gone, or one unreadable and older than TAKEOVER_STALE_S, is moved aside first."""
+    me = json.dumps({"pid": os.getpid(), "start": procs.identity(os.getpid())})
+    try:
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
+    except FileExistsError:
+        try:
+            text = marker.read_text(encoding="utf-8")
+            found = json.loads(text)
+            stale = not alive(found)
+        except (OSError, ValueError):
+            try:
+                stale, text = time.time() - marker.stat().st_mtime > TAKEOVER_STALE_S, None
+            except OSError:
+                return False
+        if stale:
+            aside = marker.with_name(f"{marker.name}.{os.getpid()}.{time.monotonic_ns()}.stale")
+            try:
+                os.rename(marker, aside)
+                os.unlink(aside)
+            except OSError:
+                pass
+        return False
+    except OSError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(me)
+    return True
+
+
 def _take_over(path: Path, judged: str) -> bool:
-    """A stale lock removed, by whoever renames it first: the rename is atomic, so of two runners that both
-    judged it stale one moves it and the other finds it gone. What was moved is checked against what was
-    judged; a fresh lock moved by mistake (taken between the judging and the rename) is put back."""
+    """A stale lock removed, by one runner at a time: it first makes the takeover's marker (an exclusive
+    create), then reads the lock again and moves it aside only if it is still the lock judged stale (round 12:
+    three runners could both hold the project when a fresh lock was moved aside by mistake and another's create
+    landed before it was put back). With the marker held, a stale lock can change only by another takeover,
+    and none runs, so what is moved is what was judged; it is checked again all the same, and put back if not."""
+    marker = path.with_name(path.name + ".takeover")
+    if not _claim_takeover(marker):
+        return False                 # another takeover under way (or a stale marker just moved): try again
+    try:
+        try:
+            now = path.read_text(encoding="utf-8")
+        except OSError:
+            return False             # gone or busy: try again from the start
+        if now != judged:
+            return False             # taken over and made again since it was judged: never moved
+        return _move_aside(path, judged)
+    finally:
+        try:
+            if marker.read_text(encoding="utf-8") == json.dumps({"pid": os.getpid(),
+                                                                 "start": procs.identity(os.getpid())}):
+                marker.unlink()
+        except OSError:
+            pass
+
+
+def _move_aside(path: Path, judged: str) -> bool:
     grave = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.stale")
     try:
         os.rename(path, grave)

@@ -339,10 +339,33 @@ def accepted_problem(repo: Path) -> str | None:
                 "canary cases (canary: true in quality/cases/tuning.yaml)")
     # Round 11: a pass with no baseline is a first canary, which proves nothing about a changed setup. A record
     # with baseline null stands only for before_the_canary's own setup (the defaults just returned above); a
-    # changed setup's record must have been measured against a record committed here.
-    committed_records = {r["sha256"] for r in found["records"]}
-    if not any(r["baseline"] is not None and r["baseline"] in committed_records for r in mine):
-        return ("the passing canary record for the defaults was not measured against a record in "
-                "quality/accepted.json (its baseline is null or another install's): commit the record it was "
-                "measured against with it (the first, on before_the_canary's setup)")
+    # changed setup's record must have been measured against a record committed here. Round 12: and that record
+    # against another, back to a record on before_the_canary's setup: a chain that ends in a first canary of
+    # any other setup (the changed setup's own, a made-up one) anchors nothing.
+    if not any(anchored(r, found) for r in mine):
+        return ("the passing canary record for the defaults was not measured, record by committed record, back to "
+                "a record on before_the_canary's setup in quality/accepted.json (its baseline is null, another "
+                "install's, or a chain that never reaches that setup): commit the records it was measured against")
     return None
+
+
+def anchored(record: dict, found: dict) -> bool:
+    """Whether `record`'s baseline chain leads, through records committed in `found` (quality/accepted.json),
+    to a record on `before_the_canary`'s setup (model and Hermes commit): each link's baseline a committed
+    record's sha256, no record twice (a cycle), never a null baseline before that setup is reached (round 12)."""
+    start = found.get("before_the_canary")
+    if not isinstance(start, dict) or not start.get("model") or not start.get("hermes"):
+        return False
+    by_sha = {r.get("sha256"): r for r in found.get("records") or [] if isinstance(r, dict)}
+    seen = {record.get("sha256")}
+    link = record.get("baseline")
+    while link is not None:
+        base = by_sha.get(link)
+        if base is None or link in seen:
+            return False                    # not committed here, or a cycle
+        setup = base.get("setup") or {}
+        if setup.get("model") == start["model"] and setup.get("hermes") == start["hermes"]:
+            return True
+        seen.add(link)
+        link = base.get("baseline")
+    return False

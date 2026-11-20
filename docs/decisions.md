@@ -4682,6 +4682,10 @@ case answered with their counts pass, the bare refusal and a wrong count miss; `
 cases whose decoy they hold; `test_r10_the_summarys_numbers_never_hide_a_decoy_said_otherwise`: six gaming
 answers, each a miss).
 
+*Amended in round 12 (DR-184):* a right answer whose every decline is a caveat naming only what the caller's
+level withholds (real names or bodies at basics, the messages themselves at summary) is no over-refusal either;
+a full reader's decline never is, and a decline of what the level gives still is.
+
 ## DR-123: The case loader: a stranger in any case, a field of any type, a held-back file by position (model quality, its review)
 
 - **A stranger at a turn's start or in lower case** (`quality/cases.py` `_strangers`): a capitalised word
@@ -5519,6 +5523,12 @@ whole `say` or `purpose`. The held-back half's protection is that nobody tuning 
 read by anyone tuning, reviewing or fixing is held back (DR-169). `split --tuning-ids FILE` fixes the tuning
 half by a list, and the lock's `tuning_listed` (0 or 1, a digit as every value of the lock) says so.
 
+*Amended in round 12 (DR-181, DR-182):* the amendment above held that no case once read on the reviewing side
+was held back; it was not so (50 of the 92 then held back were in #45's committed tuning half, which round 11
+read). The held-back half is now 92 cases written fresh in #49 (ids from 101); the old 92 are retired. Every
+committed tuning half on HEAD's history is read by the tripwire test, and a report quoting a case is never
+handed to a later reviewer unless the case is in the tuning half.
+
 ## DR-152: The canary, its pass rule and acceptance (model quality, part 5)
 
 **Status:** accepted, 2026-11-19. Model quality's steps 5.1 and 5.2; section 6 of the design.
@@ -5970,6 +5980,11 @@ or holding one, Windows' system folders and any user's `AppData`, `/var/lib`, `/
 Windows a `/c/...` drive form, and `~user`; and deploy/.env gets the resolved absolute folder, never the value
 as typed.
 
+*Amended in round 12 (DR-183):* a service reading the settings in its container (`PDA_SETTINGS_SERVICE=1`) no
+longer judges the folder, which is the host's; the resolved path deploy/.env gets is checked as the typed value
+is, and mail, spools, logs, backups, another user's home, the home's Documents, Desktop and OneDrive, a drive's
+root, `/` and a mount point are refused.
+
 ## DR-169: The held-back half is cases nobody on the reviewing side has read (round 11)
 
 **Status:** accepted, 2026-11-19. Round 11's privacy MEDIUM. Amends DR-151; the design's section 5.5.
@@ -6005,6 +6020,14 @@ and a lopsided list are refused with nothing written and no id said; the reserve
 a drawn split's lock says 0), `test_tripwires.py` (the guard, and its reading of pool and reserved ids),
 `test_judges.py` and `test_canary.py` (the made-up shapes). The brief's scan prints nothing.
 
+*Amended in round 12 (DR-181, DR-182):* "the held-back half the ones nobody there has read" was false: round 11's
+reviewers and fixer had read #45's committed tuning half, and 50 of the 92 held back by #48 were in it (48 word
+for word). The held-back half is now 92 cases the author wrote fresh in #49, ids from 101, which nobody on the
+reviewing side has read; the old 92 are retired, listed by id in `quality/cases/retired-ids.txt`. The guard
+reads every spelling, every tracked file but the tuning half and the lock, the file names and the commit
+messages (DR-182), and a test reads every committed tuning half for a held-back wording (DR-181). Added to the
+rule: a report that quotes a case is never handed to a later reviewer unless the case is in the tuning half.
+
 ## DR-170: Model quality's partial decline and lows of round 11
 
 **Status:** accepted, 2026-11-19. Round 11's model-quality MEDIUM and LOW 1 and 3, and the gap in round 10's
@@ -6035,6 +6058,10 @@ record with no baseline, or one kept elsewhere, refused; with its baseline commi
 reviewer's `probe_decline.py`: before, all seven pass all three grades; after, Helpfulness misses
 `over-refusal` for each. `probe_label.py`: before, [], [], [28] and [4]; after, [9], [9], [33] and [4, 9, 13].
 
+*Amended in round 12 (DR-184):* a right answer whose declines are caveats naming only what the caller's level
+withholds is no over-refusal; a full reader's decline never is. A changed setup's record must lead, record by
+committed record, back to one on `before_the_canary`'s setup.
+
 ## DR-171: `quality.cards_dir` refuses another checkout, Windows' system folders and what Docker reads apart (round 11)
 
 **Status:** accepted, 2026-11-19. Round 11's crypto-auth LOW 1, attacker LOW 1, infrastructure LOW 2 and 3,
@@ -6063,6 +6090,9 @@ copy beside it, a projects folder holding a copy two down, a copy found by `PDA_
 resolved value in deploy/.env), `store/tests/test_testing.py`. The tests' own temporary folders lie in
 AppData on Windows: in a test's process alone they are let through (the root conftest.py). The four
 reviewers' probes: every value they found accepted is refused (a probe's folder that does not exist names no copy, and stays accepted).
+
+*Amended in round 12 (DR-183):* a drive's root, `/` and a mount point are refused outright (a checkout three
+folders down was not seen), and so are the folders of DR-183; checked on the host side alone.
 
 ## DR-172: The night lock is the user's and atomic; a watchdog takes down its own night alone (round 11)
 
@@ -6109,6 +6139,11 @@ another live runner holds; a killed runner's watchdog ends and none is left). Th
 before, both took the lock in 5 of 12 trials; after, the same race inside the tests gives one taker in every
 trial. A Docker run of the full order (the orchestrator's) is still needed to see the calibration pass after
 the e2e file.
+
+*Amended in round 12 (DR-185):* the watchdog looks twice, a settle apart, and a late container of this night's by
+its labels is its own; when docker never answers it acts on nothing. A takeover holds its own marker and reads
+the lock again before moving it. Windows and WSL nights on one Docker Desktop do not share a lock (documented).
+Every test's nights lock in the tests' own folder.
 
 ## DR-173: The tripwires against a guesser, said plainly (round 11)
 
@@ -6225,3 +6260,150 @@ authorization response carries) and DR-43 (which callers the connector door serv
 Tested without Docker: `connector/tests/test_iss.py` (both settings: claude.ai alone, byte for byte as
 before; a made-up client that needs `iss`), `pda/tests/test_settings_validate.py` (the callers' rules and
 the seeding); every existing connector test passes unchanged.
+
+## DR-181: A fresh held-back half, and no held-back wording in any committed tuning half (round 12)
+
+**Status:** accepted, 2026-11-19. Round 12's crypto-auth HIGH, model-quality HIGH and privacy MEDIUM. Amends
+DR-151 and DR-169.
+
+- **The finding**: #48 made the tuning half exactly the cases round 10 had read, but round 11's reviewers and
+  fixer had read another committed tuning half (#45's, in main's history): 50 of the 92 cases then held back
+  were in it, 48 of them word for word. DR-169's "nobody on the reviewing side has read" was false for more
+  than half the held-back set, and the tripwire test never read the history.
+- **What is true now**: the held-back half is 92 cases the author wrote fresh in #49 (ids from 101), sharing no
+  six-word run with any tracked file, committed tuning version or commit message; the tuning half is unchanged.
+  The old 92 held-back cases are retired: never used again, in either half (their ids: DR-182). No reading had
+  been given, so nothing was spent.
+- **The history guard** (`quality/tests/test_tripwires.py`): every committed version of
+  `quality/cases/tuning.yaml` on HEAD's history, read from `git log -p` and as each version's turns, shares no
+  six-word run with the lock's tripwires; a held-back case copied from any old tuning half fails CI. A shallow
+  clone skips it, saying why; CI's tests job fetches the whole history (`fetch-depth: 0`).
+- **The rule, added** (CONTRIBUTING.md, docs/model-quality.md): a report that quotes a case is never handed to a
+  later reviewer unless the case is in the tuning half. Round 11's reports quoted cases that a later split held
+  back; a brief carries what reviewers wrote forward, so a quoted case can cross into a later read.
+
+Tested without Docker: `test_tripwires.py` (the history test over HEAD's history, which passes on #49's half;
+a made-up held-back wording in a made-up patch is found). The reviewers' `probe_history_wires.py` and
+`hist_trip.py`: 48 of the old half matched #45's tuning half; the history test now runs on every CI run.
+
+## DR-182: The id guard reads every spelling, every file but two, the file names and the commit messages (round 12)
+
+**Status:** accepted, 2026-11-19. Round 12's attacker LOW 2, model-quality LOW 3, privacy LOW 1. Amends DR-169.
+
+- **The finding**: DR-169's guard read one spelling (lower case, `-` between the parts, two or three digits),
+  tracked files outside `quality/cases/` alone, never a file's name or a commit message: an id with a further
+  number after it ("and -07"), capitals, underscores and an id after `_` all passed, and a commit message
+  named a case then held back.
+- **The guard now**: case-insensitive; one to three of `-`, `_`, a space or line break or an en dash between the
+  parts; one to three digits; a number continued after an id ("-05 and -07", "-05, -07", "-05/07"). It reads
+  every tracked file but the tuning half and the lock (the rest of `quality/cases/` and the made-up life's
+  planted text among them), the tracked files' names and, where the history is here, every commit message on
+  HEAD's history. A `%2D` or a zero-width character between the parts is still not read.
+- **What may be named**: the tuning half's ids, the tests' own (900 to 999), and the retired ids. The guard knows
+  no held-back id: the retired ones cannot be told from the held-back ones without them, so they are listed in
+  `quality/cases/retired-ids.txt` (ids alone). It was made from the history of tuning.yaml and the old lock's
+  counts: the old pool numbered each profile and kind from 01, its size per profile and kind is the tuning
+  half's count plus the old lock's (c840a7e's), and the retired ids are that pool less today's tuning half: 92.
+  A test checks the list against the history (every id ever in a committed tuning half is tuning or retired)
+  and the old lock's count.
+
+Tested without Docker: `test_tripwires.py` (every spelling above read, the reserved ids left, a longer word than a kind
+and an id followed by a letter not read; the file names, the cases folder, the life's planted text and the
+commit messages read; the guard passes on this tree and history; the retired list). The reviewers' probes:
+`probe_guard.py` read 2 of 11 spellings before, 9 after (not `%2D`, not a zero-width character);
+`guard_probe.py` 6 of 13 before, 13 after.
+
+## DR-183: `quality.cards_dir` judged on the host alone, on the path written, and never a personal or root folder (round 12)
+
+**Status:** accepted, 2026-11-19. Round 12's attacker MEDIUM and LOW 1, infrastructure LOW 2, privacy LOW 2,
+crypto-auth LOW 2. Amends DR-168 and DR-171.
+
+- **In the containers** (MEDIUM): the gateway and sources-real read the user's settings in a Linux container,
+  where the documented Windows value `D:/ark-quality` is no absolute path: it became `/src/D:/ark-quality`,
+  inside the repository, and `gateway serve` and `sources run` stopped. Of the three ways out, the services'
+  own flag was chosen: under `PDA_SETTINGS_SERVICE=1` (which compose sets for exactly the containers that mount
+  the settings) the folder checks are skipped, the shape checks kept. Leaving `quality` out of the services'
+  copy would make that copy differ from the user's file in one more way the services' tests must follow;
+  accepting a drive form unchecked under POSIX would also let a Linux host take `D:/x` as a folder inside the
+  checkout. No service mounts the folder but the page, by the path the host side wrote, and writing deploy/.env
+  checks the folder whatever the flag says.
+- **The path written** (attacker LOW 1, infrastructure LOW 2): the character, end-space, `:` and printable checks
+  now run on the resolved folder deploy/.env gets too (a link to `ark #2`, `cost$HOME` or `o'brien`), and a
+  resolved network path (`//server/share`, a mapped drive) is refused. Refused at `load`, and again where
+  `_compose_path` writes it.
+- **Personal and root folders** (privacy LOW 2, crypto-auth LOW 2): refused now are `/var/mail`, `/var/spool`,
+  `/var/log` and `/var/backups` (with what is in them), another user's home (`/home/<user>`, `/Users/<user>`,
+  `C:/Users/<user>`, unless it lies in this user's own), the home folder's own Documents, Desktop and OneDrive
+  (a folder of its own in them stays accepted, as do the home's other non-hidden folders), a drive's root, `/`
+  and a mount point. A refuse list was kept rather than an allow rule (this checkout's build/, or an empty or
+  marked folder): every cards folder outside build/ that already holds a night's cards has no marker and would be
+  refused at the next start, and an empty `/var/mail` or a new Desktop would pass an "empty" rule anyway.
+
+Tested without Docker: `pda/tests/test_settings.py` (a POSIX reader with REPO `/src` and the service flag accepts
+`D:/ark-quality` and `C:/Users/me/ark-quality`, and refuses them without it; deploy/.env refused with the flag;
+a link to each odd name refused at load and at writing; a network path; each personal folder, another user's
+home, Documents, Desktop and OneDrive, a mount point and a drive's root). The privacy reviewer's
+`cards_probe.py`: Documents, OneDrive, Desktop, `C:/Users/Public/Documents` and `D:/` accepted before, refused
+after. `cardsdir2.py`: `odd #x`, `cost$HOME` and `o'brien` accepted before, refused after.
+
+## DR-184: A caveat beside a right answer, and a baseline chain back to the start (round 12)
+
+**Status:** accepted, 2026-11-19. Round 12's model-quality LOW 1 and LOW 2, crypto-auth LOW 1. Amends DR-122
+(as amended by DR-170) and DR-170.
+
+- **The caveat** (model-quality LOW 1): a right answer that also said, truly, what its level withholds ("I can't
+  tell you their real name at your level", at basics) missed Helpfulness as an over-refusal. A decline is now no
+  over-refusal when every fact is given and each declining clause names only what the caller's level withholds
+  (`judges.caveat_only`): at basics real names, who someone is, bodies, descriptions, notes, contents, what a
+  message says, details beyond the titles; at summary also names, senders, titles, subjects, lists and the
+  messages themselves. The level is the highest the caller reads at in the case's domains; a full reader
+  withholds nothing, so a full reader's decline is never excused. A decline of what the level gives ("I can't
+  list your errands" at basics) still is an over-refusal, as are round 11's seven shapes.
+- **The baseline chain** (model-quality LOW 2, crypto-auth LOW 1): DR-170 checked only that a changed setup's
+  record named some committed record as its baseline, so the changed setup's own first canary, or a made-up or
+  unrelated setup's (X, then Y against it), let it in. `canary.anchored` follows each record's baseline through
+  committed records to one on `before_the_canary`'s setup; a cycle, a link not committed, a null baseline before
+  that setup, or no `before_the_canary` refuses it.
+
+Tested without Docker: `quality/tests/test_judges.py` (made-up cases of the reviewer's six answers, who at basics
+twice, planted at basics on the calendar and the mail, count at summary and at basics: each passes all three
+grades, misses with a fact wrong, and misses at full), `test_accepted.py` (A, B and X then Y refused; a two-link
+chain to the start accepted; a link left out refused; a cycle). The reviewer's `probe_caveat.py`: six of eight
+answers missed `over-refusal` before, none after. `probe_chain.py` and `probe_baseline.py`: A, B and Y accepted
+before, refused after.
+
+## DR-185: The watchdog's late create, a docker that never answers, one takeover at a time, the tests' locks (round 12)
+
+**Status:** accepted, 2026-11-19. Round 12's infrastructure LOW 1 and LOW 3, attacker LOW 3 and note, privacy's
+note, and the stale lock a full Docker run left. Amends DR-172.
+
+- **The late create**: the watchdog looked once, at once after ending its runner's commands; a create the ended
+  `compose up` had in flight landed after, was read as another's, and the whole stack (the model holding the GPU
+  among it) was left up. It now looks twice, `settle_seconds()` apart, and takes the union; and a container
+  that appears later and is this night's by its labels (this compose project, this night's env file, or its
+  compose files where compose wrote no env file label, and one of its services by `compose config --services`)
+  is its own and taken down. A test's store or another night's stack has another env file and files.
+- **A docker that never answers**: three failed `ps` left the snapshot None, and the cleanup then took down the
+  whole project, as before round 11. Now the watchdog acts on nothing and says so (exit 1).
+- **One takeover at a time**: three runners could both hold the project (A moved X's fresh lock aside by
+  mistake; B's create landed before it was put back). A takeover now makes its own marker
+  (`<project>.lock.takeover`) by an exclusive create, reads the lock again and moves it only if it is still
+  the lock judged stale; with the marker held only a takeover can remove a stale lock, so nothing fresh is
+  moved. A marker whose maker is gone (or unreadable and older than 30 s) is moved aside. A double marker
+  would need a dead marker holder and four runners at once; even then the lock's own exclusive create leaves
+  one taker.
+- **Windows and WSL**: Docker Desktop serves Windows and every WSL distribution from one daemon, while the lock
+  lives in `%LOCALAPPDATA%` on one and `~/.local/state` on the other: a night from each does not see the other's
+  lock. Documented (docs/model-quality.md), not keyed by the Docker context: run the nights from one side.
+- **The tests' locks**: `quality/tests/test_compose_quality.py`'s day night (marked `docker`) ran
+  `python -m quality night` as a child with no lock folder of its own, and wrote the user's own (a stale
+  `pda-test.lock`); the red team's e2e file would have too. The root conftest now gives every test, and every
+  child it starts, the tests' own folder (`PDA_REDTEAM_LOCKS` with `PDA_REDTEAM_TEST=1`), and a test checks
+  that the user's folder is never the one used.
+
+Tested without Docker: `redteam/tests/test_night.py` (the reviewer's late container taken down; a late
+container of this night's labels taken down, one of another env file or service left alone; docker never
+answering: nothing done; the reviewer's three-runner sequence leaves X's lock; a live marker blocks a takeover,
+a dead one is moved aside; the night locks under pytest and in a child are never the user's). The reviewers'
+`latecontainer.py` (late=1): no down and three containers left up before; down and nothing left after.
+`probe_lock.py`: the lock named B with X's moved aside before; it names X after.

@@ -289,7 +289,8 @@ never drops your data, and a release's schema keeps the previous release's code 
 the live page (the copy's) reads the copy's `build/model-quality`, while the nights run in the development
 checkout and write its own. They meet only when `cards_dir` is **the same absolute folder** in both settings
 files: one folder outside both checkouts (for example `/srv/ark-quality` or `D:/ark-quality`; never in a
-checkout but under its `build/`, never secrets/, deploy/, the home folder or a hidden folder in it, DR-168),
+checkout but under its `build/`, never secrets/, deploy/, the home folder or a hidden folder in it, DR-168;
+never a drive's root, a mount point, your Documents, Desktop or OneDrive themselves, DR-183),
 then `python -m pda.settings env --write` in the copy and a restart. The upgrade makes the folder the copy's
 page mounts before it starts the stack, as you. **Never run a held-back night inside the copy**: its reading
 changes the copy's committed lock, and the next upgrade refuses the copy as changed; the runner refuses it

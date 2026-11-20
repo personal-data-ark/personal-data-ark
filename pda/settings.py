@@ -478,7 +478,11 @@ def _validate(s: dict) -> None:
           "must be a short lower-case name")
     _need(_is_zone(d["timezone"]), "demo.timezone", "must be an IANA time zone name")
 
-    q = s["quality"]
+    validate_quality(s["quality"])
+
+
+def validate_quality(q: dict) -> None:
+    """The `quality` section's checks: the folders' shape; on the host side, where each folder lies."""
     _need(isinstance(q["private_dir"], str) and printable(q["private_dir"]) and len(q["private_dir"]) <= 400,
           "quality.private_dir", "must be a folder's path (or empty: ~/.personal-data-ark/model-quality/)")
     _need(not _OTHER_HOME.match(q["private_dir"]), "quality.private_dir", "must not name another user's home (~user)")
@@ -487,6 +491,12 @@ def _validate(s: dict) -> None:
     _need(isinstance(q.get("cards_dir"), str) and printable(q["cards_dir"]) and 0 < len(q["cards_dir"]) <= 400
           and not any(c in q["cards_dir"] for c in "${}"), "quality.cards_dir",
           "must be a folder's path (the night's cards, which the page reads read-only)")
+    if os.environ.get(SERVICE_VARIABLE) == "1":
+        # Round 12: a service reading the settings in its container (the gateway, sources-real: compose sets
+        # PDA_SETTINGS_SERVICE) never judges the cards' folder. It is a folder of the host, which a Linux
+        # container cannot read as the host does (`D:/ark-quality` there is a folder inside /src), and no
+        # service mounts it but the page, by the path the host side checked and wrote into deploy/.env.
+        return
     cards, private = quality_folder(q["cards_dir"]), quality_folder(q["private_dir"] or str(QUALITY_PRIVATE_DEFAULT))
     _need(not (cards == private or cards.is_relative_to(private) or private.is_relative_to(cards)),
           "quality.cards_dir", "must be apart from quality.private_dir (not it, not inside it, not holding it): "
@@ -500,11 +510,42 @@ def _validate(s: dict) -> None:
 # escape), and what a folder's path never needs: the value written to deploy/.env must be the folder checked
 _ENV_SPECIAL = "#\"'`$\\{}"
 _DRIVE = re.compile(r"^[A-Za-z]:[/\\]")
-_SYSTEM = ("/etc", "/proc", "/sys", "/dev", "/run", "/var/run", "/boot", "/root", "/var/lib", "/var/snap", "/mnt")
+_SYSTEM = ("/etc", "/proc", "/sys", "/dev", "/run", "/var/run", "/boot", "/root", "/var/lib", "/var/snap", "/mnt",
+           "/var/mail", "/var/spool", "/var/log", "/var/backups")     # the last four: mail, logs, backups (round 12)
+# Any user's home by its usual place (round 12): refused unless it lies inside this user's own home
+_USERS_HOME = re.compile(r"(?i)^(?:/home|/users|[a-z]:/users)/[^/]+(?:/|$)")
+# The folders of this user's home that hold their documents or sync them away (round 12): refused themselves
+_PERSONAL = re.compile(r"(?i)^(?:documents|desktop|onedrive(?: - .*)?)$")
 # Windows' system and application folders, and any user's AppData (round 11), as a path's POSIX form reads them
 _WINDOWS_SYSTEM = re.compile(r"(?i)^[a-z]:/(?:windows|program files[^/]*|programdata|users/[^/]+/appdata)(?:/|$)")
 _DRIVE_AS_FOLDER = re.compile(r"^/[A-Za-z](?:/|$)")      # /c/...: Docker Desktop may read it as the drive C:
 _OTHER_HOME = re.compile(r"^~[^/\\]")                     # ~user: another user's home, never this one's
+
+
+def _env_value_problem(value: str) -> str | None:
+    """Why `value` cannot be written to deploy/.env as a folder compose mounts, or None: checked on the value as
+    typed and on the resolved path `_compose_path` writes (round 12: a link's target may hold what the typed
+    value does not)."""
+    if any(c in value for c in _ENV_SPECIAL) or value != value.strip():
+        return ("must have no #, quote, $, backslash or brace and no space at either end (compose's .env reader "
+                "reads them otherwise; write / between folders)")
+    if not printable(value):
+        return "must have printable characters alone (no line break, no control character)"
+    if ":" in (value[2:] if _DRIVE.match(value) else value):
+        return "must have no : but a drive's (C:/...): compose's volume syntax splits on it"
+    return None
+
+
+def _users_home(posix: str) -> bool:
+    """A user's home or a folder in it, by its usual place (`_USERS_HOME`), by a path's POSIX form."""
+    return bool(_USERS_HOME.match(posix))
+
+
+def _mount_point(path: Path) -> bool:
+    try:
+        return os.path.ismount(path)
+    except (OSError, ValueError):
+        return False
 
 
 def _within(path: Path, folder: Path) -> bool:
@@ -571,17 +612,19 @@ def cards_dir_problem(value: str, repo: Path | None = None, home: Path | None = 
     - the user's home folder itself, or a folder holding it; a hidden folder in it (`~/.ssh`, `~/.docker`);
     - another Ark checkout or release copy (`is_checkout`, or one `pda.release` finds), a folder inside one
       (its build/ too), or one holding one a folder or two down (round 11);
-    - a path that exists and is not a folder (a socket, a pipe, a file).
+    - a path that exists and is not a folder (a socket, a pipe, a file);
+    - (round 12) a folder of mail, spools, logs or backups (`/var/mail`, `/var/spool`, `/var/log`, `/var/backups`),
+      another user's home (`/home/<user>`, `/Users/<user>`, `C:/Users/<user>`) unless it lies in this user's,
+      the home folder's own Documents, Desktop or OneDrive, a drive's root, `/` or a mount point; and a folder
+      whose resolved path (what deploy/.env gets) fails the character checks above or is a network path.
     Each is checked on the path as written and as the links resolve; deploy/.env gets the resolved path
     (`_compose_path`), so what is checked is what compose mounts."""
     repo = Path(os.path.realpath(REPO if repo is None else repo))
     home = Path(os.path.realpath(Path.home() if home is None else home))
     windows = os.name == "nt" if windows is None else windows
-    if any(c in value for c in _ENV_SPECIAL) or value != value.strip():
-        return ("must have no #, quote, $, backslash or brace and no space at either end (compose's .env reader "
-                "reads them otherwise; write / between folders)")
-    if ":" in (value[2:] if _DRIVE.match(value) else value):
-        return "must have no : but a drive's (C:/...): compose's volume syntax splits on it"
+    problem = _env_value_problem(value)
+    if problem:
+        return problem
     if value.startswith(("//", "\\\\")) or value.rstrip("/").endswith(".sock") or "/pipe/" in value.lower():
         return "must be a folder, never a device, a pipe or a socket"
     if _OTHER_HOME.match(value):
@@ -589,9 +632,16 @@ def cards_dir_problem(value: str, repo: Path | None = None, home: Path | None = 
     if windows and _DRIVE_AS_FOLDER.match(value):
         return "must name its drive as C:/... on Windows, never /c/... (Docker Desktop may read that as the drive)"
     written = quality_folder(value)
+    resolved = Path(os.path.realpath(written))
+    if not _within(resolved, repo):         # a folder in the checkout goes to deploy/.env relative (../build/...)
+        problem = _written_problem(resolved.as_posix())
+        if problem:
+            return problem
     copies = _release_copies(repo)
     for path in {written, Path(os.path.realpath(written))}:
         posix = path.as_posix()
+        if path.parent == path:
+            return "must not be a drive's root or /: make a folder of its own in it"
         in_build = path != repo / "build" and _within(path, repo / "build")
         # this checkout's own build/ stays accepted wherever the checkout lies (a copy in a temporary folder,
         # which is AppData on Windows): the system folders are the ones a value names outside it (round 11)
@@ -608,6 +658,12 @@ def cards_dir_problem(value: str, repo: Path | None = None, home: Path | None = 
             return "must not be the home folder or a folder holding it"
         if _within(path, home) and any(part.startswith(".") for part in path.relative_to(home).parts):
             return "must not be in a hidden folder of the home folder (~/.ssh, ~/.docker and the like)"
+        if _mount_point(path):
+            return "must not be a mount point (a disk's or a share's root): make a folder of its own in it"
+        if path.parent == home and _PERSONAL.match(path.name):
+            return "must not be the home folder's Documents, Desktop or OneDrive (they hold your own files)"
+        if not _within(path, home) and any(_users_home(p) for p in (posix, value.rstrip("/") or "/")):
+            return "must not be in another user's home folder (/home/<user>, C:/Users/<user>)"
         if (any(is_checkout(f) for f in (path, *path.parents)) or _holds_checkout(path)
                 or any(_within(path, c) or _within(c, path) for c in copies)):
             return ("must not be, hold or sit inside another Ark checkout or a release copy (its secrets/, "
@@ -925,11 +981,31 @@ def _compose_path(path: str) -> str:
     it is (a backslash it would read as an escape). A folder in this checkout is written relative to deploy/
     (`../build/model-quality`), as compose's own default is, so the example settings still give the compose
     defaults and the value does not change when the checkout moves; it is still the resolved folder."""
+    problem = cards_dir_problem(path)      # the host side's check, whatever a service's flag says (round 12)
+    if problem:
+        raise SettingsError(f"settings: quality.cards_dir {problem} (the page's container mounts it)")
     resolved = Path(os.path.realpath(quality_folder(path)))
     repo = Path(os.path.realpath(REPO))
     if resolved == repo or resolved.is_relative_to(repo):
-        return "../" + resolved.relative_to(repo).as_posix()
-    return resolved.as_posix()
+        written = "../" + resolved.relative_to(repo).as_posix()
+    else:
+        written = resolved.as_posix()
+    problem = _written_problem(written)    # what deploy/.env will hold, checked as the typed value is (round 12)
+    if problem:
+        raise SettingsError(f"settings: quality.cards_dir {problem} (the page's container mounts it)")
+    return written
+
+
+def _written_problem(written: str) -> str | None:
+    """Why the resolved folder cannot go into deploy/.env as compose would read it, or None (round 12): the typed
+    value's character, end-space, `:` and printable checks run on it too (a link to `ark #2` or `o'brien`
+    resolves to a name the typed value never had), and a network path (`//server/...`, which `realpath` gives
+    for a mapped drive) is refused: Docker Desktop mounts a local drive's folder, never a share."""
+    if written.startswith(("//", "\\\\")):
+        return ("resolves to a network path (//server/share/...): Docker mounts a local drive's folder; set "
+                "cards_dir to one")
+    problem = _env_value_problem(written)
+    return f"resolves (through a link) to a folder deploy/.env cannot hold: its path {problem}" if problem else None
 
 
 @dataclass(frozen=True)

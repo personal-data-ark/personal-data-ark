@@ -104,7 +104,9 @@ folder: the project's lock is made by an exclusive create in your own state fold
 `$XDG_STATE_HOME` if set), and names the runner and its watchdog; a second night's `begin` is refused while
 either still runs. A watchdog whose runner died takes down what the project held then, and nothing made after
 it (a test's store, the next night's stack), and ends as soon as that is gone (DR-167, amended; DR-172). The
-lock is the same user's only: a night run as another user on one Docker daemon is not seen.
+lock is the same user's only: a night run as another user on one Docker daemon is not seen, and neither is one
+run from WSL while another runs from Windows on the same Docker Desktop (one daemon, two state folders): run
+the nights from one side (DR-185).
 
 A tuning night reads the committed tuning half, `quality/cases/tuning.yaml`. `--cases FILE` names another file,
 for checking the machinery by day: never one in the private folder, nor one with a held-back wording (the lock's
@@ -145,8 +147,10 @@ nights ran.
 
 **A release copy** (deploy/README.md, "The live copy"). `quality.cards_dir` is read against each checkout, so
 the live page (the copy's) and the nights (run in the development checkout) meet only when `cards_dir` is the
-same absolute folder in both settings files: set it, in each, to one folder outside both checkouts and outside
-the home folder's hidden folders (for example `/srv/ark-quality` or `D:/ark-quality`), then
+same absolute folder in both settings files: set it, in each, to a folder of its own outside both checkouts and
+outside the home folder's hidden folders (for example `/srv/ark-quality` or `D:/ark-quality`; never a drive's
+root, a mount point, your Documents, Desktop or OneDrive themselves, nor `/var/mail`, `/var/log` and the like:
+DR-183), then
 `python -m pda.settings env --write` in the copy. Never run a held-back night inside the copy: its reading
 would change the copy's committed lock, and the next upgrade would refuse the copy as changed. The runner
 refuses a held-back night in a folder `pda.release` finds to be the copy (DR-166).
@@ -158,9 +162,15 @@ Half the cases are held back so that nobody tunes to the test (design section 5.
 - Tuning reads the tuning half (`quality/cases/tuning.yaml`) and its results alone. A case quoted or used in
   a test, a DR or a fix is a tuning-half case, and a review of cases reads the tuning half alone: a case once
   read by anyone tuning, reviewing or fixing never goes into a held-back half (`split --tuning-ids` keeps such
-  cases in the tuning half). The tests' own cases are made up, numbered 900 to 999, which no pool may use; a
-  test fails when a tracked file outside `quality/cases/` names any other case id not in the tuning half
-  (DR-169).
+  cases in the tuning half). A report that quotes a case is never handed to a later reviewer unless the case is
+  in the tuning half (DR-181).
+- The held-back half is 92 cases written fresh in #49 (ids from 101), which nobody on the reviewing side has
+  read: the 92 held back before were found to have been read (50 of them were in an earlier committed tuning
+  half) and are retired, never used again in either half (`quality/cases/retired-ids.txt`, ids alone).
+- The tests' own cases are made up, numbered 900 to 999, which no pool may use. A test fails when a tracked
+  file (but the tuning half and the lock), a tracked file's name or a commit message names a case id, in any
+  spelling, that is neither in the tuning half, nor retired, nor one of those (DR-169, DR-182); another fails
+  when any committed version of the tuning half shares a six-word run with the held-back half (DR-181).
 - Nobody opens the private folder (`quality.private_dir`, outside every checkout); a coding session is never
   pointed at it. The runner finds the held-back file itself.
 - A held-back reading reports counts and kinds of miss, never a case's words or id. Two readings, then the set

@@ -236,11 +236,13 @@ catch:
   folder (`quality.private_dir`), and a coding session is never pointed at it. A
   held-back wording found in the tuning half, a profile or the word lists fails
   CI (the lock's tripwires). A case quoted or used in a test, a DR or a fix is a
-  tuning-half case, and a review of cases reads the tuning half alone; the tests'
-  own made-up cases take the reserved numbers 900 to 999 (`ask-count-901`), which
-  no author's pool may use, and a test fails when a tracked file outside
-  `quality/cases/` names any other case id that is not in the committed tuning
-  half (DR-169). The demo's card (`demo/quality/`) is changed only by
+  tuning-half case, and a review of cases reads the tuning half alone; a report
+  that quotes a case is never handed to a later reviewer unless the case is in
+  the tuning half (DR-181). The tests' own made-up cases take the reserved
+  numbers 900 to 999 (`ask-count-901`), which no author's pool may use, and a
+  test fails when a tracked file, a file's name or a commit message names, in
+  any spelling, any other case id that is neither in the committed tuning half
+  nor retired (`quality/cases/retired-ids.txt`; DR-169, DR-182). The demo's card (`demo/quality/`) is changed only by
   `python -m quality ship CARD`, never by hand; a pull request that changes the
   default model or `HERMES_PIN` marks the shipped card as from an earlier setup
   with `python -m quality ship --earlier`.

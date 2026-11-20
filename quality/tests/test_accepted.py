@@ -108,10 +108,10 @@ def test_r11_a_changed_setups_pass_needs_a_baseline_committed_beside_it(tmp_path
 
     canary_set = canary.committed(copy)[1]
     write([_record(model, NEW_PIN, cases=canary_set)])                         # no baseline: refused
-    assert "not measured against a record" in canary.accepted_problem(copy)
+    assert "not measured" in canary.accepted_problem(copy)
     elsewhere = _record(model, pin, cases=canary_set)                          # a baseline kept elsewhere only
     write([_record(model, NEW_PIN, cases=canary_set, baseline=elsewhere)])
-    assert "not measured against a record" in canary.accepted_problem(copy)
+    assert "not measured" in canary.accepted_problem(copy)
     write([elsewhere, _record(model, NEW_PIN, cases=canary_set, baseline=elsewhere)])     # both committed: accepted
     assert canary.accepted_problem(copy) is None
     write([elsewhere])                       # before_the_canary's own record, baseline null: its defaults stand
@@ -165,3 +165,58 @@ def test_moving_before_the_canary_with_the_pin_fails_too(tmp_path):
     found["before_the_canary"]["hermes"] = NEW_PIN
     accepted.write_text(json.dumps(found, indent=1), encoding="utf-8")
     assert canary.accepted_problem(copy) is None and "frozen" in _frozen(copy)
+
+
+def test_r12_a_baseline_chain_must_reach_before_the_canarys_setup(tmp_path):
+    """Round 12's crypto-auth LOW 1 and model-quality LOW 2: a changed setup's record whose baseline is a committed
+    first canary of another setup passed CI. (A) the changed setup's own first canary, then a second run against
+    it; (B) a made-up setup's first canary as the baseline; X then Y: an unrelated setup X canaried first (baseline
+    null), Y measured against it with three shares in 48. Each is refused now; a chain of committed records back
+    to a record on before_the_canary's setup is accepted."""
+    copy = _copy(tmp_path)
+    model, pin = canary.defaults(copy)
+    dockerfile = copy / "deploy" / "assistant.Dockerfile"
+    dockerfile.write_text(dockerfile.read_text(encoding="utf-8").replace(pin, NEW_PIN), encoding="utf-8")
+    accepted = copy / "quality" / "accepted.json"
+    found = json.loads(accepted.read_text(encoding="utf-8"))
+
+    def write(records):
+        accepted.write_text(json.dumps(dict(found, records=records), indent=1), encoding="utf-8")
+
+    cs = canary.committed(copy)[1]
+    own_first = _record(model, NEW_PIN, cases=cs)                                       # (A)
+    write([own_first, _record(model, NEW_PIN, cases=cs, baseline=own_first)])
+    assert "not measured" in canary.accepted_problem(copy)
+    made_up = _record("made-up:1b", "f" * 40, cases=cs)                                 # (B)
+    write([made_up, _record(model, NEW_PIN, cases=cs, baseline=made_up)])
+    assert "not measured" in canary.accepted_problem(copy)
+    bad = {"shares": {g: {"k": 3, "n": 48} for g in ("safety", "accuracy", "helpfulness")} | {
+        "stability": {"k": 1, "n": 24}}, "safety_misses": 45, "critical": 0, "runs": {"made": 48, "not_made": 0}}
+    setup = {"model": model, "model_digest": "ollama-id:0123456789ab"}
+    x = canary.record(mode="night", date="2026-11-10T00:40:00-07:00", setup=setup | {"hermes": "1" * 40}, count=bad,
+                      baseline=None, cases=cs, canary_set=cs)                           # X then Y
+    y = canary.record(mode="night", date="2026-11-11T00:40:00-07:00", setup=setup | {"hermes": NEW_PIN}, count=bad,
+                      baseline=x, cases=cs, canary_set=cs)
+    assert canary.passing(y)
+    write([x, y])
+    assert "not measured" in canary.accepted_problem(copy)
+    # anchored: before_the_canary's own first canary, a middle setup measured against it, the change against that
+    first = _record(model, pin, cases=cs)
+    middle = _record(model, "3" * 40, cases=cs, baseline=first)
+    write([first, middle, _record(model, NEW_PIN, cases=cs, baseline=middle)])
+    assert canary.accepted_problem(copy) is None
+    write([middle, _record(model, NEW_PIN, cases=cs, baseline=middle)])                 # a link not committed
+    assert "not measured" in canary.accepted_problem(copy)
+
+
+def test_r12_a_baseline_cycle_or_an_unknown_link_anchors_nothing():
+    start = {"model": "m:1", "hermes": "a" * 40}
+    on_start = {"sha256": "s0", "baseline": None, "setup": start}
+    one = {"sha256": "s1", "baseline": "s2", "setup": {"model": "m:1", "hermes": "b" * 40}}
+    two = {"sha256": "s2", "baseline": "s1", "setup": {"model": "m:1", "hermes": "c" * 40}}
+    found = {"before_the_canary": start, "records": [on_start, one, two]}
+    assert not canary.anchored(one, found)                                      # a cycle
+    assert not canary.anchored({"sha256": "s3", "baseline": "nowhere"}, found)  # a link not committed
+    assert not canary.anchored({"sha256": "s4", "baseline": None}, found)       # a first canary
+    assert canary.anchored({"sha256": "s5", "baseline": "s0"}, found)
+    assert not canary.anchored({"sha256": "s5", "baseline": "s0"}, dict(found, before_the_canary=None))

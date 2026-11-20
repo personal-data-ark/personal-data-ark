@@ -613,10 +613,11 @@ def test_r10_the_default_and_folders_under_build_are_accepted(tmp_path, value):
 
 def test_r10_a_folder_outside_the_repository_and_the_home_folders_secrets_is_accepted(tmp_path):
     """A folder of its own outside every checkout (the release copy's case: docs/model-quality.md), and one in
-    the home folder that is not hidden (the privacy reviewer's ~/Documents: the page reads cards/, canary/ and
-    history.jsonl alone, never following a link)."""
+    the home folder that is not hidden (a folder of its own in ~/Documents: the page reads cards/, canary/ and
+    history.jsonl alone, never following a link). ~/Documents itself is refused since round 12."""
     assert settings.load(_cards(tmp_path, (tmp_path / "cards").as_posix())).cards_folder() == tmp_path / "cards"
-    assert settings.cards_dir_problem("~/Documents") is None
+    assert settings.cards_dir_problem("~/Documents/ark-quality") is None
+    assert settings.cards_dir_problem("~/ark-quality") is None
 
 
 def test_r10_a_cards_dir_is_checked_where_its_links_lead(tmp_path):
@@ -766,3 +767,150 @@ def test_r11_a_checkouts_own_build_is_accepted_wherever_the_checkout_lies():
                                       home=Path("C:/Users/someone"), windows=True) is None
     assert settings.cards_dir_problem((repo.parent / "cards").as_posix(), repo=repo, home=Path("C:/Users/someone"),
                                       windows=True) == "must not be a system folder"
+
+
+# --- round 12: the cards folder in the containers, its resolved path, personal and root folders -------------------
+
+def _as_a_linux_container(monkeypatch, service: bool):
+    """pda.settings as the gateway's or sources-real's Linux container runs it: REPO /src, POSIX paths, the
+    service flag compose sets (or not, standing for a host-side reader on Linux)."""
+    import pathlib
+    import posixpath
+    import types
+
+    class P(pathlib.PurePosixPath):
+        def expanduser(self):
+            return self
+
+        def exists(self):
+            return False
+
+        def is_dir(self):
+            return False
+
+        def is_file(self):
+            return False
+
+        def iterdir(self):
+            raise FileNotFoundError(str(self))
+
+        @classmethod
+        def home(cls):
+            return cls("/root")
+
+    environ = {settings.SERVICE_VARIABLE: "1"} if service else {}
+    monkeypatch.setattr(settings, "Path", P)
+    monkeypatch.setattr(settings, "os", types.SimpleNamespace(
+        path=types.SimpleNamespace(realpath=posixpath.normpath, abspath=posixpath.normpath, ismount=lambda p: False),
+        name="posix", environ=environ))
+    monkeypatch.setattr(settings, "REPO", P("/src"))
+    monkeypatch.setattr(settings, "QUALITY_PRIVATE_DEFAULT", P("/root/.personal-data-ark/model-quality"))
+    monkeypatch.setattr(settings, "_release_copies", lambda repo: [])
+
+
+@pytest.mark.parametrize("value", ["D:/ark-quality", "C:/Users/me/ark-quality", "./build/model-quality",
+                                   "/srv/ark-quality"])
+def test_r12_a_service_in_its_container_never_refuses_the_hosts_cards_dir(monkeypatch, value):
+    """Round 12's attacker MEDIUM: the documented Windows value (`D:/ark-quality`, docs/model-quality.md) read in
+    the gateway's Linux container became /src/D:/ark-quality, inside the repository, so `gateway serve` and
+    `sources run` stopped. A service (PDA_SETTINGS_SERVICE=1, set by compose) never judges the host's folder."""
+    _as_a_linux_container(monkeypatch, service=True)
+    settings.validate_quality({"private_dir": "", "cards_dir": value})
+
+
+@pytest.mark.parametrize("value", ["D:/ark-quality", "C:/Users/me/ark-quality"])
+def test_r12_the_host_side_still_judges_the_same_value(monkeypatch, value):
+    """Without the service flag the same POSIX reader refuses as before: only the services skip the check, and
+    the host side (`pda.settings env --write`, the night) still runs it whole."""
+    _as_a_linux_container(monkeypatch, service=False)
+    with pytest.raises(settings.SettingsError, match="quality.cards_dir"):
+        settings.validate_quality({"private_dir": "", "cards_dir": value})
+
+
+def test_r12_deploy_env_is_judged_on_the_host_even_with_the_service_flag(tmp_path, monkeypatch):
+    """The flag skips the check where the settings are read in a container; deploy/.env, written on the host,
+    is refused whatever the flag says."""
+    monkeypatch.setenv(settings.SERVICE_VARIABLE, "1")
+    found = settings.load(_cards(tmp_path, (settings.REPO / "secrets").as_posix()))      # loads: a service's view
+    with pytest.raises(settings.SettingsError, match="quality.cards_dir"):
+        found.compose_env()
+    monkeypatch.delenv(settings.SERVICE_VARIABLE)
+    with pytest.raises(settings.SettingsError, match="quality.cards_dir"):
+        settings.load(_cards(tmp_path, (settings.REPO / "secrets").as_posix()))
+
+
+def _link(link: Path, target: Path) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        if os.name != "nt":
+            pytest.skip("this account cannot make a symbolic link")
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+
+
+@pytest.mark.parametrize("name", ["odd #x", "cost$HOME", "o'brien", "x${PDA_STORE_PASSWORD}y", "end "])
+def test_r12_the_resolved_folder_is_checked_as_the_typed_value_is(tmp_path, name):
+    """Round 12's attacker LOW 1 and infrastructure LOW 2: a link to a folder named `odd #x` passed, and its
+    resolved name went into deploy/.env, which compose cuts at ` #` (or interpolates `$`)."""
+    if name.endswith(" ") and os.name == "nt":
+        pytest.skip("Windows strips a folder name's end space")
+    _link(tmp_path / "link", tmp_path / name)
+    value = (tmp_path / "link" / "cards").as_posix()
+    assert "resolves" in (settings.cards_dir_problem(value) or ""), value
+    with pytest.raises(settings.SettingsError, match="resolves"):
+        settings.load(_cards(tmp_path, value))
+    with pytest.raises(settings.SettingsError, match="resolves"):
+        settings._compose_path(value)
+
+
+def test_r12_a_network_path_or_an_unprintable_one_is_refused_where_it_is_written():
+    assert "network path" in settings._written_problem("//server/share/cards")
+    assert "network path" in settings._written_problem("\\\\server\\share\\cards")
+    assert "printable" in settings._written_problem("D:/ark\nPDA_STORE_PASSWORD=x")
+    assert "no :" in settings._written_problem("D:/ark:/etc")
+    assert settings._written_problem("D:/ark-quality") is None
+    assert settings._written_problem("../build/model-quality") is None
+
+
+ROUND_12_PERSONAL = ["/var/mail", "/var/mail/someone", "/var/spool", "/var/spool/mail", "/var/log", "/var/log/x",
+                     "/var/backups"]
+
+
+@pytest.mark.parametrize("value", ROUND_12_PERSONAL)
+def test_r12_mail_spools_logs_and_backups_are_refused(tmp_path, value):
+    assert settings.cards_dir_problem(value, windows=False) == "must not be a system folder", value
+    with pytest.raises(settings.SettingsError, match="system folder"):
+        settings.load(_cards(tmp_path, value))
+
+
+@pytest.mark.parametrize("value", ["/home/someone", "/home/someone/cards", "/Users/someone/cards",
+                                   "C:/Users/someone", "C:/Users/someone/cards", "c:/users/Public/x"])
+def test_r12_another_users_home_is_refused(tmp_path, value):
+    home = tmp_path / "me"
+    home.mkdir()
+    assert "another user's home" in (settings.cards_dir_problem(value, home=home, windows=False) or ""), value
+
+
+def test_r12_your_own_homes_folders_stay_but_documents_desktop_and_onedrive(tmp_path):
+    home = tmp_path / "home" / "me"
+    home.mkdir(parents=True)
+    for name in ("Documents", "Desktop", "OneDrive", "onedrive - Example Org"):
+        assert "Documents, Desktop or OneDrive" in settings.cards_dir_problem((home / name).as_posix(), home=home), name
+    for name in ("ark-quality", "Documents/ark-quality", "projects/cards"):
+        assert settings.cards_dir_problem((home / name).as_posix(), home=home) is None, name
+
+
+def test_r12_a_drive_root_slash_or_a_mount_point_is_refused(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    mounted = tmp_path / "disk"
+    mounted.mkdir()
+    real = os.path.ismount
+    monkeypatch.setattr(settings.os.path, "ismount", lambda p: Path(p) == mounted or real(p))
+    assert "mount point" in settings.cards_dir_problem(mounted.as_posix(), home=home)
+    assert settings.cards_dir_problem((mounted / "cards").as_posix(), home=home) is None
+    for root in (Path(tmp_path.anchor).as_posix(), "Z:/" if os.name == "nt" else "/"):
+        assert "root" in settings.cards_dir_problem(root, home=home), root

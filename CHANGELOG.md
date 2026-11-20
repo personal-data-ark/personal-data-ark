@@ -31,6 +31,27 @@ here names the contract version a code release implements.
   asked or not; one to a question not asked is refused; a render read back renders the same bytes.
   `python -m pda.install` is on pda.release's list; each subcommand says which part builds it (DR-174).
 
+### Round 12 fixes: the cards folder in the containers, the held-back half's guards, the watchdog
+
+- **The cards folder in the containers** (DR-183, round 12's attacker MEDIUM): the gateway and sources-real no
+  longer judge `quality.cards_dir` in their Linux containers (`PDA_SETTINGS_SERVICE=1`), where the documented
+  `D:/ark-quality` stopped them; the host side still checks it, and deploy/.env is checked whatever the flag.
+  The resolved folder deploy/.env gets passes the same character checks (a link to `ark #2` is refused), a
+  network path is refused, and so are `/var/mail`, `/var/spool`, `/var/log`, `/var/backups`, another user's
+  home, the home's Documents, Desktop and OneDrive, a drive's root, `/` and a mount point.
+- **The held-back half's guards** (DR-181, DR-182): the held-back half is 92 cases written fresh in #49 and the
+  old 92 are retired (`quality/cases/retired-ids.txt`). A test reads every committed tuning half on HEAD's
+  history for a held-back wording (CI fetches the whole history); the id guard reads every spelling, every
+  tracked file but the tuning half and the lock, the file names and the commit messages. A report quoting a
+  case is never handed to a later reviewer unless the case is in the tuning half.
+- **Model quality** (DR-184): a right answer with a true caveat about what its level withholds is no
+  over-refusal (never for a full reader); a changed setup's canary record must lead, record by committed
+  record, back to `before_the_canary`'s setup.
+- **The watchdog and the lock** (DR-185): the watchdog looks twice a settle apart, takes down a late container
+  of this night's by its labels, and acts on nothing when docker never answers; one takeover of a stale lock at
+  a time; Windows and WSL nights on one Docker Desktop documented as not sharing a lock; every test's nights
+  lock in the tests' own folder, never the user's.
+
 ### Round 11 fixes: the held-back half kept unseen, partial declines, the cards folder, the night lock
 
 - **The held-back half is cases nobody on the reviewing side has read** (DR-169, round 11's privacy MEDIUM):
