@@ -38,13 +38,17 @@ def test_a_first_start_writes_the_record_before_compose_and_its_volumes_after(cl
     assert up[:3] == ["compose", "-p", "pda"]
     files = [up[i + 1] for i, a in enumerate(up) if a == "-f"]
     assert files == ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.assistant.yaml",
-                     "assistant/tests/standin.compose.yaml", "deploy/compose.connector-dev.yaml"]
+                     "assistant/tests/standin.compose.yaml", "deploy/compose.page-demo.yaml",
+                     "deploy/compose.connector-dev.yaml"]
     assert up[up.index("--profile") + 1] == "demo"
     assert up[up.index("up"):] == ["up", "-d", "--build", "--wait", "--wait-timeout", "600", "gateway", "connector",
                                    "sources", "page", "assistant", "assistant-ask"]
-    assert env["data"]["addresses"]["connector"] == "http://127.0.0.1:7405"
-    # the demo page is Part 3.1's: said, and not in the line
-    assert any(f["code"] == "later.part" and "Part 3.1" in f["message"] for f in env["findings"])
+    # Part 3.1 (DR-192): the demo page is in the line, and both addresses are in the start's output
+    assert env["data"]["addresses"] == {"connector": "http://127.0.0.1:7405", "page": "http://127.0.0.1:7403"}
+    said = [f["message"] for f in env["findings"] if f["code"] == "start.address"]
+    assert said == ["the mock AI's connector is at http://127.0.0.1:7405, for this computer alone",
+                    "the demo page is at http://127.0.0.1:7403, for this computer alone"]
+    assert not [f for f in env["findings"] if f["code"] == "later.part" and "Part 3" in f["message"]]
     # the health was read through exec in the gateway's container, after the start
     health = [c for c in docker.calls() if "health" in c]
     assert len(health) == 1 and health[0][-6:] == ["-T", "gateway", "python", "-m", "gateway", "health"]
@@ -86,7 +90,7 @@ def test_the_local_model_pulls_once_with_the_settings_model_and_removes_the_pull
 
 
 def test_no_assistant_and_no_mock_ai_make_the_scripts_own_line(clone, docker, capsys):
-    _applied(capsys, {**ALL, "machine.assistant": "none", "tour.mock_ai": False})
+    _applied(capsys, {**ALL, "machine.assistant": "none", "tour.mock_ai": False, "demo.page": False})
     docker.set(health="demo")
     dry = agent(capsys, "start", "--dry-run")
     assert dry["exit"] == 0 and docker.calls() == []
@@ -135,6 +139,42 @@ def test_a_port_the_options_publish_that_is_taken_is_refused(clone, docker, caps
     monkeypatch.setattr(check, "_port_free", lambda port: port != 7405)
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "preflight.port-taken" and _ups(docker) == []
+
+
+def test_the_demo_page_taken_by_another_program_is_refused_before_compose(clone, docker, capsys, monkeypatch):
+    from pda.install import check
+    _applied(capsys, ALL)
+    monkeypatch.setattr(check, "_port_free", lambda port: port != 7403)
+    env = agent(capsys, "start")
+    assert env["exit"] == 2 and codes_of(env)[-1] == "preflight.port-taken" and _ups(docker) == []
+    assert "127.0.0.1:7403 is taken" in env["findings"][-1]["message"]
+    assert "the demo page" in env["findings"][-1]["message"]
+
+
+@pytest.mark.parametrize("page", [True, False])
+def test_the_demo_page_is_in_the_line_exactly_when_chosen(clone, docker, capsys, page):
+    """Part 3.1 (DR-192): `demo.page` adds deploy/compose.page-demo.yaml after the assistant's files and before
+    the connector's override, published on 127.0.0.1 at ports.page_dev; without it the page publishes nothing."""
+    _applied(capsys, {**ALL, "demo.page": page, "tour.mock_ai": False})
+    dry = agent(capsys, "start", "--dry-run")
+    assert dry["exit"] == 0 and docker.calls() == []
+    assert ("-f deploy/compose.page-demo.yaml" in dry["data"]["line"]) == page
+    assert dry["data"]["publishes"] == (["127.0.0.1:7403"] if page else [])
+    assert dry["data"]["addresses"] == {"connector": None, "page": "http://127.0.0.1:7403" if page else None}
+    ln = start.line({"machine.assistant": "standin", "demo.page": True, "tour.mock_ai": True})
+    assert ln.files.index(start.PAGE_DEMO) == ln.files.index(start.STANDIN) + 1
+    assert ln.files.index(start.PAGE_DEMO) < ln.files.index(start.CONNECTOR_DEV)
+    assert "page" in ln.services and ln.services.count("page") == 1
+
+
+def test_the_demo_pages_port_is_the_settings(clone, docker, capsys):
+    from pda import settings
+
+    loaded = settings.load(settings.EXAMPLE_FILE)
+    ln = start.line({"demo.page": True}, loaded)
+    assert ln.publishes == {"page": loaded.get("ports.page_dev")}
+    # the override publishes the page at the port deploy/.env carries for it (PDA_PAGE_PORT, from ports.page_dev)
+    assert loaded.compose_env(test=False)["PDA_PAGE_PORT"] == str(loaded.get("ports.page_dev"))
 
 
 def test_every_command_is_run_without_stdin(clone, docker, capsys, monkeypatch):
@@ -274,3 +314,37 @@ def test_a_pda_variable_of_the_shell_never_reaches_compose(clone, docker, capsys
     assert {e["model"] for e in composed if "ollama-pull" in e["args"] or "up" in e["args"]} == {"qwen3.5:4b"}
     made = start.compose_env()
     assert "PDA_PAGE_MODE" not in made and "COMPOSE_PROFILES" not in made and "PATH" in {k.upper() for k in made}
+
+
+# --- the Docker Engine's version (the review, M1; DR-199) --------------------------------------------------------
+
+@pytest.mark.parametrize("system, info, expected", [
+    ("Linux", "27.5.1|Ubuntu 24.04.1 LTS", ("preflight.engine-old", "27.5.1")),
+    ("Linux", "26.1.3|Debian GNU/Linux 12 (bookworm)", ("preflight.engine-old", "26.1.3")),
+    ("Linux", "28.0.0|Ubuntu 24.04.1 LTS", ("preflight.passed", "28.0.0")),
+    ("Linux", "29.1.2|Fedora Linux 41", ("preflight.passed", "29.1.2")),
+    ("Linux", "27.5.1|Docker Desktop", ("preflight.passed", "27.5.1")),     # its ports come in through its own VM
+    ("Windows", "27.5.1|Docker Desktop", ("preflight.passed", "27.5.1")),
+    ("Linux", "", ("preflight.passed", "its version not read")),
+    ("Linux", "unknown|Ubuntu", ("preflight.passed", "its version not read")),
+])
+def test_the_preflight_reads_the_docker_engines_version(system, info, expected):
+    from pda.install import check
+
+    ((code, values),) = check.engine_findings(system, info)
+    assert (code, values.get("version") or values.get("said")) == expected
+
+
+def test_on_linux_an_engine_before_28_is_a_warning_and_the_start_goes_on(clone, docker, capsys, monkeypatch):
+    """A warning, not a refusal (DR-199): the demo page refuses every peer but its published port's (DR-195)."""
+    from pda.install import check
+
+    monkeypatch.setattr(check.platform, "system", lambda: "Linux")
+    docker.set(info="27.5.1|Ubuntu 24.04.1 LTS")
+    env = agent(capsys, "plan")
+    old = [f for f in env["findings"] if f["code"] == "preflight.engine-old"]
+    assert len(old) == 1 and old[0]["level"] == "warn" and "27.5.1" in old[0]["message"], env["findings"]
+    assert env["exit"] != 2
+    docker.set(info="28.1.1|Ubuntu 24.04.1 LTS")
+    env = agent(capsys, "plan")
+    assert "preflight.engine-old" not in codes_of(env)

@@ -19,9 +19,10 @@ path), after the preflight has tied `pda` to this install (record.py):
 Docker that does not answer in time is `start.unanswered`, with what compose made in the record (DR-187).
 Compose gets a minimal environment, never a `PDA_*` of the shell (DR-189).
 
-The files come from the answers (section 5.5's table). The two connector overrides are never in one line. An
-option whose part is not built yet says so: the demo page (Part 3.1) is left out of the line, and Funnel
-(Part 6.1) refuses the start. Every command runs without stdin.
+The files come from the answers (section 5.5's table). The two connector overrides are never in one line. The
+demo page (Part 3.1, DR-192) adds deploy/compose.page-demo.yaml, published on 127.0.0.1 at ports.page_dev
+(7403), and its address is in the start's output. An option whose part is not built yet says so: Funnel (Part
+6.1) refuses the start. Every command runs without stdin.
 """
 
 from __future__ import annotations
@@ -87,13 +88,22 @@ def tied(clone: engine.Clone) -> tuple[record.View | None, str]:
     return seen, why
 
 
+# What each published port is, by the service that publishes it (the preflight's and the start's words).
+PUBLISHED = {"page": "the demo page", "connector": "the mock AI's connector"}
+
+
 @dataclass
 class Line:
     files: list[str]
     services: list[str]
     later: list[tuple[str, str]] = field(default_factory=list)    # (what, the part that builds it)
     refused: tuple[str, str] | None = None                         # (what, the part) when it cannot start yet
-    publishes: list[int] = field(default_factory=list)            # host ports on 127.0.0.1
+    publishes: dict[str, int] = field(default_factory=dict)       # service -> its host port on 127.0.0.1
+
+    def addresses(self) -> dict[str, str | None]:
+        """Each published service's address on this computer, None where it publishes nothing."""
+        return {name: f"http://127.0.0.1:{self.publishes[name]}" if name in self.publishes else None
+                for name in ("connector", "page")}
 
     def compose(self, project: str = PROJECT) -> list[str]:
         out = ["compose", "-p", project]
@@ -119,14 +129,15 @@ def line(chosen: dict, loaded: settings.Settings | None = None) -> Line:
             files.append(STANDIN)
         services += ["assistant", "assistant-ask"]
     if chosen.get("demo.page"):
-        out.later.append(("the demo page on 127.0.0.1:7403 (deploy/compose.page-demo.yaml)", "Part 3.1"))
+        files.append(PAGE_DEMO)
+        out.publishes["page"] = int((loaded.get("ports.page_dev") if loaded else None) or 7403)
     if chosen.get("connect.funnel"):
         out.refused = ("a start with Funnel (connect.funnel)", "Part 6.1")
         files.append(FUNNEL)
         services.append("connector-sidecar")
     elif chosen.get("tour.mock_ai"):
         files.append(CONNECTOR_DEV)
-        out.publishes.append(int((loaded.get("ports.connector_dev") if loaded else None) or 7405))
+        out.publishes["connector"] = int((loaded.get("ports.connector_dev") if loaded else None) or 7405)
     both = [f for f in files if f in CONNECTOR_OVERRIDES]
     if len(both) > 1:                       # never: the answers cannot make it, and it is held here too
         raise engine.Refusal("refused.both-connectors", first=both[0], second=both[1])
@@ -294,7 +305,10 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
         findings.append(("gpu.said", {"said": "the timed call answered" if answered else
                                       "the timed call did not answer; the assistant may still be loading"}))
     findings.append(("start.up", {"project": PROJECT, "services": " ".join(ln.services)}))
-    addresses = {"connector": f"http://127.0.0.1:{ln.publishes[0]}" if ln.publishes else None, "page": None}
+    addresses = ln.addresses()
+    for name, address in addresses.items():
+        if address:
+            findings.append(("start.address", {"what": PUBLISHED[name], "address": address}))
     try:
         each = states(clone, ln, env)
     except record.Unknown as exc:

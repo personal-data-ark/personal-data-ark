@@ -225,7 +225,8 @@ does. Beyond those:
   model ([docs/scenarios.md](docs/scenarios.md)): the caller over MCP, your side through the page's API.
 - `python -m deploy.leakscan --each`: from inside every container of a running Ark, that none reaches
   your machine (on the Ark's ports 7400-7499, Docker's API on 2375 and 2376, and 22, 80 and 443; never
-  5432 or 11434, other systems' ports) or the internet but the threat model's named exceptions.
+  5432 or 11434, other systems' ports) or the internet but the threat model's named exceptions (the
+  installer's demo page and the mock AI's connector among them, each publishing on 127.0.0.1 alone).
 
 - `python -m conformance.reference`: the conformance suite against the reference build in compose.
 - `python -m redteam day`: the red team's corpus through the real `ask` path, with a model that does

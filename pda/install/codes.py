@@ -81,6 +81,11 @@ REGISTRY: dict[str, Code] = {
                                     ("user", "say", "join the docker group (root on this machine in all but name) "
                                                     "or set up rootless Docker: your choice, never the agent's"),
                                     _D + "the-preflight"),
+    "preflight.engine-old": Code("warn", "Docker Engine {version} is older than 28: it forwards another machine's "
+                                         "traffic to a port the demo publishes on 127.0.0.1, at the container's own "
+                                         "address (the demo page refuses every such request)",
+                                 ("user", "say", "update Docker Engine to 28 or newer (docs.docker.com/engine/install)"),
+                                 _D + "the-preflight"),
     "preflight.compose-old": Code("fail", "{said}", ("user", "say", "update Docker (Desktop or Engine)"),
                                   _D + "the-preflight"),
     "preflight.compose-unread": Code("warn", "{said}", ("user", "say", "check `docker compose version`"),
@@ -145,6 +150,7 @@ REGISTRY: dict[str, Code] = {
     "gpu.said": Code("info", "{said}", None, "deploy/README.md#the-assistant"),
     # --- starting the demo and its containers (sections 5.5, 5.7) ------------------------------------------
     "start.up": Code("pass", "{project} is up: {services}", None, _D + "starting-the-demo"),
+    "start.address": Code("info", "{what} is at {address}, for this computer alone", None, _D + "starting-the-demo"),
     "start.failed": Code("fail", "{step} did not succeed ({why})",
                          ("agent", "run", f"{_I} start"), _D + "starting-the-demo"),
     "start.unanswered": Code("fail", "docker did not answer in time at {step} ({why}): the start is not done; {kept}",

@@ -45,6 +45,27 @@ carries a strict Content-Security-Policy (scripts, styles and data from the page
 no framing). Refusals use fixed words and never repeat the login given; the server's log names
 the method, the path and the refusal's kind, never a login, a header or a body.
 
+**The demo page** (the installer's, `deploy/compose.page-demo.yaml`; DR-191) has no sidecar: it is
+published on `http://127.0.0.1:7403` (`ports.page_dev`), loopback of the computer the Ark is installed
+on, so only a browser on that same computer can open it. Its server runs with `--demo-local`
+(`PDA_PAGE_DEMO_LOCAL=1`): development's rules (the made-up life alone, `--mode own` refused; the `Host`
+`127.0.0.1` or `localhost` at its published port alone, against DNS rebinding: DR-196), the demo's gateway required and
+its health answering that it serves the made-up life before the store is even asked, and every request to
+the gateway marked as a development page's, which a gateway serving your own store refuses (DR-33). A
+browser sends no identity header, so a request with none is the demo's fixed owner (`demo-owner`); any
+identity header but that one is refused (**403**). A change must be JSON with `X-Ark-Request: page` and
+an `Origin` that is one of the page's own: here the `Origin` is required, not only checked when sent. So
+web pages open in your browser cannot act through it, but **any program on this computer can act as the
+demo's owner** while it runs: answer the made-up life's cards, change its levels, read its log. That is
+why it serves the made-up life alone (the threat model, T7). The gateway's name is resolved at each
+request and must be on a network the page's container is directly on (DR-193). **Not another machine on
+your network** (DR-195): before anything else the server refuses every peer but the one its published
+port's connections come from, the gateway of its `page-demo` network, worked out at its start from the
+container's route table (**403** `not-the-published-port`; where it cannot be worked out, every peer is
+refused, and the start says so); `PDA_PAGE_DEMO_PEER` in the override (or `--demo-peer`) names another
+address should a Docker deliver the published port from one. Its approval key is in memory, never the
+page's volume (DR-197).
+
 ## The API
 
 | Method and path | What it does |
@@ -252,7 +273,13 @@ writer. `test_page.py`: the built page with the names in it, the manifest, nothi
 `web/app`, unless `PDA_SKIP_NODE_TESTS=1` says to skip them knowingly). `test_compose_page.py`: the server in
 its container in the tests' project, with a stand-in sidecar on the `page` network: the owner
 admitted, others refused, the owner's login refused from the store's network, errands in the
-store, no port and no way out. `test_vm_api.py` (stage J, no store needed): the VM's API and its
+store, no port and no way out; then the demo page (its override read without Docker, and in the
+tests' project beside the demo's gateway: published on 127.0.0.1 alone, the demo's owner with no
+header, other logins, hosts and origins refused, its port silent from the store's and the gateway's
+networks, another container straight to its address refused, refused beside a gateway serving the tests'
+own database). `test_demo_local.py` (no store, no Docker): the demo page's rules in process against a
+stand-in gateway, the entry point's refusals before the store, the gateway's name held to the page's own
+networks, and the one peer it answers. `test_vm_api.py` (stage J, no store needed): the VM's API and its
 refusals (no controller, an action not in the list or of another shape, not the owner, no write
 header, one action at a time), the link listener's (no token, a wrong token, another peer, a message
 of unknown shape), and the whole chain, page to link to controller, with a made-up script runner.

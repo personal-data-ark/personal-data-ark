@@ -1,0 +1,82 @@
+# THE DEMO PAGE: FOR THE MADE-UP LIFE ONLY. An opt-in override that publishes the demo's page on
+# 127.0.0.1 of the computer the Ark is installed on, with the demo's gateway behind it, so a browser on
+# this same computer sees Approvals, Domains, Chat and the Log answered (docs/designs/install.md, section
+# 4.2; DR-191). `python -m pda.install start` adds it when the demo page is chosen:
+#
+#   docker compose -p pda -f deploy/compose.yaml -f deploy/compose.connector.yaml \
+#     -f deploy/compose.page-demo.yaml --profile demo up -d --build --wait gateway connector sources page
+#   then open http://127.0.0.1:7403 in a browser on this computer
+#
+# The server runs in demo-local mode (PDA_PAGE_DEMO_LOCAL): development's rules (--mode demo alone; the
+# Host 127.0.0.1 or localhost at its own ports alone, against DNS rebinding; every change JSON with the
+# page's header and an Origin of the page's own), the gateway's health must answer that it serves the
+# made-up life, and every request to the gateway says it is a development page's, which a gateway
+# serving your own store refuses (DR-33). A browser sends no identity header, so a request with none is
+# the demo's fixed owner (`demo-owner`); any other identity is refused. So ANY PROGRAM ON THIS MACHINE can
+# act as the demo's owner while it runs: answer the made-up life's cards, change its levels, read its log.
+# That is why it is for the made-up life alone, and what DR-33's first layer (the page off the gateway's
+# network) is given up for (the threat model, T6 and T7).
+#
+# The page answers one peer alone, before anything else (DR-195): the address its published port's
+# connections arrive from, the `page-demo` network's gateway (where docker-proxy, or the masquerade of a
+# port published on loopback, connects from), worked out at its start from its own route table. A machine
+# on the LAN routed to the container's own address (Docker Engine before 28 forwards it whatever the port
+# is published on) or another container is refused (`not-the-published-port`); where the address cannot
+# be told, everyone is. PDA_PAGE_DEMO_PEER below names another address, should a Docker deliver the
+# published port from one (DR-195 says how its Docker test shows it). Its Host is 127.0.0.1 or localhost at the
+# published port alone (DR-196). Its approval key is in memory, gone at a stop: never the page's volume,
+# so an own-data page in this project never signs with a key a demo page used (DR-197).
+#
+# A port published on an internal network is not reachable, so the page's server gets an ordinary network
+# for the published port (`page-demo`, a way out while it runs: the threat model's T6), and listens on its
+# address there alone (`page-for-demo`): from the store's or the gateway's network its port does not
+# answer. It stays on `gateway-page` with the gateway's address and token, and on `store` with its own role
+# (store.roles.page_dev: the made-up life's errands alone; it cannot even connect to your database). The
+# gateway's name is resolved at each request and must be on a network the container is directly on, so a
+# machine on the LAN calling itself `gateway-for-page` is never sent the token (DR-193). Not the page's dev
+# override (deploy/compose.page-dev.yaml), which never reaches a gateway; never both in one line.
+
+services:
+  page:
+    ports:
+      - "127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"
+    environment:
+      # Its own role (store.roles.page_dev): the made-up life's errands alone, nothing in your database.
+      PDA_STORE_USER: ${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}
+      PDA_STORE_PASSWORD: ${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}
+      PDA_PAGE_DEMO_LOCAL: "1"
+      PDA_PAGE_PORT: ${PDA_PAGE_PORT:-7403}
+      PDA_PAGE_VM_LINK: ""      # never the VM's link: this page trusts any local program (the server refuses both)
+      PDA_PAGE_DEMO_PEER: gateway   # its one peer: the gateway of `page-demo`, or one address written here (DR-195)
+    command: ["python", "-m", "web", "serve", "--mode", "demo", "--demo-local", "--listen", "page-for-demo",
+              "--port", "8080", "--names", "/src/names.yaml",
+              "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",
+              "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}"]
+    depends_on:
+      gateway: {condition: service_healthy}
+    # The base file's volumes but the page's approval key (`!override` replaces the list): the gateway's token
+    # read-only, as the gateway left it; the approval key in memory instead (tmpfs below, as the dev override's).
+    volumes: !override
+      - ../pda:/src/pda:ro
+      - ../store:/src/store:ro
+      - ../demo:/src/demo:ro
+      - ../web:/src/web:ro
+      - ../quality:/src/quality:ro      # the demo's shipped model quality card is checked with it (DR-155)
+      - ../settings.example.yaml:/src/settings.example.yaml:ro
+      - ../names.example.yaml:/src/names.example.yaml:ro
+      - ${PDA_NAMES_FILE:-../names.example.yaml}:/src/names.yaml:ro
+      - ${PDA_QUALITY_DIR:-../build/model-quality}:/quality:ro
+      - gateway-page-token:/run/pda-gateway-page:ro
+    tmpfs:
+      - /var/lib/pda-page-approval:uid=10001,gid=10001,mode=0700
+    networks: !override
+      store: {}
+      gateway-page:
+        aliases: [page-for-gateway]
+      page-demo:
+        aliases: [page-for-demo]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('page-for-demo', 8080), 2).close()"]
+
+networks:
+  page-demo: {}

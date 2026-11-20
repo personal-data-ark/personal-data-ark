@@ -678,6 +678,10 @@ mount; the override below keeps the development page off all three.
 - **The gateway's page listener** refuses every request carrying that header but the health
   check (403 `dev-page-refused`) unless it was started with `--mode demo`.
 
+*Amended by DR-191 (the installer's demo page):* the demo page (`--demo-local`,
+`deploy/compose.page-demo.yaml`) is a development page on the gateway's network, for the made-up
+life alone: it gives up the first layer above and keeps the other two.
+
 ## DR-34: The assistant: Hermes Agent in two profiles, reached by the gateway alone
 
 Stage G runs the assistant as **Hermes Agent** (pinned to commit
@@ -6329,7 +6333,8 @@ INS-10, `test_versions.py` INS-13's questions half), `pda/tests/test_one_check.p
   the answers' files, the volumes into the record, and the health. A start before `apply` is not done (exit 1).
   A port the options publish (the dev connector's 7405, for the mock AI) that is taken refuses before compose.
   An option whose part is not built says so: the demo page (Part 3.1) is left out of the line; Funnel (Part
-  6.1) refuses the start. The two connector overrides are never in one line.
+  6.1) refuses the start. The two connector overrides are never in one line. *Amended by DR-192 (Part 3.1):*
+  the demo page is in the line, and its address in the start's output.
 - **The health**: `python -m gateway health` (new, allowed by the release gate: read-only) prints the local
   listener's `{"ok": true, "mode": ...}`, the served database's mark as the page listener reports it; the local
   listener's health now carries that mode. The engine reads it through `docker compose -p pda ... exec -T
@@ -6625,3 +6630,249 @@ sees them; the model's values still reach the pull and `up`).
 
 Tested without Docker: `test_orientation.py` (for `plan`, `questions` and `check`, with the tests' GPU answer
 and `nvidia-smi` stand-in taken away: no GPU check, no git, no Docker, no subprocess before ready).
+
+## DR-191: The demo page's server: development's rules, the demo's gateway, the demo's fixed owner (Part 3.1)
+
+**Status:** accepted, 2026-11-19. The installer's decision 1 (docs/designs/install.md, sections 4.2 and 14), as
+Part 3.1 builds it. Amends DR-33 for the demo page alone.
+
+- **`--demo-local`** (`PDA_PAGE_DEMO_LOCAL=1`), on `python -m web serve`: development mode (any peer trusted; the
+  `Host` `127.0.0.1` or `localhost` at the page's own ports alone) with the demo's gateway behind it. The entry
+  point refuses, exit 2 and before the store is asked: `--mode own` (from the flag, `PDA_PAGE_MODE` or
+  `page.mode`); no gateway (`--gateway`, `PDA_PAGE_GATEWAY`); a gateway whose health is not `demo` (`own`,
+  `unmarked`, or no answer); an `--owner` other than the demo's; the action agent VM's link (as development
+  mode does). The gateway's health is now asked before the store for every page in development mode, the only
+  order change. The gateway's token on the page's volume, which a development page refuses (an old Docker
+  Compose's merge), is the demo page's to keep.
+- **The owner**: a request with no identity header is `demo-owner` (`server.DEMO_OWNER`, fixed: a browser sends
+  none); exactly one header naming `demo-owner` (compared without ASCII case, as every login) is admitted too;
+  any other identity, two headers, an empty one or one that is not ASCII is 403 `not-the-owner`.
+- **A change** is JSON with `X-Ark-Request: page` and, here, an `Origin` that is one of the page's own names:
+  the `Origin` is required, not only checked when sent (a browser always sends one with a POST or a PATCH), so
+  a request that names no origin is refused too. `Sec-Fetch-Site` stays as it is everywhere.
+- **The server's own guard** (`PageServer`): `demo_local` only with `--mode demo`, development mode, a gateway
+  that marks its requests as a development page's (`X-Ark-Page-Dev: 1`, which a gateway serving the user's own
+  store refuses), the owner `demo-owner` and no VM control; anything else is a `ValueError` at the start. A page
+  without the flag is unchanged: no identity header is still 401. *Amended by the review of Part 3 (L3):* the
+  guard also wants the gateway client's on-link check (`gateway.on_link`, DR-193), so a demo page is never made
+  with a client that would look the gateway's name up outside, and a peer setting that is `gateway` or one
+  address (DR-195).
+- **What it gives up**: DR-33's first layer (the page off the gateway's network), accepted by the user for the
+  made-up life (decision 1). Its second (the server refuses a gateway not serving the made-up life) and third
+  (such a gateway refuses a development page) hold. Any program on the computer can act as the demo's owner
+  while it runs (the threat model, T7).
+- *Amended by DR-195 and DR-196 (the review of Part 3):* "any peer trusted" is now one peer, the address the
+  published port's connections come from, refused first with its own code; and the `Host` is the published
+  address alone, not "the page's own ports".
+
+Tested without Docker or a store: `web/tests/test_demo_local.py` (each refusal of the entry point and the server,
+each identity, host, origin and header case, the reads and a change reaching a stand-in gateway). In the tests'
+project, with Docker (not run here; the build session's in `pda-test`): `web/tests/test_compose_page.py`'s demo
+page tests.
+
+## DR-192: The demo page's override, in the installer's start line, its address said (Part 3.1)
+
+**Status:** accepted, 2026-11-19. The installer's design, sections 4.2 and 5.5, as Part 3.1 builds it. Amends
+DR-178 (the demo page is no longer left out of the line).
+
+- **`deploy/compose.page-demo.yaml`**: the `page` service published on `127.0.0.1:${PDA_PAGE_PORT:-7403}` alone
+  (`ports.page_dev`, which `env --write` puts in `deploy/.env`), `--mode demo --demo-local`, the development
+  page's store role (`store.roles.page_dev`: the made-up life's errands alone; it cannot connect to the user's
+  database), never the VM's link, after a healthy gateway. Its networks are replaced (`!override`): `store`,
+  `gateway-page` (with its alias `page-for-gateway`, the one address the gateway's page listener answers) and
+  `page-demo`, an ordinary network for the published port; never `page`, the sidecar's. It listens on its
+  address on `page-demo` alone (`--listen page-for-demo`), so from the store's and the gateway's networks its
+  port does not answer, as the page's own listener keeps to `page` (DR-82). Its volumes are the base file's:
+  the gateway's token read-only, the page's approval key. *Amended by DR-197:* the approval key is in memory
+  (tmpfs), never the page's volume; the other volumes are the base file's, listed again under `!override`.
+- **`start`**: with `demo.page`, the override follows the assistant's files and comes before the connector's
+  (section 5.5's table); the preflight's port check names it (`preflight.port-taken`, "the demo page"); the
+  start's data carries `addresses.page` (`http://127.0.0.1:7403`) and a finding `start.address` (new) for each
+  address published, the demo page's and the mock AI's connector's; `start --dry-run` carries the same
+  addresses. Never beside the page's dev override: no answer makes that line.
+- **INS-20**: `pda/install/tests/test_compose_demo.py` renders every line with and without the page (`docker
+  compose config`, the tests' project name, nothing started): every published port on `127.0.0.1`, the page's
+  on 8080, on exactly its three networks, in demo-local mode.
+
+Tested without Docker: `pda/install/tests/test_start.py` (the line with and without the page, the order of the
+files, the addresses, the port taken), `web/tests/test_compose_page.py` (the override read as YAML),
+`store/tests/test_compose.py` (the override counted on `store`; its defaults the example settings'). With
+Docker, not run here: `web/tests/test_compose_page.py` in `pda-test` and INS-20's `compose config`.
+
+## DR-193: The demo page reaches the gateway only on its own networks (Part 3.1)
+
+**Status:** accepted, 2026-11-19. Found while building Part 3.1; the round 8 review's finding for the sidecars
+(DR-137) met again.
+
+- **The finding**: from a container with an ordinary network, Docker's name server asks the outside for a name
+  it does not hold, and a home router answers bare names from its leases. While the gateway is down (a restart,
+  a recreate), a machine on the LAN calling itself `gateway-for-page` would be sent the demo page's requests
+  with the gateway's token for the page, and could answer them: a card, a level, the words typed into Chat.
+- **The fix**: in demo-local mode the page's gateway client (`web/gateway_client.py`, `on_link`) resolves the
+  gateway's name at each request and goes on only when every address it gives is on a network the container is
+  directly on (its route tables, `store.db.connected_networks`), is not that network's first address (a
+  bridge's own: this machine's) and does not reach this machine; it connects to that address itself, with the
+  gateway's name as `Host`. Otherwise it answers `no-gateway` without opening a connection, and where the route
+  tables cannot be read it fails closed. The store's address was already held so (`vetted_store_host`).
+- **Not a fixed address** (DR-137's way): it would need a settings subnet for `gateway-page` and a second one
+  for the tests' project, for one override; the route table already says which networks are the container's.
+- **Left over**: the dev connector's override still reaches `gateway-for-connector` by name (DR-137's left
+  over, tests on this machine alone).
+- *Amended by the review of Part 3 (L3):* the entry point always made the demo page's client with `on_link`,
+  and now `PageServer` itself refuses a demo page whose gateway client lacks it (a `ValueError` at the start).
+- *Amended by the Part 3 stand-in's Docker run (2026-11-20):* "not that network's first address" refused the
+  gateway itself on Docker Desktop (Engine 29.9): `gateway-page` and `store` are internal with `inhibit_ipv4`, so
+  their bridges hold no address and Docker gives the first one to a container (`gateway-for-page` resolved to
+  172.24.0.1), and the demo page never came up. The rule is now: never an address on a network a route leaves
+  through (the page's way out, `page-demo`, where an answer from outside could point), never a route's gateway
+  (that way out's bridge: this machine's), and for IPv6 still never a network's first address. A LAN machine's
+  answer can name an address on `gateway-page` only if that address is on the container's own internal network,
+  where every address is one of the Ark's containers. Tested without Docker (`172.21.0.1` on the internal network
+  reached; `172.30.0.1` and `172.30.0.7` on the way out refused) and in `pda-test` (the demo page's seven Docker
+  tests pass on Docker Desktop).
+
+Tested without Docker: `web/tests/test_demo_local.py` (a LAN address, the internet, a network's first address,
+loopback, link-local, multicast, a mixed answer, no answer and no route table: refused; the gateway's address on
+the page's network: reached, with the gateway's name as `Host`; off demo-local, the name passed as before).
+
+## DR-194: The demo page in the threat model, and what Part 3 leaves to later parts (Part 3.1)
+
+**Status:** accepted, 2026-11-19. The installer's design, section 12's threat model notes that are Part 3's.
+
+- **T6**: the demo page joins the development-only exceptions beside the page's and the connector's dev
+  overrides: an ordinary network for its port while it runs, its listener on that network alone, the
+  development page's role, the gateway's name held to its own networks (DR-193).
+- **T7**: the demo page gives up DR-33's first layer for the made-up life; any local program can act as the
+  demo's owner; what holds and where the code that relaxes it is guarded (DR-191).
+- **The leak scan's `--each`** names the threat model's exceptions that may have a way out (T6's five); the demo
+  page is a development-only exception like the dev connector, and like it is not on that list: a `--each`
+  scan of a `pda` started with the demo page, or the mock AI's connector, reports their ordinary networks.
+  The default scan (from inside the connector, Funnel's go-live check) does not reach the page. *Amended by
+  DR-198:* the scan now lists both as development exceptions, held to that service, that network and ports on
+  127.0.0.1 alone, so the installer's default start passes `--each`.
+- **Later parts**: section 12's other threat model items (an agent with your shell, the support bundle, the
+  untested clients) are Parts 9.2, 7.2 and 10.1's; SP-3 (claude.ai through Funnel) needs the demo page, now
+  built, and Part 6.1's start with Funnel.
+- **By hand, once** (Part 3.1's "Done when", the build session's): a browser on the computer running the demo
+  with the page sees Approvals, Domains, Chat and the Log answered by the demo's gateway; the steps are in the
+  design's section 11, Part 3, as built. *Amended by DR-195:* from another machine on the network, both this
+  computer's address and the page container's own `page-demo` address (routed through this computer) are tried,
+  and neither is answered.
+
+## DR-195: The demo page answers its published port alone (the review of Part 3, M1 and L1)
+
+**Status:** accepted, 2026-11-20. The merge gate's review of Part 3 (M1, medium; L1, low).
+
+- **The finding**: on Linux, a Docker Engine before 28 accepts in its FORWARD rules traffic to a container's
+  published port whatever `host_ip` it is published on. A machine on the LAN that routes the `page-demo` subnet
+  through this computer reaches the page's container at its own address on port 8080, sends `Host:
+  127.0.0.1:7403` and a matching `Origin` itself, and was the demo's owner: the design promises "not another
+  machine on your network" (sections 4.2 and 9.4).
+- **The fix, in the page itself**: with `--demo-local`, `PageServer` answers one peer alone, checked before
+  anything else (before the `Host`, the identity, the route): the address a connection to the published port
+  arrives from. That is the `page-demo` network's gateway: docker-proxy dials the container from the bridge's
+  address, and with the userland proxy off, a port published on loopback is DNAT'ed and masqueraded to that same
+  address. It is worked out once at the start (`server.demo_peer_address`): the address the server is bound on
+  (`--listen page-for-demo`, resolved by the bind), the one network of the container's route table it is on
+  (`store.db.connected_networks`, as DR-193 reads it), and that network's first address, which is where Docker's
+  default IPAM puts the gateway. Any other peer (a LAN neighbour's own address, which Docker does not masquerade;
+  another container on `page-demo`) is 403 `not-the-published-port`, with the peer's address in the page's log.
+  **It fails closed**: no route table, an address on no network or on two, the gateway's own address, or a server
+  bound on every address (`--listen 0.0.0.0`), and every peer is refused; the start says so on stderr ("EVERY
+  REQUEST IS REFUSED") and otherwise names the address it admits.
+- **Docker Desktop (Windows, macOS)**: published ports are taken by Desktop's backend on the host and carried
+  into its VM, where dockerd's own proxy dials the container, so they too should arrive from the network's
+  gateway, as is widely reported (a server in a Desktop container sees the bridge's gateway as every client);
+  but no Docker document promises it and it cannot be shown here without Docker. So the peer is configurable in
+  the override:
+  `PDA_PAGE_DEMO_PEER: gateway` (also `--demo-peer`) may name one address instead (never an unspecified or
+  multicast one: the server refuses to start). **What the Docker test must check** (in `pda-test`, on Docker
+  Desktop for Windows and on Linux): `test_from_this_machine_the_demo_page_is_the_demos_owner_and_the_gateway_answers`
+  passes, so a request through the published port is answered (if it is 403 `not-the-published-port`, the
+  page's log names the address Desktop delivers from: that address becomes the override's value, and this DR is
+  amended); `test_from_another_container_the_demo_page_answers_its_published_port_alone`: the page's log says
+  which address it admits and never that every request is refused; a container on `page-demo` going straight to
+  `page-for-demo:8080` with the page's own `Host` is 403 `not-the-published-port`; a container on the default
+  network through `host.docker.internal:<port>` either does not connect (Linux) or, on Desktop, is refused with
+  its own `Host` (`not-this-host`) and answered with the page's.
+- *Shown on Docker Desktop for Windows (Engine 29.9, 2026-11-20):* both Docker tests above pass in `pda-test`:
+  the published port arrives from `page-demo`'s gateway, so `gateway` stays the override's value. Linux is still
+  to be shown.
+- **Another container (L1)**: on Docker Desktop a container reaches `host.docker.internal:7403`, which is this
+  computer's published port, and so arrives from the gateway like any program here: the peer rule does not cover
+  it, and the threat model's T7 says that "any program on this machine" includes containers. Another container
+  straight to the page's address is refused.
+- **The by-hand check** (the design's section 11, Part 3, as built) now also tries, from another machine on the
+  network, the page container's own address on `page-demo` routed through this computer, not only this
+  computer's address.
+
+Tested without Docker: `web/tests/test_demo_local.py` (another peer refused before the Host, the identity and
+the route, nothing reaching the gateway; the gateway worked out from a route table for each case that fails
+closed; end to end on loopback, bound on 127.0.0.2 with a table saying 127.0.0.0/8: 127.0.0.1 answered,
+127.0.0.3 refused; bound on the network's first address or with no table: nobody; the entry point's default and
+named peer). With Docker, not run here: `web/tests/test_compose_page.py` as above.
+
+## DR-196: The demo page's Host: its published address alone (the review of Part 3, L4)
+
+**Status:** accepted, 2026-11-20.
+
+- The demo page answered `127.0.0.1` and `localhost` at 8080 (the port it listens on inside its container) and
+  at the page's dev server's port too, as development mode does. With `--demo-local`, `web.__main__.page_hosts`
+  now gives the published address alone: `127.0.0.1` and `localhost` at the published port (`PDA_PAGE_PORT`,
+  which the override sets from `ports.page_dev`, else `ports.page_dev`). `localhost` is kept: it is the same
+  loopback address by its name, a browser may be pointed at it (the by-hand check opens it), and no website can
+  rebind it. The peer rule (DR-195) needs nothing more: a published-port request carries the published address.
+  The `Origin` is held to the same list.
+- The Docker tests send every request to `127.0.0.1:<the tests' published port>`, and the override passes that
+  port to the server as `PDA_PAGE_PORT`, so they still reach it; the health check is a TCP connection, no Host.
+
+Tested without Docker: `web/tests/test_demo_local.py` (`ports.page_dev` by default, `PDA_PAGE_PORT` when set,
+never 8080).
+
+## DR-197: The demo page signs approvals with a key in memory (the review of Part 3, L2)
+
+**Status:** accepted, 2026-11-20. Amends DR-192.
+
+- `compose.page-demo.yaml` kept the base file's `page-approval-key` volume, so an own-data page later started
+  in the same project would sign the owner's approvals with a key a demo page had used (and that any program on
+  the computer could have had signed for it). The override now lists the base file's volumes again under
+  `!override` without that one, and mounts `/var/lib/pda-page-approval` as a tmpfs (uid 10001, mode 0700), as
+  the page's dev override does: a new key at each start, gone at a stop. Compose's merge keeps the base file's
+  `/tmp` tmpfs beside it.
+
+Tested without Docker: `web/tests/test_compose_page.py` (the override read as YAML: the base file's volumes but
+the key, the tmpfs). With Docker, not run here: INS-20's `compose config` (`test_compose_demo.py`).
+
+## DR-198: The leak scan lists the installer's two development exceptions, tightly (the review of Part 3, L6)
+
+**Status:** accepted, 2026-11-20. Amends DR-194 and DR-74.
+
+- `python -m deploy.leakscan --each` reported a FAIL on the installer's default start, which includes the demo
+  page (`page` on `page-demo`) and the mock AI's connector (`connector` on `connector-dev`): each on an ordinary
+  network for its published port. The scan now lists both in `PUBLISHED_EXCEPTIONS`, beside T6's five, and
+  holds each only so: that service, on that one ordinary network and no other, publishing at least one port and
+  every one on `127.0.0.1` (the container's published ports, from `docker inspect`). Unlike T6's five, a way out
+  is no job of theirs: what they reach (the internet, this machine, an internet name resolved) is reported as
+  left over, never as expected; any of the three conditions unmet, the container fails as before.
+- An exception rather than words explaining a FAIL: a scan that always fails on the default start teaches its
+  reader to ignore it.
+
+Tested without Docker: `connector/tests/test_leakscan.py` (both pass with their port on 127.0.0.1; every address,
+one port beyond loopback, nothing published, a second ordinary network, another service's network, another
+service: fail; published ports read from Docker's view; both named in the threat model).
+
+## DR-199: The preflight reads the Docker Engine's version, and warns on Linux before 28 (the review of Part 3, M1)
+
+**Status:** accepted, 2026-11-20.
+
+- The preflight asked Compose's version, never the Engine's. It now asks `docker info --format
+  '{{.ServerVersion}}|{{.OperatingSystem}}'` and, on Linux with Docker Engine (not Docker Desktop, whose ports
+  come in through its own VM) before 28, adds the warning `preflight.engine-old` (fix: update Docker Engine to 28
+  or newer). Otherwise it reports the version as passed, or that it was not read.
+- **A warning, not a refusal**: the page itself now refuses every peer but its published port's (DR-195), so an
+  older Engine no longer lets a LAN neighbour act as the demo's owner; what stays open is Docker's own (the TCP
+  port, and the mock AI's connector's), which an update closes. Refusing the demo page would turn away users of
+  distributions whose packaged Docker is older, for a risk the page already closes.
+
+Tested without Docker: `pda/install/tests/test_start.py` (the versions and systems that warn and those that do
+not; `plan` with an Engine 27 on Linux warns and goes on, with 28 does not warn).

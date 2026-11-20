@@ -306,3 +306,79 @@ def test_both_scans_try_dockers_api_ssh_and_the_web_ports_on_this_machine_withou
         for host in ("192.168.65.254", "172.17.0.1", "192.0.2.10"):
             assert {(host, p) for p in (2375, 2376, 22, 80, 443, 7400, 7499)} <= tried, host
             assert not {(host, 5432), (host, 11434)} & tried, host
+
+
+# --- the installer's development-only exceptions: the demo page, the mock AI's connector (DR-198) ---------------
+
+@pytest.mark.parametrize("service, network, port", [("page", "page-demo", 7403), ("connector", "connector-dev", 7405)])
+def test_each_the_demo_page_and_the_mock_ais_connector_published_on_127_0_0_1_alone_are_exceptions(service, network,
+                                                                                                  port):
+    """The installer's default start includes both (the review, L6): each on its one ordinary network, publishing
+    on 127.0.0.1 alone, is T6's development exception; what its way out reaches is left over, never expected."""
+    verdict = leakscan.judge_each(service, {network}, _quiet(
+        ["the internet by address", "8.8.8.8", 443, "answered"],  # privacy-check: allow (a public resolver, expected unreachable)
+        ["this machine", "172.31.12.1", 7401, "refused"]), [f"127.0.0.1:{port}"])
+    assert verdict["passed"] and verdict["exception"] and verdict["published_exception"]
+    assert verdict["expected"] == [] and [e["where"] for e in verdict["left_over"]] == ["8.8.8.8:443", "172.31.12.1:7401"]  # privacy-check: allow (a public resolver, expected unreachable)
+    resolved = _quiet()
+    resolved["resolved"] = {"example.com": ["192.0.2.80"]}
+    named = leakscan.judge_each(service, {network}, resolved, [f"127.0.0.1:{port}"])
+    assert named["passed"] and named["left_over"][0]["where"] == "example.com"
+    lines = leakscan.each_lines([verdict], "pda")
+    assert "published on 127.0.0.1 alone" in lines[1] and lines[-1].startswith("passed")
+
+
+@pytest.mark.parametrize("service, ordinary, published", [
+    ("page", {"page-demo"}, ["0.0.0.0:7403"]),                           # published on every address
+    ("page", {"page-demo"}, ["127.0.0.1:7403", "0.0.0.0:7404"]),         # one port beyond loopback
+    ("page", {"page-demo"}, ["[::]:7403"]),
+    ("page", {"page-demo"}, []),                                         # nothing published: no reason for the network
+    ("page", {"page-demo"}, None),
+    ("page", {"page-demo", "default"}, ["127.0.0.1:7403"]),              # another ordinary network besides
+    ("page", {"connector-dev"}, ["127.0.0.1:7403"]),                     # another service's network
+    ("connector", {"page-demo"}, ["127.0.0.1:7405"]),
+    ("gateway", {"page-demo"}, ["127.0.0.1:7403"]),                      # a service the exception does not name
+], ids=["every-address", "one-beyond", "ipv6-any", "none", "unknown", "two-networks", "page-on-connector-dev",
+        "connector-on-page-demo", "gateway"])
+def test_each_the_development_exception_holds_for_that_service_network_and_loopback_alone(service, ordinary, published):
+    verdict = leakscan.judge_each(service, ordinary, _quiet(), published)
+    assert not verdict["passed"] and not verdict["exception"] and not verdict["published_exception"]
+    assert verdict["unexpected"][0]["what"].startswith("an ordinary network")
+
+
+def test_each_the_containers_published_ports_are_read_from_docker(monkeypatch):
+    def docker(*args, timeout=60):
+        if args[0] == "ps":
+            return "p1\nc1\n"
+        return json.dumps([
+            {"Id": "p1", "Config": {"Labels": {"com.docker.compose.service": "page"}},
+             "NetworkSettings": {"Networks": {"pda_page-demo": {"IPAddress": "172.31.12.2"}},
+                                 "Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "7403"}]}}},
+            {"Id": "c1", "Config": {"Labels": {"com.docker.compose.service": "store"}},
+             "NetworkSettings": {"Networks": {"pda_store": {"IPAddress": "10.240.77.2"}},
+                                 "Ports": {"5432/tcp": None, "9/tcp": [{"HostIp": "", "HostPort": "9"}]}}}])
+
+    monkeypatch.setattr(leakscan, "docker", docker)
+    found = {c["service"]: c["published"] for c in leakscan.containers("pda")}
+    assert found == {"page": ["127.0.0.1:7403"], "store": ["*:9"]}
+
+
+def test_each_scan_judges_the_demo_page_by_what_it_publishes(monkeypatch):
+    page = {"id": "p1", "service": "page", "published": ["127.0.0.1:7403"],
+            "networks": {"pda_page-demo": {"ip": "172.31.12.2", "ip6": "", "aliases": [], "dns": []}}}
+    monkeypatch.setattr(leakscan, "containers", lambda project: [page, STORE])
+    monkeypatch.setattr(leakscan, "ordinary_networks", lambda found: {"pda_page-demo"})
+    monkeypatch.setattr(leakscan, "bridge", lambda: (["172.17.0.1"], []))
+    monkeypatch.setattr(leakscan, "own_addresses", lambda: [])
+    monkeypatch.setattr(leakscan, "network_gateways", lambda names: [])
+    verdicts = leakscan.scan_each("pda", (), probe_with=lambda cid, targets: _quiet())
+    assert [(v["service"], v["exception"], v["passed"]) for v in verdicts] == [("page", True, True), ("store", False, True)]
+    page["published"] = ["0.0.0.0:7403"]
+    assert not leakscan.scan_each("pda", (), probe_with=lambda cid, targets: _quiet())[0]["passed"]
+
+
+def test_the_development_exceptions_are_the_threat_models():
+    text = (leakscan.Path(leakscan.__file__).resolve().parents[1] / "docs" / "threat-model.md").read_text(encoding="utf-8")
+    for service, network in leakscan.PUBLISHED_EXCEPTIONS.items():
+        assert f"`{service}`" in text and f"`{network}`" in text, service
+    assert not set(leakscan.PUBLISHED_EXCEPTIONS) & set(leakscan.EXCEPTIONS)

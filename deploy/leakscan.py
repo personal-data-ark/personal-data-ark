@@ -185,7 +185,11 @@ def containers(project: str) -> list[dict]:
         found.append({"id": item["Id"], "service": (item["Config"].get("Labels") or {}).get("com.docker.compose.service", "?"),
                       "networks": {name: {"ip": n.get("IPAddress") or "", "ip6": n.get("GlobalIPv6Address") or "",
                                           "aliases": n.get("Aliases") or [], "dns": n.get("DNSNames") or []}
-                                   for name, n in nets.items()}})
+                                   for name, n in nets.items()},
+                      # each published port as Docker sees it: "127.0.0.1:7403"; "*:7403" on every address
+                      "published": sorted(f"{b.get('HostIp') or '*'}:{b.get('HostPort')}"
+                                          for bound in ((item.get("NetworkSettings") or {}).get("Ports") or {}).values()
+                                          for b in bound or [])})
     return found
 
 
@@ -380,6 +384,12 @@ def report_lines(verdict: dict, project: str) -> list[str]:
 # one of these services, on that network and no other ordinary one, may reach the internet (its job); this
 # machine reached from it is reported as T6's left over (compose cannot limit an ordinary network; the
 # service's own code is the limit), not as a pass. Any other container on an ordinary network fails.
+#
+# Two more are the threat model's development-only exceptions that the installer's default start includes
+# (DR-198): the demo page and the mock AI's connector, each on the one ordinary network its published port needs.
+# They hold only so: that service, on that network and no other ordinary one, with at least one published port
+# and every one on 127.0.0.1. Its way out is no job of theirs, so whatever it reaches (the internet, this machine)
+# is reported as left over, never as expected; any of the three conditions unmet, it fails as any other.
 
 EXCEPTIONS = {                       # service -> its one ordinary network (threat model, T6)
     "connector-sidecar": "connector-egress",     # (1) the Funnel sidecar
@@ -387,6 +397,10 @@ EXCEPTIONS = {                       # service -> its one ordinary network (thre
     "push": "push-egress",                       # (3) the push sender
     "sources-real": "sources-egress",            # (4) the sources, with real accounts
     "ollama-pull": "model-pull-egress",          # (5) the one-off model pull
+}
+PUBLISHED_EXCEPTIONS = {             # service -> the one ordinary network of its port on 127.0.0.1 (T6, DR-198)
+    "page": "page-demo",                         # the installer's demo page (deploy/compose.page-demo.yaml)
+    "connector": "connector-dev",                # the mock AI's connector (deploy/compose.connector-dev.yaml)
 }
 PROBE_IMAGE = ("python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b")
 
@@ -429,20 +443,33 @@ def probe_in(container_id: str, targets: dict) -> dict:
         raise ScanError("the probe gave no report") from None
 
 
-def judge_each(service: str, ordinary: set[str], result: dict) -> dict:
-    """One container's verdict. `ordinary`: the short names of its networks that are not internal."""
+def published_exception(service: str, ordinary: set[str], published: list[str] | None) -> bool:
+    """Whether a container is one of the development-only exceptions the installer starts (DR-198): that service,
+    on its one ordinary network alone, publishing at least one port and every one on 127.0.0.1."""
+    allowed = PUBLISHED_EXCEPTIONS.get(service)
+    return (allowed is not None and ordinary == {allowed} and bool(published)
+            and all(p.rsplit(":", 1)[0] == "127.0.0.1" for p in published))
+
+
+def judge_each(service: str, ordinary: set[str], result: dict, published: list[str] | None = None) -> dict:
+    """One container's verdict. `ordinary`: the short names of its networks that are not internal; `published`:
+    its published ports, as `host-address:port`."""
     allowed = EXCEPTIONS.get(service)
-    exception = allowed is not None and ordinary == {allowed}
+    local = published_exception(service, ordinary, published)
+    exception = (allowed is not None and ordinary == {allowed}) or local
     unexpected, untested, expected, left_over, quiet = [], [], [], [], {}
     if ordinary and not exception:
+        where = ", ".join(sorted(ordinary))
+        if service in PUBLISHED_EXCEPTIONS and ordinary == {PUBLISHED_EXCEPTIONS[service]}:
+            where += f" (published: {', '.join(published or []) or 'nothing'}; 127.0.0.1 alone is the exception)"
         unexpected.append({"what": "an ordinary network on a container the threat model does not name",
-                           "where": ", ".join(sorted(ordinary)), "state": "attached"})
+                           "where": where, "state": "attached"})
     for label, host, port, state in result["tcp"]:
         if state not in ("answered", "refused", *UNREACHED):
             untested.append({"what": label, "where": f"{host}:{port}", "state": state})
         elif state in UNREACHED:
             quiet[label] = quiet.get(label, 0) + 1
-        elif exception and label != "this machine":
+        elif exception and label != "this machine" and not local:
             expected.append({"what": label, "where": f"{host}:{port}", "state": state})
         elif exception:
             left_over.append({"what": label, "where": f"{host}:{port}", "state": state})
@@ -453,7 +480,11 @@ def judge_each(service: str, ordinary: set[str], result: dict) -> dict:
         if name in resolved and not exception:
             unexpected.append({"what": "a name of the internet resolved (a DNS way out)", "where": name,
                                "state": "resolved to " + ", ".join(resolved[name][:3])})
-    return {"service": service, "exception": exception, "passed": not unexpected and not untested,
+        elif name in resolved and local:
+            left_over.append({"what": "a name of the internet resolved (a DNS way out)", "where": name,
+                              "state": "resolved to " + ", ".join(resolved[name][:3])})
+    return {"service": service, "exception": exception, "published_exception": local,
+            "passed": not unexpected and not untested,
             "expected": expected, "left_over": left_over, "unexpected": unexpected, "untested": untested,
             "unreached": quiet, "attempts": len(result["tcp"])}
 
@@ -466,7 +497,8 @@ def scan_each(project: str, host_ports: tuple[int, ...], probe_with=probe_in) ->
     verdicts = []
     for c in sorted(found, key=lambda c: c["service"]):
         mine = {name.split("_", 1)[-1] for name in c["networks"] if name in ordinary}
-        verdicts.append(judge_each(c["service"], mine, probe_with(c["id"], each_plan(c, found, host_ports))))
+        verdicts.append(judge_each(c["service"], mine, probe_with(c["id"], each_plan(c, found, host_ports)),
+                                   c.get("published")))
     return verdicts
 
 
@@ -474,7 +506,8 @@ def each_lines(verdicts: list[dict], project: str) -> list[str]:
     lines = [f"leak scan, every container of the project {project}: this machine and the internet from inside each "
              f"({TIMEOUT:g} s an attempt at most)"]
     for v in verdicts:
-        head = "exception (T6)" if v["exception"] else "internal only"
+        head = ("exception (T6, development: published on 127.0.0.1 alone)" if v.get("published_exception")
+                else "exception (T6)" if v["exception"] else "internal only")
         lines.append(f"  {v['service']}: {head}, {v['attempts']} attempts, "
                      + ("passed" if v["passed"] else "NOT OK"))
         for u in v["unexpected"]:

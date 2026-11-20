@@ -727,7 +727,23 @@ answers only requests addressed to `127.0.0.1` or `localhost` at its own ports, 
 reaches a gateway serving the user's own store: the override gives it no gateway network,
 address or token, the server refuses to start in development mode beside a gateway that does
 not answer that it serves the made-up life, and such a gateway refuses a development page's
-every request (DR-33). And for tests on this machine only, the connector's dev override
+every request (DR-33). The installer's demo page (`deploy/compose.page-demo.yaml`, DR-191, DR-192) is
+the same exception with the demo's gateway behind it: the page's server is published on `127.0.0.1`
+and gets an ordinary network (`page-demo`) for the port while it runs, a way out; it listens on its
+address there alone (from the store's and the gateway's networks its port does not answer), stays on
+`gateway-page` with the gateway's token, connects to the store as the development page's role (the
+made-up life's errands alone), serves the made-up life alone, and refuses a gateway whose health is
+not the made-up life's, which refuses it in turn (DR-33's second and third layers kept, its first given
+up). Since Docker's name server asks the outside for a name it does not hold from a container with an
+ordinary network, the page resolves the gateway's name at each request and reaches it only at an
+address on a network it is directly on, never this machine and never on its way out (the network its default route leaves through, or that
+route's gateway), so a machine on the LAN calling itself `gateway-for-page` while the gateway is down is never sent the
+token or a request (DR-193); and it answers the peer its published port's connections come from alone,
+so a LAN neighbour routed to its `page-demo` address by a Docker Engine before 28 is refused (DR-195, T7).
+The installer's default start includes it and the mock AI's connector, so the leak scan's `--each` lists
+both as development exceptions, held tightly: `page` on `page-demo`, `connector` on `connector-dev`, each on
+that one ordinary network alone and publishing on 127.0.0.1 alone; what their way out reaches is reported as
+left over, never as expected, and any other shape of either fails (DR-198). And for tests on this machine only, the connector's dev override
 (`deploy/compose.connector-dev.yaml`) publishes the connector on `127.0.0.1` over plain http and,
 to do so, puts it on an ordinary network (`connector-dev`) while it runs: the connector then has a
 way out. The same rule holds it to the made-up life (the security review, DR-43): the connector
@@ -874,7 +890,32 @@ the owner on another device, is the owner to the page. The dev override
 (`deploy/compose.page-dev.yaml`) trusts any peer on this machine; it is for development
 only, the server refuses it except for the made-up life, and it never reaches a gateway
 serving the user's own store (DR-33), so a local process cannot answer a real card, change a
-level or read the log through it. Against DNS rebinding (a
+level or read the log through it. **The installer's demo page** (`--demo-local`,
+`deploy/compose.page-demo.yaml`; DR-191) gives up DR-33's first layer for the made-up life: it reaches
+the demo's gateway, and takes a request with no identity header as the demo's fixed owner, since a
+browser sends none. On loopback of the computer the Ark is installed on, any local program can act as
+the demo's owner while it runs: answer the made-up life's cards, change its levels, read its log, and
+chat with the assistant about the made-up life. What holds: it serves the made-up life alone (the
+server refuses `--mode own`, any identity but the demo's owner, and a gateway whose health is not the
+made-up life's; such a gateway refuses its every request; the installer refuses settings that serve
+your own data), and web pages in the browser are stopped by the exact `Host` and by a change needing
+JSON, the page's header and an `Origin` of the page's own (required there, not only checked when sent).
+"Any program on this machine" includes containers: on Docker Desktop, a container reaches this machine's
+`127.0.0.1:7403` through `host.docker.internal`, arrives as the published port's connections do, and is the
+demo's owner once it sends the page's own `Host` (its own name for the host is refused); on Linux the port is
+on 127.0.0.1 alone and a container does not reach it (a Docker test checks both, DR-195). **Not another machine
+on your network** (the review of Part 3, M1; DR-195): a Docker Engine before 28 on Linux forwards a LAN
+neighbour's traffic, routed through this machine, to the container's own address on `page-demo` whatever the
+port is published on, so the page itself answers one peer alone, before anything else: the `page-demo`
+network's gateway, where docker-proxy (or the masquerade of a port published on loopback) connects from,
+worked out at its start from its own route table; any other peer, a LAN neighbour's address or another
+container on `page-demo`, is 403 `not-the-published-port`, and where that address cannot be worked out every
+peer is. The preflight warns of an Engine before 28 on Linux (`preflight.engine-old`, DR-199). The `Host` is
+the published address alone, 127.0.0.1 or localhost at the published port (DR-196), and the demo page signs
+approvals with a key in memory, never the page's volume (DR-197). The code that relaxes the sign-in lives
+beside the code that guards your own page: the flag is honoured only with `--mode demo`, development mode and
+the demo's gateway (its name held to the page's own networks) together, and tests hold each refusal
+(web/tests/test_demo_local.py). Against DNS rebinding (a
 website pointing its own name at this machine), the server answers only requests
 addressed to its own names: the sidecar's tailnet name (`page.hosts`), or in development
 `127.0.0.1` and `localhost` at its own ports; Origin must be one of them too. Each

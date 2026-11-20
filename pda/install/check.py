@@ -22,6 +22,7 @@ from pda import release, settings
 from pda.install import engine, manifest, record, start
 
 PROJECT_ADDRESS = "https://github.com/personal-data-ark/personal-data-ark"
+ENGINE_FORWARDS_LOOPBACK = 28      # Docker Engine before 28 forwards the LAN to a port published on 127.0.0.1 (DR-199)
 NODE = (r"^v24\.15\.", r"^v22\.22\.")
 which = shutil.which             # the tests replace it
 
@@ -111,6 +112,23 @@ def _port_free(port: int) -> bool:
     return True
 
 
+def engine_findings(system: str, info: str) -> list:
+    """The Docker Engine's version, from `docker info` (`version|operating system`): on Linux, an Engine (not
+    Docker Desktop, whose ports come in through its own VM) before 28 forwards traffic from the LAN to a
+    container's published port whatever address it is published on, so the preflight warns (DR-199): the demo
+    page refuses every such request (DR-195), the rest is Docker's to close. Elsewhere, or unread, it says the
+    version alone."""
+    version, _, system_name = (info or "").strip().partition("|")
+    version = version.strip()
+    major = re.match(r"^(\d+)\.", version)
+    desktop = "docker desktop" in system_name.lower()
+    if system == "Linux" and not desktop and major and int(major.group(1)) < ENGINE_FORWARDS_LOOPBACK:
+        return [("preflight.engine-old", {"version": version[:20]})]
+    if not major:
+        return [("preflight.passed", {"check": "Docker Engine", "said": "its version not read"})]
+    return [("preflight.passed", {"check": "Docker Engine", "said": version[:20]})]
+
+
 def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.View | None:
     """Section 4.0, in order; each finding appended to `found`; Refusal on the first that refuses. Returns
     Docker's view of `pda` when the tie holds."""
@@ -132,12 +150,13 @@ def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.V
         else:
             found.append(("preflight.node-version", {"found": version[:20] or "of unknown version"}))
     try:
-        record.docker("info", "--format", "{{.ServerVersion}}", timeout=60)
+        info = record.docker("info", "--format", "{{.ServerVersion}}|{{.OperatingSystem}}", timeout=60).stdout
     except record.Unknown as exc:
         denied = "permission denied" in str(exc).lower()
         raise engine.Refusal("preflight.docker-access" if denied and system == "Linux" else "preflight.docker-missing",
                              why=str(exc)) from None
     found.append(("preflight.passed", {"check": "Docker", "said": "running"}))
+    found.extend(engine_findings(system, info))
     compose = settings.compose_problem(_compose_run, unread=settings.COMPOSE_UNREAD)
     if compose == settings.COMPOSE_UNREAD:
         found.append(("preflight.compose-unread", {"said": compose}))
@@ -152,9 +171,9 @@ def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.V
     found.append(("install.tied", {"project": record.PROJECT, "why": why}))
     if seen is not None and not seen.running:
         chosen = engine.values(draft.answers, facts_cached())
-        for port in start.line(chosen, current.loaded).publishes:
+        for name, port in start.line(chosen, current.loaded).publishes.items():
             if not _port_free(port):
-                raise engine.Refusal("preflight.port-taken", port=port, what="the dev connector, for the mock AI")
+                raise engine.Refusal("preflight.port-taken", port=port, what=start.PUBLISHED[name])
     found.extend(warned)
     return seen
 

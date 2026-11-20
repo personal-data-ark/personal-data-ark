@@ -19,6 +19,13 @@ subscription and hands each new card's id to the push sender. In development mod
 trusts any peer on this machine) it starts beside a gateway only when that gateway answers that it
 serves the made-up life (DR-33); deploy/compose.page-dev.yaml gives the page no gateway at all.
 
+--demo-local (PDA_PAGE_DEMO_LOCAL=1; deploy/compose.page-demo.yaml, the installer's demo page) is
+development mode with the demo's gateway: --mode demo alone, the gateway required and its health
+answering that it serves the made-up life, a request with no identity header taken as the demo's
+owner, any other identity refused, every change with an Origin of the page's own (DR-191), the Host its
+published address alone (DR-196), and every peer refused but the one its published port's connections come
+from (--demo-peer, PDA_PAGE_DEMO_PEER; default the gateway of the network it listens on: DR-195).
+
 Values come from the flags, then the environment the compose file sets (PDA_PAGE_*), then the
 settings file. The server writes one database: the user's own (`own`, which must carry the
 user's store mark) or the made-up life's (`demo`, which must carry the demo's mark and is never
@@ -74,10 +81,16 @@ def _env(name: str) -> str | None:
     return value if value not in (None, "") else None
 
 
-def page_hosts(settings, *, dev: bool, port: int, hosts: list[str] | None = None) -> tuple[str, ...]:
-    """The Host values the page answers to. In development: 127.0.0.1 and localhost at the page's
-    own ports alone (the published one, the one it listens on, the dev server's). Otherwise the
-    sidecar's tailnet name: --host, PDA_PAGE_HOSTS, page.hosts, else `<page_hostname>.*.ts.net`."""
+def page_hosts(settings, *, dev: bool, port: int, hosts: list[str] | None = None,
+               demo_local: bool = False) -> tuple[str, ...]:
+    """The Host values the page answers to. The demo page: its published address on this computer alone,
+    127.0.0.1 (and localhost, its name) at the published port (PDA_PAGE_PORT, else ports.page_dev), never the
+    port it listens on inside its container nor the dev server's (DR-196). In development: 127.0.0.1 and
+    localhost at the page's own ports alone (the published one, the one it listens on, the dev server's).
+    Otherwise the sidecar's tailnet name: --host, PDA_PAGE_HOSTS, page.hosts, else `<page_hostname>.*.ts.net`."""
+    if demo_local:
+        published = int(_env("PDA_PAGE_PORT") or settings.get("ports.page_dev"))
+        return (f"127.0.0.1:{published}", f"localhost:{published}")
     if dev:
         ports = {port, settings.get("ports.page_vite")}
         if _env("PDA_PAGE_PORT"):
@@ -89,14 +102,19 @@ def page_hosts(settings, *, dev: bool, port: int, hosts: list[str] | None = None
     return (f"{_env('PDA_PAGE_HOSTNAME') or settings.get('tunnel.page_hostname')}.*.ts.net",)
 
 
-def check_gateway(client, *, dev: bool) -> str | None:
+def check_gateway(client, *, dev: bool, demo_local: bool = False) -> str | None:
     """Why this page's server must not start beside this gateway, or None (DR-33). Development
     trusts any peer on this machine, so it may reach a gateway only when that gateway answers that
     it serves the made-up life; one serving the user's own store, or one that cannot be asked, is
-    refused. (The gateway refuses a development page's every request too, should it change.)"""
-    if not dev:
+    refused. (The gateway refuses a development page's every request too, should it change.) The
+    demo page (demo_local) is development mode, and says so."""
+    if not dev and not demo_local:
         return None
     mode = client.mode()
+    if mode != "demo" and demo_local:
+        return ("the demo page (--demo-local, PDA_PAGE_DEMO_LOCAL) reaches the demo's gateway alone, and this "
+                f"one answers {mode or 'nothing'}: it serves the made-up life beside a gateway started with "
+                "--mode demo, never anything else")
     if mode != "demo":
         return ("development mode (--dev, PDA_PAGE_DEV) reaches a gateway only when it serves the made-up "
                 f"life, and this one answers {mode or 'nothing'}: drop --gateway (PDA_PAGE_GATEWAY), or "
@@ -123,7 +141,17 @@ def serve(args) -> int:
     if today is None:
         today = (args.anchor or settings.get("demo.anchor")) if mode == "demo" else settings.get("page.today")
     peers = tuple(args.trusted_peer or (_env("PDA_PAGE_TRUSTED_PEERS") or "page-sidecar").split(","))
-    dev = args.dev or _env("PDA_PAGE_DEV") == "1"
+    demo_local = args.demo_local or _env("PDA_PAGE_DEMO_LOCAL") == "1"
+    if demo_local and mode != "demo":
+        # The demo page trusts any program on this machine: never in front of the user's own data (DR-191).
+        print("page: refused: the demo page (--demo-local, PDA_PAGE_DEMO_LOCAL) serves the made-up life alone; "
+              "--mode own is never served there", file=sys.stderr, flush=True)
+        return 2
+    if demo_local and args.owner is not None and args.owner != server.DEMO_OWNER:
+        print(f"page: refused: the demo page admits the demo's owner alone ({server.DEMO_OWNER}), never --owner",
+              file=sys.stderr, flush=True)
+        return 2
+    dev = args.dev or _env("PDA_PAGE_DEV") == "1" or demo_local
     if dev and mode != "demo":
         # Development trusts any peer on this machine: never in front of the user's own data.
         print("page: refused: development mode (--dev, PDA_PAGE_DEV) serves the made-up life alone; "
@@ -136,7 +164,12 @@ def serve(args) -> int:
         print("page: refused: the action agent VM's link (--vm-link, PDA_PAGE_VM_LINK) is never "
               "started in development mode", file=sys.stderr, flush=True)
         return 2
-    if dev and gateway_token_mounted():
+    gateway_url = args.gateway or _env("PDA_PAGE_GATEWAY")
+    if demo_local and not gateway_url:
+        print("page: refused: the demo page reaches the demo's gateway, and none is named (--gateway, "
+              "PDA_PAGE_GATEWAY)", file=sys.stderr, flush=True)
+        return 2
+    if dev and not demo_local and gateway_token_mounted():
         # The dev override replaces the page's volumes (`!override`); a Docker Compose older than
         # 2.24.4 adds them instead, and the gateway's token for the page would be here.
         print(f"page: refused: development mode found the gateway's token for the page ({TOKEN_FILE}): "
@@ -144,9 +177,24 @@ def serve(args) -> int:
               "or later; `python -m pda.settings check` says which you have): update Docker",
               file=sys.stderr, flush=True)
         return 2
+    if demo_local:
+        owner = server.DEMO_OWNER
     port = args.port or settings.get("ports.page_dev")
-    hosts = page_hosts(settings, dev=dev, port=port, hosts=args.host)
+    hosts = page_hosts(settings, dev=dev, port=port, hosts=args.host, demo_local=demo_local)
+    demo_peer = (args.demo_peer or _env("PDA_PAGE_DEMO_PEER") or server.DEMO_PEER_GATEWAY).strip()
     shown = names_module.load(args.names, settings=settings)
+    client = None
+    if gateway_url:
+        # Asked before the store: a page in development mode beside a gateway serving anything but the
+        # made-up life is refused first.
+        from web.gateway_client import GatewayClient
+
+        client = GatewayClient(gateway_url, args.gateway_token_file or Path(_env("PDA_PAGE_GATEWAY_TOKEN") or TOKEN_FILE),
+                               dev=dev, on_link=demo_local)
+        refusal = check_gateway(client, dev=dev, demo_local=demo_local)
+        if refusal:
+            print(f"page: refused: {refusal}", file=sys.stderr, flush=True)
+            return 2
 
     connect = partial(db.connect_service, settings, database, test=args.test)
     try:
@@ -159,17 +207,6 @@ def serve(args) -> int:
     if refusal:
         print(refusal, file=sys.stderr, flush=True)
         return 2
-    gateway_url = args.gateway or _env("PDA_PAGE_GATEWAY")
-    client = None
-    if gateway_url:
-        from web.gateway_client import GatewayClient
-
-        client = GatewayClient(gateway_url, args.gateway_token_file or Path(_env("PDA_PAGE_GATEWAY_TOKEN") or TOKEN_FILE),
-                               dev=dev)
-        refusal = check_gateway(client, dev=dev)
-        if refusal:
-            print(f"page: refused: {refusal}", file=sys.stderr, flush=True)
-            return 2
     push_url, push_key, subscriptions = args.push or _env("PDA_PAGE_PUSH"), None, None
     key_file = args.push_key or (Path(_env("PDA_PAGE_PUSH_KEY")) if _env("PDA_PAGE_PUSH_KEY") else None)
     if push_url and key_file and client:
@@ -208,10 +245,26 @@ def serve(args) -> int:
     config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
                            dist=args.dist or server.DIST, hosts=hosts, gateway=client, push_key=push_key,
-                           subscriptions=subscriptions, vm=vm_control, approver=approver, quality_dir=quality_dir)
-    httpd = server.PageServer((args.listen, port), config)
-    print(f"page: serving the {mode} page on {args.listen}:{port}"
-          f"{' (DEV: any peer is trusted; send the identity header yourself)' if dev else ''}"
+                           subscriptions=subscriptions, vm=vm_control, approver=approver, quality_dir=quality_dir,
+                           demo_local=demo_local, demo_peer=demo_peer)
+    try:
+        httpd = server.PageServer((args.listen, port), config)
+    except ValueError as exc:
+        print(f"page: refused: {exc}", file=sys.stderr, flush=True)
+        return 2
+    if demo_local:
+        said = " (DEMO PAGE: any program on this machine is the demo's owner; the made-up life alone)"
+        if httpd.demo_peer is None:
+            # Fails closed (DR-195): the page answers nobody rather than any peer.
+            print("page: the demo page cannot tell the address its published port's connections come from (no route "
+                  f"table, or {args.listen} on no one network): EVERY REQUEST IS REFUSED (not-the-published-port); "
+                  "PDA_PAGE_DEMO_PEER names it", file=sys.stderr, flush=True)
+        else:
+            print(f"page: the demo page answers its published port alone: connections from {httpd.demo_peer}",
+                  flush=True)
+    else:
+        said = " (DEV: any peer is trusted; send the identity header yourself)" if dev else ""
+    print(f"page: serving the {mode} page on {args.listen}:{port}{said}"
           f"{'' if owner else ' (no owner is set: every request is refused)'}", flush=True)
     try:
         httpd.serve_forever()
@@ -249,6 +302,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--demo-database", help="--mode demo: the demo's database (default: store.demo_database)")
     s.add_argument("--trusted-peer", action="append", help="the sidecar's name or address (default: page-sidecar)")
     s.add_argument("--dev", action="store_true", help="DEVELOPMENT ONLY, --mode demo only: trust any peer")
+    s.add_argument("--demo-local", action="store_true",
+                   help="the installer's demo page, --mode demo only: development's rules with the demo's gateway, "
+                        "a request with no identity header taken as the demo's owner (PDA_PAGE_DEMO_LOCAL=1)")
+    s.add_argument("--demo-peer",
+                   help="--demo-local: the one address its published port's connections come from (default: "
+                        "PDA_PAGE_DEMO_PEER, else `gateway`, the gateway of the network it listens on; DR-195)")
     s.add_argument("--host", action="append", help="a host name the page answers to (default: page.hosts)")
     s.add_argument("--test", action="store_true", help="the tests' store port (on this machine)")
     s.add_argument("--dist", type=Path, help="the built page (default: web/app/dist)")

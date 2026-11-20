@@ -1698,6 +1698,46 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
   the demo owner's, another `Host`, and a change without the page's header or with another `Origin`; and a
   browser on this machine (by hand, once) sees Approvals, Domains, Chat and the Log answered by the demo's
   gateway.
+- **(Part 3, as built: DR-191 to DR-194)** The demo page's server takes no identity header as `demo-owner` and
+  admits exactly that one header besides; a change there needs an `Origin` of the page's own, not only when sent
+  (section 4.2's "a same-origin `Origin`"). The gateway's health is asked before the store. The override uses
+  the development page's store role, listens on its `page-demo` address alone, drops the sidecar's `page`
+  network and waits for a healthy gateway. Found while building: from the page's ordinary network Docker's name
+  server asks the outside for a name it does not hold, so the page reaches the gateway only at an address on a
+  network it is directly on (DR-193). `start` puts the override in the line, says the page's address
+  (`start.address`, new; `addresses.page`) and names it when its port is taken. The leak scan's `--each` does
+  not list the demo page among T6's exceptions, as it does not list the dev connector. *The review at the merge
+  gate (DR-195 to DR-199):* the page answers one peer alone, before anything else, the address its published
+  port's connections come from (the `page-demo` network's gateway, from its route table; fails closed), since a
+  Docker Engine before 28 on Linux forwards a LAN neighbour to the container's own address; the preflight warns
+  of such an Engine; the `Host` is the published address alone; the approval key is in memory; the server's own
+  guard wants the on-link gateway client; and the leak scan's `--each` now lists the demo page and the mock AI's
+  connector as development exceptions, each on its one network with its ports on 127.0.0.1 alone. Tested without Docker
+  (`web/tests/test_demo_local.py`, `pda/install/tests/test_start.py`, the override read as YAML); the Docker
+  half (`web/tests/test_compose_page.py`'s demo page tests and INS-20's `compose config`) and the browser check
+  are the build session's, in `pda-test` and on a computer running no Ark of the user's. **The browser check,
+  by hand, once**: with the demo up and the page chosen (`python -m pda.install --agent start`, or the tests'
+  project with the override), on that computer:
+  1. open `http://127.0.0.1:7403`: the page loads with the made-up life's names, and no sign-in is asked;
+  2. **Approvals**: the list loads (empty, or the made-up life's cards), with no "the page cannot reach the
+     gateway just now";
+  3. **Domains**: the callers (`claude`, `desktop`) and their levels show; raise one level, reload, and it
+     stays; put it back;
+  4. **Chat**: one message gets the assistant's answer (the stand-in's scripted words), or with no assistant
+     "the assistant is not set up", never the gateway's absence;
+  5. **the Log**: the level changes of step 3 are there, newest first;
+  6. in the browser's developer tools, the PATCH of step 3 carried `Origin: http://127.0.0.1:7403` and
+     `X-Ark-Request: page` and was answered 200; `http://localhost:7403` works too; from another device on the
+     network, `http://<this computer's address>:7403` does not connect;
+  7. from that other device, the page container's own address (DR-195): on this computer, `docker inspect -f
+     '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{$v.IPAddress}}{{"
+"}}{{end}}' pda-page-1` gives its
+     `pda_page-demo` address (say 172.30.0.2); on the other device, route that network through this computer
+     (Linux: `sudo ip route add 172.30.0.0/16 via <this computer's address>`; take it away after) and run `curl
+     -s -H "Host: 127.0.0.1:7403" -H "Origin: http://127.0.0.1:7403" http://172.30.0.2:8080/api/session`: it
+     does not connect, or answers 403 `not-the-published-port`, never the session; the page's log (`docker logs
+     pda-page-1`) names the address it admits at its start, and says "refused a peer off the published port"
+     for the try.
 
 **Part 4: the tour** (about 700 lines)
 - 4.1 `pda/install/tour.py`, `tour` and its controls, `tour.json`, the `orientation` entry and the

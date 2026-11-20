@@ -95,8 +95,9 @@ check included (INS-35).
 ## The preflight
 
 What `plan` reports and `start` asks first (design section 4.0), in order, stopping at the first refusal: the
-system, Python, git, Node.js (a warning), Docker running and Compose 2.24.4 or newer, on Linux whether this
-account reaches Docker, a release copy in use, the settings serving the made-up life alone, the project `pda`
+system, Python, git, Node.js (a warning), Docker running, on Linux a Docker Engine older than 28 (a warning:
+it forwards another machine's traffic to a port published on 127.0.0.1; DR-199) and Compose 2.24.4 or newer, on
+Linux whether this account reaches Docker, a release copy in use, the settings serving the made-up life alone, the project `pda`
 tied to this install, the ports the options publish, and a settings file not in the engine's form (a warning).
 
 ## The made-up life
@@ -161,6 +162,7 @@ gateway's health, and the install record's tie.
 | `preflight.node-version` | warn | Node.js {found} is not 24.15 or 22.22, the versions the page is built with | user |
 | `preflight.docker-missing` | fail | Docker was not found, or is not running ({why}) | user |
 | `preflight.docker-access` | fail | this account cannot reach Docker ({why}) | user |
+| `preflight.engine-old` | warn | Docker Engine {version} is older than 28: it forwards another machine's traffic to a port the demo publishes on 127.0.0.1, at the container's own address (the demo page refuses every such request) | user |
 | `preflight.compose-old` | fail | {said} | user |
 | `preflight.compose-unread` | warn | {said} | user |
 | `preflight.port-taken` | fail | 127.0.0.1:{port} is taken, and the demo publishes it ({what}) | user |
@@ -185,6 +187,7 @@ gateway's health, and the install record's tie.
 | `gpu.small` | warn | {said} | agent |
 | `gpu.said` | info | {said} | - |
 | `start.up` | pass | {project} is up: {services} | - |
+| `start.address` | info | {what} is at {address}, for this computer alone | - |
 | `start.failed` | fail | {step} did not succeed ({why}) | agent |
 | `start.unanswered` | fail | docker did not answer in time at {step} ({why}): the start is not done; {kept} | user |
 | `containers.down` | fail | {service} is {state} | agent |

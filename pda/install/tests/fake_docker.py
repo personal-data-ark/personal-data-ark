@@ -2,7 +2,7 @@
 PDA_INSTALL_TEST=1), after redteam/tests/fake_docker.py: it runs nothing, writes each command it was given (and the
 folder it was run in) to FAKE_DOCKER_LOG, and keeps "Docker's world" in the JSON file FAKE_DOCKER_WORLD:
 
-    {"engine": true, "compose": "2.29.1",
+    {"engine": true, "compose": "2.29.1", "info": "27.0.0|Docker Desktop" (docker info's version|system),
      "projects": [{"Name": "pda", "Status": "running(4)", "ConfigFiles": "<absolute paths, comma-separated>"}],
      "volumes": {"pda_store-data": {"CreatedAt": "...", "project": "pda"}},
      "health": "demo" | "own" | "unmarked" | null (no answer),
@@ -41,7 +41,7 @@ if args[:1] == ["info"]:
     if world.get("engine", True) is False:
         print("Cannot connect to the Docker daemon", file=sys.stderr)
         sys.exit(1)
-    print("27.0.0")
+    print(world.get("info", "27.0.0|Docker Desktop"))
 elif args[:3] == ["compose", "version", "--short"]:
     print(world.get("compose", "2.29.1"))
 elif args[:2] == ["compose", "ls"]:

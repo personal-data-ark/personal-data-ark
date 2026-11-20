@@ -25,6 +25,13 @@ header (`X-Ark-Request: page`), which a form on another site cannot send, and it
 Sec-Fetch-Site, when given, must say it came from this page: the sidecar signs in the device,
 so a hostile page open in the owner's browser must not be able to write through it.
 
+The demo page (`--demo-local`, deploy/compose.page-demo.yaml; docs/designs/install.md, section 4.2) is
+development mode with the demo's gateway: the made-up life alone, any peer on this machine trusted, the
+loopback names alone, and the gateway reached as a development page's (which a gateway serving the user's
+own store refuses, DR-33). A browser sends no identity header, so a request with none is the demo's fixed
+owner (`demo-owner`); any identity header but that one is refused, and every change must carry an Origin,
+one of the page's own (DR-191).
+
 API:
     GET   /api/session              the owner, the display names, the page's "today", the mode
     GET   /api/errands[?state=S]    every errand (or those in state S)
@@ -84,6 +91,7 @@ from web.notices import Invalid as BadSubscription
 IDENTITY_HEADER = "Tailscale-User-Login"
 REQUEST_HEADER = "X-Ark-Request"      # the page's own header on every write
 REQUEST_VALUE = "page"
+DEMO_OWNER = "demo-owner"             # the demo page's fixed owner (--demo-local): a request with no identity header
 MAX_BODY = 16_384
 SOCKET_TIMEOUT = 10                   # seconds a connection may stay silent
 CONNECTION_DEADLINE = 60              # seconds a connection may last, whatever it sends
@@ -93,6 +101,7 @@ MAX_CHAT_BODY = 100_000               # a chat's turns (20 of 2,000 characters a
 _deadline = threading.local()         # the handler's own connection deadline, for a chat to extend
 MAX_CONNECTIONS = 32                  # connections served at once; more are closed unanswered
 PEER_TTL = 30                         # seconds a resolved sidecar address is kept
+DEMO_PEER_GATEWAY = "gateway"         # the demo page's peer: the gateway of the network it listens on (DR-195)
 DIST = Path(__file__).resolve().parent / "app" / "dist"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
@@ -147,6 +156,9 @@ class Config:
     approver: object | None = None           # web.approvals.Signer: signs the owner's Do it once on an action card
     clock: Callable = field(default=lambda: dt.datetime.now(dt.timezone.utc))   # what an action's lapse is checked against
     quality_dir: Path | None = None          # model quality's cards: the read-only mount, or the demo's shipped card
+    demo_local: bool = False                 # the demo page: development's rules, the demo's gateway, DEMO_OWNER
+    demo_peer: str = DEMO_PEER_GATEWAY       # the demo page's one peer: its network's gateway, or an address (DR-195)
+    routes: Path | None = None               # the route table the demo peer comes from (default: /proc/net/route)
 
 
 class PageServer(ThreadingHTTPServer):
@@ -159,11 +171,28 @@ class PageServer(ThreadingHTTPServer):
             # Its every request must say it comes from a development page, which a gateway serving
             # the user's own store refuses (DR-33).
             raise ValueError("page: development mode reaches the gateway only as a development page")
+        if config.demo_local:
+            # The demo page (DR-191): development mode in front of the made-up life, with the demo's gateway
+            # and its fixed owner, and never the action agent VM's link.
+            if not config.dev or config.mode != "demo":
+                raise ValueError("page: the demo page is development mode on the made-up life alone (--mode demo)")
+            if config.gateway is None:
+                raise ValueError("page: the demo page needs the demo's gateway (--gateway)")
+            if config.owner != DEMO_OWNER or config.vm is not None:
+                raise ValueError("page: the demo page admits the demo's owner alone, and never the VM's link")
+            if not getattr(config.gateway, "on_link", False):
+                # Its ordinary network asks the outside for a name Docker does not hold (DR-193).
+                raise ValueError("page: the demo page reaches its gateway only on its own networks (on_link, DR-193)")
+            if config.demo_peer != DEMO_PEER_GATEWAY and not _peer_address(config.demo_peer):
+                raise ValueError("page: the demo page's peer is `gateway` or one address (PDA_PAGE_DEMO_PEER, DR-195)")
         self.config = config
         self._peers: tuple[float, frozenset[str]] = (0.0, frozenset())
         self._lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__(address, Handler)
+        # The demo page's one peer, worked out once from the address it is bound to; None: nobody (DR-195).
+        self.demo_peer = (demo_peer_address(self.server_address[0], config.demo_peer, routes=config.routes)
+                          if config.demo_local else None)
 
     def process_request(self, request, client_address):
         """Serve a connection in its own thread while a slot is free; otherwise close it at once."""
@@ -192,7 +221,10 @@ class PageServer(ThreadingHTTPServer):
             self._slots.release()
 
     def trusted(self, peer: str) -> bool:
-        """Whether a request from `peer` may be believed: it comes from the sidecar."""
+        """Whether a request from `peer` may be believed: it comes from the sidecar (the demo page: from its
+        published port, DR-195)."""
+        if self.config.demo_local:
+            return self.demo_peer is not None and _plain(peer) == self.demo_peer
         if self.config.dev:
             return True
         address = _plain(peer)
@@ -208,6 +240,42 @@ class PageServer(ThreadingHTTPServer):
                 self._peers = (time.monotonic(), frozenset(found))
                 known = self._peers[1]
         return address in known
+
+
+def _peer_address(text: str) -> str | None:
+    """One address a demo page's peer may be given as (not unspecified, not multicast), plain; None otherwise."""
+    try:
+        ip = ipaddress.ip_address(text.strip())
+    except ValueError:
+        return None
+    if ip.is_unspecified or ip.is_multicast:
+        return None
+    return _plain(str(ip))
+
+
+def demo_peer_address(bound: str, setting: str = DEMO_PEER_GATEWAY, *, routes: Path | None = None,
+                      routes6: Path | None = None) -> str | None:
+    """The one peer the demo page answers (DR-195): an address given (`setting`, from PDA_PAGE_DEMO_PEER), or by
+    default the gateway of the one network the page is bound on, its first address, as Docker gives it (where
+    docker-proxy, or the masquerade of a port published on loopback, connects from), read from the container's own
+    route tables (`store.db.connected_networks`, as DR-193 reads them). None, so every peer is refused, where it
+    cannot be told: no route table, an address bound on no network or on more than one, a network with no room."""
+    if setting != DEMO_PEER_GATEWAY:
+        return _peer_address(setting)
+    from store.db import ROUTES, connected_networks
+
+    try:
+        address = ipaddress.ip_address(_plain(bound))
+    except ValueError:
+        return None
+    if address.is_unspecified:
+        return None                      # bound on every address: no one network to take a gateway from
+    networks = connected_networks(routes or ROUTES, routes6)
+    home = [n for n in networks or () if n.version == address.version and address in n]
+    if len(home) != 1 or home[0].num_addresses < 4:
+        return None
+    gateway = home[0].network_address + 1
+    return None if gateway == address else str(gateway)
 
 
 def extend_deadline(seconds: float) -> None:
@@ -292,10 +360,20 @@ class Handler(BaseHTTPRequestHandler):
         """The owner's login, or Refused: from the sidecar, with one identity header, the owner's."""
         config = self.server.config
         if not self.server.trusted(self.client_address[0]):
+            if config.demo_local:
+                # Before anything else: a machine on the LAN routed to the container's address, another container.
+                sys.stderr.write(f"page: refused a peer off the published port ({_plain(self.client_address[0])})\n")
+                raise Refused(403, "not-the-published-port",
+                              "this demo page answers its published port on 127.0.0.1 alone")
             raise Refused(403, "not-through-the-sidecar", "this page answers its sidecar alone")
         if not self._host_allowed():
             raise Refused(403, "not-this-host", "this page answers its own address alone")
         logins = self.headers.get_all(IDENTITY_HEADER) or []
+        if config.demo_local:
+            # No identity header is the demo's owner; any other identity, two, or an empty one is refused.
+            if logins and (len(logins) != 1 or not same_login(logins[0].strip(), DEMO_OWNER)):
+                raise Refused(403, "not-the-owner", "this demo page admits the demo's owner alone")
+            return DEMO_OWNER
         if not logins or not logins[0].strip():
             raise Refused(401, "no-identity", "sign in to your tailnet to open this page")
         if len(logins) != 1:
@@ -330,6 +408,9 @@ class Handler(BaseHTTPRequestHandler):
         # The Origin, when sent, must name one of the page's own addresses (the same allow list as
         # the Host: never whatever Host the request claims).
         origin = self.headers.get("Origin")
+        if origin is None and self.server.config.demo_local:
+            # The demo page trusts any peer: a change must say where it came from (a browser always does).
+            raise Refused(403, "not-from-the-page", "a change must come from the page itself")
         if origin is not None and not host_allowed(urlsplit(origin).netloc, self.server.config.hosts):
             raise Refused(403, "not-from-the-page", "a change must come from the page itself")
 

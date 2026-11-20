@@ -10,6 +10,30 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 3: the demo page)
+
+- **The demo page** (DR-191, DR-192): `deploy/compose.page-demo.yaml` (new) publishes the page on
+  `http://127.0.0.1:7403` alone, with the demo's gateway behind it, so a browser on the computer the Ark is
+  installed on sees Approvals, Domains, Chat and the Log answered. Its server runs with `--demo-local` (new):
+  the made-up life alone (`--mode own` refused), the gateway's health `demo` required before the store is asked,
+  a request with no identity header taken as the demo's owner and any other identity refused, the loopback
+  names alone, and every change JSON with the page's header and an `Origin` of the page's own (required there).
+  It listens on its own network's address alone and connects to the store as the development page's role.
+  Any program on this computer can act as the demo's owner while it runs: the threat model (T6, T7) says so.
+- **`start`** puts the override in the line when the demo page is chosen, and says its address
+  (`start.address`, new) beside the mock AI's connector's; a taken port names the demo page.
+- **The gateway's name on the page's own networks** (DR-193): from the page's ordinary network, a name Docker
+  does not hold is asked of the outside, so the demo page reaches the gateway only at an address on a network
+  its container is directly on, never a machine on the LAN taking the name while the gateway is down.
+- **The review at the merge gate** (DR-195 to DR-199): the demo page answers one peer alone, before anything
+  else, the address its published port's connections come from (its `page-demo` network's gateway, from its
+  route table; every peer refused, `not-the-published-port`, where that cannot be told; `PDA_PAGE_DEMO_PEER` and
+  `--demo-peer`, new, name another), so a LAN neighbour routed to the container by a Docker Engine before 28 is
+  refused; the preflight warns of such an Engine on Linux (`preflight.engine-old`, new); the page's `Host` is its
+  published address alone; its approval key is in memory, never the page's volume; its server wants the on-link
+  gateway client; and `deploy.leakscan --each` lists the demo page and the mock AI's connector as development
+  exceptions, each on its one network with its ports on 127.0.0.1 alone.
+
 ### The installer (Part 2: the engine in agent mode, the start and the output)
 
 - **`python -m pda.install --agent`** (DR-177): `plan` (the preflight, what it will and will not touch, the

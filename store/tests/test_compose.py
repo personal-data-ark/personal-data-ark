@@ -74,7 +74,7 @@ def test_no_internal_network_carries_an_address_of_this_machine():
 # once, with a one-off `run` of one beside them and the first address kept as the gateway.
 ON_STORE = {"compose.yaml": {"store", "demo-load", "sources", "page", "gateway"},
             "compose.real-sources.yaml": {"sources-real"}, "compose.dev.yaml": {"store"},
-            "compose.page-dev.yaml": {"page"}}
+            "compose.page-dev.yaml": {"page"}, "compose.page-demo.yaml": {"page"}}
 PROBES_ON_STORE = {"push/tests/probe.compose.yaml": {"push-egress-probe"},
                    "sources/tests/probe.compose.yaml": {"probe-store-only"},
                    "web/tests/probe.compose.yaml": {"probe-store-side"}}
@@ -313,7 +313,8 @@ def test_the_demos_sources_stay_internal_and_write_the_demo_database():
 def test_compose_defaults_are_the_example_settings():
     text = "".join((DEPLOY / name).read_text(encoding="utf-8")
                    for name in ("compose.yaml", "compose.dev.yaml", "compose.real-sources.yaml",
-                                "compose.page-dev.yaml", "compose.page-tailnet.yaml", "compose.push.yaml",
+                                "compose.page-dev.yaml", "compose.page-demo.yaml", "compose.page-tailnet.yaml",
+                                "compose.push.yaml",
                                 "compose.assistant.yaml", "compose.connector.yaml", "compose.connector-dev.yaml",
                                 "compose.funnel.yaml"))
     defaults: dict[str, set[str]] = {}
