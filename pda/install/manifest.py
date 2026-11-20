@@ -146,6 +146,13 @@ FUNNEL_EXPOSES = (
     "Funnel stays on until you turn it off, and the connector's code, the SDK and the node are reachable for "
     "as long as it is on. Section 9.4 of docs/designs/install.md says all of it.")
 
+# The options whose explanation says what they expose by a passage of the design in full, never summarised (section
+# 4.4): `explain` gives that passage as the explanation's `exposes`, and its ack is made over it (DR-232).
+EXPOSES_IN_FULL = {
+    "connect.funnel": Passage("docs/designs/install.md", "9.4 What each option exposes, said plainly",
+                              "with:**Funnel** (`connect.funnel`)"),
+}
+
 QUESTIONS = (
     Question(
         "machine.assistant", "machine", (), "choice", Default("assistant_choice"), choices=("model", "standin", "none"),
@@ -267,7 +274,7 @@ QUESTIONS = (
         downstream=("env:PDA_CONNECTOR_PUBLIC_URL",)),
     Question(
         "tunnel.connector_hostname", "connect", ("tunnel.connector_hostname",), "text", "demo-mcp",
-        ask_if="funnel_chosen",
+        ask_if="funnel_chosen", personal=True,
         explain="The connector's machine name in your tailnet. Its HTTPS certificate is public: its whole name, "
                 "`<this name>.<your tailnet>.ts.net`, goes into the Certificate Transparency logs anyone can "
                 "search, with the day you set it up. The demo uses the neutral `demo-mcp`, which says less than "

@@ -1623,7 +1623,7 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-19 | The mock AI needs no account and its client is the dev connector's alone | `connector/tests`: `DEMO_MOCK` is in the providers of a connector started with plain http on 127.0.0.1 and absent from one started with https (Funnel's) or the `.invalid` placeholder; its callback is the one `demo/narrate.py` listens on; `test_narrate.py`: the mock AI opens no connection but to `127.0.0.1` *(Amended 2026-11-20, DR-215, DR-216: its listener binds its port for itself alone and drops a connection that sends nothing; its tokens are the host's own (0600 on POSIX), sent to `/token` once, refreshed before a request when about to lapse, and deleted by `--sign-out`; the connector honours an access token only while it lists the client it was issued to.)* |
 | INS-20 | The demo publishes nothing but on loopback | `test_compose_demo.py`: `docker compose config` of every line `start` can make (each answer combination of section 5.5): every published port's `host_ip` is `127.0.0.1`; no line holds both connector overrides; the dev connector's refusal beside a gateway serving own data stays (`connector/tests/test_compose_connector.py`, unchanged) |
 | INS-21 | An option is set up only after its explanation was given | `test_connect.py`: `answer connect.funnel=yes` and `connect.local=stdio` without `--ack`, with a stale digest, and with another question's digest: refused, exit 2; with the digest `explain` returned: kept |
-| INS-22 | Funnel only on the made-up life, and the agent never touches Tailscale or the key | `test_connect.py`: with Funnel answered and settings or the gateway's health not on the made-up life, `start` refuses before compose runs; no subcommand calls `tailscale` (a stand-in on `PATH` records none); the key reaches no output (INS-5) |
+| INS-22 | Funnel only on the made-up life, and the agent never touches Tailscale or the key | `test_connect.py`: with Funnel answered and settings or the gateway's health not on the made-up life, `start` refuses before compose runs; no subcommand calls `tailscale` (a stand-in on `PATH` records none); the key reaches no output (INS-5) *(Amended 2026-11-20, DR-220: "before compose runs" holds for the settings, the store's mark and a running gateway's health; when nothing answers yet, every service but the node comes up first and the node starts only after a demo health, so it never runs beside anything else.)* |
 | INS-23 | Doctor reads only and never takes a fix | `test_doctor.py`: against a fixture holding a problem for every area of section 5.7, with a stand-in Docker that records each call: every finding is reported; no Docker call but reads (and `exec ... test -r` with `--containers` alone); no `git fetch`; every file under the clone unchanged |
 | INS-24 | Every finding has a stable code, a message and a fix, and the codes are documented | `test_codes.py`: each code in `codes.py` has a level, a template, a fix with `by`, and docs that resolve; every finding any subcommand emits in the tests is registered; `docs/commands.md`'s table equals the registry; a released code is never missing |
 | INS-25 | The bundle holds nothing private, in one `.txt` with one JSON block, its errors counted since the last start up to 7 days back | `test_bundle.py`: marker values planted in every settings key, the tailnet, the hostname, `origin`, the home folder's path, the install record's id and folder, the mock AI's tokens and log lines (a made-up subject, an address); the bundle holds none of them, nor any part of 6 characters; the file is `.txt` with exactly one JSON block that parses; with stand-in logs and a last start two days ago the window starts at that start, with one ten days ago it starts seven days back, and the bundle names it |
@@ -1632,7 +1632,7 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-28 | `llms.txt` cannot drift from the documents | `tests/test_llms_txt.py`, section 8.1 |
 | INS-29 | A removal touches only what the installer made, and says so first | `test_remove.py`: with a stand-in Docker: a `pda` with no install record, a `pda` listed from another folder, `pda-test`, a volume of a declared name with another project's label, a volume whose creation time differs from the record's, a gateway health of `own` and of no answer (`reset` and `--everything`), settings failing `demo-only`, and a store marked as holding own data: each refused or left and named; a pulled image that a container outside the project uses is kept, one that none uses is removed with `--everything`; `--dry-run`'s list equals the calls made with `--yes`, call for call; a link inside the clone leading out is refused; in agent mode without `--yes`, nothing is removed and the exit is 1 |
 | INS-30 | Each level keeps what it says it keeps | `test_remove.py`: after each level against stand-ins, every volume, file and folder in its "keeps" column is untouched; after `reset`, the two kept volumes are in `kept.json` and the next first start takes them without the preflight refusing; the Tailscale and AI-side steps are named, never run |
-| INS-31 | While Funnel is on, the guide is given the reminder to close it at each moment the user chose, and never while it is off | `test_tour.py`: with a stand-in Docker showing the Funnel override running, the `connect` step after Funnel is set up carries `FUNNEL_FOR_DEMO`, and the `end` step and `tour --end` (in the tour and with no tour started) carry a `reminders` entry with `FUNNEL_CLOSE` and `connect --off funnel`, which parses (INS-1); with Funnel off, no output carries either; `doctor` reports `connector.funnel-on` on every run while it is on; the skill and AGENTS.md hold the "done or leaving" line that sends the guide to `tour --end` |
+| INS-31 | While Funnel is on, the guide is given the reminder to close it at each moment the user chose, and never while it is off | `test_tour.py`: with a stand-in Docker showing the Funnel override running, the `connect` step after Funnel is set up carries `FUNNEL_FOR_DEMO`, and the `end` step and `tour --end` (in the tour and with no tour started) carry a `reminders` entry with `FUNNEL_CLOSE` and `connect --off funnel`, which parses (INS-1); with Funnel off, no output carries either; `doctor` reports `connector.funnel-on` on every run while it is on; the skill and AGENTS.md hold the "done or leaving" line that sends the guide to `tour --end` *(Amended 2026-11-20, DR-222: and `start`'s output carries `FUNNEL_FOR_DEMO` the moment Funnel is set up (`test_connect.py`); every reminder names `connect --off funnel`; doctor's clause is Part 9.1's, the skill's and AGENTS.md's Part 10.1's.)* |
 | INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) |
 | INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients. **(spikes)** The door's half is proved since Part 1 by `pda/tests/test_settings_validate.py` (the chosen clients' callers, `claude` alone by default; `CONNECTOR_CLIENTS` held to `PROVIDERS` with `chatgpt` pending until Part 7.2) |
 | INS-34 | **(spikes)** When a client that needs it is on, every authorization response the connector sends a client carries RFC 9207's `iss`, exactly its metadata's issuer, and nothing else does; with claude.ai alone, nothing changes | `connector/tests/test_iss.py`: with claude.ai alone, the metadata byte for byte as before and no `iss` in any response; with a client that needs it, the code and the refusal redirects, and the SDK's own error redirects, carry `iss` equal to the metadata's `issuer` and to the protected resource's `authorization_servers` entry; the metadata says `authorization_response_iss_parameter_supported`; the pairing form, the wait and the shut page carry none; an unknown client or callback gets no redirect at all; the MCP SDK's client reads the code and the state alone; every other connector test passes unchanged |
@@ -1873,6 +1873,84 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
   Linux group step, `connect.funnel` (with `demo-mcp`), `connect --off`, Funnel's reminders in the tour
   manifest. **Done when** INS-5 passes with the key, INS-21, INS-22 and INS-31 pass, and SP-3's run is
   repeated through the engine.
+- **(Part 6, as built: DR-218 to DR-222)** `pda/install/secrets.py` holds the one secret. In agent mode (and with
+  `--json`) `secrets` never prompts and never reads stdin: it says the key's name, `set` or `missing`, `locked`, its
+  shape verdict (`shape`: it begins `tskey-`, read as six bytes compared and dropped) and on Linux whether the node's
+  group can read it (`readable`), and gives the command for the user's own window as a `user_steps` entry
+  (`secrets.missing`, exit 1). **No argument, environment variable, file or pipe takes a key**: `--replace` takes a
+  secret's name alone, and in agent mode argparse's own words are kept off stderr, so a key typed where it should not
+  be is never repeated. Run by a person, it prompts only in a terminal (`secrets.no-terminal` otherwise), with
+  `getpass`; it strips one trailing line end, checks the shape (`tskey-` and letters, digits, `-` and `_` alone),
+  writes `secrets/connector_ts_authkey` through `pda.secret_files.write` and runs secure-secrets in process over
+  this clone's secrets folder, `settings.yaml` and `deploy/.env`, its lines with the clone shown as `<clone>`
+  (`apply` does the same while Funnel is chosen and the key is there). The same prompt takes `tunnel.tailnet` when the
+  user would rather not give it in the chat (checked as an answer, then the engine's `apply`). `--open-window`
+  (Windows) opens a console of its own, no standard handle redirected. A settings file naming another key file is
+  refused (`secrets.elsewhere`). On Linux the group step is `secrets.group`, the user's, named and never run
+  (DR-218, DR-219). Funnel's start (DR-220) needs the tailnet, the key set, locked, of its shape and readable (exit 1
+  otherwise, nothing started), and, when the project answers, a gateway in demo mode before compose changes anything;
+  then every service but the node, the gateway's health held to demo (else the project is taken down), and the node
+  alone, last. A start whose connector override differs from the running line's takes it down first, its volumes
+  kept (`start.switch`: the `connector` network's fixed addresses differ, deploy/README.md's step 4). `start`'s output
+  carries `funnel.on`, `funnel.leakscan` (the agent runs the scan), `secrets.revoke` and `FUNNEL_FOR_DEMO` as a
+  reminder naming `connect --off funnel`; `check` says the key's state, and with `--containers` the node's `test -r` of
+  its key and the leak scan's last line. `connect --off funnel` (DR-221, `pda/install/connect.py`) stops and removes
+  the node first, by what Docker shows, and only once it is gone drops Funnel's answers from the draft and applies
+  (no public address left in the files), takes the running line down (volumes kept), brings the line without Funnel
+  up, holds the health to demo and checks the node is gone; the key's file and `connector-tailscale` stay. Part 6's
+  review (DR-227 to DR-233): a node that will not go leaves Funnel on in the files, exit 1, named by `check
+  --containers` and `secrets` (`funnel.node-running`); a switch's `down` is checked; a second start stops the node
+  before the rest; anything after a change is exit 1; `check` runs the connector's own leak scan alone through the
+  engine's docker; the ack is bound to the explanation `explain` handed out for this draft, with section 9.4 in full;
+  a failed write leaves no `.new` key (`secrets.partial` for a crash's leftover). `connect --off local` stays Part 7.1's. `FUNNEL_OFF_BUILT` is true:
+  every reminder names the command (DR-222). Tested without Docker (`pda/install/tests/test_secrets.py`,
+  `test_connect.py`, `test_secrets_out.py`, `test_tour.py`; INS-20's Funnel lines in `test_compose_demo.py` need the
+  docker command). Doctor's `connector.funnel-on` (INS-31's last clause) is Part 9.1's, and the skill's and AGENTS.md's
+  "done or leaving" line Part 10.1's. **SP-3 through the engine, by hand** (the build session's and the user's, never
+  an agent's for the key, the admin console or the pairing code), on a computer that runs no Ark of the user's, on a
+  throwaway tailnet with deploy/README.md's "Going live" steps 1 and 2 done (the tag, Funnel for it, the policy giving
+  it access to nothing and its test, MagicDNS and HTTPS on, a tagged one-use key kept off every chat), each command
+  `python -m pda.install --agent ...` from the clone unless said:
+  1. `plan`, `answer orientation.done=true`, then `answer machine.assistant=standin demo.page=true tour.now=true
+     tour.mock_ai=true connect.local=none`;
+  2. `answer connect.funnel=true` without `--ack`: `refused.needs-ack`, exit 2; `explain connect.funnel`, then `answer
+     connect.funnel=true --ack <its data.ack>`: kept;
+  3. `answer tunnel.tailnet=<the throwaway tailnet>.ts.net tunnel.connector_hostname=demo-mcp connect.clients=claude.ai`,
+     `apply`: `deploy/.env` holds `PDA_CONNECTOR_HOSTNAME=demo-mcp` and `PDA_CONNECTOR_PUBLIC_URL=https://demo-mcp.<the
+     tailnet>` (read by the user, never the agent);
+  4. `secrets`: `secrets.missing`, exit 1, its `user_steps` naming `.venv\Scripts\python -m pda.install secrets`; the user
+     runs that in a terminal of their own (or the agent runs `secrets --open-window` on Windows) and types the key:
+     nothing is echoed, and it ends `connector_ts_authkey: set, locked, ...`; on Linux, if `secrets.group` shows, the
+     user does the group step and runs `python -m action_agent secure-secrets`; `secrets` again: `secrets.set`, exit 0;
+     the agent's transcript holds no part of the key;
+  5. `start --dry-run`: the line names `deploy/compose.funnel.yaml` and ends `connector-sidecar`, without
+     `deploy/compose.connector-dev.yaml`; `start`: exit 0, `funnel.on`, `funnel.leakscan`, `secrets.revoke`, and
+     `data.reminders` with `FUNNEL_FOR_DEMO` and `python -m pda.install --agent connect --off funnel`; the user's
+     `docker compose -p pda -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml logs
+     connector-sidecar` shows it signed in and serving; the admin console shows the machine `demo-mcp` with its tag
+     (not `demo-mcp-1`);
+  6. from a device off this network (a phone on mobile data): `https://demo-mcp.<the tailnet>/.well-known/oauth-authorization-server`
+     answers JSON, and any other path a bare 404;
+  7. `python -m deploy.leakscan --project pda` ends with `passed: only the gateway's connector port is reachable from the
+     connector`; `check --containers`: `secrets.set`, the node's key readable, `leak.passed`, exit 0;
+  8. `tour --step connect`: its notes hold `FUNNEL_FOR_DEMO` and its `reminders` `FUNNEL_CLOSE` with the off command;
+     `tour --step levels` is told, not shown; `python -m demo.narrate levels --json`: `narrate.funnel`, exit 2, its fix
+     the off command;
+  9. claude.ai, deploy/README.md's steps 6 to 9 on the demo page (`http://127.0.0.1:7403`, Domains, Outside access,
+     **Connect an AI**): the custom connector `https://demo-mcp.<the tailnet>/mcp`; **Open sign-ins**; the pairing code
+     typed by the user into the sign-in page they opened from claude.ai; **Allow** on the card; a question ("what errands
+     do I have this week, for planning my weekend") answered at `claude`'s levels, the Log showing it as `claude`
+     through the connector; Outside access off: the next call refused `connector-off`; on again;
+  10. `tour --end`: `reminders` with `FUNNEL_CLOSE` and the off command;
+  11. `connect --off funnel`: exit 0, `data.stopped` `["connector-sidecar"]`, the connector at `http://127.0.0.1:7405`,
+      `connect.user-side`; from the outside device the address no longer answers; the user's `docker compose -p pda ...
+      ps --all` with Funnel's file lists no `connector-sidecar`; `settings.yaml` holds no tailnet, `deploy/.env`'s public
+      address is the `.invalid` placeholder, `secrets/connector_ts_authkey` is still there; `tour --end` carries no
+      reminder; `python -m demo.narrate sign-in` in the user's window signs in again;
+  12. the user removes the machine `demo-mcp`, its tag and policy in the admin console and the connector in claude.ai;
+      `remove --everything` (SP-3's last check) waits for Part 9.3.
+  Send back each step's exit and finding codes, what the outside device saw before and after step 11, and anything
+  refused or unexpected; never the key, the tailnet's name or the pairing code.
 
 **Part 7: connecting your own AI: the local entry and the untested clients** (about 700 lines)
 - 7.1 `connect.local: stdio` (the printed line, from SP-1). **Done when** INS-21 passes for it, and

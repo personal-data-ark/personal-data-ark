@@ -406,12 +406,21 @@ def write(path: Path, text: str, own_folder: bool = True, encoding: str = "ascii
     if new.exists() or new.is_symlink():
         new.unlink()
     fd = _create_locked(new) if WINDOWS else os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding=encoding, newline="\n") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    lock(new, shared=(own_folder and for_a_container(path.name)) if shared is None else shared)
-    os.replace(new, path)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        lock(new, shared=(own_folder and for_a_container(path.name)) if shared is None else shared)
+        os.replace(new, path)
+    finally:
+        # a write that failed after the file beside it was made never leaves the secret there (install-6 review,
+        # L3; DR-233): once replaced, it is not there to remove
+        if new.exists() or new.is_symlink():
+            try:
+                new.unlink()
+            except OSError:
+                pass
 
 
 def read(path: Path) -> str | None:

@@ -381,9 +381,9 @@ FUNNEL_UNKNOWN = ("Whether Funnel is still on could not be told: Docker could no
                   "for the demo, it stays on until it is closed, and the demo's connector stays reachable from the "
                   "internet at its public address until then.")
 FUNNEL_OFF = "python -m pda.install --agent connect --off funnel"
-# Closing Funnel is `connect --off funnel`, which Part 6.1 builds: until then no reminder names the command, and each
-# says the part instead (PART 6.1 PLUGS IN HERE: test_tour.py holds this equal to `connect` being built).
-FUNNEL_OFF_BUILT = False
+# Closing Funnel is `connect --off funnel`, built by Part 6.1 (DR-221): every reminder names it, the agent's to run on
+# the user's yes (test_tour.py holds this equal to `connect` being built; DR-222).
+FUNNEL_OFF_BUILT = True
 FUNNEL_OFF_PART = "Part 6.1"
 
 # --- the commands a step names ----------------------------------------------------------------------------------
@@ -397,8 +397,7 @@ COME_BACK = "python -m pda.install --agent tour"      # the guide's command, sai
 UNDO = ("python -m pda.install stop", "python -m pda.install remove")
 # Commands a step names whose subcommand a later part builds: (what, the part).
 LATER = {
-    "connect": (("connecting Claude Code on this computer (connect.local)", "Part 7.1"),
-                ("Funnel for claude.ai (connect.funnel)", "Part 6.1")),
+    "connect": (("connecting Claude Code on this computer (connect.local)", "Part 7.1"),),
     "end": (("stopping and removing the demo (stop, remove)", "Part 9.3"),),
 }
 

@@ -14,9 +14,7 @@ from pathlib import Path
 import pytest
 
 from pda import output, release
-from pda.install.__main__ import ack_of
-from pda.install.manifest import BY_ID
-from pda.install.tests.conftest import ALL, agent
+from pda.install.tests.conftest import ALL, ack, agent
 
 REPO = Path(__file__).resolve().parents[3]
 COMMANDS_MD = (REPO / "docs" / "commands.md").read_text(encoding="utf-8")
@@ -86,7 +84,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("answer", "demo.page=perhaps")
     run("answer", "connect.local=stdio")                      # no ack: refused
     run("answer", *_pairs(ALL))
-    run("answer", "connect.local=stdio", "--ack", ack_of(BY_ID["connect.local"]))
+    run("answer", "connect.local=stdio", "--ack", ack(capsys, "connect.local"))
     run("apply", "--dry-run")
     run("apply")
     run("check")
@@ -102,6 +100,19 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("start")                                              # failing: not done
     docker.set(up_fails=False, health="own")
     run("start")                                              # refused, and taken down
+    # Part 6.1: secrets and connect --off
+    run("secrets")                                            # no option needs one
+    run("secrets", "--replace", "no_such_secret")             # refused
+    run("connect", "--off", "funnel")                         # Funnel is not on: nothing done
+    run("connect", "--off", "local")                          # Part 7.1's: refused
+    run("answer", "connect.funnel=true", "tunnel.tailnet=sample-tailnet-q7.ts.net", "--ack",
+        ack(capsys, "connect.funnel"))
+    run("secrets")                                            # the key is the user's step: not done
+    lines = ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.funnel.yaml"]
+    docker.set(health="demo", up_fails=True, ps=[], projects=[{"Name": "pda", "Status": "running(3)", "ConfigFiles":
+                                                               ",".join(str((clone / f).resolve()) for f in lines)}])
+    run("connect", "--off", "funnel")                         # the line without Funnel fails to come up: not done
+    docker.set(up_fails=False)
     run("prepare")
     monkeypatch.setattr("pda.install.__main__.prepare_run", lambda argv, cwd: (1, "no network"))
     run("prepare")
@@ -112,7 +123,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("prepare")
     run("check")
     run("questions")
-    for name in ("secrets", "connect", "change", "adopt", "restore", "doctor", "stop", "remove", "reset"):
+    for name in ("change", "adopt", "restore", "doctor", "stop", "remove", "reset"):
         argv = {"change": ["change", "demo.page"]}.get(name, [name])
         assert agent(capsys, *argv)["exit"] == 2
         SEEN.setdefault(f"pda.install {name}", set()).add(2)

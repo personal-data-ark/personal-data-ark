@@ -9,9 +9,7 @@ import json
 import pytest
 
 from pda.install import start
-from pda.install.__main__ import ack_of
-from pda.install.manifest import BY_ID
-from pda.install.tests.conftest import ALL, agent, codes_of
+from pda.install.tests.conftest import ALL, ack, agent, codes_of
 
 
 def _applied(capsys, answers: dict, *extra: str) -> None:
@@ -100,14 +98,16 @@ def test_no_assistant_and_no_mock_ai_make_the_scripts_own_line(clone, docker, ca
     assert dry["data"]["publishes"] == []
 
 
-def test_funnel_is_part_6s_and_refuses_the_start_before_compose(clone, docker, capsys):
+def test_funnel_is_built_and_its_start_waits_for_the_key_before_compose(clone, docker, capsys):
+    """Part 6.1 (DR-220): Funnel's line is shown, and its start waits for the user's key before compose runs
+    (test_connect.py has the rest)."""
     funnel = {**ALL, "connect.funnel": True, "tunnel.tailnet": "example-tailnet.ts.net"}
-    _applied(capsys, funnel, "--ack", ack_of(BY_ID["connect.funnel"]))
+    _applied(capsys, funnel, "--ack", ack(capsys, "connect.funnel"))
     docker.set(health="demo")
-    for argv in (["start", "--dry-run"], ["start"]):
-        env = agent(capsys, *argv)
-        assert env["exit"] == 2 and codes_of(env)[-1] == "refused.not-built", env["findings"]
-        assert "Part 6.1" in env["findings"][-1]["message"]
+    dry = agent(capsys, "start", "--dry-run")
+    assert dry["exit"] == 0 and "deploy/compose.funnel.yaml" in dry["data"]["line"]
+    env = agent(capsys, "start")
+    assert env["exit"] == 1 and codes_of(env)[-1] == "secrets.missing", env["findings"]
     assert _ups(docker) == []
 
 

@@ -8,5 +8,6 @@ DR-180): the engine in agent mode (`__main__.py`: plan, prepare, questions, answ
 draft and apply (`engine.py`), the preflight and the check (`check.py`), the start in `pda` (`start.py`), the
 install record and its tie (`record.py`), and the codes (`codes.py`) of the envelope (`pda/output.py`); and
 Part 4.1 (DR-200 to DR-208): the tour, its words in `tour.py` and its walk and `build/install/tour.json` in
-`tour_run.py`.
+`tour_run.py`; and Part 6.1 (DR-218 to DR-222): the one secret, typed by the user into its own prompt
+(`secrets.py`), Funnel's start (`start.py`) and `connect --off funnel` (`connect.py`).
 """

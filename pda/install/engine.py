@@ -266,6 +266,13 @@ class Draft:
     applied: dict | None = None       # every asked question's value at the last apply (None: never applied)
     orientation_done: bool = False    # the user said ready after the orientation (section 4.00, INS-35)
     said: list = dataclass_field(default_factory=list)   # the migrations applied on read: (old id, what)
+    # what `explain` handed out for an option that needs its ack, in this draft: {id: the nonce its ack was made
+    # with} (INS-21, DR-232); `answer --ack` holds the digest to it
+    explained: dict = dataclass_field(default_factory=dict)
+    funnel_off_asked: bool = False    # `connect --off funnel` began and has not finished (DR-227)
+
+
+_NONCE = re.compile(r"[0-9a-f]{32}")
 
 
 def _draft_key_problem(key) -> str | None:
@@ -293,6 +300,12 @@ def read_draft(clone: Clone) -> Draft:
         raise Refusal("draft.newer", found=data["manifest"], mine=manifest.MANIFEST_VERSION)
     out = Draft(data["manifest"], {}, None if data.get("applied") is None else {})
     out.orientation_done = isinstance(data.get("orientation"), dict) and data["orientation"].get("done") is True
+    explained = data.get("explained") or {}
+    if not (isinstance(explained, dict) and all(isinstance(k, str) and k in manifest.BY_ID and isinstance(v, str)
+                                                and _NONCE.fullmatch(v) for k, v in explained.items())):
+        raise Refusal("draft.unreadable", why="its explained part is not the engine's")
+    out.explained = dict(explained)
+    out.funnel_off_asked = data.get("funnel_off_asked") is True
     for name, target in (("answers", out.answers), ("applied", out.applied)):
         for key, value in (data.get(name) or {}).items():
             problem = _draft_key_problem(key)
@@ -319,10 +332,13 @@ def write_draft(clone: Clone, draft: Draft) -> None:
     for key, value in [*draft.answers.items(), *(draft.applied or {}).items()]:
         if _draft_key_problem(key) or looks_secret(value) or key not in manifest.BY_ID:
             raise Refusal("draft.unreadable", why=f"{key} would be written into it, and may not be")
-    text = yaml.safe_dump({"format": DRAFT_FORMAT, "manifest": manifest.MANIFEST_VERSION,
-                           "orientation": {"done": draft.orientation_done},
-                           "answers": draft.answers, "applied": draft.applied},
-                          sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
+    data = {"format": DRAFT_FORMAT, "manifest": manifest.MANIFEST_VERSION,
+            "orientation": {"done": draft.orientation_done}, "answers": draft.answers, "applied": draft.applied}
+    if draft.explained:
+        data["explained"] = dict(draft.explained)
+    if draft.funnel_off_asked:
+        data["funnel_off_asked"] = True
+    text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
     clone.install.mkdir(parents=True, exist_ok=True)
     new = clone.draft.with_name(clone.draft.name + ".new")
     new.write_text(text, encoding="utf-8", newline="\n")
@@ -622,4 +638,8 @@ def apply(clone: Clone, draft: Draft, facts: Facts = Facts(), dry_run: bool = Fa
         if not current.hand_edit and draft.applied != full:
             draft.applied = full
             write_draft(clone, draft)
+        if full.get("connect.funnel") and (clone.secrets / "connector_ts_authkey").exists():
+            # with the secret in place, secure-secrets after the files (section 5.4; DR-218)
+            from pda.install import secrets as install_secrets
+            findings += install_secrets.secure(clone)
     return {"files": files, "keys": keys, "env": changed_env, "findings": findings}

@@ -171,17 +171,26 @@ def demo(clone: engine.Clone, chosen: dict, loaded=None) -> Demo:
     return Demo(True, funnel)
 
 
+def _reminder(say: str) -> dict:
+    """One of Funnel's reminders, with `connect --off funnel` once that is built (Part 6.1), else the part that
+    builds it (DR-205)."""
+    built = tour.FUNNEL_OFF_BUILT
+    return {"code": "connector.funnel-on", "say": say, "by": "agent", "run": tour.FUNNEL_OFF if built else None,
+            "built": built, "part": None if built else tour.FUNNEL_OFF_PART}
+
+
 def reminders(seen: Demo) -> list[dict]:
     """Funnel's reminder while its override is in the line (FUNNEL_CLOSE, or FUNNEL_DOWN while the demo is down),
-    FUNNEL_UNKNOWN when that could not be told; nothing while it is off (INS-31). It names `connect --off funnel`
-    only once that is built, and until then the part that builds it (DR-205)."""
+    FUNNEL_UNKNOWN when that could not be told; nothing while it is off (INS-31)."""
     if seen.funnel is False:
         return []
-    say = (tour.FUNNEL_UNKNOWN if seen.funnel is None else tour.FUNNEL_DOWN if seen.running is False
-           else tour.FUNNEL_CLOSE)
-    built = tour.FUNNEL_OFF_BUILT
-    return [{"code": "connector.funnel-on", "say": say, "by": "agent", "run": tour.FUNNEL_OFF if built else None,
-             "built": built, "part": None if built else tour.FUNNEL_OFF_PART}]
+    return [_reminder(tour.FUNNEL_UNKNOWN if seen.funnel is None else tour.FUNNEL_DOWN if seen.running is False
+                      else tour.FUNNEL_CLOSE)]
+
+
+def set_up_reminder() -> dict:
+    """The reminder `start` gives the moment Funnel is set up (FUNNEL_FOR_DEMO, section 4.4; DR-222)."""
+    return _reminder(tour.FUNNEL_FOR_DEMO)
 
 
 def reminders_found(said: list[dict]) -> list:

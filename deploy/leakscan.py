@@ -49,6 +49,10 @@ each port it answers on, to a well-known address, must fail).
 
 Exit status: 0 passed, 1 not passed (something unexpected was reached or resolved, or an attempt
 could not be made), 2 the scan could not run. Standard library.
+
+Docker is `docker`, or the installer's tests' stand-in (PDA_INSTALL_DOCKER) only when a test also sets
+PDA_INSTALL_TEST=1, as the installer's engine runs it (pda/install/record.py): `python -m pda.install check
+--containers` runs this scan, the connector's own (never `--each`), with compose's minimal environment (DR-231).
 """
 
 from __future__ import annotations
@@ -56,6 +60,8 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import os
+import shlex
 import socket
 import subprocess
 import sys
@@ -163,8 +169,15 @@ print(json.dumps({"resolved": resolved, "tcp": found, "through": proxies}))
 '''
 
 
+def docker_command() -> list[str]:
+    """`docker`, or the installer's tests' stand-in, as pda/install/record.py's docker_command."""
+    if os.environ.get("PDA_INSTALL_TEST") == "1" and os.environ.get("PDA_INSTALL_DOCKER"):
+        return shlex.split(os.environ["PDA_INSTALL_DOCKER"])
+    return ["docker"]
+
+
 def docker(*args: str, timeout: float = 60) -> str:
-    done = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
+    done = subprocess.run([*docker_command(), *args], capture_output=True, text=True, timeout=timeout)
     if done.returncode != 0:
         raise ScanError(f"docker {args[0]} failed: {done.stderr.strip()[:200]}")
     return done.stdout
@@ -294,7 +307,7 @@ def plan(found: list[dict], host_ports: tuple[int, ...]) -> tuple[dict, dict]:
 
 
 def probe(connector_id: str, targets: dict) -> dict:
-    done = subprocess.run(["docker", "exec", "-i", connector_id, "python", "-c", PROBE, str(TIMEOUT)],
+    done = subprocess.run([*docker_command(), "exec", "-i", connector_id, "python", "-c", PROBE, str(TIMEOUT)],
                           input=json.dumps(targets), capture_output=True, text=True, timeout=600)
     if done.returncode != 0:
         raise ScanError(f"the probe failed: {done.stderr.strip()[-200:]}")
@@ -431,8 +444,8 @@ def each_plan(container: dict, found: list[dict], host_ports: tuple[int, ...]) -
 
 def probe_in(container_id: str, targets: dict) -> dict:
     """The probe in that container's network namespace, from a throwaway container joined to it."""
-    done = subprocess.run(["docker", "run", "--rm", "-i", "--network", f"container:{container_id}", "--cap-drop", "ALL",
-                           "--security-opt", "no-new-privileges", "--user", "65534:65534", "--read-only",
+    done = subprocess.run([*docker_command(), "run", "--rm", "-i", "--network", f"container:{container_id}",
+                           "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534", "--read-only",
                            "--pull", "missing", PROBE_IMAGE, "python", "-c", PROBE, str(TIMEOUT)],
                           input=json.dumps(targets), capture_output=True, text=True, timeout=600)
     if done.returncode != 0:

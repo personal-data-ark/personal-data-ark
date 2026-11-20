@@ -10,6 +10,36 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 6: the secret and Funnel)
+
+- **`python -m pda.install secrets`** (DR-218, DR-219): the one secret the demo can need, the Funnel node's Tailscale
+  auth key, typed by you into the Ark's own prompt in a terminal window of your own, without echo; its shape checked,
+  written locked to `secrets/connector_ts_authkey`, then secure-secrets. An agent never handles it: in agent mode
+  `secrets` says the key's name and state (set, locked, its shape, readable by the node) and the command for your
+  window, and takes no key by any argument, variable, file or pipe. On Windows `--open-window` opens that prompt in a
+  window of its own. Your tailnet's name may be typed there too instead of the chat. On Linux the one-time group
+  step for the node is named as yours, never run (`secrets.*` codes, new).
+- **Funnel, through the engine** (DR-220): with `connect.funnel` answered after its explanation, `start` needs the
+  tailnet and the key, refuses beside a gateway that is not on the made-up life before anything changes, brings up
+  everything but the Funnel node, holds the gateway to demo mode, and starts the node last. A start that switches
+  between the mock AI's connector and Funnel's takes the project down first, its volumes kept. It names the leak scan
+  for the agent to run and reminds you that Funnel stays on until you close it; `check --containers` reads whether the
+  node can read its key and the leak scan's last line (`funnel.*`, `start.switch`, new).
+- **`python -m pda.install connect --off funnel`** (DR-221): the node stopped first, the project taken down and brought
+  back without Funnel (the mock AI's connector on 127.0.0.1 again), the gateway held to demo mode and the node's
+  absence checked; your tailnet's name and the public address leave the files. The key's file and the node's identity
+  stay; the node in your tailnet and the connector in your AI are yours to remove (`connect.*`, new).
+- **Funnel's reminders name the off command** (DR-222): at set-up, at the tour's end and whenever you say you are done,
+  while Funnel is on. SP-3 through the engine is written as a by-hand run in the design's Part 6.
+- **Part 6's review** (DR-227 to DR-233): `connect --off funnel` takes the node away first, by what Docker shows, and
+  changes the files only once it is gone; a node that will not go leaves Funnel on in the files, is not done (exit 1),
+  and `check --containers` and `secrets` name it (`funnel.node-running`, new) until a rerun turns it off. A switch's
+  failed `down` stops the start; a second start with Funnel on stops the node before the rest and brings it up last.
+  Anything after a change is exit 1, never a refusal. `check --containers` runs the connector's own leak scan alone,
+  through the engine's docker. An option's ack is bound to the explanation `explain` handed out for this draft, and
+  Funnel's carries design section 9.4 in full. A failed write of the key leaves no `.new` file, and a leftover is said
+  as `secrets.partial` (new). The prompt takes the connector's machine name too, as personal.
+
 ### The installer (Part 5: the narrated mock AI)
 
 - **`python -m demo.narrate STEP`** (DR-211, DR-212): a small program in this repository plays an outside AI against

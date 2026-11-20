@@ -37,8 +37,8 @@ The installer's subcommands: **0** done (warnings allowed), **1** not done or no
 question unanswered, a file not yet applied), **2** refused (elevated, the release gate, not the made-up life, a
 project not its own, a secret on the command line, a missing ack, a bad argument, a part not built yet). "Cannot
 tell" is a refusal (DR-129). Docker not answering in time during `start` is not done (1, `start.unanswered`),
-anywhere else "cannot tell" (2, `install.unknown`), each in the envelope (DR-187). In agent mode the installer
-never reads stdin and never prompts.
+anywhere else "cannot tell" (2, `install.unknown`; 1 once `connect --off funnel` has changed something, DR-230),
+each in the envelope (DR-187). In agent mode the installer never reads stdin and never prompts.
 
 ## The installer
 
@@ -56,8 +56,8 @@ parsed and gated, and refuses with `refused.not-built`, naming its part, until i
 | `python -m pda.install check` | 0, 1, 2 | Part 2.1 |
 | `python -m pda.install start` | 0, 1, 2 | Part 2.2 |
 | `python -m pda.install tour` | 0, 1, 2 | Part 4.1 |
-| `python -m pda.install secrets` | 2 | Part 6.1 |
-| `python -m pda.install connect` | 2 | Part 6.1 |
+| `python -m pda.install secrets` | 0, 1, 2 | Part 6.1 |
+| `python -m pda.install connect` | 0, 1, 2 | Part 6.1 |
 | `python -m pda.install change` | 2 | Part 8.1 |
 | `python -m pda.install adopt` | 2 | Part 8.1 |
 | `python -m pda.install restore` | 2 | Part 8.1 |
@@ -82,11 +82,15 @@ They gain `--json`, printing the same envelope; their exit codes stay as they ar
 
 ## Refusals
 
-A refusal does nothing and exits 2. The release gate (DR-130) refuses every writing subcommand from a checkout
+A refusal does nothing and exits 2. An outcome after something has changed is never a refusal: it is not done
+(exit 1), whatever its code, and a rerun picks up where it stopped (DR-230): `connect.sidecar-left` and anything that
+stops `connect --off funnel` once it has begun, a switch whose `down` failed (`start.failed`), Docker not answering
+during `start` (`start.unanswered`). The release gate (DR-130) refuses every writing subcommand from a checkout
 while this clone's Ark runs from a release copy; an elevated run is refused but for `explain`, `questions` and
-`tour`; a secret is never an answer (`python -m pda.install secrets`, typed by the user, is Part 6.1's); an
+`tour`; a secret is never an answer (`python -m pda.install secrets`, typed by the user: [The secret](#the-secret)); an
 option that needs its explanation's ack (`connect.local`, `connect.funnel`) is refused without the digest
-`explain` returned; the settings variable `PDA_SETTINGS` naming another file is refused. Until the user says
+`explain` handed out for this draft (it keeps a nonce in the draft and makes the digest from it and the explanation's
+text: one computed without `explain`, an earlier wording's or another option's is refused; DR-232); the settings variable `PDA_SETTINGS` naming another file is refused. Until the user says
 ready after the orientation (design section 4.00), recorded by `answer orientation.done=true`, every subcommand
 that checks the machine, asks a question, runs or writes (`questions`, `check` and `tour` among them) refuses
 (`refused.orientation`), and `plan` gives the orientation alone, checking nothing and running nothing, the GPU
@@ -138,7 +142,12 @@ only the volumes absent then are recorded; before the `down` that a failed healt
 
 `check` compares the files with the engine's render and with `env --write`, validates them, and with
 `--containers` reads the running demo: each service's state, every published port on `127.0.0.1` alone, the
-gateway's health, and the install record's tie.
+gateway's health, and the install record's tie. With Funnel chosen it says the key's state (set, locked, of its
+shape, readable by the node's group), and with `--containers` whether the node reads its key inside its container
+and the leak scan's last line ([Funnel](#funnel)). With `--containers` it also reads the Funnel node from Docker by
+compose's labels, whatever the files or the draft say: running while the answers say Funnel is off, or there at all
+while a `connect --off funnel` has not finished, it fails (`funnel.node-running`, naming that command; DR-227). Every
+Docker call it makes is a read or runs inside a running container (`docker exec`): it makes no container (DR-231).
 
 ## The tour
 
@@ -152,8 +161,8 @@ page's API, the gateway or the store, and asks Docker reads alone (DR-204): the 
 (else `tour.demo-down`, exit 1, nothing changed) and whether Funnel is in its line. The end step says what was
 found (running on 127.0.0.1, running with Funnel, down, or not told) and names addresses only while it runs.
 While Funnel is on, or when that cannot be told, the `connect` and `end` steps and `tour --end` carry
-`data.reminders` with its closing words in the wording for what was found; they name `connect --off funnel`
-only once Part 6.1 builds it, and until then that part (DR-205). The end step's `commands.come_back` is the
+`data.reminders` with its closing words in the wording for what was found, each naming `python -m pda.install
+--agent connect --off funnel` (`by: agent`, on the user's yes; DR-205, DR-222). The end step's `commands.come_back` is the
 guide's command (`by: agent`). A step whose needs this install does not have (the demo page, the mock AI, an
 assistant) is passed over and said (`tour.needs`), with what it would show; `real-use` and `end` need nothing.
 The mock AI's steps name `python -m demo.narrate STEP` (`mock_ai.window`, the user's window) and `python -m
@@ -171,6 +180,71 @@ AI](#the-mock-ai).
 | "what is this?" | `explain TOPIC` | one of the step's topics, quoted from the documents |
 | "show me the list" | `tour --list` | every step, its state and what it needs |
 | "start over" | `tour --reset` | removes `tour.json` alone |
+
+## The secret
+
+`python -m pda.install secrets [--replace NAME] [--open-window]` (design section 6; DR-218, DR-219). The one secret
+the installer asks for is the Funnel node's Tailscale auth key, `connector_ts_authkey`, and only with
+`connect.funnel`. **It is typed by the user, into a terminal window of their own, never given to the agent**: the
+prompt reads it without echo (`getpass`), strips one trailing line end, checks its shape (it begins `tskey-` and
+holds letters, digits, `-` and `_` alone), writes it to `secrets/connector_ts_authkey` locked from the start, in a
+locked folder, and runs `secure-secrets` over the secrets folder, `settings.yaml` and `deploy/.env`. The same prompt
+takes the user's tailnet's name (`tunnel.tailnet`, theirs, not a secret) when they would rather not give it in the
+chat.
+
+In agent mode (and with `--json`) it never prompts and never reads stdin: `data.secrets` gives each secret's name,
+`state` (`set` or `missing`), `locked`, `shape` (true when it begins `tskey-`) and `readable` (on Linux's Docker
+Engine, by the node's group 10001), never a value, a length, a part or a digest; `data.personal` says `given` or
+`missing` for the tailnet and the connector's machine name (`tunnel.connector_hostname`, personal too; the prompt
+takes it the same way, Enter keeping `demo-mcp`). A missing key is `secrets.missing` (exit 1), a `user_steps` entry with the command the
+user runs in their own window (`.venv\Scripts\python -m pda.install secrets` on Windows, `.venv/bin/python -m
+pda.install secrets` elsewhere); the agent runs `secrets` again once the user says done. `--replace NAME` asks again
+for a key that is set (`secrets.replace`). On Windows `--open-window` opens that prompt in a console window of its
+own (`secrets.window`, exit 1), whose output never reaches the agent. A key that is not locked is
+`secrets.unlocked` (`python -m action_agent secure-secrets`, the agent's on the user's yes), one of another shape
+`secrets.shape`, and on Linux one the node's group cannot read `secrets.group`: the one-time `sudo groupadd -g
+10001 pda-secrets && sudo usermod -aG pda-secrets "$USER"`, then signing out and in, the user's alone, named and
+never run. A write that failed leaves no `.new` file beside the key's; one a crash left is `state: partial`
+(`secrets.partial`, exit 1, the user's: typing the key again replaces it; its contents never read; DR-233). Run by a
+person outside a terminal, it refuses (`secrets.no-terminal`, exit 2). With no option that needs a secret it says so
+(`secrets.not-needed`, exit 0), unless Docker shows the Funnel node running: then the key is still needed and
+`funnel.node-running` says so (DR-227). `apply`, with Funnel chosen and the key in place, runs
+`secure-secrets` too and says its lines (`secrets.secured`, this clone's folder shown as `<clone>`).
+
+## Funnel
+
+`connect.funnel`, answered with the ack its explanation was handed out with for this draft (INS-21, DR-232; `explain
+connect.funnel` gives what it exposes as design section 9.4's Funnel part in full), puts `deploy/compose.funnel.yaml` and
+`connector-sidecar` in the start line in place of the dev connector's override (DR-220). `start` then needs the
+tailnet's name (`funnel.tailnet-missing`, exit 1) and the key set, locked, of its shape and readable by the node
+(the `secrets.*` codes, exit 1), and, when the project answers, a gateway in demo mode (`demo.health`, nothing
+changed); it brings up every service but the node, holds the gateway's health to demo (else it takes the project
+down, as for any start), and only then the node. A start whose connector override differs from the running line's
+takes the project down first, its volumes kept (`start.switch`); a `down` that fails, or leaves anything in
+`compose ps --all`, stops it there (`start.failed`, exit 1, nothing brought up; DR-228). A start with Funnel already
+on stops the node before the rest is brought up, and brings it up last again (DR-229). Its output carries `funnel.on`, the leak scan for
+the agent to run (`funnel.leakscan`: `python -m deploy.leakscan --project pda` must end with `passed: only the
+gateway's connector port is reachable from the connector`), `secrets.revoke`, and `data.reminders` with the tour's
+words for the moment Funnel is set up (`FUNNEL_FOR_DEMO`, naming `connect --off funnel`). `check` says the key's
+state, and with `--containers` whether the node reads its key inside its container (`test -r`, never the key) and
+the leak scan's verdict (`leak.*`): the connector's own scan alone, through the engine's docker with compose's
+minimal environment, never `--each`, whose throwaway containers `python -m deploy.leakscan --each` makes by hand
+(DR-231). Funnel stays on until it is turned off.
+
+`python -m pda.install connect --off funnel` (DR-221, DR-227) takes it down, the node first, by what Docker shows
+(`docker ps --all` by compose's labels, whatever the files or the draft say): the off recorded in the draft as asked,
+each node container stopped and removed (`docker stop`, `docker rm`) and Docker asked again; a node that will not go
+is `connect.sidecar-left` (exit 1, not done), with Funnel still on in the files and `check --containers` naming it
+until a rerun turns it off. Only then the files: `connect.funnel` answered no and Funnel's own answers
+(`tunnel.tailnet`, `tunnel.connector_hostname`, `connect.clients`) dropped from the draft, then `apply`, so no public
+address is left in them; and while the running line holds Funnel, the running line taken down (its volumes kept),
+the line without Funnel brought up (the connector on `127.0.0.1:7405` again with the mock AI), the gateway's health
+held to demo, and the node's absence checked again. Anything that stops it after it has begun is exit 1 (DR-230).
+Turning Funnel on again asks for its explanation again.
+It keeps the key's file and the node's identity (`connector-tailscale`) and names the user's side
+(`connect.user-side`): the node, its tag and policy in the tailnet, and the connector in the AI's settings. With
+Funnel already off, and no node running, it changes nothing (`connect.off-already`, exit 0). `connect --off local` is Part 7.1's. It never
+runs a Tailscale command.
 
 ## The mock AI
 
@@ -297,6 +371,31 @@ sign-in, no answer from the connector), 2 refused.
 | `narrate.lapsed` | fail | the mock AI's sign-in lapsed during {step} (its token was refused, or could not be refreshed): nothing more was asked | user |
 | `narrate.unsafe` | fail | build/install/mock-ai/ could be changed by another account ({why}): the mock AI keeps and reads nothing there | user |
 | `narrate.sign-out` | pass | the mock AI is signed out: {said} | - |
+| `secrets.missing` | fail | {name} is missing: a tagged, one-use auth key from the Tailscale admin console (deploy/README.md, Going live: steps 1 and 2) is typed by you, never the agent. Open a terminal window of your own (not the agent's), in this folder, and run the command below. It asks for the auth key without showing what you type, checks its shape, and writes it locked. Tell the agent when it says done | user |
+| `secrets.partial` | fail | {name} was never written whole: a write that did not finish left {name}.new in the secrets folder, which nothing reads (its contents are not read or shown). Open a terminal window of your own (not the agent's), in this folder, and run the command below: typing the key again replaces it. Tell the agent when it says done | user |
+| `secrets.set` | pass | {name}: set, locked, and of a Tailscale auth key's shape (it begins tskey-) | - |
+| `secrets.unlocked` | fail | {name} is not locked to you alone: another account could read or change it | agent |
+| `secrets.shape` | fail | {name} does not begin tskey-, a Tailscale auth key's shape: the Funnel node would be refused. Type it again in a terminal window of your own | user |
+| `secrets.group` | fail | {name} cannot be read by the Funnel node on Linux's Docker Engine: it reads its key as the group 10001, which this account is not in yet | user |
+| `secrets.replace` | fail | {name} is set; the new key is typed by you, never the agent: open a terminal window of your own (not the agent's), in this folder, and run the command below. Tell the agent when it says done | user |
+| `secrets.not-needed` | info | these answers need no secret: the one the installer can ask for, connector_ts_authkey, is Funnel's (connect.funnel) | - |
+| `secrets.no-terminal` | fail | the key is typed into a terminal window of your own, and this is not one: nothing was asked | user |
+| `secrets.window` | info | a window of its own opened for {name}: the key is typed there, never shown, and the agent never sees that window | user |
+| `secrets.not-written` | fail | {name}: nothing was written ({why}) | user |
+| `secrets.unsafe` | fail | the secrets folder could be changed by another account: nothing was written | agent |
+| `secrets.elsewhere` | fail | tunnel.connector_authkey_file names another file than secrets/connector_ts_authkey: the installer keeps the key there alone | user |
+| `secrets.secured` | info | secure-secrets: {said} | - |
+| `secrets.revoke` | info | after the Funnel node's first sign-in it keeps its own key in its volume: the auth key may then be revoked in the admin console, and its file must stay in place (compose refuses to start the node without it) | user |
+| `funnel.tailnet-missing` | fail | Funnel needs your tailnet's DNS name (tunnel.tailnet), which is not answered: nothing was started | agent |
+| `funnel.on` | pass | Funnel is on: the demo's connector is reachable from the internet at its public address (https://<its name>.<your tailnet>) until you turn it off; nothing turns it off by itself | agent |
+| `funnel.leakscan` | info | the leak scan, with Funnel up, must end with "passed: only the gateway's connector port is reachable from the connector" | agent |
+| `funnel.key-unreadable` | fail | the Funnel node cannot read its key inside its container ({said}) | user |
+| `start.switch` | info | the demo's connector changes from {was} to {now}: the project is taken down first (its volumes kept), as the connector network's addresses differ between them | - |
+| `connect.funnel-off` | pass | Funnel is off: {done} | - |
+| `connect.off-already` | info | Funnel is not on in this install: nothing was stopped or written | - |
+| `connect.user-side` | info | the demo's node, its tag and its policy in your tailnet, and the connector in your AI's settings, are yours to remove; the key's file and the node's identity (the connector-tailscale volume) stay here until remove --everything | user |
+| `funnel.node-running` | fail | the Funnel node is {state} while {why}: the demo's connector may still be on the internet | agent |
+| `connect.sidecar-left` | fail | the Funnel node is still there after it was stopped ({state}): not done | user |
 | `containers.down` | fail | {service} is {state} | agent |
 | `ports.published` | fail | {service} publishes {address}, beyond 127.0.0.1 | user |
 | `check.passed` | pass | {check}: {said} | - |

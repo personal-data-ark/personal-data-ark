@@ -21,8 +21,22 @@ Compose gets a minimal environment, never a `PDA_*` of the shell (DR-189).
 
 The files come from the answers (section 5.5's table). The two connector overrides are never in one line. The
 demo page (Part 3.1, DR-192) adds deploy/compose.page-demo.yaml, published on 127.0.0.1 at ports.page_dev
-(7403), and its address is in the start's output. An option whose part is not built yet says so: Funnel (Part
-6.1) refuses the start. Every command runs without stdin.
+(7403), and its address is in the start's output. Every command runs without stdin.
+
+Funnel (Part 6.1, DR-220) adds deploy/compose.funnel.yaml in place of the dev connector's, and `connector-sidecar`.
+Before compose changes anything it needs the tailnet's name and the key, set, locked, of its shape and readable by
+the node (secrets.py), and, when the project answers, a gateway in demo mode; then every service but the node comes
+up, the gateway's health must say demo (else the project is taken down, as above), and only then the node itself:
+it never starts beside anything but the made-up life (INS-22). A start whose connector override differs from the
+running line's (the dev connector's for Funnel's, or back) takes the project down first (`down --remove-orphans`,
+never a volume), as the `connector` network's fixed addresses differ between them (deploy/README.md, Going live,
+step 4); a `down` that fails, or leaves anything of the project in `compose ps --all`, stops the start there (not
+done, exit 1: DR-228). A start with Funnel while its node runs already stops the node first and brings it up last
+again, so it is never up while the gateway or the connector is recreated beside it (DR-229). Its output carries
+Funnel's reminder for the moment it is set up (`FUNNEL_FOR_DEMO`, INS-31).
+
+What Docker shows of the node (`nodes`) is read by compose's labels (`docker ps --all`), whatever files or answers
+say: `connect --off funnel`, `check --containers` and `secrets` go by it (DR-227).
 """
 
 from __future__ import annotations
@@ -32,6 +46,7 @@ import os
 import shutil
 import subprocess
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from pda import settings
 from pda.install import engine, record
@@ -44,6 +59,7 @@ PAGE_DEMO = "deploy/compose.page-demo.yaml"
 CONNECTOR_DEV = "deploy/compose.connector-dev.yaml"
 FUNNEL = "deploy/compose.funnel.yaml"
 SERVICES = ("gateway", "connector", "sources", "page")
+SIDECAR = "connector-sidecar"           # the Funnel node (deploy/compose.funnel.yaml)
 CONNECTOR_OVERRIDES = (CONNECTOR_DEV, FUNNEL)
 UP = ("--profile", "demo", "up", "-d", "--build", "--wait", "--wait-timeout", "600")
 HEALTH = ("exec", "-T", "gateway", "python", "-m", "gateway", "health")
@@ -132,9 +148,8 @@ def line(chosen: dict, loaded: settings.Settings | None = None) -> Line:
         files.append(PAGE_DEMO)
         out.publishes["page"] = int((loaded.get("ports.page_dev") if loaded else None) or 7403)
     if chosen.get("connect.funnel"):
-        out.refused = ("a start with Funnel (connect.funnel)", "Part 6.1")
         files.append(FUNNEL)
-        services.append("connector-sidecar")
+        services.append(SIDECAR)
     elif chosen.get("tour.mock_ai"):
         files.append(CONNECTOR_DEV)
         out.publishes["connector"] = int((loaded.get("ports.connector_dev") if loaded else None) or 7405)
@@ -226,14 +241,170 @@ def _unanswered(clone: engine.Clone, rec: record.Record, before: record.View | N
 UNREAD = "its volumes could not be read into the install record: a rerun may refuse pda as not this install's"
 
 
+def listed_files(seen: record.View | None) -> list[str]:
+    """The compose files `compose ls` lists the running project with (absolute; the tie held them to this clone)."""
+    return record._config_files(seen.listed) if seen is not None and seen.listed else []
+
+
+def has_funnel(files) -> bool:
+    return any(Path(f).name == Path(FUNNEL).name for f in files)
+
+
+def override_of(files) -> str:
+    """Which connector a line's files give, in words."""
+    names = {Path(f).name for f in files}
+    if Path(FUNNEL).name in names:
+        return "Funnel's"
+    if Path(CONNECTOR_DEV).name in names:
+        return "the mock AI's on 127.0.0.1"
+    return "the internal one alone"
+
+
+def compose_of(files: list[str], project: str = PROJECT) -> list[str]:
+    out = ["compose", "-p", project]
+    for f in files:
+        out += ["-f", f]
+    return out
+
+
+def funnel_ready(clone: engine.Clone, current: engine.SettingsFile) -> None:
+    """What Funnel needs before compose changes anything (DR-220): the tailnet's name, and the key set, locked, of
+    its shape and readable by the node. Refusal (exit 1: a step of the user's waits) on the first missing."""
+    from pda.install import secrets
+
+    if not current.loaded or not current.loaded.get("tunnel.tailnet"):
+        raise engine.Refusal("funnel.tailnet-missing", exit=1)
+    for name in secrets.KNOWN:
+        for code, values in secrets.findings_for(secrets.state(secrets.path_of(clone, current, name))):
+            if code != "secrets.set":
+                raise engine.Refusal(code, exit=1, **values)
+
+
+def bring_up(clone: engine.Clone, rec: record.Record, ln: Line, env: dict, services: list[str],
+             before: record.View | None, step: str = "docker compose up") -> subprocess.CompletedProcess:
+    """`up --wait` of the line's named services, then the volumes made since the tie just before into the record."""
+    try:
+        up = record.docker(*ln.compose(), *UP, *services, cwd=clone.root, env=env, timeout=UP_TIMEOUT, check=False)
+    except record.Unknown as exc:
+        raise _unanswered(clone, rec, before, step, exc) from None
+    try:
+        _adopt(clone, rec, before)
+    except record.Unknown as exc:
+        raise engine.Refusal("start.unanswered", exit=1, step=f"reading the volumes after {step}",
+                             why=str(exc), kept=UNREAD) from None
+    return up
+
+
+def demo_or_down(clone: engine.Clone, ln: Line, env: dict) -> None:
+    """The gateway's health, read now: anything but demo, and the project is taken down (never a volume) when it
+    is still provably this install's, and refused (INS-14)."""
+    mode = health(clone, ln, env)
+    if mode == "demo":
+        return
+    ours, why, _ = record.tie(clone.root)
+    if not ours:
+        raise engine.Refusal("demo.health", project=PROJECT, mode=mode,
+                             done=f"the engine did not take it down, as {PROJECT} is no longer provably this "
+                                  f"install's ({why.removeprefix('cannot tell: ')}), and refuses to go on")
+    try:
+        record.docker(*ln.compose(), "down", "--remove-orphans", cwd=clone.root, env=env, check=False, timeout=600)
+    except record.Unknown as exc:
+        raise engine.Refusal("demo.health", project=PROJECT, mode=mode,
+                             done=f"the engine's down did not answer ({exc}), and it refuses to go on") from None
+    raise engine.Refusal("demo.health", project=PROJECT, mode=mode,
+                         done="the engine took the project down (its volumes kept) and refuses to go on")
+
+
+def succeeded(done: subprocess.CompletedProcess, step: str) -> None:
+    if done.returncode != 0:
+        said = (done.stderr or "").strip().splitlines()
+        raise engine.Refusal("start.failed", exit=1, step=step,
+                             why=said[-1][:200] if said else f"exit {done.returncode}")
+
+
+def switch_down(clone: engine.Clone, running: list[str], now: list[str], env: dict, findings: list) -> None:
+    """The running line taken down (its own files; never a volume) before a line with the other connector
+    override: the `connector` network's fixed addresses differ between them (deploy/README.md, Going live, step 4).
+    The tie is asked again first (DR-188). A `down` that fails, or after which `compose ps --all` still lists any
+    container of the project, is not done (exit 1): nothing is brought up beside what is left (DR-228)."""
+    tied(clone)
+    findings.append(("start.switch", {"was": override_of(running), "now": override_of(now)}))
+    step = "taking the project down before the switch"
+    try:
+        down = record.docker(*compose_of(running), "down", "--remove-orphans", cwd=clone.root, env=env, check=False,
+                             timeout=600)
+        if down.returncode != 0:
+            said = (down.stderr or "").strip().splitlines()
+            raise engine.Refusal("start.failed", exit=1, step=step,
+                                 why=f"its down failed ({said[-1][:200] if said else f'exit {down.returncode}'}); "
+                                     "nothing was brought up")
+        left = record._json_lines(record.docker(*compose_of(running), "ps", "--all", "--format", "json",
+                                                cwd=clone.root, env=env).stdout)
+    except record.Unknown as exc:
+        raise engine.Refusal("start.unanswered", exit=1, step=step, why=str(exc),
+                             kept="its volumes are kept") from None
+    names = sorted({str(c.get("Service", "?")) for c in left if isinstance(c, dict)})
+    if names:
+        raise engine.Refusal("start.failed", exit=1, step=step,
+                             why=f"compose ps --all still lists {', '.join(names)} after its down; nothing was "
+                                 "brought up")
+
+
+def nodes(clone: engine.Clone, env: dict | None = None) -> list[dict]:
+    """The Funnel node's containers in `pda` as Docker shows them, by compose's labels (`docker ps --all`), whatever
+    the files or the draft say: each one's name and state. A read; Unknown when Docker cannot be asked (DR-227)."""
+    done = record.docker("ps", "--all", "--filter", f"label={record.LABEL}={PROJECT}", "--filter",
+                         f"label=com.docker.compose.service={SIDECAR}", "--format", "json", cwd=clone.root,
+                         env=compose_env() if env is None else env)
+    return [{"name": str(c.get("Names", "")), "state": str(c.get("State", ""))}
+            for c in record._json_lines(done.stdout) if isinstance(c, dict)]
+
+
+def running_nodes(clone: engine.Clone, env: dict | None = None) -> list[dict]:
+    return [n for n in nodes(clone, env) if n["state"] in ("running", "restarting", "paused")]
+
+
+def stop_node(clone: engine.Clone, ln: Line, env: dict) -> None:
+    """With Funnel already running, the node stopped before the rest of the line is brought up again, so it is never
+    up while the gateway or the connector is recreated beside it; the start brings it up last again (DR-229). Not
+    done (exit 1) when it cannot be stopped: nothing else is brought up."""
+    step = "stopping the Funnel node before the rest is brought up"
+    try:
+        if not running_nodes(clone, env):
+            return
+        done = record.docker(*ln.compose(), "stop", SIDECAR, cwd=clone.root, env=env, check=False, timeout=180)
+        if done.returncode != 0:
+            said = (done.stderr or "").strip().splitlines()
+            raise engine.Refusal("start.failed", exit=1, step=step,
+                                 why=said[-1][:200] if said else f"exit {done.returncode}")
+        left = running_nodes(clone, env)
+    except record.Unknown as exc:
+        raise engine.Refusal("start.unanswered", exit=1, step=step, why=str(exc),
+                             kept="nothing else was brought up") from None
+    if left:
+        raise engine.Refusal("start.failed", exit=1, step=step,
+                             why=f"it is still {left[0]['state']} after its stop; nothing else was brought up")
+
+
 def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found: record.View | None,
           findings: list) -> dict:
     """Bring the demo up (steps 2 to 7 above; the preflight has run). Appends findings; Refusal to stop. The tie
     is asked again just before the model's pull and just before `up` (the page's build and the pull may take
-    minutes), and before a `down` (DR-188)."""
+    minutes), and before a `down` (DR-188). With Funnel, the node comes up last, after a demo health (DR-220)."""
     ln = line(chosen, current.loaded)
     if ln.refused:
         raise engine.Refusal("refused.not-built", command=ln.refused[0], part=ln.refused[1])
+    funnel = SIDECAR in ln.services
+    env = compose_env(current.loaded, chosen)
+    if funnel:
+        funnel_ready(clone, current)
+        if found is not None and found.listed:
+            # the project answers now: Funnel goes on beside the made-up life alone, asked before anything changes
+            mode = health(clone, ln, env)
+            if mode in ("own", "unmarked"):
+                raise engine.Refusal("demo.health", project=PROJECT, mode=mode,
+                                     done="nothing was started or changed: Funnel goes on beside the made-up life "
+                                          "alone")
     for what, part in ln.later:
         findings.append(("later.part", {"what": what, "part": part}))
     problem = settings.page_mount_made(clone.env, None, clone.root / "deploy")
@@ -251,7 +422,6 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     if rec is None:
         rec = record.new(clone.root)
         record.write(clone.root, rec)
-    env = compose_env(current.loaded, chosen)
     model = chosen.get("machine.assistant") == "model"
     if model:
         findings += gpu_lines(current.loaded)
@@ -266,35 +436,19 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
             raise _unanswered(clone, rec, before, "the model's pull", exc, PULL_VOLUMES) from None
         if pull.returncode != 0:
             raise engine.Refusal("start.failed", exit=1, step="the model's pull", why=f"exit {pull.returncode}")
+    running = listed_files(found)
+    if running and has_funnel(running) != funnel:
+        switch_down(clone, running, ln.files, env, findings)
+    elif funnel:
+        stop_node(clone, ln, env)          # never up while the rest is recreated: brought up last again (DR-229)
     before = tied(clone)[0]
-    try:
-        up = record.docker(*ln.up(), cwd=clone.root, env=env, timeout=UP_TIMEOUT, check=False)
-    except record.Unknown as exc:
-        raise _unanswered(clone, rec, before, "docker compose up", exc) from None
-    try:
-        _adopt(clone, rec, before)
-    except record.Unknown as exc:
-        raise engine.Refusal("start.unanswered", exit=1, step="reading the volumes after docker compose up",
-                             why=str(exc), kept=UNREAD) from None
-    mode = health(clone, ln, env)
-    if mode != "demo":
-        ours, why, _ = record.tie(clone.root)
-        if not ours:
-            raise engine.Refusal("demo.health", project=PROJECT, mode=mode,
-                                 done=f"the engine did not take it down, as {PROJECT} is no longer provably this "
-                                      f"install's ({why.removeprefix('cannot tell: ')}), and refuses to go on")
-        try:
-            record.docker(*ln.compose(), "down", "--remove-orphans", cwd=clone.root, env=env, check=False,
-                          timeout=600)
-        except record.Unknown as exc:
-            raise engine.Refusal("demo.health", project=PROJECT, mode=mode,
-                                 done=f"the engine's down did not answer ({exc}), and it refuses to go on") from None
-        raise engine.Refusal("demo.health", project=PROJECT, mode=mode,
-                             done="the engine took the project down (its volumes kept) and refuses to go on")
-    if up.returncode != 0:
-        said = (up.stderr or "").strip().splitlines()
-        raise engine.Refusal("start.failed", exit=1, step="docker compose up",
-                             why=said[-1][:200] if said else f"exit {up.returncode}")
+    up = bring_up(clone, rec, ln, env, [s for s in ln.services if s != SIDECAR], before)
+    demo_or_down(clone, ln, env)
+    succeeded(up, "docker compose up")
+    if funnel:
+        # the node last, beside a gateway that has just said demo (INS-22)
+        before = tied(clone)[0]
+        succeeded(bring_up(clone, rec, ln, env, [SIDECAR], before, "the Funnel node's up"), "the Funnel node's up")
     if model:
         try:
             timed = record.docker(*ln.compose(), "exec", "-T", "model-door", "python", "/door/model_door.py", "time",
@@ -309,9 +463,15 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     for name, address in addresses.items():
         if address:
             findings.append(("start.address", {"what": PUBLISHED[name], "address": address}))
+    out: dict = {"line": ln.shown(), "services": [], "addresses": addresses, "reminders": []}
+    if funnel:
+        from pda.install import tour_run
+
+        findings += [("funnel.on", {}), ("funnel.leakscan", {}), ("secrets.revoke", {})]
+        out["reminders"] = [tour_run.set_up_reminder()]       # the moment it is set up (section 4.4, INS-31)
     try:
-        each = states(clone, ln, env)
+        out["services"] = states(clone, ln, env)
     except record.Unknown as exc:
         raise engine.Refusal("start.unanswered", exit=1, step="docker compose ps", why=str(exc),
                              kept="the project is up and its volumes are in the install record") from None
-    return {"line": ln.shown(), "services": each, "addresses": addresses}
+    return out

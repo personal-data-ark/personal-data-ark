@@ -12,8 +12,8 @@ INS-36: the tour opens with the story and ends with how a real Ark is used: `wel
 later steps follow, each of `sign-in`, `levels`, `ticket`, `switch` and `log` names its part in it, and `real-use`
 is the step before `end`, needs nothing and rests on docs that resolve.
 Beside them: the controls, INS-5 and the personal values for the tour, INS-14's and INS-13's tour halves, INS-12
-for every word the tour says, and Funnel's reminders while the Funnel override is in the line (INS-31's tour
-half, which Part 6.1 completes)."""
+for every word the tour says, and Funnel's reminders while the Funnel override is in the line, each naming
+`connect --off funnel` (INS-31; Part 6.1 built the command and `start`'s reminder at set-up: test_connect.py)."""
 
 from __future__ import annotations
 
@@ -466,7 +466,8 @@ def test_the_connect_and_end_steps_name_what_a_later_part_builds(running, capsys
     connect = agent(capsys, "tour", "--step", "connect")
     assert connect["data"]["step"]["commands"]["questions"] == tour.CONNECT_QUESTIONS
     parts = [f["message"] for f in connect["findings"] if f["code"] == "later.part"]
-    assert any("Part 7.1" in p for p in parts) and any("Part 6.1" in p for p in parts)
+    # Part 6.1 built Funnel's set-up and its off command: only connect.local (Part 7.1) is still to come
+    assert any("Part 7.1" in p for p in parts) and not any("Part 6.1" in p for p in parts)
     end = agent(capsys, "tour", "--step", "end")["data"]["step"]
     # the come-back command is the guide's, said as the guide's (DR-208)
     assert end["commands"]["come_back"] == {"run": "python -m pda.install --agent tour", "by": "agent",
@@ -631,12 +632,11 @@ def test_a_renamed_step_carries_its_state(running, capsys, monkeypatch):
     assert agent(capsys, "tour")["data"]["step"]["id"] == "sign-in"
 
 
-# --- Funnel's reminders (INS-31's tour half; Part 6.1 sets Funnel up and completes it) ------------------------------
+# --- Funnel's reminders (INS-31; Part 6.1 built `connect --off funnel`, which each names: DR-222) ---------------------
 
 def _reminder(say: str) -> dict:
-    # `connect --off funnel` is Part 6.1's: until it is built no reminder names it, and each says the part (DR-205)
-    return {"code": "connector.funnel-on", "say": say, "by": "agent", "run": None, "built": False,
-            "part": "Part 6.1"}
+    return {"code": "connector.funnel-on", "say": say, "by": "agent", "run": tour.FUNNEL_OFF, "built": True,
+            "part": None}
 
 
 def test_funnel_off_is_named_once_connect_is_built():
@@ -651,9 +651,8 @@ def test_while_funnel_is_in_the_line_the_connect_and_end_steps_and_tour_end_carr
     reminder = _reminder(tour.FUNNEL_CLOSE)
     end = agent(capsys, "tour", "--end")                           # with no tour started
     assert end["data"]["reminders"] == [reminder]
-    assert any(f["code"] == "later.part" and "connect --off funnel" in f["message"] and "Part 6.1" in f["message"]
-               for f in end["findings"])
-    assert tour.FUNNEL_OFF not in json.dumps(end)
+    assert not any(f["code"] == "later.part" and "connect --off funnel" in f["message"] for f in end["findings"])
+    assert _parses("pda.install", shlex.split(tour.FUNNEL_OFF)[3:])          # the command it names parses (INS-1)
     assert not (clone / "build" / "install" / "tour.json").exists()
     connect = agent(capsys, "tour", "--step", "connect")
     assert connect["data"]["reminders"] == [reminder] and tour.FUNNEL_FOR_DEMO in connect["data"]["step"]["notes"]
@@ -673,9 +672,10 @@ def test_while_funnel_is_off_no_output_carries_either_reminder(running, capsys):
 def test_when_docker_cannot_tell_tour_end_says_so_and_tour_says_why_it_cannot_go_on(running, capsys, monkeypatch):
     monkeypatch.setenv("PDA_INSTALL_DOCKER", "no-such-docker-here")
     env = agent(capsys, "tour", "--end")
-    # "could not be told" in words of its own, never "still on", and no command this release refuses (DR-205)
+    # "could not be told" in words of its own, never "still on" (DR-205); the off command is offered, and changes
+    # nothing where Funnel is off (connect.off-already)
     assert env["exit"] == 0 and env["data"]["reminders"] == [_reminder(tour.FUNNEL_UNKNOWN)]
-    assert tour.FUNNEL_CLOSE not in json.dumps(env) and tour.FUNNEL_OFF not in json.dumps(env)
+    assert tour.FUNNEL_CLOSE not in json.dumps(env)
     step = env["data"]["step"]
     assert step["explain"] == tour.end_explain("unknown") and step["addresses"] == {}
     down = agent(capsys, "tour")

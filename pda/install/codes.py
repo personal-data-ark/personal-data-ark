@@ -191,9 +191,7 @@ REGISTRY: dict[str, Code] = {
                                                 "tour.mock_ai=true, then apply and start"), _D + "the-mock-ai"),
     "narrate.funnel": Code("fail", "Funnel is in the demo's line: it replaces the mock AI's connector on 127.0.0.1, "
                                    "so the mock AI asks nothing while it is on",
-                           ("agent", "say", "closing Funnel (connect --off funnel, Part 6.1 of "
-                                            "docs/designs/install.md) brings the mock AI's connector back"),
-                           _D + "the-mock-ai"),
+                           ("agent", "run", f"{_I} connect --off funnel"), _D + "the-mock-ai"),
     "narrate.demo-down": Code("fail", "the mock AI asks the running demo, and it is not running ({why}): nothing was "
                                       "asked", ("agent", "run", f"{_I} start"), _D + "the-mock-ai"),
     "narrate.connector-address": Code("fail", "the demo's connector publishes {published}, not one address on "
@@ -223,6 +221,92 @@ REGISTRY: dict[str, Code] = {
                            ("user", "say", "delete the folder build/install/mock-ai/ yourself, then run python -m "
                                            "demo.narrate sign-in again"), _D + "the-mock-ai"),
     "narrate.sign-out": Code("pass", "the mock AI is signed out: {said}", None, _D + "the-mock-ai"),
+    # --- the secret (section 6; Part 6.1, DR-218, DR-219) -----------------------------------------------------------
+    "secrets.missing": Code("fail", "{name} is missing: a tagged, one-use auth key from the Tailscale admin console "
+                                    "(deploy/README.md, Going live: steps 1 and 2) is typed by you, never the agent. "
+                                    "Open a terminal window of your own (not the agent's), in this folder, and run "
+                                    "the command below. It asks for the auth key without showing what you type, "
+                                    "checks its shape, and writes it locked. Tell the agent when it says done",
+                            ("user", "run", "{run}"), _D + "the-secret"),
+    "secrets.partial": Code("fail", "{name} was never written whole: a write that did not finish left {name}.new in "
+                                    "the secrets folder, which nothing reads (its contents are not read or shown). "
+                                    "Open a terminal window of your own (not the agent's), in this folder, and run "
+                                    "the command below: typing the key again replaces it. Tell the agent when it says "
+                                    "done", ("user", "run", "{run}"), _D + "the-secret"),
+    "secrets.set": Code("pass", "{name}: set, locked, and of a Tailscale auth key's shape (it begins tskey-)", None,
+                        _D + "the-secret"),
+    "secrets.unlocked": Code("fail", "{name} is not locked to you alone: another account could read or change it",
+                             ("agent", "run", "python -m action_agent secure-secrets"), _D + "the-secret"),
+    "secrets.shape": Code("fail", "{name} does not begin tskey-, a Tailscale auth key's shape: the Funnel node would "
+                                  "be refused. Type it again in a terminal window of your own",
+                          ("user", "run", "{run}"), _D + "the-secret"),
+    "secrets.group": Code("fail", "{name} cannot be read by the Funnel node on Linux's Docker Engine: it reads its key "
+                                  "as the group 10001, which this account is not in yet",
+                          ("user", "say", "once, in a terminal of your own (never the agent's: it is elevated): sudo "
+                                          "groupadd -g 10001 pda-secrets && sudo usermod -aG pda-secrets \"$USER\", "
+                                          "then sign out and in again, then python -m action_agent secure-secrets"),
+                          _D + "the-secret"),
+    "secrets.replace": Code("fail", "{name} is set; the new key is typed by you, never the agent: open a terminal "
+                                    "window of your own (not the agent's), in this folder, and run the command below. "
+                                    "Tell the agent when it says done", ("user", "run", "{run}"), _D + "the-secret"),
+    "secrets.not-needed": Code("info", "these answers need no secret: the one the installer can ask for, "
+                                       "connector_ts_authkey, is Funnel's (connect.funnel)", None, _D + "the-secret"),
+    "secrets.no-terminal": Code("fail", "the key is typed into a terminal window of your own, and this is not one: "
+                                        "nothing was asked",
+                                ("user", "run", "{run}"), _D + "the-secret"),
+    "secrets.window": Code("info", "a window of its own opened for {name}: the key is typed there, never shown, and "
+                                   "the agent never sees that window",
+                           ("user", "say", "type the key into that window; tell the agent when it says done"),
+                           _D + "the-secret"),
+    "secrets.not-written": Code("fail", "{name}: nothing was written ({why})", ("user", "run", "{run}"),
+                                _D + "the-secret"),
+    "secrets.unsafe": Code("fail", "the secrets folder could be changed by another account: nothing was written",
+                           ("agent", "run", "python -m action_agent secure-secrets"), _D + "the-secret"),
+    "secrets.elsewhere": Code("fail", "tunnel.connector_authkey_file names another file than "
+                                      "secrets/connector_ts_authkey: the installer keeps the key there alone",
+                              ("user", "say", "put tunnel.connector_authkey_file back to its default in settings.yaml "
+                                              "(python -m pda.install check shows the difference)"), _D + "the-secret"),
+    "secrets.secured": Code("info", "secure-secrets: {said}", None, _D + "the-secret"),
+    "secrets.revoke": Code("info", "after the Funnel node's first sign-in it keeps its own key in its volume: the auth "
+                                   "key may then be revoked in the admin console, and its file must stay in place "
+                                   "(compose refuses to start the node without it)",
+                           ("user", "say", "once the node shows in the Tailscale admin console, revoke the auth key "
+                                           "there (Settings, Keys) if you like; keep secrets/connector_ts_authkey"),
+                           _D + "the-secret"),
+    # --- Funnel and connect --off (section 4.4; Part 6.1, DR-220, DR-221) ---------------------------------------------
+    "funnel.tailnet-missing": Code("fail", "Funnel needs your tailnet's DNS name (tunnel.tailnet), which is not "
+                                           "answered: nothing was started",
+                                   ("agent", "say", "ask the user for it (their own, not a secret: they may give it in "
+                                                    "the chat, or type it into python -m pda.install secrets in their "
+                                                    "own window), then answer tunnel.tailnet and apply"),
+                                   _D + "funnel"),
+    "funnel.on": Code("pass", "Funnel is on: the demo's connector is reachable from the internet at its public "
+                              "address (https://<its name>.<your tailnet>) until you turn it off; nothing turns it off "
+                              "by itself", ("agent", "run", f"{_I} connect --off funnel"), _D + "funnel"),
+    "funnel.leakscan": Code("info", "the leak scan, with Funnel up, must end with \"passed: only the gateway's "
+                                    "connector port is reachable from the connector\"",
+                            ("agent", "run", "python -m deploy.leakscan --project pda"), _D + "funnel"),
+    "funnel.key-unreadable": Code("fail", "the Funnel node cannot read its key inside its container ({said})",
+                                  ("user", "say", "on Linux, the group step (secrets.group); then python -m "
+                                                  "action_agent secure-secrets, and start again"), _D + "funnel"),
+    "start.switch": Code("info", "the demo's connector changes from {was} to {now}: the project is taken down first "
+                                 "(its volumes kept), as the connector network's addresses differ between them", None,
+                         _D + "starting-the-demo"),
+    "connect.funnel-off": Code("pass", "Funnel is off: {done}", None, _D + "funnel"),
+    "connect.off-already": Code("info", "Funnel is not on in this install: nothing was stopped or written", None,
+                                _D + "funnel"),
+    "connect.user-side": Code("info", "the demo's node, its tag and its policy in your tailnet, and the connector in "
+                                      "your AI's settings, are yours to remove; the key's file and the node's identity "
+                                      "(the connector-tailscale volume) stay here until remove --everything",
+                              ("user", "say", "remove them in the Tailscale admin console and in your AI's settings "
+                                              "once you are done with the demo"), _D + "funnel"),
+    "funnel.node-running": Code("fail", "the Funnel node is {state} while {why}: the demo's connector may still be "
+                                        "on the internet", ("agent", "run", f"{_I} connect --off funnel"),
+                                _D + "funnel"),
+    "connect.sidecar-left": Code("fail", "the Funnel node is still there after it was stopped ({state}): not done",
+                                 ("user", "say", "turn Funnel off for the machine in the Tailscale admin console (from "
+                                                 "your phone too), then have the agent run connect --off funnel again"),
+                                 _D + "funnel"),
     "containers.down": Code("fail", "{service} is {state}", ("agent", "run", f"{_I} start"), _D + "the-check"),
     "ports.published": Code("fail", "{service} publishes {address}, beyond 127.0.0.1",
                             ("user", "say", "take the demo down with docker compose stop yourself, and report it"),

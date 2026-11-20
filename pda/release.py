@@ -402,9 +402,13 @@ COMMANDS: dict[str, dict[str, Rule]] = {
     "pda.install": {
         "plan": _allowed("read-only: the preflight and what the engine will and will not touch"),
         "questions": _allowed("read-only: the manifest's questions and the draft's answers"),
-        "explain": _allowed("read-only: a question's explanation or the documents' quoted passages"),
+        "explain": _allowed("read-only on the Ark: a question's explanation or the documents' quoted passages; "
+                            "for an option that needs its ack, the ack it hands out kept in build/install/draft.yaml "
+                            "(DR-232)"),
         "tour": _allowed("read-only on the Ark: the tour's step, kept in build/install/tour.json"),
-        "check": _allowed("read-only: the files against the engine's render, and the containers' state"),
+        "check": _allowed("read-only: the files against the engine's render, and the containers' state; with "
+                          "Funnel, the node's test -r and the connector's own leak scan, each run inside a running "
+                          "container by docker exec; it makes no container (never the scan's --each: DR-231)"),
         "doctor": _allowed("read-only: the running demo's findings; the bundle is a file the user names"),
         "prepare": _live("makes this clone's .venv for the installer, which a release copy's Ark does not use"),
         "answer": _live("writes the installer's draft, the first step to the demo's settings"),

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import pytest
 
 from pda import output
 from pda.install import __main__ as main
-from pda.install import check, codes, manifest, start
+from pda.install import check, codes, manifest, record, start
 
 HERE = Path(__file__).resolve().parent
 OWN = "https://github.com/personal-data-ark/personal-data-ark"
@@ -55,6 +56,29 @@ class Docker:
             else:
                 out.add(" ".join(args[:2]) if args[0] in ("volume", "network") else args[0])
         return out
+
+
+@pytest.fixture(autouse=True)
+def no_real_scan_nor_docker(tmp_path, monkeypatch):
+    """No test runs the real leak scan, nor the real docker against `pda` (install-6 review, L4): the scan is a stand-in
+    that fails the test unless the test replaces it (test_connect.py's `scans`), and Docker is the stand-in
+    (fake_docker.py, the `docker` fixture) or else a command that is not there, which the engine reads as Docker
+    that cannot be asked; the leak scan's own module, run in process, the same."""
+    from deploy import leakscan
+
+    def scan(root, env):
+        raise AssertionError("the real leak scan was about to run: a test stands it in")
+
+    def guarded(real):
+        def command() -> list[str]:
+            if os.environ.get("PDA_INSTALL_TEST") == "1" and os.environ.get("PDA_INSTALL_DOCKER"):
+                return real()
+            return [str(tmp_path / "no-real-docker-in-the-tests")]
+        return command
+
+    monkeypatch.setattr(check, "leakscan", scan)
+    monkeypatch.setattr(record, "docker_command", guarded(record.docker_command))
+    monkeypatch.setattr(leakscan, "docker_command", guarded(leakscan.docker_command))
 
 
 @pytest.fixture
@@ -127,6 +151,13 @@ def agent(capsys, *argv: str, flag: str = "--agent") -> dict:
         EMITTED.add(f["code"])
     env["stderr"] = said.err
     return env
+
+
+def ack(capsys, qid: str) -> str:
+    """The ack `explain` hands out for an option, for this draft (INS-21, DR-232)."""
+    given = agent(capsys, "explain", qid)["data"]["ack"]
+    assert given, qid
+    return given
 
 
 def codes_of(env: dict) -> list[str]:

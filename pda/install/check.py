@@ -246,9 +246,14 @@ def check(clone: engine.Clone, draft: engine.Draft, containers: bool, found: lis
             found.append(("files.env-stale", {"file": name}))
         else:
             found.append(("check.passed", {"check": name, "said": "what env --write would write"}))
-    # 4. the secret: with Funnel alone, which Part 6.1 builds
+    # 4. the secret, with Funnel alone: set, locked, of its shape, and on Linux readable by the node's group; its
+    # value is never read (six bytes are compared with tskey- and dropped) (DR-218, DR-219)
     if chosen.get("connect.funnel"):
-        found.append(("later.part", {"what": "the Funnel key's check (set and locked)", "part": "Part 6.1"}))
+        from pda.install import secrets
+        try:
+            found.extend(secrets.findings_for(secrets.state(secrets.path_of(clone, current, secrets.NAME))))
+        except engine.Refusal as exc:
+            found.append((exc.code, exc.values))
     # 5. the GPU, and where it runs from
     if chosen.get("machine.assistant") == "model":
         found.extend(start.gpu_lines(current.loaded))
@@ -259,11 +264,12 @@ def check(clone: engine.Clone, draft: engine.Draft, containers: bool, found: lis
         found.append(("check.passed", {"check": "where it runs from", "said": "this clone, no release copy in use"}))
     # 6. the running demo
     if containers:
-        data["containers"] = _containers(clone, chosen, current, found)
+        data["containers"] = _containers(clone, draft, chosen, current, found)
     return data
 
 
-def _containers(clone: engine.Clone, chosen: dict, current: engine.SettingsFile, found: list) -> list:
+def _containers(clone: engine.Clone, draft: engine.Draft, chosen: dict, current: engine.SettingsFile,
+                found: list) -> list:
     ours, why, seen = record.tie(clone.root)
     if not ours:
         code = "install.unknown" if why.startswith("cannot tell") else "install.not-ours"
@@ -292,9 +298,75 @@ def _containers(clone: engine.Clone, chosen: dict, current: engine.SettingsFile,
         found.append(("check.passed", {"check": "the gateway's health", "said": "demo"}))
     else:
         found.append(("demo.health", {"project": record.PROJECT, "mode": mode, "done": "nothing was changed"}))
+    found.extend(_node_running(clone, draft, chosen, env))
     if chosen.get("connect.funnel"):
-        found.append(("later.part", {"what": "the sidecar's key and the leak scan", "part": "Part 6.1"}))
+        found.extend(_funnel_containers(clone, ln, env))
     return each
+
+
+def _node_running(clone: engine.Clone, draft: engine.Draft, chosen: dict, env: dict) -> list:
+    """The Funnel node as Docker shows it (compose's labels, whatever the files or the draft say): running while
+    the answers say Funnel is off, or there at all while a `connect --off funnel` has not finished, it fails, naming
+    that command (DR-227)."""
+    try:
+        # while an off has not finished, any node container is named (stopped, it may still be started again)
+        there = start.nodes(clone, env) if draft.funnel_off_asked else start.running_nodes(clone, env)
+    except record.Unknown as exc:
+        return [("install.unknown", {"project": record.PROJECT, "why": str(exc)})]
+    if not there:
+        return []
+    if draft.funnel_off_asked:
+        why = "connect --off funnel has not finished"
+    elif not chosen.get("connect.funnel"):
+        why = "the answers say Funnel is off"
+    else:
+        return []
+    return [("funnel.node-running", {"state": there[0]["state"], "why": why})]
+
+
+# The leak scan's last line when it passed (deploy/leakscan.py, report_lines).
+LEAK_PASSED = "passed: only the gateway's connector port is reachable from the connector"
+
+
+def leakscan(root: Path, env: dict) -> tuple[int, str]:
+    """`python -m deploy.leakscan --project pda`, its exit and its last line: the connector's own scan alone (a
+    probe run inside the running connector by `docker exec`, and Docker's reads), never `--each`, whose throwaway
+    containers (`docker run --rm`) a read-only command does not make (DR-231). It gets compose's minimal environment
+    (`env`, DR-189), and so the engine's docker: the scan honours the tests' stand-in as `record.docker_command`
+    does. The tests replace it: no scan is run by a test (conftest.py's guard)."""
+    try:
+        done = subprocess.run([sys.executable, "-m", "deploy.leakscan", "--project", record.PROJECT], cwd=root,
+                              capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL, env=env,
+                              encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 2, type(exc).__name__
+    lines = (done.stdout or "").strip().splitlines()
+    return done.returncode, lines[-1] if lines else ""
+
+
+def _funnel_containers(clone: engine.Clone, ln: start.Line, env: dict) -> list:
+    """With Funnel (section 5.7, item 6): the node can read its key inside its container (`test -r`, printing
+    `readable` or not; the key is never read), and the leak scan's last line."""
+    out = []
+    try:
+        done = record.docker(*ln.compose(), "exec", "-T", start.SIDECAR, "sh", "-c",
+                             "test -r /run/secrets/connector_ts_authkey && echo readable", cwd=clone.root, env=env,
+                             check=False, timeout=60)
+        said = (done.stdout or "").strip().splitlines()
+        readable = bool(said) and said[-1] == "readable"
+        why = "not readable" if done.returncode in (0, 1) else f"exit {done.returncode}"
+    except record.Unknown as exc:
+        readable, why = False, str(exc)
+    out.append(("check.passed", {"check": "the Funnel node's key", "said": "readable inside its container"})
+               if readable else ("funnel.key-unreadable", {"said": why}))
+    code, last = leakscan(clone.root, env)
+    if code == 0 and last.strip() == LEAK_PASSED:
+        out.append(("leak.passed", {"project": record.PROJECT, "count": 1}))
+    elif code == 1:
+        out.append(("leak.found", {"project": record.PROJECT, "count": "one or more"}))
+    else:
+        out.append(("leak.could-not-run", {"why": f"exit {code}"}))
+    return out
 
 
 def not_applied(clone: engine.Clone, draft: engine.Draft, current: engine.SettingsFile) -> list[str]:

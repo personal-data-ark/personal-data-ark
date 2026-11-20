@@ -12,14 +12,18 @@ and nothing else there; it never reads stdin and never prompts: a step only the 
 entry. Exit codes: 0 done (warnings allowed), 1 not done or not well, 2 refused (docs/commands.md).
 
 Built in parts (section 11). Part 2 builds `plan`, `prepare`, `questions`, `answer`, `explain`, `apply`, `check`
-and `start`, Part 4.1 `tour` (pda/install/tour_run.py, its words in pda/install/tour.py); every other
-subcommand is parsed and gated here, and says which part builds it (exit 2, nothing done).
+and `start`, Part 4.1 `tour` (pda/install/tour_run.py, its words in pda/install/tour.py), Part 6.1 `secrets`
+(pda/install/secrets.py: the one secret, typed by the user in a window of their own, never taken from an agent)
+and `connect --off funnel` (pda/install/connect.py); every other subcommand is parsed and gated here, and says
+which part builds it (exit 2, nothing done).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
 import sys
@@ -30,10 +34,10 @@ from pda.install import codes, engine, manifest, record
 
 # Each subcommand not built yet, and the part of section 11 that builds it.
 PARTS = {
-    "secrets": "Part 6.1", "connect": "Part 6.1", "change": "Part 8.1", "adopt": "Part 8.1",
-    "restore": "Part 8.1", "doctor": "Part 9.1", "stop": "Part 9.3", "remove": "Part 9.3", "reset": "Part 9.3",
+    "change": "Part 8.1", "adopt": "Part 8.1", "restore": "Part 8.1", "doctor": "Part 9.1", "stop": "Part 9.3",
+    "remove": "Part 9.3", "reset": "Part 9.3",
 }
-BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start", "tour")
+BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start", "tour", "secrets", "connect")
 ELEVATED_OK = ("explain", "questions", "tour")      # read the manifests, and the tour Docker's reads (INS-7)
 # What checks the machine, asks a question, runs or writes waits for the user's "ready" after the orientation
 # (section 4.00, INS-35); `answer` may record that ready alone; `plan` gives the orientation alone until then.
@@ -80,8 +84,11 @@ def parser() -> argparse.ArgumentParser:
         t.add_argument(flag, metavar="ID")
     t.add_argument("--reset", action="store_true")
     t.add_argument("--end", action="store_true")
-    s = sub.add_parser("secrets", help="the secrets the answers need, each set or missing")
-    s.add_argument("--replace", metavar="NAME")
+    s = sub.add_parser("secrets", help="the secrets the answers need, each set or missing; in a terminal of your "
+                                       "own, asks for each missing one without echo")
+    s.add_argument("--replace", metavar="NAME", help="ask for a secret that is set again")
+    s.add_argument("--open-window", action="store_true", help="Windows: the prompt in a console window of its own")
+    s.add_argument("--in-window", action="store_true", help=argparse.SUPPRESS)   # that window's own run
     sub.add_parser("check", help="the files against the engine's render").add_argument("--containers",
                                                                                        action="store_true")
     sub.add_parser("change", help="the wizard for one question").add_argument("id", metavar="ID")
@@ -113,9 +120,20 @@ class Result:
         self.found.append((code, values))
 
 
-def ack_of(q: manifest.Question) -> str:
-    """The digest an option's explanation is given with, which `answer --ack` must repeat (INS-21)."""
-    text = "\n".join((q.id, q.explain, q.exposes, q.undo))
+def exposes_of(q: manifest.Question) -> str:
+    """What `explain` says an option exposes: section 9.4's part for it in full where the manifest names one
+    (`connect.funnel`: section 4.4 asks it printed, not summarised), else the question's own words."""
+    from pda.install import docs
+
+    passage = manifest.EXPOSES_IN_FULL.get(q.id)
+    return docs.passage_text(passage) if passage is not None else q.exposes
+
+
+def ack_of(q: manifest.Question, nonce: str) -> str:
+    """The digest an option's explanation is handed out with, which `answer --ack` must repeat (INS-21): over the
+    explanation's text as `explain` gave it and the nonce `explain` kept in the draft when it gave it, so an ack is
+    good only for an explanation the engine handed out for this draft (DR-232)."""
+    text = "\n".join((nonce, q.id, q.explain, exposes_of(q), q.undo))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
@@ -325,9 +343,13 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
             continue
         value = _parse(q, raw)
         if q.needs_ack and value != q.default:
+            nonce = draft.explained.get(qid)
             if not args.ack:
                 raise engine.Refusal("refused.needs-ack", id=qid, state="missing")
-            if args.ack != ack_of(q):
+            if nonce is None:
+                raise engine.Refusal("refused.needs-ack", id=qid,
+                                     state="not one explain handed out for this draft (run explain first)")
+            if args.ack != ack_of(q, nonce):
                 raise engine.Refusal("refused.needs-ack", id=qid, state="not this explanation's")
         parsed.append((qid, value))
     kept = dict(draft.answers)
@@ -358,8 +380,20 @@ def cmd_explain(args, clone: engine.Clone, r: Result) -> None:
     topic = args.topic
     q = manifest.BY_ID.get(topic)
     if q is not None:
-        r.data = {"id": q.id, "kind": "question", "text": q.explain, "exposes": q.exposes, "undo": q.undo,
-                  "docs": list(q.docs), "passages": [], "ack": ack_of(q)}
+        ack = None
+        if q.needs_ack:
+            from pda import upgrade
+
+            # the ack is handed out for this draft, and kept there: `answer --ack` must repeat it (DR-232); an
+            # elevated window writes nothing, and its answer is refused anyway (INS-7)
+            if not upgrade.elevated():
+                draft = engine.read_draft(clone)
+                nonce = os.urandom(16).hex()
+                draft.explained[q.id] = nonce
+                engine.write_draft(clone, draft)
+                ack = ack_of(q, nonce)
+        r.data = {"id": q.id, "kind": "question", "text": q.explain, "exposes": exposes_of(q), "undo": q.undo,
+                  "docs": list(q.docs), "passages": [], "ack": ack}
         return
     if topic in manifest.TOPICS:
         passages = [{"path": p.path, "heading": p.heading, "text": docs.passage_text(p)} for p in manifest.TOPICS[topic]]
@@ -439,8 +473,34 @@ def cmd_tour(args, clone: engine.Clone, r: Result) -> None:
     tour_run.run(args, clone, draft, current, r)
 
 
+def cmd_secrets(args, clone: engine.Clone, r: Result) -> None:
+    """The one secret (section 6): in agent mode names and states alone and the user's command; in a terminal of
+    the user's own, the prompt without echo. Never a key from an agent (DR-218)."""
+    from pda.install import check, secrets
+
+    draft = engine.read_draft(clone)
+    for old, said in draft.said:
+        r.add("draft.migrated", old=old, said=said)
+    current, warned = check.settings_refusals(clone, draft)
+    r.found += warned
+    secrets.run(args, clone, draft, current, r, agent=bool(args.agent or args.json))
+
+
+def cmd_connect(args, clone: engine.Clone, r: Result) -> None:
+    """`connect --off funnel` (section 4.4, DR-221): the node stopped, the connector on 127.0.0.1 again."""
+    from pda.install import check, connect
+
+    draft = engine.read_draft(clone)
+    for old, said in draft.said:
+        r.add("draft.migrated", old=old, said=said)
+    current, warned = check.settings_refusals(clone, draft)
+    r.found += warned
+    connect.run(args, clone, draft, current, r)
+
+
 COMMANDS = {"plan": cmd_plan, "prepare": cmd_prepare, "questions": cmd_questions, "answer": cmd_answer,
-            "explain": cmd_explain, "apply": cmd_apply, "check": cmd_check, "start": cmd_start, "tour": cmd_tour}
+            "explain": cmd_explain, "apply": cmd_apply, "check": cmd_check, "start": cmd_start, "tour": cmd_tour,
+            "secrets": cmd_secrets, "connect": cmd_connect}
 
 
 # --- the envelope, or words for a person ------------------------------------------------------------------------
@@ -493,7 +553,13 @@ def _prescan_agent(argv: list[str]) -> bool:
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     try:
-        args = parser().parse_args(raw)
+        if _prescan_agent(raw):
+            # argparse's own words would repeat what it did not understand, a secret typed where it should not be
+            # among it: in agent mode the envelope alone says the arguments were refused (INS-5)
+            with contextlib.redirect_stderr(io.StringIO()):
+                args = parser().parse_args(raw)
+        else:
+            args = parser().parse_args(raw)
     except SystemExit as exc:
         if exc.code in (0, None) or not _prescan_agent(raw):
             raise
@@ -536,6 +602,9 @@ def main(argv: list[str] | None = None) -> int:
     if agent:
         return output.emit(env)
     _words(env)
+    if command == "secrets" and getattr(args, "in_window", False):
+        from pda.install import secrets
+        secrets.hold_window()          # the window --open-window opened: read before it closes
     return env["exit"]
 
 
