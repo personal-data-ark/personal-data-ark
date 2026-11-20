@@ -172,6 +172,39 @@ list (section 4.6) with one line saying why; INS-3 holds every key of `settings.
 the other. Most keys are kept: they belong to a store of the user's own, which this installer does not
 make.
 
+### 4.00 Orientation: what an Ark is, before anything runs
+
+*(Amended 2026-11-20, the user: "I expect first time users will just be installing bc I asked nicely. So we
+should ensure the user understands the background of what's happening and how they'd use an Ark.")*
+
+Most people who run this installer were asked to by someone else, and arrive knowing nothing of what an Ark
+is. Before the opt-in, the machine check or any question, the guide shows the **orientation**: about a
+minute of reading, from the tour manifest's `orientation` entry (section 8.2), never the guide's own words.
+It answers four things, in this order:
+
+1. **What an Ark is**, in two sentences: "The Ark keeps your mail, calendar and errands on your own
+   computer. The AI assistants you use can ask it questions, but they only get what you allow, and you
+   can see everything they asked."
+2. **Why someone would want one**: the AI assistants are useful with your life's details, and today that
+   means handing those details over; the Ark answers from your computer instead, at the level you choose
+   for each assistant, with a card on your phone before anything sensitive leaves.
+3. **The three rules at the line**, in plain words (README.md "The three rules at the line"): nothing
+   leaves without a rule that allows it; what leaves is the least the question needs; everything that
+   crosses is logged where you can read it.
+4. **What today is**: "This installs a demo of the Ark, filled with a made-up person's mail, calendar and
+   errands, so you can see how it works without connecting anything of yours. It takes about 20 minutes,
+   and the tour shows you one request from an outside AI, handled safely, start to finish."
+
+It ends with one question: "Ready to start, or would you like to hear more first?" **"More"** gives, one at
+a time and each from the docs: how the Ark is built (the store, the gateway, the page, the connector),
+what an AI sees at each level, what the demo will and won't touch on this computer, and what bringing your
+own data will mean when it is supported. Nothing runs until the user says ready. The opt-in (what the
+agent will and won't touch) follows the orientation, never replaces it.
+
+`python -m pda.install --agent` gives the orientation as the first item of its plan (`plan`'s first step,
+kind `orientation`), with its four parts and its "more" topics, so every guide shows it the same way; the
+wizard prints it before its first question.
+
 ### 4.0 Before any question: what the engine checks
 
 Not questions: the preflight (`python -m pda.install --agent plan`, new) reports each, and stops on the
@@ -1243,7 +1276,7 @@ in `TOPICS`.
 
 | Step | Page | Scenario | The user does | What happens, and why (the docs it quotes) |
 |---|---|---|---|---|
-| `welcome` | Errands | | opens `http://127.0.0.1:7403` | the made-up life, the three rules at the line, what the demo will show (demo/README.md; README.md "The three rules at the line") |
+| `welcome` | Errands | | opens `http://127.0.0.1:7403` | **the story** (amended 2026-11-20): the made-up person, and the one request the tour follows: an outside AI asked "who haven't I replied to this week, and what's on Thursday?". Each later step is part of how that request is handled safely: the AI signs in (`sign-in`), gets what its level allows (`levels`), needs the user's yes for a detail (`ticket`), can be switched off (`switch`), and every step is in the log (`log`). Then the made-up life and what the demo will show (demo/README.md; README.md "The three rules at the line") |
 | `errands` | Errands | S3 (the page's half) | adds "Pick up dry cleaning", Friday, and ticks another errand off | errands are the one kind of data the page writes, into the store as typed (web/README.md "The errands data layer, and who may write errands") |
 | `sign-in` | Domains, Approvals | S5's setup; the sign-in | taps **Open sign-ins** under Outside access; the mock AI opens its sign-in page in the browser; types the pairing code there; compares the card's codes and taps **Allow** | the connector's sign-in: the window, the pairing code, the one consent card, nothing facing the internet asking for a password (docs/connector.md "Sign-in") |
 | `levels` | Domains, Log | S2 | watches the mock AI ask about mail at `summary`; raises Email to `basics` for the caller `claude`; watches the same question again | what each level returns, and that the page decides from then on (README.md "Levels"; docs/connector.md "Levels and tickets, as a caller meets them") |
@@ -1256,6 +1289,7 @@ in `TOPICS`.
 | `quality` | Model quality | | opens Model quality | the card the demo ships, its four grades and what they measure; or, until the first real night is shipped, that `demo/quality/` is empty and the page says so (docs/model-quality.md "The demo's card", "Reading a card") |
 | `action-agent` | | S6 | nothing: explained, not run | the action agent works from its own VM, sees only what an approved card carries, and never reaches the store; the VM is Windows 11 Pro's and elevated, so it is not in the demo (demo/README.md, item 6; action_agent/README.md "Your checklist") |
 | `connect` | | | answers the connect questions, or not | the two options of section 4.4, each explained before it is set up; right after Funnel is set up, `FUNNEL_FOR_DEMO` |
+| `real-use` | | | nothing | **how you'd use a real Ark** (amended 2026-11-20), concretely, from the docs: your AI assistants are connected once and ask the Ark when they need your life's details; most answers are counts and patterns at the levels you set; a detail beyond them comes as a card on your phone, which you allow or not; you read the log now and then, and turn an assistant off in one tap. Then: bringing your own mail and calendar is a later release, and what the demo leaves running until then |
 | `end` | | | nothing | what the user saw, what runs now and where, how to come back (`tour`), how to undo (`stop`, `remove`); with Funnel on, `FUNNEL_CLOSE` |
 
 Steps that need what the user did not choose are skipped and said: `sign-in`, `levels`, `ticket`,
@@ -1548,6 +1582,9 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) |
 | INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients |
 
+| INS-35 | The orientation comes first, every time, and nothing runs before the user says ready | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its four parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
+| INS-36 | The tour opens with the story and ends with how a real Ark is used | `test_tour.py`: `welcome`'s explanation names the request the later steps follow, and each of `sign-in`, `levels`, `ticket`, `switch` and `log` names its part in it; `real-use` is the step before `end`, is never skipped by a missing answer (it needs nothing), and rests on docs that resolve |
+
 ## 11. Build steps
 
 One branch, one pull request per part, each part usable by itself, before v0.1.0 is tagged. About 6,800
@@ -1618,8 +1655,9 @@ is claimed to work only from such a note.
   browser on this machine (by hand, once) sees Approvals, Domains, Chat and the Log answered by the demo's
   gateway.
 
-**Part 4: the tour** (about 600 lines)
-- 4.1 `pda/install/tour.py`, `tour` and its controls, `tour.json`. **Done when** INS-15 and INS-16 pass,
+**Part 4: the tour** (about 700 lines)
+- 4.1 `pda/install/tour.py`, `tour` and its controls, `tour.json`, the `orientation` entry and the
+  `real-use` step (section 4.00, amended 2026-11-20). **Done when** INS-15, INS-16, INS-35 and INS-36 pass,
   and the steps without the mock AI read correctly against a running demo (by hand, once).
 
 **Part 5: the mock AI** (about 900 lines)
@@ -1901,7 +1939,10 @@ the tour says. You ask its questions, show its explanations, and pass the answer
 1. At the repository's root, run `git remote get-url origin`; if it is not
    `https://github.com/personal-data-ark/personal-data-ark` (or a fork the person confirms), say so and
    stop until they confirm.
-2. Run `python -m pda.install --agent plan`. Show what it will touch, what it will never touch, and the
+2. Run `python -m pda.install --agent plan`. Its first step is the **orientation**: show its four parts as
+   given (what an Ark is, why someone would want one, the three rules at the line, what today is), then ask
+   "ready, or would you like to hear more first?" and give the "more" topics one at a time, as given. Assume
+   the person knows nothing of the Ark. Then show what it will touch, what it will never touch, and the
    rules it prints, complete. Wait for their yes. If it refuses, say what it said; do not work around it.
 3. Run `python -m pda.install --agent prepare`; use the Python it names from then on.
 
