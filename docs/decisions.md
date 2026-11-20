@@ -6185,7 +6185,9 @@ section 13's first two decisions, as Part 1 builds them.
 - **The release gate**: `pda.install` and each subcommand of section 5.3 are in `pda.release.COMMANDS`
   (reads allowed; writes and starts refused from a checkout while a release copy is in use), walked by
   `pda/tests/test_one_check.py`. Until its part is built, a subcommand says which part builds it and does
-  nothing (exit 2).
+  nothing (exit 2). **(Part 2)** Part 2 builds `plan`, `prepare`, `questions`, `answer`, `explain`, `apply`,
+  `check` and `start` (DR-177, DR-178); the others' refusal is the envelope's `refused.not-built` (DR-179). The
+  gate's list gains `gateway health`, read-only (DR-178).
 
 Tested without Docker: `pda/install/tests/test_manifest.py` (INS-2, INS-3, INS-11 and INS-12's manifest
 half), `pda/install/tests/test_engine.py` (the render and read-back), `pda/tests/test_settings_validate.py`,
@@ -6260,6 +6262,122 @@ authorization response carries) and DR-43 (which callers the connector door serv
 Tested without Docker: `connector/tests/test_iss.py` (both settings: claude.ai alone, byte for byte as
 before; a made-up client that needs `iss`), `pda/tests/test_settings_validate.py` (the callers' rules and
 the seeding); every existing connector test passes unchanged.
+
+## DR-177: The installer's engine in agent mode: the draft, apply, the check and the refusals (Part 2.1)
+
+**Status:** accepted, 2026-11-19. The installer's design (docs/designs/install.md), section 13's third
+decision, as Part 2.1 builds it. Extends DR-174.
+
+- **Agent mode**: `python -m pda.install --agent` (or `--json`) prints one envelope (DR-179) on stdout and
+  nothing else there, never reads stdin and never prompts; every command it runs gets no stdin. A step only the
+  user can take is a `user_steps` entry. Built: `plan`, `prepare`, `questions`, `answer`, `explain`, `apply`,
+  `check` and `start`; every other subcommand still refuses (exit 2), naming the part that builds it.
+- **The order of the checks**: the release gate (DR-130), then an elevated run refused but for `explain`,
+  `questions` and `tour` (INS-7), then the subcommand's own. Every writing subcommand refuses `PDA_SETTINGS`
+  naming another file, a release copy in use, a settings file that fails `pda.settings`, one that serves your
+  own data, a store marked as holding it (`PDA_STORE_OWN_DATA=1` in `deploy/.env` or the environment), and a
+  `compose.project` other than `pda` (`pda-test` is refused by `pda.settings` itself, by name).
+- **The draft** (`build/install/draft.yaml`): the answers given, the manifest version, and `applied`, every
+  asked question's value at the last `apply`. It never holds a secret's name or a value of a secret's shape
+  (`tskey-`): such a draft is neither read nor written. An older draft has `RENAMED` and `REMOVED` applied on
+  read, and said; a newer one is refused (INS-13).
+- **A hand edit** is a `settings.yaml` that is not the render of `applied` (before any apply: one whose own
+  read-back renders other bytes). `apply` leaves it as it is and writes `deploy/` from it; `check` warns
+  (`files.hand-edit`) with the keys and lines that differ, default-deny (DR-186: a value only for a key known to
+  be neither secret nor personal, a line only when it is a plain `key: value` of such a key). While `deploy/` is behind the edit, `check` says
+  `files.not-applied` (exit 1, "not done"), not a failure; an edited `deploy/.env` fails (`files.env-stale`).
+  Only a file that fails validation or the made-up life blocks (INS-9's check half; `adopt` and `restore` are
+  Part 8.1's).
+- **Answers**: each checked by `engine.check` in the manifest's order, the valid kept, each refusal on its id
+  (exit 1). A secret's name as an id, or a value of a secret's shape as an id or under one, refuses the whole
+  call without repeating it; an option that needs its explanation's ack (`connect.local: stdio`,
+  `connect.funnel`) is refused without the digest `explain` returned for it (`ack_of`: the first 16 hex digits
+  of the SHA-256 of its id, explanation, exposure and undo); turning it off needs none.
+- **The orientation first** (section 4.00, amended 2026-11-20; INS-35): `plan`'s first step is of kind
+  `orientation`, its four parts and "more" topics from the tour manifest's `orientation` entry
+  (`pda/install/tour.py`, data alone until Part 4.1 builds the rest), then the opt-in. Until the draft says
+  `orientation.done` (`answer orientation.done=true`, which `answer` takes alone), `plan` gives those two steps
+  and checks nothing, and every subcommand that checks, asks, runs or writes (`prepare`, `questions`, `answer`,
+  `apply`, `check`, `start`, and the later parts' `connect`, `secrets`, `change`, `adopt`, `restore`, `stop`,
+  `remove`, `reset`; `questions` and `check` by DR-190) refuses with
+  `refused.orientation`, exit 2, after the gate and the elevated check. The wizard's half is Part 8.1's.
+- **`prepare`** makes `.venv` as `scripts/demo.sh` does (the hash-pinned lock on Python 3.12 or newer off
+  Windows, else the pins) and prints the Python to use next.
+
+Tested without Docker: `pda/install/tests/` (`test_agent_mode.py` INS-6, `test_refusals.py` INS-7 and INS-14's
+settings half, `test_secrets_out.py` INS-5 without the key, `test_check.py` INS-9's check half, `test_apply.py`
+INS-10, `test_versions.py` INS-13's questions half), `pda/tests/test_one_check.py`.
+
+## DR-178: The demo in `pda`, tied to this install by its record; the gateway's health read inside it (Part 2.2)
+
+**Status:** accepted, 2026-11-19. The installer's decision 2 (docs/designs/install.md, section 5.5), as Part
+2.2 builds it.
+
+- **The record** (`build/install/project.json`, locked like a secret though it holds none): the project, this
+  clone's folder, an install id (16 random bytes), the first and the last start, each volume and the creation
+  time Docker reports. The first `start` writes it before compose creates anything, the model's pull included
+  (the design listed the pull first; the record goes first so the pull's volume is the install's).
+- **The tie** (`record.tie`): `pda` is this install's only when the record names it and this clone, `docker
+  compose ls --all` lists it from compose files under this clone's `deploy/` or `assistant/tests/` (or not at
+  all), and every volume labelled for it is in the record with the same creation time. No record and anything of
+  `pda` there (containers or bare volumes) is not this install's; Docker that cannot be asked is "cannot tell", a
+  refusal (DR-129). Reading the tie makes three kinds of call: `compose ls`, `volume ls`, `volume inspect`; with
+  the preflight's `info` and `compose version`, nothing else is asked before a refusal (INS-8).
+- **`start`** runs the demo scripts' steps from Python: the page's mount, the page's build when npm is here
+  (`--ignore-scripts`), the record, with the local model its settings' values in the environment, the GPU
+  check's lines, the pull and the pull network's removal, then `up -d --build --wait --wait-timeout 600` with
+  the answers' files, the volumes into the record, and the health. A start before `apply` is not done (exit 1).
+  A port the options publish (the dev connector's 7405, for the mock AI) that is taken refuses before compose.
+  An option whose part is not built says so: the demo page (Part 3.1) is left out of the line; Funnel (Part
+  6.1) refuses the start. The two connector overrides are never in one line.
+- **The health**: `python -m gateway health` (new, allowed by the release gate: read-only) prints the local
+  listener's `{"ok": true, "mode": ...}`, the served database's mark as the page listener reports it; the local
+  listener's health now carries that mode. The engine reads it through `docker compose -p pda ... exec -T
+  gateway`; anything but `demo`, or no answer, and it runs `down --remove-orphans` (never a volume) and refuses.
+- **The stand-in in `pda`**: `assistant/tests/standin.compose.yaml`'s comment gains the installer's exception;
+  `tests/test_standin_in_pda.py` holds every other user of the file to the tests' project.
+- **Residual** (narrowed by DR-188, which asks the tie again before the pull, before `up` and before the
+  health's `down`): a volume labelled `pda` that someone else makes during `up` itself, or one named
+  `pda_ollama-models` made during the model's pull, is taken into the record as the start's own; the gateway's
+  demo health and the store's mark still stand before any volume is removed (Part 9.3).
+
+Tested against a stand-in Docker (`pda/install/tests/fake_docker.py`): `test_start.py`, `test_refusals.py`
+(INS-8, INS-14), `gateway/tests/test_health.py`; INS-20 by `test_compose_demo.py`, which needs the docker
+command's `compose config` (no engine, nothing started). Not run here, the build session's by hand: on a
+machine with Docker and no `pda`, `start` with the stand-in brings `pda` up with its record and `check
+--containers` passes; with a `pda` the demo scripts made, `start` refuses and touches nothing.
+
+## DR-179: One envelope, its codes and its exit codes; `--json` on the commands the guides name (Part 2.3)
+
+**Status:** accepted, 2026-11-19. The installer's design, sections 5.3 and 5.7.
+
+- **The envelope** (`pda/output.py`): `personal-data-ark/result/1`, its keys in a fixed order, `ok` exactly when
+  no finding fails, `exit` the process's code; `validate` refuses anything else, and `emit` will not print an
+  envelope that fails it. `version.ark` is the latest release CHANGELOG.md names (none yet: `null`) and the
+  commit is read from the git folder's files, so an envelope is printed after a refusal without running git.
+- **The codes** (`pda/install/codes.py`): each with its level, its template, its fix (`by` agent or user, `run` or
+  `say`) and its documents; a code keeps its meaning once listed and a retired one moves to `RETIRED`.
+  `docs/commands.md` (new) lists every command an agent runs with its exit codes, and every code; tests hold the
+  table to the registry (INS-24) and each command's exits to the page (INS-27).
+- **Exit codes**: 0 done, 1 not done or not well, 2 refused; a bad argument in agent mode is a refused envelope.
+- **`--json`** on `pda.settings check` and `demo-only`, `pda.gpu check`, `pda.release check` and
+  `deploy.leakscan`: the same checks and the same exit codes, said as the envelope (the leak scan's words go to
+  stderr, its verdicts into `data`). `demo.narrate` is Part 5.3's. `action_agent`'s `--json` (the design's
+  section 12) waits for the secret's check it serves (Part 6.1).
+
+Tested without Docker: `pda/install/tests/test_output.py`, `test_codes.py`; those commands' own tests pass
+unchanged.
+
+## DR-180: The installer's tests' stand-ins are honoured only in a test (Part 2)
+
+**Status:** accepted, 2026-11-19.
+
+- `PDA_INSTALL_DOCKER` (the docker command) and `PDA_INSTALL_GPU` (the card's memory, or `none`) are read only
+  when `PDA_INSTALL_TEST=1` is also set, as `pda.upgrade`'s `PDA_UPGRADE_DOCKER`: an environment that names
+  another docker by accident is not obeyed. Every other way the tests keep this machine out (no npm, no port
+  bound, no nvidia-smi, no git but reads) is a stand-in in the test's own process.
+- The engine's tests run the engine in a clone of its own (`pda.install.__main__.ROOT`, a temporary folder),
+  never in the repository's.
 
 ## DR-181: A fresh held-back half, and no held-back wording in any committed tuning half (round 12)
 
@@ -6407,3 +6525,103 @@ answering: nothing done; the reviewer's three-runner sequence leaves X's lock; a
 a dead one is moved aside; the night locks under pytest and in a child are never the user's). The reviewers'
 `latecontainer.py` (late=1): no down and three containers left up before; down and nothing left after.
 `probe_lock.py`: the lock named B with X's moved aside before; it names X after.
+
+## DR-186: `check` shows a hand edit default-deny; a personal answer is `given` (Part 2's review)
+
+**Status:** accepted, 2026-11-19. The review of Part 2, HIGH 1 and LOW 5 (INS-5, the design's section 6.3).
+Amends DR-177's hand edit.
+
+- **The keys**: a key's value is shown only when `settings.example.yaml` has the key with a single value (not a
+  list or a mapping) and it is neither secret (a name ending in password, secret, token or key), nor personal
+  (a manifest question marked `personal`, or `pda.settings.PERSONAL_KEYS`, new: the tailnet and its machines'
+  names, the owner's login, the push contact, the public URL, the hosts and proxies, the named organisations,
+  the paths and folders), nor under `sources`; and the value is one line of 200 characters at most. Anything
+  else is `changed`. A key the example does not have is shown under the nearest name it does
+  (`gateway.named_organisations`, `callers`), or as "a key settings.example.yaml does not have", so a caller's,
+  an organisation's or a typed key's own name is never repeated.
+- **The lines**: a line's text only when it is a plain one-line `key: value`, no comment, whose key (read from
+  its indentation) is shown by the rule above and holds that very value in the parsed file. Every other added or
+  removed line is `(a line not shown: it may hold a secret or a personal value)`: quoted keys, a value on its own
+  line, block and flow scalars and what they hold, list items, comments, and every line of a file that does
+  not parse. The old line rule (a key ending in password, secret, token or key) missed the first three.
+- **Every result**: the same difference whether the file then fails validation (`settings.invalid`) or the made-up
+  life (`demo.not-demo`); `apply`'s keys and `files.hand-edit`'s keys use the same names. A `settings.invalid`
+  error names its key the same way, and a list of unknown keys as "(not shown)".
+- **`questions`**: a `personal` question's current value is `given`, never the value (section 6.3).
+
+Tested without Docker: `pda/install/tests/test_secrets_out.py` (a quoted key, a value on the next line, a block
+scalar, a block scalar under a key that is shown, a flow mapping, the owner's login, the push contact, the
+tailnet, a `sources.mail` list, a comment, an unknown key, a named organisation and a file that does not parse,
+each through `check`'s JSON; a plain value of a known key shown; `tunnel.tailnet` shown as `given`).
+
+## DR-187: Docker that does not answer during `start` is an envelope, and what compose made is recorded (Part 2's review)
+
+**Status:** accepted, 2026-11-19. The review of Part 2, MEDIUM 2 (INS-27, INS-8).
+
+- A Docker call during `start` that times out or cannot run (the model's pull, `up`, reading the volumes after
+  either, `ps`) is `start.unanswered` (new), exit 1, "not done": the agent's next step is the same start once
+  Docker answers, and the user's step says so. Not exit 2: nothing was refused, and the rerun's own tie refuses
+  if `pda` is no longer the install's. The timed call of the local model not answering stays a `gpu.said` line.
+- **The record first**: before saying so, the engine reads Docker's view once more and takes into the record the
+  volumes absent at the tie just before (DR-188), so the rerun's `plan`, `start` and `check --containers` find
+  `pda` its own rather than `install.not-ours`. When even that view cannot be read, the finding says a rerun may
+  refuse `pda`.
+- Anywhere else, `record.Unknown` reaching `main` (the record unreadable, Docker unreadable where no step said
+  so) is `install.unknown`, exit 2 ("cannot tell", DR-129), in the envelope, never a traceback.
+
+Tested without Docker: `test_start.py` (the stand-in's `up` makes its volumes and never answers: exit 1, the
+volumes recorded, no `down`; then `plan`, `check --containers` and `start` go on; the record unreadable:
+`install.unknown`).
+
+## DR-188: The tie again before the pull, before `up` and before the health's `down` (Part 2's review)
+
+**Status:** accepted, 2026-11-19. The review of Part 2, MEDIUM 3 (the design's section 5.6). Amends DR-178.
+
+- The page's build and the model's pull may take many minutes after the preflight. `start` asks the tie again
+  just before the pull and just before `up`, refusing as the preflight would (`install.not-ours`,
+  `install.unknown`, `refused.test-project`), and keeps the volumes that exist then. After the pull it records
+  `pda_ollama-models` alone, if it is new; after `up`, the volumes that were absent at that second tie. A volume
+  there before is never adopted (the tie would have refused it unless it was already the install's).
+- Before the `down` a failed health asks, the tie is asked once more: when `pda` is no longer provably the
+  install's, nothing is taken down, and `demo.health` says so and why.
+- **DR-178's residual, now**: a volume labelled `pda` that someone else makes during `up` itself (between the
+  second tie and the end of `up`), or one named `pda_ollama-models` made during the pull, is taken into the
+  record as the start's own. The gateway's demo health and the store's mark still stand before any volume is
+  removed (Part 9.3).
+
+Tested without Docker: `test_start.py` (a foreign `pda` volume made during the page's build: refused before
+`up`, nothing recorded; `_adopt` given a snapshot holding a foreign volume records only the new one; a foreign
+volume landing before the health's `down`: nothing taken down; the install's own `pda`: taken down).
+
+## DR-189: Compose gets a minimal environment, never a `PDA_*` of the shell (Part 2's review)
+
+**Status:** accepted, 2026-11-19. The review of Part 2, LOW 6.
+
+- Compose's interpolation takes a shell variable over `deploy/.env`, so a `PDA_PAGE_MODE=own` left in the window
+  would have served the store's own database to a start that `pda.settings` had checked as the demo. Of the two
+  fixes the review named, the allow list: every compose call the engine makes (the pull, `up`, `exec`, `down`,
+  `ps`, in `start` and in `check --containers`) gets `start.compose_env()`, this window's `PATH`, the system and
+  user folders Windows and Linux need to run docker (`SYSTEMROOT`, `USERPROFILE`, `HOME`, `TEMP`...), the
+  locale, and what reaches the daemon (`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, the TLS ones,
+  `XDG_RUNTIME_DIR` for rootless Docker, `SSH_AUTH_SOCK`, the proxies), plus the engine's own values (the local
+  model's, DR-144). Every name compose interpolates begins `PDA_`, so none of those reaches it but the engine's;
+  `COMPOSE_*` (`COMPOSE_PROFILES`, `COMPOSE_FILE`) is left out too.
+- Not the refusal: it would refuse a start over a variable the engine need not read at all, and it would have to
+  list every name compose interpolates, a list that grows with each compose file.
+
+Tested without Docker: `test_start.py` (`PDA_PAGE_MODE=own` and `COMPOSE_PROFILES` in the shell: no compose call
+sees them; the model's values still reach the pull and `up`).
+
+## DR-190: The orientation before the machine check and any question (Part 2's review)
+
+**Status:** accepted, 2026-11-19. The review of Part 2, LOW 4 (INS-35, the design's section 4.00). Amends DR-177.
+
+- `plan` before the user's ready asks nothing of the machine: the GPU check (`nvidia-smi`) and the stages it
+  shapes come after the orientation's return (`stages` is `null` until then).
+- `questions` and `check` join the subcommands that wait (`refused.orientation`, exit 2): section 4.00 puts the
+  orientation before "the machine check or any question". `explain` still answers before ready (it reads the
+  manifest alone, as INS-7 has it).
+- `pda.gpu.cards` starts `nvidia-smi` with no stdin, as every other command the engine runs.
+
+Tested without Docker: `test_orientation.py` (for `plan`, `questions` and `check`, with the tests' GPU answer
+and `nvidia-smi` stand-in taken away: no GPU check, no git, no Docker, no subprocess before ready).

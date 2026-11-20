@@ -45,7 +45,7 @@ def cards(run=subprocess.run, which=shutil.which) -> list[tuple[str, int, int]] 
     if not exe:
         return None
     try:
-        out = run([exe, *QUERY], capture_output=True, text=True, timeout=30)
+        out = run([exe, *QUERY], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
@@ -109,24 +109,46 @@ def verdict(found: list[tuple[str, int, int]] | None, model: str, num_ctx: int,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m pda.gpu", description="The assistant's GPU check.")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check", help="say whether the GPU fits the settings' model (never refuses)")
+    sub.add_parser("check", help="say whether the GPU fits the settings' model (never refuses)").add_argument(
+        "--json", action="store_true", help="the envelope on stdout (docs/commands.md)")
     sub.add_parser("env", help="the assistant's compose values (PDA_ASSISTANT_*)")
     args = parser.parse_args(argv)
+    as_json = getattr(args, "json", False)
     moved = release.gate("pda.gpu", args.command, args)       # both read-only: the one shared check (DR-130)
     if moved:
+        if as_json:
+            from pda import output
+            return output.emit_codes("pda.gpu check", [("settings.refused", {"error": moved})], 2)
         print(moved, file=sys.stderr)
         return 2
     try:
         loaded = settings.load()
     except settings.SettingsError as exc:
+        if as_json:
+            from pda import output
+            return output.emit_codes("pda.gpu check", [("settings.refused", {"error": str(exc)})], 2)
         print(exc, file=sys.stderr)
         return 2
     if args.command == "env":
         for key, value in settings.assistant_env(loaded.data).items():
             print(f"{key}={value}")
         return 0
-    _, said = verdict(cards(), loaded.get("assistant.model"), loaded.get("assistant.num_ctx"),
-                      loaded.get("assistant.small_gpu"))
+    found = cards()
+    fits, said = verdict(found, loaded.get("assistant.model"), loaded.get("assistant.num_ctx"),
+                         loaded.get("assistant.small_gpu"))
+    if as_json:
+        from pda import output
+
+        card = max(found, key=lambda c: c[1]) if found else None
+        data = {"card": card[0] if card else None, "memory_mib": card[1] if card else None,
+                "free_mib": card[2] if card else None,
+                "wants_mib": need(loaded.get("assistant.model"), loaded.get("assistant.num_ctx"),
+                                  loaded.get("assistant.small_gpu")),
+                "verdict": "pass" if fits else "warn"}
+        lines = [("gpu.small" if "warning" in each else "gpu.said", {"said": each}) for each in said]
+        lines.append(("gpu.fits", {"said": "gpu: the model fits"}) if fits else
+                     ("gpu.small", {"said": "gpu: the model may not fit as it is set: see the lines above"}))
+        return output.emit_codes("pda.gpu check", lines, 0, data)
     print("\n".join(said), flush=True)
     return 0
 

@@ -3,5 +3,8 @@
 `python -m pda.install` installs and runs the Ark's demo on the made-up life, tours it and, if the user
 chooses, connects their own AI to it. It is built in parts (the design's section 11); this release holds
 Part 1: the questions manifest (`manifest.py`), the passages it quotes (`docs.py`) and the render and
-read-back of `settings.yaml` (`engine.py`), each checked by `pda.settings.validate`.
+read-back of `settings.yaml` (`engine.py`), each checked by `pda.settings.validate`; and Part 2 (DR-177 to
+DR-180): the engine in agent mode (`__main__.py`: plan, prepare, questions, answer, explain, apply, check), the
+draft and apply (`engine.py`), the preflight and the check (`check.py`), the start in `pda` (`start.py`), the
+install record and its tie (`record.py`), and the codes (`codes.py`) of the envelope (`pda/output.py`).
 """

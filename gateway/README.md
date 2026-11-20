@@ -33,6 +33,11 @@ gateway knows (from the settings' `callers`, or added by you later on the page) 
 other id is refused in fixed words (`caller-off`) and never added, so a client you switched off
 cannot come back under another id.
 
+**The gateway's health**, inside its container: `docker compose -p pda -f deploy/compose.yaml exec -T gateway
+python -m gateway health` prints one line, `{"ok": true, "mode": "demo"}` (the served database's mark: `demo`,
+`own` or `unmarked`), or `{"ok": false}` when the local listener does not answer. The demo installer reads it
+after a start and refuses anything but `demo` (docs/designs/install.md, section 5.5; DR-178).
+
 ## How a call is answered
 
 `gateway/core.py`, in this order: the caller's contract in force is read now (a level change

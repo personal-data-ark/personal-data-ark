@@ -291,6 +291,12 @@ QUESTIONS = (
 
 BY_ID = {q.id: q for q in QUESTIONS}
 
+# A question renamed or removed since an earlier manifest (section 5.8): applied when an older draft is read,
+# and said. A key pda.settings no longer knows is refused by it already, so the release that removes a settings
+# key ships its migration here (INS-13).
+RENAMED: dict[str, str] = {}          # {"old.id": "new.id"}
+REMOVED: dict[str, str] = {}          # {"old.id": "why"}
+
 # --- what is kept, and why (section 4.6) ---------------------------------------------------------------------
 
 _STORE = ("the made-up life's: the demo passwords are refused only once a store holds your own data, which this "
@@ -452,7 +458,7 @@ TOPICS: dict[str, tuple[Passage, ...]] = {name: passages for names, passages in 
 TOPICS_LATER = {
     "untested": "Part 7.2 writes docs/connector.md \"Untested clients\"",
     "connect.clients": "Part 7.2 writes docs/connector.md \"Untested clients\"",
-    "doctor": "Part 2.3 writes docs/commands.md; Part 9.1 its \"Doctor\"",
+    "doctor": "Part 9.1 writes docs/commands.md \"Doctor\"",
     "bundle": "Part 9.2 writes docs/commands.md \"The support bundle\"",
     "remove": "Part 9.3 writes docs/commands.md \"Removing the demo\"",
     "reset": "Part 9.3 writes docs/commands.md \"Removing the demo\"",

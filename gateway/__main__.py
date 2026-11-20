@@ -7,6 +7,10 @@
         with the page's server alone; with --connector-bind, the connector listener
         (gateway/connector_api.py) on the network it shares with the connector alone
     python -m gateway stdio --caller ID [--api URL] [--token-file F]
+    python -m gateway health [--api URL] [--token-file F]
+        the running gateway's health from its local listener, inside its container: one line of JSON,
+        {"ok": true, "mode": "demo" | "own" | "unmarked"} (the served database's mark); what the demo
+        installer reads through `docker compose exec -T gateway` (docs/designs/install.md, section 5.5)
         the local MCP entry, run inside the gateway's container by a client on this machine
     python -m gateway serve --mode demo --conformance FIXTURE ...
         the conformance mode (stage H2, gateway/conformance.py): the fixture's callers, a short lapse
@@ -73,6 +77,32 @@ def served_mode(conn) -> str:
     mark = conn.execute("select coalesce(shobj_description((select oid from pg_database "
                         "where datname = current_database()), 'pg_database'), '')").fetchone()[0]
     return {DEMO_DATABASE_MARK: "demo", USER_DATABASE_MARK: "own"}.get(mark, "unmarked")
+
+
+def health(api_url: str, token_file: Path) -> int:
+    """One line of JSON: the local listener's health ({"ok", "mode"}), or {"ok": false} when it does not answer.
+    Its own container's loopback alone; the mode and nothing else of what it serves."""
+    import json
+    import urllib.parse
+    import urllib.request
+
+    try:
+        where = urllib.parse.urlsplit(api_url)
+        if where.scheme != "http" or where.hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise ValueError    # the bearer token goes to this container's own loopback over http, nowhere else
+        token = token_file.read_text(encoding="ascii").strip()
+        request = urllib.request.Request(api_url.rstrip("/") + "/v1/health",
+                                         headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(request, timeout=10) as answer:  # nosec B310  # scheme and host checked above: http on loopback alone
+            said = json.loads(answer.read(4096).decode("utf-8"))
+        mode = said.get("mode") if isinstance(said, dict) else None
+        if mode not in ("demo", "own", "unmarked"):
+            raise ValueError
+    except (OSError, ValueError, UnicodeDecodeError):
+        print(json.dumps({"ok": False}))
+        return 1
+    print(json.dumps({"ok": True, "mode": mode}))
+    return 0
 
 
 def page_bind_address(name: str) -> str:
@@ -235,7 +265,7 @@ def serve(args) -> int:
     stop = threading.Event()
     threading.Thread(target=_sweeper, args=(gateway, stop), name="ticket-sweep", daemon=True).start()
     token = api.make_token(args.token_file)
-    listener = api.LocalListener(("127.0.0.1", args.local_port), gateway, token, connect)
+    listener = api.LocalListener(("127.0.0.1", args.local_port), gateway, token, connect, mode=reported)
     if args.page_bind:
         from gateway import page_api
 
@@ -320,6 +350,9 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--caller", required=True, help="the local caller this client is (its own contract and levels)")
     t.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")
     t.add_argument("--token-file", type=Path, default=TOKEN_FILE)
+    h = sub.add_parser("health", help="the running gateway's health, in its container (the installer's read)")
+    h.add_argument("--api", default=f"http://127.0.0.1:{LOCAL_PORT}")
+    h.add_argument("--token-file", type=Path, default=TOKEN_FILE)
     c = sub.add_parser("conformance", help="one of the conformance suite's controls (conformance mode alone)")
     c.add_argument("action", choices=("status", "window-open", "consent", "ticket", "caller", "switch"))
     c.add_argument("values", nargs="*", help="consent CODE allow|refuse; ticket ID send-once|not-this-time; "
@@ -355,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
         return act_link.link_main()
     if args.command == "serve":
         return serve(args)
+    if args.command == "health":
+        return health(args.api, args.token_file)
     if args.command == "conformance":
         from gateway import conformance
         return conformance.control(args.action, args.values, args.api, args.token_file)

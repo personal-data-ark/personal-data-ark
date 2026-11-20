@@ -1,0 +1,188 @@
+"""Every finding's code, in one registry (docs/designs/install.md, section 5.3; DR-177).
+
+A code is dotted and lower case, and stable: once released it keeps its meaning, and a retired code is never
+reused (it moves to RETIRED with why). Each has its level, its message's template (fixed text with the values
+the code names: a key, a file, a service, a count; never a secret's value), its fix (`by`: `agent` when the
+agent may run it on the user's yes, `user` when only the user may; then `run`, a command, or `say`, a step in
+words) and its documents. `docs/commands.md`'s table is held equal to this registry (INS-24). Standard library
+alone: `plan` runs before any `.venv` exists.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from pda import output
+
+
+@dataclass(frozen=True)
+class Code:
+    level: str
+    template: str
+    fix: tuple[str, str, str] | None = None      # (by, "run" | "say", the text, with the template's values)
+    docs: str = "docs/commands.md#the-codes"
+
+
+_D = "docs/commands.md#"
+_I = "python -m pda.install --agent"
+_PLAIN = "an ordinary window: never `sudo`, never Run as administrator"
+
+REGISTRY: dict[str, Code] = {
+    # --- refusals (exit 2) ---------------------------------------------------------------------------------
+    "refused.elevated": Code("fail", "{command} runs in an ordinary window, never elevated: nothing was done",
+                             ("user", "say", f"close this window and run it again in {_PLAIN}"), _D + "refusals"),
+    "refused.release-copy": Code("fail", "{command}: {why}",
+                                 ("user", "say", "run the demo installer in a clone whose Ark does not run from a "
+                                                 "release copy (deploy/README.md, The live copy)"), _D + "refusals"),
+    "refused.not-built": Code("fail", "{command} is not built yet: {part} of docs/designs/install.md builds it; "
+                                      "nothing was done", None, _D + "refusals"),
+    "refused.no-terminal": Code("fail", "the wizard asks in a terminal, and this is not one: use --agent, or run "
+                                        "this in a terminal of your own",
+                                ("user", "say", "run python -m pda.install in a terminal window of your own"),
+                                _D + "refusals"),
+    "refused.bad-argument": Code("fail", "{command}: {why}", ("agent", "run", "python -m pda.install --help"),
+                                 _D + "refusals"),
+    "refused.secret-answer": Code("fail", "{id}: a secret is typed by the user: python -m pda.install secrets; "
+                                          "nothing was kept, and the value is not repeated here",
+                                  ("user", "run", "python -m pda.install secrets"), _D + "refusals"),
+    "refused.needs-ack": Code("fail", "{id}: set up only after its explanation was given: its ack is {state}",
+                              ("agent", "run", f"{_I} explain {{id}}"), _D + "refusals"),
+    "refused.settings-variable": Code("fail", "PDA_SETTINGS names another settings file; the installer reads and "
+                                              "writes this clone's settings.yaml alone",
+                                      ("user", "say", "close this window and use one without PDA_SETTINGS set"),
+                                      _D + "refusals"),
+    "refused.orientation": Code("fail", "{command} waits for the orientation: nothing is checked, asked, run or "
+                                        "written until the user says ready (orientation.done is not set in the "
+                                        "draft)",
+                                ("agent", "say", "show the orientation, plan's first step, as given; on the user's "
+                                                 "ready: python -m pda.install --agent answer orientation.done=true"),
+                                _D + "refusals"),
+    "refused.test-project": Code("fail", "{project} is the tests' compose project: the installer never touches it",
+                                 None, _D + "the-install-record"),
+    "refused.both-connectors": Code("fail", "{first} and {second} both set the connector's one public address: "
+                                            "never in one start line", None, _D + "starting-the-demo"),
+    # --- the preflight (section 4.0) -----------------------------------------------------------------------
+    "preflight.passed": Code("pass", "{check}: {said}", None, _D + "the-preflight"),
+    "preflight.os": Code("info", "{system}: {said}", None, "README.md#platforms"),
+    "preflight.git-missing": Code("fail", "git was not found: the installer needs it",
+                                  ("user", "say", "install git, then run plan again"), _D + "the-preflight"),
+    "preflight.node-missing": Code("warn", "Node.js was not found: the page is not built, and its server says "
+                                           "how to build it",
+                                   ("user", "say", "install Node.js 24.15 or 22.22 if you want the page built"),
+                                   _D + "the-preflight"),
+    "preflight.node-version": Code("warn", "Node.js {found} is not 24.15 or 22.22, the versions the page is built "
+                                           "with", ("user", "say", "install Node.js 24.15 or 22.22"),
+                                   _D + "the-preflight"),
+    "preflight.docker-missing": Code("fail", "Docker was not found, or is not running ({why})",
+                                     ("user", "say", "install or start Docker Desktop (Windows) or Docker Engine "
+                                                     "(Linux): your install, never the agent's"),
+                                     _D + "the-preflight"),
+    "preflight.docker-access": Code("fail", "this account cannot reach Docker ({why})",
+                                    ("user", "say", "join the docker group (root on this machine in all but name) "
+                                                    "or set up rootless Docker: your choice, never the agent's"),
+                                    _D + "the-preflight"),
+    "preflight.compose-old": Code("fail", "{said}", ("user", "say", "update Docker (Desktop or Engine)"),
+                                  _D + "the-preflight"),
+    "preflight.compose-unread": Code("warn", "{said}", ("user", "say", "check `docker compose version`"),
+                                     _D + "the-preflight"),
+    "preflight.port-taken": Code("fail", "127.0.0.1:{port} is taken, and the demo publishes it ({what})",
+                                 ("user", "say", "stop what holds port {port} (pda-test's conformance runs "
+                                                 "publish 7405 too)"), _D + "the-preflight"),
+    "preflight.origin-other": Code("warn", "this checkout's origin is {origin}, not the project's own address",
+                                   ("user", "say", "clone from https://github.com/personal-data-ark/"
+                                                   "personal-data-ark, unless you meant this fork"),
+                                   _D + "the-preflight"),
+    # --- the made-up life (section 5.6, INS-14) ------------------------------------------------------------
+    "demo.not-demo": Code("fail", "this Ark no longer serves the made-up life alone ({keys}): the installer does "
+                                  "not support it; see deploy/README.md",
+                          ("user", "say", "this is not the demo installer's to fix: see deploy/README.md"),
+                          _D + "the-made-up-life"),
+    "demo.store-own": Code("fail", "the store is marked as holding your own data ({where}): the installer runs "
+                                   "the demo alone",
+                           ("user", "say", "this is not the demo installer's to fix: see deploy/README.md"),
+                           _D + "the-made-up-life"),
+    "demo.health": Code("fail", "the gateway of {project} answered {mode}, not demo: {done}",
+                        ("user", "say", "this is not the demo installer's to fix: see deploy/README.md"),
+                        _D + "the-made-up-life"),
+    # --- the install record (section 5.5, INS-8) -----------------------------------------------------------
+    "install.not-ours": Code("fail", "{project} is not this install's: {why}. The engine never takes it down, "
+                                     "recreates it or reads it",
+                             ("user", "say", "if the demo scripts made it, take it down with scripts/demo.ps1 -Down "
+                                             "(Windows) or sh scripts/demo.sh --down; otherwise remove it by hand "
+                                             "once you know it holds nothing of yours"), _D + "the-install-record"),
+    "install.unknown": Code("fail", "whether {project} is this install's cannot be told ({why}): refused (DR-129)",
+                            ("user", "say", "start Docker, then run plan again"), _D + "the-install-record"),
+    "install.tied": Code("pass", "{project}: {why}", None, _D + "the-install-record"),
+    # --- the questions, the draft and the files (sections 5.1, 5.4, 5.7, 5.8) ------------------------------
+    "answer.invalid": Code("fail", "{id}: {error}",
+                           ("agent", "say", "ask the user again, within what explain {id} says"),
+                           _D + "settings-and-files"),
+    "questions.unanswered": Code("info", "{count} of the {stage} stage's questions are not answered yet: their "
+                                         "defaults apply", ("agent", "run", f"{_I} questions"),
+                                 _D + "settings-and-files"),
+    "draft.newer": Code("fail", "the draft was written by manifest {found}, newer than this engine's {mine}",
+                        ("user", "say", "update this clone (git pull), then run plan again"),
+                        _D + "settings-and-files"),
+    "draft.unreadable": Code("fail", "build/install/draft.yaml cannot be used: {why}",
+                             ("user", "say", "remove build/install/draft.yaml yourself and answer again"),
+                             _D + "settings-and-files"),
+    "draft.migrated": Code("info", "{old}: {said}", None, _D + "settings-and-files"),
+    "settings.invalid": Code("fail", "settings.yaml cannot be used: {error}",
+                             ("user", "say", "fix it by hand (from Part 8.1: python -m pda.install restore)"),
+                             _D + "settings-and-files"),
+    "files.hand-edit": Code("warn", "settings.yaml is not what the engine wrote ({keys}): it is left as it is",
+                            ("agent", "say", "on the user's yes: python -m pda.install adopt (the edit becomes the "
+                                             "engine's answer) or python -m pda.install restore (the engine's "
+                                             "version back); both are Part 8.1's"), _D + "settings-and-files"),
+    "files.not-applied": Code("info", "{file} is not yet what the draft's answers make: apply writes it",
+                              ("agent", "run", f"{_I} apply"), _D + "settings-and-files"),
+    "files.env-stale": Code("fail", "{file} is not what env --write would write now",
+                            ("agent", "run", f"{_I} apply"), _D + "settings-and-files"),
+    "files.cards-folder": Code("warn", "{said}", None, _D + "settings-and-files"),
+    "later.part": Code("info", "{what}: {part} of docs/designs/install.md builds it", None, _D + "refusals"),
+    "gpu.small": Code("warn", "{said}", ("agent", "run", f"{_I} answer assistant.small_gpu=true"),
+                      "deploy/README.md#the-assistant"),
+    "gpu.said": Code("info", "{said}", None, "deploy/README.md#the-assistant"),
+    # --- starting the demo and its containers (sections 5.5, 5.7) ------------------------------------------
+    "start.up": Code("pass", "{project} is up: {services}", None, _D + "starting-the-demo"),
+    "start.failed": Code("fail", "{step} did not succeed ({why})",
+                         ("agent", "run", f"{_I} start"), _D + "starting-the-demo"),
+    "start.unanswered": Code("fail", "docker did not answer in time at {step} ({why}): the start is not done; {kept}",
+                             ("user", "say", "make sure Docker answers (docker info), then have the agent run "
+                                             "start again"), _D + "starting-the-demo"),
+    "containers.down": Code("fail", "{service} is {state}", ("agent", "run", f"{_I} start"), _D + "the-check"),
+    "ports.published": Code("fail", "{service} publishes {address}, beyond 127.0.0.1",
+                            ("user", "say", "take the demo down with docker compose stop yourself, and report it"),
+                            _D + "the-check"),
+    "check.passed": Code("pass", "{check}: {said}", None, _D + "the-check"),
+    # --- the existing commands' --json (section 5.3) -------------------------------------------------------
+    "settings.valid": Code("pass", "settings: read {source}; valid", None, _D + "the-existing-commands"),
+    "settings.refused": Code("fail", "{error}", None, _D + "the-existing-commands"),
+    "settings.compose-unread": Code("warn", "{said}", None, _D + "the-existing-commands"),
+    "settings.made-up-life": Code("pass", "settings: the made-up life alone ({source})", None,
+                                  _D + "the-existing-commands"),
+    "settings.own-data": Code("fail", "settings: this Ark holds your own data ({keys}), not the made-up life alone "
+                                      "({source})", None, _D + "the-existing-commands"),
+    "gpu.fits": Code("pass", "{said}", None, "deploy/README.md#the-assistant"),
+    "release.may-run": Code("pass", "this folder may run {what}", None, _D + "the-existing-commands"),
+    "release.refused": Code("fail", "{why}", ("user", "say", "run it from the release copy (deploy/README.md, The "
+                                                             "live copy)"), _D + "the-existing-commands"),
+    "leak.passed": Code("pass", "the leak scan of {project} passed ({count} verdicts)", None,
+                        _D + "the-existing-commands"),
+    "leak.found": Code("fail", "the leak scan of {project} found {count} way(s) out that should be closed", None,
+                       _D + "the-existing-commands"),
+    "leak.could-not-run": Code("fail", "the leak scan could not run ({why})", None, _D + "the-existing-commands"),
+}
+
+# Retired codes, never reused: {code: why}.
+RETIRED: dict[str, str] = {}
+
+
+def finding(code: str, **values) -> dict:
+    """A finding of a registered code, its message and fix filled with the values the code names."""
+    c = REGISTRY[code]
+    fix = None
+    if c.fix:
+        by, kind, text = c.fix
+        fix = {"by": by, kind: text.format(**values)}
+    return output.finding(code, c.level, c.template.format(**values), fix, c.docs)

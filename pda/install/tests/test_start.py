@@ -1,0 +1,276 @@
+"""`start` in `pda`, the install record and the tie (docs/designs/install.md, section 5.5; Part 2.2), against a
+stand-in Docker: the commands it would run, in their order, and what it refuses. Nothing is started here; the
+by-hand run on a machine with Docker is the build session's (Part 2.2's "Done when")."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from pda.install import start
+from pda.install.__main__ import ack_of
+from pda.install.manifest import BY_ID
+from pda.install.tests.conftest import ALL, agent, codes_of
+
+
+def _applied(capsys, answers: dict, *extra: str) -> None:
+    pairs = [f"{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in answers.items()]
+    assert agent(capsys, "answer", *pairs, *extra)["exit"] == 0
+    assert agent(capsys, "apply")["exit"] == 0
+
+
+def _ups(docker) -> list[list[str]]:
+    return [c for c in docker.calls() if c[0] == "compose" and "up" in c]
+
+
+def test_a_first_start_writes_the_record_before_compose_and_its_volumes_after(clone, docker, capsys, monkeypatch):
+    monkeypatch.setenv("FAKE_RECORD", str(clone / "build" / "install" / "project.json"))
+    _applied(capsys, ALL)
+    docker.set(health="demo", up_volumes=["pda_store-data", "pda_demo-life"])
+    env = agent(capsys, "start")
+    assert env["exit"] == 0 and env["ok"], env["findings"]
+    assert docker.world["record_at_up"] is True
+    rec = json.loads((clone / "build" / "install" / "project.json").read_text(encoding="utf-8"))
+    assert rec["volumes"] == {n: v["CreatedAt"] for n, v in docker.world["volumes"].items()}
+    assert rec["folder"] == str(clone.resolve())
+    (up,) = _ups(docker)
+    assert up[:3] == ["compose", "-p", "pda"]
+    files = [up[i + 1] for i, a in enumerate(up) if a == "-f"]
+    assert files == ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.assistant.yaml",
+                     "assistant/tests/standin.compose.yaml", "deploy/compose.connector-dev.yaml"]
+    assert up[up.index("--profile") + 1] == "demo"
+    assert up[up.index("up"):] == ["up", "-d", "--build", "--wait", "--wait-timeout", "600", "gateway", "connector",
+                                   "sources", "page", "assistant", "assistant-ask"]
+    assert env["data"]["addresses"]["connector"] == "http://127.0.0.1:7405"
+    # the demo page is Part 3.1's: said, and not in the line
+    assert any(f["code"] == "later.part" and "Part 3.1" in f["message"] for f in env["findings"])
+    # the health was read through exec in the gateway's container, after the start
+    health = [c for c in docker.calls() if "health" in c]
+    assert len(health) == 1 and health[0][-6:] == ["-T", "gateway", "python", "-m", "gateway", "health"]
+    assert docker.calls().index(health[0]) > docker.calls().index(up)
+    # and check --containers passes on what it started
+    checked = agent(capsys, "check", "--containers")
+    assert checked["exit"] == 0 and checked["ok"], checked["findings"]
+    assert {"install.tied"} <= set(codes_of(checked))
+
+
+def test_a_later_start_with_its_record_goes_on_and_keeps_its_first_start(clone, docker, capsys):
+    _applied(capsys, ALL)
+    docker.set(health="demo", up_volumes=["pda_store-data"])
+    assert agent(capsys, "start")["exit"] == 0
+    first = json.loads((clone / "build" / "install" / "project.json").read_text(encoding="utf-8"))
+    again = agent(capsys, "start")
+    assert again["exit"] == 0, again["findings"]
+    second = json.loads((clone / "build" / "install" / "project.json").read_text(encoding="utf-8"))
+    assert second["install_id"] == first["install_id"] and second["first_start"] == first["first_start"]
+    assert len(_ups(docker)) == 2
+
+
+def test_the_local_model_pulls_once_with_the_settings_model_and_removes_the_pull_network(clone, docker, capsys):
+    _applied(capsys, {**ALL, "machine.assistant": "model", "assistant.small_gpu": True})
+    docker.set(health="demo")
+    env = agent(capsys, "start")
+    assert env["exit"] == 0, env["findings"]
+    calls = docker.calls()
+    pull = next(c for c in calls if "ollama-pull" in c)
+    assert pull[-4:] == ["model-pull", "run", "--rm", "ollama-pull"]
+    assert ["network", "rm", "pda_model-pull-egress"] in calls
+    assert calls.index(pull) < calls.index(_ups(docker)[0])
+    log = [json.loads(line) for line in docker.log.read_text(encoding="utf-8").splitlines()]
+    assert {e["model"] for e in log if "ollama-pull" in e["args"] or "up" in e["args"]} == {"qwen3.5:4b"}
+    up = _ups(docker)[0]
+    assert "assistant/tests/standin.compose.yaml" not in up and "deploy/compose.assistant.yaml" in up
+    assert any("/door/model_door.py" in c for c in calls)
+    assert any(f["code"] in ("gpu.small", "gpu.said") for f in env["findings"])
+
+
+def test_no_assistant_and_no_mock_ai_make_the_scripts_own_line(clone, docker, capsys):
+    _applied(capsys, {**ALL, "machine.assistant": "none", "tour.mock_ai": False})
+    docker.set(health="demo")
+    dry = agent(capsys, "start", "--dry-run")
+    assert dry["exit"] == 0 and docker.calls() == []
+    assert dry["data"]["line"] == ("docker compose -p pda -f deploy/compose.yaml -f deploy/compose.connector.yaml "
+                                   "--profile demo up -d --build --wait --wait-timeout 600 gateway connector "
+                                   "sources page")
+    assert dry["data"]["publishes"] == []
+
+
+def test_funnel_is_part_6s_and_refuses_the_start_before_compose(clone, docker, capsys):
+    funnel = {**ALL, "connect.funnel": True, "tunnel.tailnet": "example-tailnet.ts.net"}
+    _applied(capsys, funnel, "--ack", ack_of(BY_ID["connect.funnel"]))
+    docker.set(health="demo")
+    for argv in (["start", "--dry-run"], ["start"]):
+        env = agent(capsys, *argv)
+        assert env["exit"] == 2 and codes_of(env)[-1] == "refused.not-built", env["findings"]
+        assert "Part 6.1" in env["findings"][-1]["message"]
+    assert _ups(docker) == []
+
+
+def test_the_two_connector_overrides_are_never_in_one_line():
+    for chosen in ({"tour.mock_ai": True, "connect.funnel": True}, {"tour.mock_ai": True}, {"connect.funnel": True}):
+        ln = start.line(chosen)
+        assert len([f for f in ln.files if f in start.CONNECTOR_OVERRIDES]) == 1
+
+
+def test_a_start_before_apply_is_not_done(clone, docker, capsys):
+    pairs = [f"{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in ALL.items()]
+    agent(capsys, "answer", *pairs)
+    docker.set(health="demo")
+    env = agent(capsys, "start")
+    assert env["exit"] == 1 and codes_of(env)[-1] == "files.not-applied" and _ups(docker) == []
+
+
+def test_an_up_that_fails_beside_a_demo_gateway_is_not_done_and_takes_nothing_down(clone, docker, capsys):
+    _applied(capsys, ALL)
+    docker.set(health="demo", up_fails=True)
+    env = agent(capsys, "start")
+    assert env["exit"] == 1 and codes_of(env)[-1] == "start.failed"
+    assert not [c for c in docker.calls() if "down" in c]
+
+
+def test_a_port_the_options_publish_that_is_taken_is_refused(clone, docker, capsys, monkeypatch):
+    from pda.install import check
+    _applied(capsys, ALL)
+    monkeypatch.setattr(check, "_port_free", lambda port: port != 7405)
+    env = agent(capsys, "start")
+    assert env["exit"] == 2 and codes_of(env)[-1] == "preflight.port-taken" and _ups(docker) == []
+
+
+def test_every_command_is_run_without_stdin(clone, docker, capsys, monkeypatch):
+    import subprocess
+
+    real, seen = subprocess.run, []
+
+    def spy(argv, *a, **kw):
+        seen.append(kw.get("stdin"))
+        return real(argv, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    _applied(capsys, ALL)
+    docker.set(health="demo")
+    assert agent(capsys, "start")["exit"] == 0
+    assert seen and all(s is subprocess.DEVNULL for s in seen), seen
+
+
+@pytest.mark.parametrize("assistant", ["standin", "model", "none"])
+def test_the_standin_is_in_pda_only_by_the_installer(assistant):
+    ln = start.line({"machine.assistant": assistant, "tour.mock_ai": True})
+    assert (start.STANDIN in ln.files) == (assistant == "standin")
+    assert ln.compose()[:3] == ["compose", "-p", "pda"]
+
+
+# --- the review of Part 2: Docker that does not answer, the tie again, compose's environment ---------------------
+
+def _record_of(clone) -> dict:
+    return json.loads((clone / "build" / "install" / "project.json").read_text(encoding="utf-8"))
+
+
+def test_an_up_that_never_answers_is_an_envelope_its_volumes_recorded_and_a_rerun_goes_on(clone, docker, capsys,
+                                                                                           monkeypatch):
+    monkeypatch.setattr(start, "UP_TIMEOUT", 8)
+    _applied(capsys, ALL)
+    docker.set(health="demo", up_volumes=["pda_store-data", "pda_demo-life"], up_hangs=True)
+    env = agent(capsys, "start")
+    assert env["exit"] == 1 and codes_of(env)[-1] == "start.unanswered", env["findings"]
+    said = env["findings"][-1]
+    assert "docker compose up" in said["message"] and "TimeoutExpired" in said["message"]
+    assert "pda_demo-life, pda_store-data" in said["message"] and said["fix"]["by"] == "user"
+    assert set(_record_of(clone)["volumes"]) == {"pda_store-data", "pda_demo-life"}
+    assert not [c for c in docker.calls() if "down" in c]
+    # the rerun: Docker answers again, and pda is the install's own
+    docker.set(up_hangs=False)
+    for argv in (["plan"], ["check", "--containers"]):
+        again = agent(capsys, *argv)
+        assert "install.tied" in codes_of(again) and "install.not-ours" not in codes_of(again), again["findings"]
+    rerun = agent(capsys, "start")
+    assert rerun["exit"] == 0 and rerun["ok"], rerun["findings"]
+
+
+def test_docker_that_cannot_be_asked_anywhere_else_is_an_envelope_not_a_traceback(clone, docker, capsys,
+                                                                                  monkeypatch):
+    from pda.install import record
+
+    _applied(capsys, ALL)
+    docker.set(health="demo")
+
+    def unknown(root):
+        raise record.Unknown("build/install/project.json cannot be read")
+
+    monkeypatch.setattr(record, "read", unknown)
+    monkeypatch.setattr(start, "tied", lambda clone: (None, "this install's"))
+    env = agent(capsys, "start")
+    assert env["exit"] == 2 and codes_of(env)[-1] == "install.unknown", env["findings"]
+
+
+def test_a_foreign_volume_made_between_the_preflight_and_up_is_refused_before_up(clone, docker, capsys, monkeypatch):
+    _applied(capsys, ALL)
+    docker.set(health="demo", up_volumes=["pda_store-data"])
+    foreign = {"pda_store-data": {"CreatedAt": "2026-11-19T10:00:00Z", "project": "pda"}}
+
+    def build(argv, cwd, timeout):             # the page's build, while someone else makes a pda volume
+        docker.set(volumes=foreign)
+        return 0, ""
+
+    monkeypatch.setattr(start, "which", lambda name: "npm")
+    monkeypatch.setattr(start, "_run", build)
+    env = agent(capsys, "start")
+    assert env["exit"] == 2 and codes_of(env)[-1] == "install.not-ours", env["findings"]
+    assert "pda_store-data" in env["findings"][-1]["message"]
+    assert _ups(docker) == [] and _record_of(clone)["volumes"] == {}
+
+
+def test_a_volume_there_before_up_is_never_adopted(clone, docker):
+    from pda.install import engine, record
+
+    docker.set(volumes={"pda_foreign": {"CreatedAt": "2026-11-19T10:00:00Z", "project": "pda"}},
+               up_volumes=["pda_store-data"])
+    rec = record.new(clone)
+    before = record.view()
+    docker.set(volumes={**docker.world["volumes"],
+                        "pda_store-data": {"CreatedAt": "2026-11-19T11:00:00Z", "project": "pda"}})
+    made = start._adopt(engine.Clone(clone), rec, before)
+    assert made == ["pda_store-data"] and set(_record_of(clone)["volumes"]) == {"pda_store-data"}
+
+
+def test_a_failed_health_takes_nothing_down_once_pda_is_no_longer_provably_the_installs(clone, docker, capsys,
+                                                                                        monkeypatch):
+    _applied(capsys, ALL)
+    docker.set(health="own", up_volumes=["pda_store-data"])
+    real = start.health
+
+    def health(clone_, ln, env=None):           # someone else's volume lands while the gateway is read
+        docker.set(volumes={**docker.world["volumes"],
+                            "pda_other": {"CreatedAt": "2026-11-19T12:00:00Z", "project": "pda"}})
+        return real(clone_, ln, env)
+
+    monkeypatch.setattr(start, "health", health)
+    env = agent(capsys, "start")
+    assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health", env["findings"]
+    assert "did not take it down" in env["findings"][-1]["message"]
+    assert "pda_other" in env["findings"][-1]["message"]
+    assert not [c for c in docker.calls() if "down" in c]
+
+
+def test_a_failed_health_on_the_installs_own_pda_takes_it_down(clone, docker, capsys):
+    _applied(capsys, ALL)
+    docker.set(health="own", up_volumes=["pda_store-data"])
+    env = agent(capsys, "start")
+    assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health"
+    assert "took the project down" in env["findings"][-1]["message"]
+    assert [c for c in docker.calls() if "down" in c]
+
+
+def test_a_pda_variable_of_the_shell_never_reaches_compose(clone, docker, capsys, monkeypatch):
+    monkeypatch.setenv("PDA_PAGE_MODE", "own")
+    monkeypatch.setenv("COMPOSE_PROFILES", "real-sources")
+    _applied(capsys, {**ALL, "machine.assistant": "model", "assistant.small_gpu": True})
+    docker.set(health="demo")
+    assert agent(capsys, "start")["exit"] == 0
+    log = [json.loads(line) for line in docker.log.read_text(encoding="utf-8").splitlines()]
+    composed = [e for e in log if e["args"][0] == "compose" and e["args"][1] not in ("ls", "version")]
+    assert composed and all(e["page_mode"] is None for e in composed)
+    # the engine's own values still go: the settings' model, for the pull and the up
+    assert {e["model"] for e in composed if "ollama-pull" in e["args"] or "up" in e["args"]} == {"qwen3.5:4b"}
+    made = start.compose_env()
+    assert "PDA_PAGE_MODE" not in made and "COMPOSE_PROFILES" not in made and "PATH" in {k.upper() for k in made}

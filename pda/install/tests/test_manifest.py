@@ -150,7 +150,10 @@ def test_ins11_the_topics_of_section_8_1_are_all_there_or_waiting_for_their_docu
     assert set(manifest.TOPICS) | set(manifest.TOPICS_LATER) == named
     assert not set(manifest.TOPICS) & set(manifest.TOPICS_LATER)
     # a later topic's document is not there yet: once it is, the topic moves into TOPICS with it
-    assert not docs.anchor_exists("docs/commands.md")
+    # docs/commands.md is Part 2.3's; its doctor, bundle and removal sections are Part 9's
+    assert docs.anchor_exists("docs/commands.md")
+    for later in ("doctor", "the-support-bundle", "removing-the-demo"):
+        assert not docs.anchor_exists(f"docs/commands.md#{later}")
     assert not docs.anchor_exists("docs/connector.md#untested-clients")
 
 

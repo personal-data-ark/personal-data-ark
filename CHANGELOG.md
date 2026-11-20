@@ -10,6 +10,34 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 2: the engine in agent mode, the start and the output)
+
+- **`python -m pda.install --agent`** (DR-177): `plan` (the preflight, what it will and will not touch, the
+  rules), `prepare`, `questions`, `answer` (the draft in `build/install/draft.yaml`), `explain` (with an
+  option's ack), `apply` (`settings.yaml`, `deploy/.env`, `deploy/services.local.yaml`, each only when its bytes
+  differ) and `check` (a hand edit warns and is left as it is; only an invalid file blocks). Never stdin, never a
+  prompt; a secret is never an answer; an elevated run, a release copy, settings serving your own data and a
+  store marked as holding it are refused. The other subcommands say which part builds them. **The orientation
+  comes first** (INS-35): `plan`'s first step says what an Ark is, and nothing runs or writes until the user
+  says ready.
+- **Part 2's review** (DR-186 to DR-190): `check` shows a hand edit default-deny (a value only for a key
+  known to be neither secret nor personal, a line only when it is a plain `key: value` of one; quoted keys,
+  values on their own line, block scalars, personal values and `sources` never shown), and `questions` says a
+  personal answer is `given`; Docker not answering during `start` is `start.unanswered` (new, exit 1) with what
+  compose made in the record, never a traceback; the tie is asked again before the pull, before `up` and before
+  the health's `down`, and a volume there before is never adopted; compose gets a minimal environment, never a
+  `PDA_*` of the shell; `questions` and `check` wait for the orientation, and `plan` asks nothing of the machine
+  before it.
+- **`start` in `pda`** (DR-178): the demo scripts' steps from Python, with the install record
+  (`build/install/project.json`) written before compose creates anything; `pda` is the installer's only when
+  the record, compose's own files and every volume's creation time agree, so a `pda` it did not make (the demo
+  scripts', or your own store) is refused and never touched. After the start, the gateway's health (`python -m
+  gateway health`, new) must say `demo`, or the project is taken down (its volumes kept) and the start refused.
+- **One envelope** (DR-179): every command an agent runs prints `personal-data-ark/result/1` with `--json`
+  (or `--agent`), its findings' codes in one registry and in `docs/commands.md` (new), exit 0, 1 or 2;
+  `pda.settings check` and `demo-only`, `pda.gpu check`, `pda.release check` and `deploy.leakscan` gain
+  `--json`, their exit codes unchanged.
+
 ### The installer (Part 0's notes and Part 1: the questions and their check)
 
 - **The spikes' notes** (docs/designs/install-spikes.md): the local entry's line for Claude Code from the code

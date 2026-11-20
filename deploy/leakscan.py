@@ -491,6 +491,34 @@ def each_lines(verdicts: list[dict], project: str) -> list[str]:
     return lines
 
 
+def _main_json(args) -> int:
+    """The scan as the envelope: the verdicts it writes with --report, on stdout; the exit codes unchanged."""
+    import contextlib
+    import io
+    import tempfile
+
+    from pda import output
+
+    command = "deploy.leakscan" + (" --each" if args.each else "")
+    words = io.StringIO()
+    with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(words):
+        written = Path(folder) / "verdicts.json"      # its lines for a person go to stderr, never the envelope's stdout
+        code = main([*(["--each"] if args.each else []), "--project", args.project,
+                     *(["--host-ports", args.host_ports] if args.host_ports else []), "--report", str(written)])
+        verdicts = json.loads(written.read_text(encoding="utf-8")) if written.exists() else None
+    sys.stderr.write(words.getvalue())
+    if args.report is not None and verdicts is not None:
+        args.report.write_text(json.dumps(verdicts, indent=2), encoding="utf-8")
+    if code == 2 or verdicts is None:
+        found = [("leak.could-not-run", {"why": "its words are on stderr"})]
+    else:
+        each = verdicts if isinstance(verdicts, list) else [verdicts]
+        failed = sum(1 for v in each if not v.get("passed"))
+        found = ([("leak.found", {"project": args.project, "count": failed})] if failed else
+                 [("leak.passed", {"project": args.project, "count": len(each)})])
+    return output.emit_codes(command, found, code, {"verdicts": verdicts})
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m deploy.leakscan", description="The leak scan from inside the "
                                      "connector's container (P4), or with --each from inside every container (T6).")
@@ -500,7 +528,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host-ports", default="", help="more of this machine's ports to try, comma-separated "
                         "(the Ark's 7400-7499, 2375, 2376, 22, 80 and 443 always; never 5432 or 11434)")
     parser.add_argument("--report", type=Path, help="write the verdict as JSON here too")
+    parser.add_argument("--json", action="store_true", help="the envelope on stdout, the verdicts as its data "
+                        "(docs/commands.md); the exit codes as without")
     args = parser.parse_args(argv)
+    if args.json:
+        return _main_json(args)
     try:
         extra = tuple(int(p) for p in args.host_ports.split(",") if p.strip())
         if not all(0 < p < 65536 for p in extra):

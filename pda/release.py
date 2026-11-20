@@ -387,6 +387,8 @@ COMMANDS: dict[str, dict[str, Rule]] = {
                        + _TESTS, test=True),
         "stdio": _allowed("the local MCP entry: run inside the gateway's container by `docker compose exec`, "
                           "whose project names the stack"),
+        "health": _allowed("read-only: the running gateway's health inside its container (the installer reads its "
+                           "mode through docker compose exec)"),
         "conformance": _allowed("the conformance suite's controls: refused unless the gateway serves the made-up "
                                 "life in conformance mode"),
         "act-link": _allowed("run inside the gateway's container by the host side, which is itself checked"),
@@ -513,8 +515,21 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="exit 1 when a release copy is in use and this folder is not it")
     check.add_argument("what", nargs="?", default="this")
+    check.add_argument("--json", action="store_true", help="the envelope on stdout (docs/commands.md)")
     args = parser.parse_args(argv)
     problem = gate("pda.release", args.command, args, what=args.what)
+    if args.json:
+        from pda import output
+
+        copy = None
+        if problem:
+            try:
+                copy = copy_in_use()
+            except Unknown:
+                copy = None
+        found = [("release.refused", {"why": problem})] if problem else [("release.may-run", {"what": args.what})]
+        return output.emit_codes("pda.release check", found, 1 if problem else 0,
+                                 {"copy": str(copy) if copy else None})
     if problem:
         print(problem, file=sys.stderr)
         return 1

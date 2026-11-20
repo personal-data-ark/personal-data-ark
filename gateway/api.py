@@ -6,7 +6,8 @@ written to a file readable inside the container alone. It serves local callers o
 
     POST /v1/call   {"caller": id, "session": id, "tool": name, "arguments": {...}}
                     -> 200 {"text": the result with its footer, "fields": the footer's fields}
-    GET  /v1/health -> 200 {"ok": true}
+    GET  /v1/health -> 200 {"ok": true, "mode": "demo" | "own" | "unmarked"}: the served database's mark, as
+                    the page listener reports it (`python -m gateway health` prints it for the installer)
 
 Refusals of the listener itself (no token, a caller that is not local, a body that is not the
 shape above) are bare HTTP errors with a short code; everything a caller may see comes from the
@@ -57,10 +58,10 @@ def make_token(path: Path) -> str:
 class LocalListener(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, gateway: Gateway, token: str, connect):
+    def __init__(self, address, gateway: Gateway, token: str, connect, mode: str = "unmarked"):
         if address[0] not in LOOPBACK:
             raise ValueError("gateway: the local listener binds the container's loopback alone")
-        self.gateway, self.token, self.connect = gateway, token, connect
+        self.gateway, self.token, self.connect, self.mode = gateway, token, connect, mode
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__(address, _Handler)
 
@@ -124,7 +125,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._authorised():
             return self._reply(401, {"error": "no-token"})
         if self.path == "/v1/health":
-            return self._reply(200, {"ok": True})
+            return self._reply(200, {"ok": True, "mode": self.server.mode})
         return self._reply(404, {"error": "not-found"})
 
     def do_POST(self):

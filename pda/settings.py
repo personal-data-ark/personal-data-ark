@@ -108,6 +108,14 @@ NO_SECRET_FILE = "./no-secret.txt"     # deploy/no-secret.txt: what a place not 
 # this list to every name the compose files mount for another service and the host side's own files.
 OTHER_SECRETS = ("page_ts_authkey", "connector_ts_authkey", "vapid_private.pem", "vapid_public.txt",
                  "door.token", "door-handed.txt", "page-approval.pub")
+# The settings that are the user's own without being secret (docs/designs/install.md, section 6.3): who they are,
+# their tailnet and its machines' names, their addresses, the organisations they name, their folders and their
+# own accounts. An output that shows settings to an agent (the installer's `check`, DR-186) shows these as
+# `changed`, never their values. A name ending in "." stands for every key under it.
+PERSONAL_KEYS = ("tunnel.tailnet", "tunnel.connector_hostname", "tunnel.page_hostname", "tunnel.connector_authkey_file",
+                 "page.owner_login", "page.hosts", "push.contact", "connector.public_url", "connector.trusted_proxies",
+                 "gateway.named_organisations", "paths.", "sources.", "action_agent.vm_dir",
+                 "action_agent.refuse_addresses", "quality.private_dir", "quality.cards_dir")
 
 
 def _funnel_subnet(text: str):
@@ -1288,19 +1296,56 @@ def compose_problem(run=subprocess.run, *, unread: str | None = None) -> str | N
     return None
 
 
+def _main_json(args) -> int:
+    """`check --json` and `demo-only --json`: the same checks and exit codes as without, said as the envelope
+    (docs/commands.md); nothing else on stdout."""
+    from pda import output
+
+    command = f"pda.settings {args.command}"
+    refused = 1 if args.command == "demo-only" else 2
+    moved = release.gate("pda.settings", args.command, args, what=f"settings: {args.command}")
+    if moved:
+        return output.emit_codes(command, [("settings.refused", {"error": moved})], refused)
+    try:
+        settings = load()
+    except SettingsError as exc:
+        return output.emit_codes(command, [("settings.refused", {"error": str(exc)})], refused)
+    if args.command == "demo-only":
+        own = own_data(settings)
+        if own:
+            return output.emit_codes(command, [("settings.own-data", {"keys": ", ".join(own),
+                                                                       "source": settings.source})], 1)
+        return output.emit_codes(command, [("settings.made-up-life", {"source": settings.source})], 0)
+    found = []
+    problem = demo_password_problem(settings)
+    if problem:
+        return output.emit_codes(command, [("settings.refused", {"error": problem})], 2)
+    compose = compose_problem(unread=COMPOSE_UNREAD)
+    if compose == COMPOSE_UNREAD:
+        found.append(("settings.compose-unread", {"said": compose}))
+    elif compose:
+        return output.emit_codes(command, [("settings.refused", {"error": compose})], 2)
+    found.append(("settings.valid", {"source": settings.source}))
+    return output.emit_codes(command, found, 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m pda.settings", description="The Ark's settings file.")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check", help="validate the settings file")
+    sub.add_parser("check", help="validate the settings file").add_argument(
+        "--json", action="store_true", help="the envelope on stdout (docs/commands.md)")
     env = sub.add_parser("env", help="print the values the compose file reads")
     env.add_argument("--test", action="store_true", help="the tests' port instead of the dev port")
     env.add_argument("--write", action="store_true", help="write them to deploy/.env")
-    sub.add_parser("demo-only", help="exit 0 when the settings serve the made-up life alone (scripts/demo.sh --wipe)")
+    sub.add_parser("demo-only", help="exit 0 when the settings serve the made-up life alone (scripts/demo.sh --wipe)"
+                   ).add_argument("--json", action="store_true", help="the envelope on stdout (docs/commands.md)")
     sub.add_parser("projects", help="print the live and the tests' compose projects (project=, test_project=)")
     page = sub.add_parser("page-folder", help="make the folder the page mounts (before a start: the user's, never "
                                               "Docker's)")
     page.add_argument("--env-file", type=Path, help="the env file compose is given (default: deploy/.env)")
     args = parser.parse_args(argv)
+    if getattr(args, "json", False):
+        return _main_json(args)
     # pda.release's one shared check, for every subcommand (DR-130): `env` prints or writes what a compose
     # call of the live project reads (--test without --write, the tests' values, is the exemption it names);
     # demo-only is asked before the demo's --wipe

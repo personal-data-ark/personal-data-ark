@@ -1,0 +1,115 @@
+"""INS-35: the orientation comes first, every time, and nothing runs before the user says ready (docs/designs/
+install.md, sections 4.00 and 10). `plan --agent`'s first step is of kind `orientation` with its four parts and
+its "more" topics, before the opt-in and before any check; every subcommand that runs or writes refuses while
+`orientation.done` is unset in the draft (exit 2, naming it); its text and every "more" topic resolve to the docs
+and pass INS-12's check. The wizard's half (it prints the orientation before its first question) is Part 8.1's;
+the rest of the tour manifest is Part 4.1's."""
+
+from __future__ import annotations
+
+import pytest
+
+from pda.install import docs, tour
+from pda.install.__main__ import AFTER_ORIENTATION
+from pda.install.tests.conftest import agent, codes_of
+from pda.install.tests.test_manifest import _CODE, _COMMAND, _IMPERATIVE, _MARKUP
+from pda.install.tests.test_refusals import _argv
+
+
+@pytest.fixture
+def fresh(clone):
+    """A clone where the orientation was never answered."""
+    (clone / "build" / "install" / "draft.yaml").unlink()
+    return clone
+
+
+def test_plans_first_step_is_the_orientation_and_nothing_is_checked_before_ready(fresh, docker, capsys):
+    env = agent(capsys, "plan")
+    assert env["exit"] == 0 and env["findings"] == []
+    first, second = env["data"]["steps"][:2]
+    assert first["kind"] == "orientation" and second["kind"] == "opt-in"
+    assert [p["id"] for p in first["parts"]] == ["what", "why", "rules", "today"]
+    assert first["ask"] == "Ready to start, or would you like to hear more first?"
+    assert [m["id"] for m in first["more"]] == ["built", "levels", "touch", "own-data"]
+    assert all(p["text"] for m in first["more"] for p in m["passages"])
+    assert first["done"] is False and env["data"]["next"].endswith("answer orientation.done=true")
+    assert docker.calls() == [] and env["data"]["origin"] is None
+
+
+@pytest.mark.parametrize("name", AFTER_ORIENTATION)
+def test_every_subcommand_that_runs_or_writes_refuses_until_ready(name, fresh, docker, capsys):
+    env = agent(capsys, *_argv(name))
+    assert env["exit"] == 2 and codes_of(env) == ["refused.orientation"], env["findings"]
+    assert f"pda.install {name}" in env["findings"][0]["message"]
+    assert docker.calls() == [] and not (fresh / "build" / "install" / "draft.yaml").exists()
+
+
+def test_ready_is_recorded_alone_and_then_the_rest_runs(fresh, docker, capsys):
+    held = agent(capsys, "answer", "demo.page=true")
+    assert codes_of(held) == ["refused.orientation"]
+    ready = agent(capsys, "answer", "orientation.done=true")
+    assert ready["exit"] == 0 and ready["data"]["answers"] == [{"id": "orientation.done", "ok": True}]
+    plan = agent(capsys, "plan")
+    assert plan["data"]["steps"][0]["done"] is True and "preflight.os" in codes_of(plan)
+    assert agent(capsys, "answer", "demo.page=true")["exit"] == 0
+    assert agent(capsys, "apply")["exit"] == 0
+    # explain reads the manifest alone and never waits; questions and check wait, as apply does (section 4.00)
+    unready = agent(capsys, "answer", "orientation.done=false")
+    assert unready["exit"] == 0 and codes_of(agent(capsys, "apply")) == ["refused.orientation"]
+    assert "refused.orientation" not in codes_of(agent(capsys, "explain", "demo"))
+    for argv in (["questions"], ["check"], ["check", "--containers"]):
+        assert codes_of(agent(capsys, *argv)) == ["refused.orientation"], argv
+
+
+@pytest.mark.parametrize("argv", [["plan"], ["questions"], ["questions", "--stage", "machine"], ["check"],
+                                  ["check", "--containers"]], ids=" ".join)
+def test_nothing_is_run_before_ready(argv, fresh, docker, capsys, monkeypatch):
+    """No GPU check, no git, no Docker, no command at all before the user says ready: the GPU's cached answer and
+    nvidia-smi's stand-in that the other tests set are taken away here, so a call would be seen."""
+    import subprocess
+
+    from pda.install import check
+
+    ran = []
+
+    def spy(name):
+        def run(*a, **k):
+            ran.append((name, a[0] if a else k.get("args")))
+            raise AssertionError(f"{name} ran before ready")
+        return run
+
+    monkeypatch.setattr(check, "_FACTS", [])
+    monkeypatch.setattr("pda.gpu.cards", spy("nvidia-smi"))
+    monkeypatch.setattr(check, "origin", spy("git"))
+    monkeypatch.setattr(subprocess, "run", spy("subprocess.run"))
+    monkeypatch.setattr(subprocess, "Popen", spy("subprocess.Popen"))
+    env = agent(capsys, *argv)
+    assert ran == [] and docker.calls() == [], ran
+    if argv[0] == "plan":
+        assert env["exit"] == 0 and env["findings"] == [] and env["data"]["stages"] is None
+    else:
+        assert env["exit"] == 2 and codes_of(env) == ["refused.orientation"], env["findings"]
+
+
+def _texts():
+    for p in tour.ORIENTATION.parts:
+        yield f"part {p.id}", p.text
+    yield "ask", tour.ORIENTATION.ask
+    for m in tour.ORIENTATION.more:
+        yield f"more {m.id}", m.title
+
+
+@pytest.mark.parametrize("name,text", list(_texts()), ids=[n for n, _ in _texts()])
+def test_its_words_hold_no_instruction_to_an_agent(name, text):
+    plain = _CODE.sub("", text)
+    assert not _IMPERATIVE.search(plain) and not _COMMAND.search(plain) and not _MARKUP.search(plain), name
+
+
+def test_its_documents_resolve():
+    for p in tour.ORIENTATION.parts:
+        assert p.docs and all(docs.anchor_exists(d) for d in p.docs), p.id
+    for m in tour.ORIENTATION.more:
+        for passage in m.passages:
+            assert docs.passage_text(passage).strip(), (m.id, passage)
+    readme = docs.passage_text(docs.Passage("README.md", "The three rules at the line"))
+    assert "rule" in readme.lower()

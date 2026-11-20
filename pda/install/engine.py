@@ -16,7 +16,12 @@
 
 from __future__ import annotations
 
+import difflib
+import os
 import re
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from pathlib import Path
 
 import yaml
 
@@ -198,3 +203,423 @@ def read_back(text: str | None) -> tuple[int | None, dict]:
                 gate, wanted = manifest.CONDITION_ANSWERS[q.ask_if]
                 answers.setdefault(gate, wanted)
     return (int(found.group(1)) if found else None), answers
+
+
+# --- the clone's files, the draft and apply (sections 5.4 and 5.8; Part 2.1, DR-177) --------------------------
+
+DRAFT_FORMAT = "personal-data-ark/install-draft/1"
+# The secrets' names: never a key of the draft, never an answer's id (section 6).
+SECRET_NAMES = frozenset(settings.OTHER_SECRETS) | frozenset(s for q in manifest.QUESTIONS for s in q.secrets)
+SECRET_SHAPES = ("tskey-",)        # a value of this shape is a secret's, whatever id it is given as
+# A key whose value check and every output show as `changed`, never the value (section 5.7).
+_HIDDEN = re.compile(r"(password|secret|token|key)$")
+# A line `check` may show: a plain key, a colon, and a value on the same line (DR-186).
+_PLAIN_LINE = re.compile(r"^( *)([A-Za-z_][A-Za-z0-9_-]*):(?:[ ]+(\S.*?))?[ ]*$")
+LINE_NOT_SHOWN = "(a line not shown: it may hold a secret or a personal value)"
+KEY_NOT_KNOWN = "(a key settings.example.yaml does not have)"
+_MISSING = object()
+
+
+class Refusal(Exception):
+    """The engine will not go on: a registered code, its values, and the exit (2 refused, 1 not done)."""
+
+    def __init__(self, code: str, exit: int = 2, **values):
+        super().__init__(code)
+        self.code, self.exit, self.values = code, exit, values
+
+
+def looks_secret(value) -> bool:
+    return isinstance(value, str) and any(shape in value.lower() for shape in SECRET_SHAPES)
+
+
+def hidden_key(key: str) -> bool:
+    """A key shown as `changed`, never with its value: the store's passwords and any key ending in password,
+    secret, token or key."""
+    return bool(_HIDDEN.search(key.rsplit(".", 1)[-1]))
+
+
+class Clone:
+    """The clone's files the engine reads and writes (section 5.4), under `root` (the repository by default)."""
+
+    def __init__(self, root: Path | None = None):
+        self.root = Path(settings.REPO if root is None else root)
+        self.settings = self.root / "settings.yaml"
+        self.env = self.root / "deploy" / ".env"
+        self.services = self.root / "deploy" / settings.SERVICE_SETTINGS_FILE.name
+        self.install = self.root / "build" / "install"
+        self.draft = self.install / "draft.yaml"
+        self.secrets = self.root / "secrets"
+
+    def text(self, path: Path) -> str | None:
+        try:
+            return path.read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            return None
+        except (OSError, UnicodeDecodeError) as exc:
+            raise Refusal("settings.invalid", error=f"{path.name} cannot be read ({type(exc).__name__})") from None
+
+
+@dataclass
+class Draft:
+    manifest: int
+    answers: dict
+    applied: dict | None = None       # every asked question's value at the last apply (None: never applied)
+    orientation_done: bool = False    # the user said ready after the orientation (section 4.00, INS-35)
+    said: list = dataclass_field(default_factory=list)   # the migrations applied on read: (old id, what)
+
+
+def _draft_key_problem(key) -> str | None:
+    if not isinstance(key, str):
+        return "a key that is not a question's id"
+    if key in SECRET_NAMES or key.split(".")[-1] in SECRET_NAMES:
+        return f"it holds {key}, a secret's kind: the engine reads no draft holding one"
+    return None
+
+
+def read_draft(clone: Clone) -> Draft:
+    """The draft, its older manifest's renames and removals applied and said; Refusal when it cannot be used."""
+    text = clone.text(clone.draft)
+    if text is None:
+        return Draft(manifest.MANIFEST_VERSION, {})
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        raise Refusal("draft.unreadable", why="it is not YAML") from None
+    if not (isinstance(data, dict) and data.get("format") == DRAFT_FORMAT and isinstance(data.get("manifest"), int)
+            and isinstance(data.get("answers") or {}, dict)
+            and (data.get("applied") is None or isinstance(data.get("applied"), dict))):
+        raise Refusal("draft.unreadable", why="it is not the installer's draft")
+    if data["manifest"] > manifest.MANIFEST_VERSION:
+        raise Refusal("draft.newer", found=data["manifest"], mine=manifest.MANIFEST_VERSION)
+    out = Draft(data["manifest"], {}, None if data.get("applied") is None else {})
+    out.orientation_done = isinstance(data.get("orientation"), dict) and data["orientation"].get("done") is True
+    for name, target in (("answers", out.answers), ("applied", out.applied)):
+        for key, value in (data.get(name) or {}).items():
+            problem = _draft_key_problem(key)
+            if problem is None and looks_secret(value):
+                problem = f"its {key} holds a value of a secret's shape: the engine reads no draft holding one"
+            if problem:
+                raise Refusal("draft.unreadable", why=problem)
+            if key in manifest.REMOVED:
+                if name == "answers":
+                    out.said.append((key, f"removed: {manifest.REMOVED[key]}"))
+                continue
+            if key in manifest.RENAMED:
+                if name == "answers":
+                    out.said.append((key, f"renamed {manifest.RENAMED[key]}; its answer carried"))
+                key = manifest.RENAMED[key]
+            if key not in manifest.BY_ID:
+                raise Refusal("draft.unreadable", why=f"it holds {key}, which no question has")
+            target[key] = value
+    return out
+
+
+def write_draft(clone: Clone, draft: Draft) -> None:
+    """Plain YAML of non-secret answers and the manifest version, put in place whole."""
+    for key, value in [*draft.answers.items(), *(draft.applied or {}).items()]:
+        if _draft_key_problem(key) or looks_secret(value) or key not in manifest.BY_ID:
+            raise Refusal("draft.unreadable", why=f"{key} would be written into it, and may not be")
+    text = yaml.safe_dump({"format": DRAFT_FORMAT, "manifest": manifest.MANIFEST_VERSION,
+                           "orientation": {"done": draft.orientation_done},
+                           "answers": draft.answers, "applied": draft.applied},
+                          sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
+    clone.install.mkdir(parents=True, exist_ok=True)
+    new = clone.draft.with_name(clone.draft.name + ".new")
+    new.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(new, clone.draft)
+
+
+def _flat(data, prefix: str = "") -> dict:
+    out = {}
+    if isinstance(data, dict):
+        for key, value in data.items():
+            name = f"{prefix}{key}"
+            if isinstance(value, dict) and value:
+                out.update(_flat(value, name + "."))
+            else:
+                out[name] = value
+    return out
+
+
+def personal_key(key: str) -> bool:
+    """A key that is the user's own without being secret: a manifest question marked `personal` sets it, or
+    `pda.settings.PERSONAL_KEYS` names it (section 6.3)."""
+    marked = {k for q in manifest.QUESTIONS if q.personal for k in q.keys}
+    return key in marked or any(key.startswith(p) if p.endswith(".") else key == p
+                                for p in settings.PERSONAL_KEYS)
+
+
+def _known() -> tuple[dict, set]:
+    """The example's leaf keys with their values, and every path it has (its mappings' and its leaves')."""
+    leaves = _flat(_example())
+    paths = set()
+    for key in leaves:
+        parts = key.split(".")
+        paths |= {".".join(parts[:i]) for i in range(1, len(parts) + 1)}
+    return leaves, paths
+
+
+def value_shown(key: str, leaves: dict | None = None) -> bool:
+    """Default-deny (DR-186): a key's value may be shown only when the example has the key with a single value
+    (not a list or a mapping), and it is neither secret, nor personal, nor under `sources`."""
+    leaves = _known()[0] if leaves is None else leaves
+    if key not in leaves or isinstance(leaves[key], (list, dict)):
+        return False
+    return not (hidden_key(key) or personal_key(key) or key == "sources" or key.startswith("sources."))
+
+
+def _scalar(value) -> bool:
+    return value is None or isinstance(value, (bool, int, float, str)) or (
+        hasattr(value, "isoformat") and not isinstance(value, (list, dict)))
+
+
+def _shown(key: str, value, leaves: dict):
+    if not value_shown(key, leaves) or not _scalar(value):
+        return "changed"
+    if isinstance(value, str) and ("\n" in value or "\r" in value or len(value) > 200):
+        return "changed"                  # a block of text, whatever key it is under, is not a setting's value
+    return value if value is None or isinstance(value, (bool, int, float, str)) else str(value)
+
+
+_ERROR_KEY = re.compile(r"^settings: (unknown key )?(\S+)")
+_ERROR_KEYS = re.compile(r"has unknown keys \[[^\]]*\]")
+
+
+def shown_error(message: str) -> str:
+    """A settings error as an agent may see it (DR-186): the key it names under the nearest name the example has
+    (a key of the user's own, a caller's or an organisation's name, never repeated), and a list of unknown keys
+    not repeated."""
+    paths = _known()[1]
+
+    def key(found):
+        named = re.sub(r"\[\d+\]", "", found.group(2))
+        shown = _key_name(named, paths)
+        if found.group(1):
+            return f"settings: unknown key {'under ' + shown if shown != KEY_NOT_KNOWN else 'at the top level'}"
+        if shown in (named, KEY_NOT_KNOWN):   # a key the example has, or no key at all ("settings.yaml is not ...")
+            return found.group(0)
+        return f"settings: {shown}"
+
+    return _ERROR_KEYS.sub("has unknown keys (not shown)", _ERROR_KEY.sub(key, message, count=1))
+
+
+def _key_name(key: str, paths: set) -> str:
+    """The name a key is shown under: itself when the example has it, else the nearest path the example has (a
+    caller's or an organisation's own name never shown), else that it is not a key of the settings."""
+    parts = key.split(".")
+    for i in range(len(parts), 0, -1):
+        if ".".join(parts[:i]) in paths:
+            return ".".join(parts[:i])
+    return KEY_NOT_KNOWN
+
+
+def _shown_lines(text: str | None, leaves: dict) -> list[bool]:
+    """For each line of `text`: whether it may be shown. Only a plain one-line `key: scalar` (no comment) whose key,
+    read from its indentation, is one whose value may be shown and holds that very value in the parsed file;
+    never a line inside a block or flow scalar, a list item, a continuation, a quoted key, a comment, or any line
+    of a file that does not parse (DR-186)."""
+    lines = (text or "").splitlines()
+    out = [False] * len(lines)
+    try:
+        parsed = yaml.safe_load(text) if text else None
+    except yaml.YAMLError:
+        return out
+    if not isinstance(parsed, dict):
+        return out
+    stack: list[tuple[int, str]] = []     # (indent, key) of the mappings the lines are in
+    skip: int | None = None               # lines deeper than this continue the line before: never shown
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if skip is not None:
+            if indent > skip:
+                continue
+            skip = None
+        found = _PLAIN_LINE.match(line)
+        if not found:
+            skip = indent                 # a list item, a quoted key, a flow or a stray line: and what it holds
+            continue
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        key, value = found.group(2), found.group(3)
+        path = ".".join([k for _, k in stack] + [key])
+        if value is None:
+            stack.append((indent, key))   # a mapping, or a value on the next line (never shown: not plain)
+            continue
+        skip = indent                     # whatever is deeper continues this value
+        if "#" in line or value[0] in "|>[{&*!@`%":
+            continue
+        try:
+            one = yaml.safe_load(line.strip())
+        except yaml.YAMLError:
+            continue
+        if not (isinstance(one, dict) and list(one) == [key] and _scalar(one[key])):
+            continue
+        try:
+            held = _get(parsed, path)
+        except (KeyError, TypeError):
+            continue
+        out[i] = value_shown(path, leaves) and held == one[key] and _scalar(held)
+    return out
+
+
+@dataclass
+class SettingsFile:
+    """settings.yaml as it stands: its text, whether it is a hand edit, its settings, or why it cannot be used."""
+    text: str | None
+    hand_edit: bool
+    loaded: settings.Settings | None
+    error: str | None
+    own: list
+    expected: str | None               # what the engine last wrote (None: no file)
+
+
+def settings_file(clone: Clone, draft: Draft) -> SettingsFile:
+    """A hand edit is a file that is not what the engine last wrote (the draft's `applied`); before any apply,
+    one that is not in the engine's form (its own read-back renders other bytes)."""
+    text = clone.text(clone.settings)
+    if draft.applied is not None:
+        try:
+            expected = render(draft.applied)
+        except (AnswerError, settings.SettingsError):
+            expected = None
+        hand = text != expected
+    else:
+        expected, hand = text, False
+        if text is not None:
+            try:
+                expected = render(read_back(text)[1])
+                hand = expected != text
+            except (AnswerError, settings.SettingsError, yaml.YAMLError):
+                hand = True
+    loaded, error, own = None, None, []
+    try:
+        loaded = settings.load(clone.settings) if text is not None else settings.validate({}, "the example values")
+        own = settings.own_data(loaded)
+    except settings.SettingsError as exc:
+        error = str(exc)
+    return SettingsFile(text, hand, loaded, error, own, expected)
+
+
+def difference(expected: str | None, text: str | None) -> dict:
+    """A hand edit as the keys that differ and the lines added and removed, default-deny (DR-186): a key's value
+    only when the key is known to be neither secret nor personal (`value_shown`), else `changed`; a key the
+    example does not have under the nearest name it does; a line's text only when it is a plain one-line
+    `key: scalar` of such a key, else LINE_NOT_SHOWN."""
+    def raw(t):
+        try:
+            got = yaml.safe_load(t) if t else {}
+        except yaml.YAMLError:
+            return {}
+        return got if isinstance(got, dict) else {}
+
+    leaves, paths = _known()
+    before, after = _flat(raw(expected)), _flat(raw(text))
+    grouped: dict[str, dict] = {}
+    for key in sorted(set(before) | set(after)):
+        if before.get(key, _MISSING) == after.get(key, _MISSING):
+            continue
+        name = _key_name(key, paths)
+        entry = grouped.setdefault(name, {"key": name, "was": None, "now": None})
+        for side, data in (("was", before), ("now", after)):
+            if key in data:
+                entry[side] = _shown(key, data[key], leaves) if name == key else "changed"
+    lines: dict = {"added": [], "removed": []}
+    a, b = (expected or "").splitlines(), (text or "").splitlines()
+    shown_a, shown_b = _shown_lines(expected, leaves), _shown_lines(text, leaves)
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ("replace", "delete"):
+            lines["removed"] += [a[i] if shown_a[i] else LINE_NOT_SHOWN for i in range(i1, i2)]
+        if tag in ("replace", "insert"):
+            lines["added"] += [b[j] if shown_b[j] else LINE_NOT_SHOWN for j in range(j1, j2)]
+    return {"keys": list(grouped.values()), "lines": lines}
+
+
+def _env_values(text: str | None) -> dict:
+    out = {}
+    for line in (text or "").splitlines():
+        if "=" in line and not line.startswith("#"):
+            name, value = line.split("=", 1)
+            out[name] = value
+    return out
+
+
+def derived(loaded: settings.Settings) -> dict[str, str]:
+    """deploy/.env and deploy/services.local.yaml as pda.settings's own `env --write` would write them now."""
+    return {"env": settings.env_text(loaded), "services": settings.service_settings_text(loaded)}
+
+
+def apply(clone: Clone, draft: Draft, facts: Facts = Facts(), dry_run: bool = False) -> dict:
+    """Write the files whose bytes differ (section 5.4): settings.yaml (left as it is when hand-edited), then
+    deploy/.env and deploy/services.local.yaml through pda.settings's own writers. Refusal when the file on disk,
+    or the draft's answers, cannot be used, or serve anything but the made-up life."""
+    from pda import secret_files
+
+    current = settings_file(clone, draft)
+    if current.error:
+        raise Refusal("settings.invalid", error=current.error)
+    if current.own:
+        raise Refusal("demo.not-demo", keys=", ".join(current.own))
+    try:
+        target = render(draft.answers, facts)
+        full = values(draft.answers, facts)
+    except AnswerError as exc:
+        raise Refusal("answer.invalid", id=exc.qid, error=exc.message) from None
+    files, keys, findings = [], [], []
+    if current.hand_edit:
+        found = [k["key"] for k in difference(current.expected, current.text)["keys"]]
+        findings.append(("files.hand-edit", {"keys": ", ".join(found) or "comments or layout"}))
+        files.append({"path": "settings.yaml", "state": "left: a hand edit"})
+        loaded = current.loaded
+    else:
+        state = "unchanged"
+        if target != current.text:
+            keys = [k["key"] for k in difference(current.text, target)["keys"]]
+            if target is None:
+                state = "would remove" if dry_run else "removed: every value is the example's"
+            else:
+                state = "would write" if dry_run else "written"
+            if not dry_run:
+                if target is None:
+                    clone.settings.unlink()
+                else:
+                    secret_files.write(clone.settings, target, own_folder=False, encoding="utf-8")
+        files.append({"path": "settings.yaml", "state": state})
+        try:
+            if target is None:
+                loaded = settings.validate({}, "the example values")
+            elif dry_run:
+                loaded = settings.validate(yaml.safe_load(target) or {}, "settings.yaml")
+            else:
+                loaded = settings.load(clone.settings)
+        except settings.SettingsError as exc:
+            raise Refusal("settings.invalid", error=str(exc)) from None
+    try:
+        made = derived(loaded)
+    except settings.SettingsError as exc:
+        raise Refusal("settings.invalid", error=str(exc)) from None
+    env_before = _env_values(clone.text(clone.env))
+    changed_env = sorted(n for n, v in _env_values(made["env"]).items() if env_before.get(n) != v)
+    for name, path, text in (("deploy/.env", clone.env, made["env"]),
+                             (f"deploy/{clone.services.name}", clone.services, made["services"])):
+        if clone.text(path) == text:
+            files.append({"path": name, "state": "unchanged"})
+            continue
+        files.append({"path": name, "state": "would write" if dry_run else "written"})
+        if dry_run:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path == clone.env:
+            secret_files.write(path, text, own_folder=False, encoding="utf-8")   # it holds the store's passwords
+        else:
+            path.write_text(text, encoding="utf-8", newline="\n")
+    if not dry_run:
+        problem = settings.cards_folder_made(loaded)
+        if problem:
+            findings.append(("files.cards-folder", {"said": problem}))
+        if not current.hand_edit and draft.applied != full:
+            draft.applied = full
+            write_draft(clone, draft)
+    return {"files": files, "keys": keys, "env": changed_env, "findings": findings}

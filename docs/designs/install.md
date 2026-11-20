@@ -1607,7 +1607,6 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) |
 | INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients. **(spikes)** The door's half is proved since Part 1 by `pda/tests/test_settings_validate.py` (the chosen clients' callers, `claude` alone by default; `CONNECTOR_CLIENTS` held to `PROVIDERS` with `chatgpt` pending until Part 7.2) |
 | INS-34 | **(spikes)** When a client that needs it is on, every authorization response the connector sends a client carries RFC 9207's `iss`, exactly its metadata's issuer, and nothing else does; with claude.ai alone, nothing changes | `connector/tests/test_iss.py`: with claude.ai alone, the metadata byte for byte as before and no `iss` in any response; with a client that needs it, the code and the refusal redirects, and the SDK's own error redirects, carry `iss` equal to the metadata's `issuer` and to the protected resource's `authorization_servers` entry; the metadata says `authorization_response_iss_parameter_supported`; the pairing form, the wait and the shut page carry none; an unknown client or callback gets no redirect at all; the MCP SDK's client reads the code and the state alone; every other connector test passes unchanged |
-
 | INS-35 | The orientation comes first, every time, and nothing runs before the user says ready | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its four parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
 | INS-36 | The tour opens with the story and ends with how a real Ark is used | `test_tour.py`: `welcome`'s explanation names the request the later steps follow, and each of `sign-in`, `levels`, `ticket`, `switch` and `log` names its part in it; `real-use` is the step before `end`, is never skipped by a missing answer (it needs nothing), and rests on docs that resolve |
 
@@ -1679,6 +1678,18 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
   the demo scripts made, `start` refuses and touches nothing.
 - 2.3 The envelope, the exit codes, `codes.py`, `docs/commands.md`; `--json` on the existing commands of
   section 5.3. **Done when** INS-24 and INS-27 pass and those commands' own tests pass unchanged.
+- **(Part 2, as built: DR-177 to DR-180)** The hand edit is measured against the draft's `applied` answers;
+  while `deploy/` is behind one, `check` says "not applied yet" (exit 1), so INS-9's exit 0 holds once `apply`
+  has written `deploy/` from the edited file. The record is written before the model's pull, not after it
+  (section 5.5's steps 4 and 5), so the pull's volume is the install's. The gateway's health is read by `python
+  -m gateway health` (new) inside its container. INS-8's refusing runs ask Docker `info` and `compose version`
+  (the preflight's) beside the tie's three reads. INS-5 is proved without the key's prompt (Part 6.1), INS-9
+  without `adopt` and `restore` (Part 8.1), INS-13 without the tour's step (Part 4.1), INS-14 without
+  `connect`, `tour` and `demo.narrate` (Parts 4 to 6, which refuse as not built). `action_agent`'s `--json`
+  waits for Part 6.1. The by-hand runs of 2.2's "Done when" are the build session's. INS-35 (section 4.00) is
+  built with Part 2 but for the wizard's half (Part 8.1): the `orientation` entry is data in `pda/install/tour.py`
+  ahead of Part 4.1. `plan` still needs `.venv` (PyYAML: the settings and the draft are YAML), so the
+  standard-library-alone run of section 4.0 is not met yet.
 
 **Part 3: the demo page** (about 500 lines)
 - 3.1 `deploy/compose.page-demo.yaml`; `--demo-local` (section 4.2); the threat model's notes (section
