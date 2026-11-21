@@ -15,6 +15,7 @@ import hmac
 import re
 import secrets
 
+from gateway import words
 from gateway.periods import Period
 from gateway.scrub import Directory, Own, fold, normalise
 from sources.calendar_ics import pipeline as calendar_pipeline
@@ -147,6 +148,34 @@ def calendar_window(conn) -> tuple[dt.date, dt.date] | None:
     first build: a period reaching past it is answered for the part inside, and says so (GF12)."""
     row = _rows(conn, "select first_day, last_day from gold.calendar_window")
     return (row[0]["first_day"], row[0]["last_day"]) if row else None
+
+
+def data_as_of(conn, domain: str, now: dt.datetime) -> str:
+    """How fresh a result's records are (GF8, the footer's `data_as_of`): for mail and the calendar, the oldest
+    last good run of that domain's sources in `gold.source_runs` (every configured mailbox, or every calendar: a
+    result counts them all, a count of none included), as RFC 3339; `none` when one of them has never been read
+    without a failure, or none has been read yet. Errands are live, the page's own table: the time given. Never
+    later than the time given (`now`): a run recorded ahead of the gateway's clock (a demo's anchor in the future,
+    clock skew) reads as the time given (PDA-60). The runs' times alone, never a source's name; what the value can
+    still tell (DR-262: a source's run times, `none`) is in the threat model."""
+    if domain not in ("mail", "calendar"):
+        return words.given_at(now)
+    runs = [r["last_good"] for r in _rows(conn, "select last_good from gold.source_runs where kind = %s", (domain,))]
+    if not runs or any(r is None for r in runs):
+        return NOT_KNOWN
+    return words.given_at(min(min(runs), now))
+
+
+NOT_KNOWN = "none"
+
+
+def oldest(values) -> str | None:
+    """The oldest of some `data_as_of` values (an answer drawn on several reads, GF8): `none` if any is; None for
+    no values. Each is `given_at`'s form (RFC 3339, whole seconds, UTC), so the earliest sorts first."""
+    values = [v for v in values if v]
+    if not values:
+        return None
+    return NOT_KNOWN if NOT_KNOWN in values else min(values)
 
 
 def in_day_order(rows: list[dict], zone) -> list[dict]:

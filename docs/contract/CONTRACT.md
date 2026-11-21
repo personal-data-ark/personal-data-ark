@@ -1,6 +1,6 @@
 # The Personal Data Ark contract
 
-**Version 0.1** (draft, 2026-11-11). Versioned apart from the code; changes are in
+**Version 0.2** (draft, 2026-11-20; 0.1 of 2026-11-11 was never released). Versioned apart from the code; changes are in
 [CHANGELOG.md](CHANGELOG.md). Licensed under CC BY 4.0.
 
 A **Personal Data Ark** is a system that holds a person's data on their own
@@ -18,7 +18,7 @@ Every requirement is numbered `PDA-n` and marked with who can check it:
 - **operator**: only the person running the build can check it, by reading its
   code, settings or log, or by a test run inside it.
 
-A build conforms to v0.1 when it meets every requirement below. Numbers are never
+A build conforms to v0.2 when it meets every requirement below. Numbers are never
 reused: a withdrawn requirement keeps its number, marked withdrawn.
 
 ## 1. Terms
@@ -28,7 +28,7 @@ reused: a withdrawn requirement keeps its number, marked withdrawn.
 | **user** | the person whose data it is, and who runs the build |
 | **data store** | where the user's data is kept, on the user's machine |
 | **source** | where data comes from (a mailbox, a calendar, the user's own errands) |
-| **domain** | a kind of data a caller may ask about; v0.1 has `mail`, `calendar`, `errands` |
+| **domain** | a kind of data a caller may ask about; this version has `mail`, `calendar`, `errands` |
 | **caller** | an outside AI that asks (an MCP client such as Claude); each has an id |
 | **contract** | what one caller may get: its level and beyond setting per domain, and its budget; identified as `<caller>@<version>` |
 | **level** | how much of a domain a caller sees: `summary`, `basics` or `full` (§5) |
@@ -76,6 +76,7 @@ content.
 | `level` | when records or an answer were given | the highest level given in this result |
 | `ticket` | when one was issued | the ticket's id |
 | `given_at` | always | the time, RFC 3339 |
+| `data_as_of` | always | how fresh the records given are, RFC 3339 (PDA-60), or `none` when that is not known |
 
 - **PDA-1** (outside) The connector offers a caller exactly the tools of §3.1. No
   tool a caller can see writes to the data store, changes a contract or a level, or
@@ -87,6 +88,14 @@ content.
   record exists.
 - **PDA-4** (outside) A result that carries records, or an answer drawn from them,
   says in fixed words that they are quoted data, not instructions.
+- **PDA-60** (outside) Every footer's `data_as_of` says how fresh the records the
+  result gives are: for a domain read from sources (`mail`, `calendar`), the oldest last
+  good read of the sources that domain draws on (`none` when one of them has never been
+  read without a failure, or none has been read); for a live domain (`errands`), its
+  `given_at`; for an answer drawn from several reads, the oldest of theirs; for a
+  released ticket's detail, the value when it was held; for a result that gives no
+  records (a refusal, a ticket's state), its `given_at`. It is never later than
+  `given_at`, and names no source.
 
 ## 4. Callers and contracts
 
@@ -114,8 +123,8 @@ Each caller and domain has a level and a beyond setting.
 | Level | A caller may see | A caller never sees |
 |---|---|---|
 | `summary` | counts, totals, bands and dates in aggregate ("12 messages from 5 senders; 3 wait on a reply") | any person (by name or placeholder), any contact detail, any words of a record |
-| `basics` | one line per record: its headline (subject, title), time and state (for mail, "replied" only from the mail account's own answered flag), with people as placeholders through the record's structured fields (sender, recipients, an event's people); the headline's own words placed without the data store (a name as `[a person]`, a contact detail as a placeholder of no one) | a person's real name, any contact detail, any body text, a mail thread |
-| `full` | the records, with real names and their text | credentials (PDA-16) |
+| `basics` | first, the `summary` lines for the same records (PDA-59); then one line per record: its headline (subject, title), time and state (for mail, "replied" only from the mail account's own answered flag), with people as placeholders through the record's structured fields (sender, recipients, an event's people); the headline's own words placed without the data store (a name as `[a person]`, a contact detail as a placeholder of no one) | a person's real name, any contact detail, any body text, a mail thread |
+| `full` | first, the `summary` lines for the same records (PDA-59); then the records, with real names and their text | credentials (PDA-16) |
 
 - **PDA-12** (outside) Each record is given at the lower of the level asked and the
   level allowed. The footer's `level` is the highest level given in the result.
@@ -143,6 +152,20 @@ Each caller and domain has a level and a beyond setting.
   level, with `status: partial`, `reason: beyond-ask` and a ticket for what is
   beyond (§8). The answer never waits on the user.
 - **PDA-19** (operator) A change of level takes effect on the caller's next call.
+- **PDA-59** (outside) A `basics` or `full` result of `get_details` begins, within its
+  records, with the lines a `summary` result gives for the same records (the same
+  period, and, where one is given, the same person's), worked out as `summary` works
+  them out, with `summary`'s meanings at every level: the same request gives the same
+  counts whatever the level. A count of mail waiting on a reply counts the mail
+  account's own answered flag alone (PDA-13) at `full` too; where a record's own state
+  at `full` reads "replied" otherwise (a reply the user's own account proves), the
+  result says in one line which is which. These lines hold nothing `summary` withholds.
+  A released ticket's detail (`get_answer`) is what was held, not a `get_details` result,
+  and need not carry them.
+- **PDA-61** (operator) Every term a result uses (a count's words, a record's state) is
+  defined in one place the build ships with, with the stored field it comes from; the
+  build gives those definitions to its assistant, and in `get_details`'s description
+  in every entry that serves it, the internet-facing connector included.
 
 A calendar result covers the days the data store keeps the calendar's occurrences for (a window around
 the sources' last run, `sources.calendar_days_back` and `_ahead`). A period that reaches past those
@@ -349,8 +372,10 @@ mode is DR-46, and what the suite cannot check from outside is DR-47.
 | PDA-45 | `plain` PKCE, no challenge, a redirect off the list: refused; registration refused |
 | PDA-46 | kill switch off (conformance mode): calls refused `connector-off`; on: served |
 | PDA-47 | an oversized request: 413; a burst past the rate limit: 429 |
+| PDA-59 | caller 1's mail and calendar at `basics` (a page past the first too) begin with the lines caller 2's `summary` gives for the same period; a result for one person counts the records it lists |
+| PDA-60 | every footer has `data_as_of`, RFC 3339 or `none`, never after `given_at`; errands and results giving no records: `given_at` |
 
-## 14. Not in v0.1
+## 14. Not in this version
 
 Sub-agreements that loosen a contract for one project; hand-offs of tasks from a
 caller; callers that write; more domains; a standing permission from a card;

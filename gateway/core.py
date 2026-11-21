@@ -310,7 +310,7 @@ class Gateway:
             return Result(words.UNAVAILABLE + "\n" + words.footer(
                 status="unavailable", now=now, contract=contract.name if contract else None),
                 {"status": "unavailable", **({"contract": contract.name} if contract else {}),
-                 "given_at": words.given_at(now)})
+                 "given_at": words.given_at(now), "data_as_of": words.given_at(now)})
 
     def _answer(self, conn, contract, session: Session, caller, session_id, tool, arguments, now, via=None,
                 door=None):
@@ -414,6 +414,8 @@ class Gateway:
         # gold holds the calendar for its window alone (GF12): a period reaching past it is answered for the part
         # inside, and says so in fixed words naming the window (the window's dates, never a record's)
         past = window_line(records.calendar_window(conn), period) if domain == "calendar" else None
+        # how fresh the records are (GF8): the oldest last good run of the domain's sources; errands are live
+        as_of = records.data_as_of(conn, domain, now)
 
         status, reason, ticket, detail = "ok", None, None, None
         beyond_level = rank(asked) > rank(given)
@@ -430,6 +432,7 @@ class Gateway:
             else:
                 items = [dict(each) for each in scrubber.held]
                 held = {"kind": "contacts", "contacts": items}
+            held["data_as_of"] = as_of          # the release's footer says how fresh the held detail is (GF8)
             if items:
                 status, reason = "partial", "beyond-ask"
                 detail = json.dumps(held, ensure_ascii=False)
@@ -440,7 +443,7 @@ class Gateway:
             note = words.BEYOND_NEVER.format(domain=domain)
         elif reason == "beyond-ask":
             note = words.BEYOND_ASK.format(domain=domain)
-        text = self._text(domain, given, period, laid.lines, note, past)
+        text = self._text(domain, given, period, laid.lines, note, past, head=laid.head)
         used = sorted(set(PLACEHOLDER.findall(text)))
         entry.update(status=status, reason=reason, ticket_id=ticket)
         entry["crossed"].update(records=laid.records, total=laid.total, page=page, removed=laid.removed,
@@ -456,7 +459,7 @@ class Gateway:
                                     now=now, lapses_at=lapses_at)
             entry["crossed"]["card"] = card
         result = self._finish(conn, entry, session, fork, text, status, contract, now, reason=reason, level=given,
-                              ticket=ticket)
+                              ticket=ticket, data_as_of=as_of)
         if given == "full":
             result.shown = list(laid.shown)
         else:
@@ -510,13 +513,17 @@ class Gateway:
         entry["level"] = level
         entry["crossed"].update(text=logged, records=len(lines),
                                 placeholders=self.logged_placeholders(fork, used))
-        return self._finish(conn, entry, session, fork, text, "released", contract, now, level=level)
+        # as fresh as when it was held (GF8); a ticket held before G2 carries no time: not known
+        return self._finish(conn, entry, session, fork, text, "released", contract, now, level=level,
+                            data_as_of=held.get("data_as_of") or records.NOT_KNOWN)
 
     def _text(self, domain: str, level: str, period, lines: list[str], note: str | None,
-              window: str | None = None) -> str:
+              window: str | None = None, head: list[str] = ()) -> str:
+        """A result's text. At basics and full the records begin with `head`, the summary's lines for the same
+        records and, for mail at full, the terms line (GF6: `layouts.lay`), then the page's records."""
         label = period.label if period else "every errand"
         out = [f"{DOMAIN_TITLE[domain]}, {label}, at {level}. {words.QUOTED}", words.BEGIN,
-               *(lines or ["No records."]), words.END]
+               *head, *(lines or [words.NO_RECORDS]), words.END]
         if window:
             out.append(window)
         if note:
@@ -535,11 +542,14 @@ class Gateway:
         return used >= contract.budget_requests
 
     def _finish(self, conn, entry, session: Session, fork: Session | None, text: str, status: str, contract, now,
-                *, reason=None, level=None, ticket=None) -> Result:
+                *, reason=None, level=None, ticket=None, data_as_of: str | None = None) -> Result:
+        """Log the crossing, commit, and return the text with its footer. `data_as_of` (GF8): how fresh the records
+        given are; a result that gives none (a refusal, a ticket's state) is as of the time it is given."""
         entry["status"] = status
         name = contract.name if contract else None
+        as_of = data_as_of or words.given_at(now)
         full = text + "\n" + words.footer(status=status, now=now, reason=reason, contract=name, level=level,
-                                          ticket=ticket)
+                                          ticket=ticket, data_as_of=as_of)
         if (entry.get("crossed") or {}).get("door") == "connector" and status in NOTHING_GIVEN:
             self.log_quiet(conn, entry, now)   # nothing crossed: a caller's flood of these is counted
         else:
@@ -549,5 +559,5 @@ class Gateway:
             session.keep(fork)
         fields = {"status": status, **({"reason": reason} if reason else {}), **({"contract": name} if name else {}),
                   **({"level": level} if level else {}), **({"ticket": ticket} if ticket else {}),
-                  "given_at": words.given_at(now)}
+                  "given_at": words.given_at(now), "data_as_of": as_of}
         return Result(full, fields)

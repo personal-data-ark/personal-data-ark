@@ -8156,3 +8156,207 @@ Tested without Docker: `pda/install/tests/test_connect_local.py`.
 - **Docs (L5)**: docs/commands.md says `user_steps` carry a failure's fix and, with exit 0, a step the engine hands
   over and cannot see taken; `answer connect.local=none` after `stdio` names the same removal `connect --off local`
   names (`connect.local-remove`).
+
+## DR-258: A basics or full result begins with the summary's counts for the same records (G2: GF6)
+
+**Status:** accepted, 2026-11-20. The user's decision of 2026-11-20 (docs/designs/gold-first.md, G2); contract 0.2's
+PDA-59 (DR-263).
+
+Below summary a result was 20 records a page and a total, so "how many have I not answered this month?" was the
+model's count, across pages or from page 1 alone. Now a basics or full result of mail, calendar or errands begins,
+inside its records block, with the summary's lines for the same records: the period's, and the person's where one
+is given, over every page (not the page's own). `layouts.counts` is summary's own layout over the records as
+summary reads them (`at_level(..., "summary", ...)`), so the counts are summary's at every level by construction:
+mail's "no reply yet" is the account's answered flag alone at full too (DR-104), while each message's own line at
+full keeps its thread's "replied" (DR-98); mail at full adds one `Terms:` line after the counts, worded from the
+catalog's terms (DR-260), saying which is which.
+
+Choices the design left: the counts sit inside the records block, first, exactly the lines a summary result holds
+there, so "the counts block" of a basics result is a summary result's block line for line (and a page past the last,
+or a person with no records, still has its counts; "No records." still follows them where the page has none);
+`Laid.lines` stay the page's records alone, the counts and terms line travel as `Laid.head` and `core._text` places
+them, so every reader of a layout's lines (the tickets, the red team's and the quality checks' stand-ins) reads what
+it read before; `Laid.counts` keeps the summary lines at every level for G3's figures block. A level ticket's
+detail is unchanged: from summary the caller already has the counts, and from basics to full the counts do not
+change. Summary's layouts take a period of none (a record set made by hand) by the span of the dates.
+
+Tested without Docker: `gateway/tests/test_counts.py` (the counts block equal to the summary's for the same records
+in every domain, five periods, two lives, pages one and two, and for a person at basics and full; full's thread
+against the counts' flag; the result's text). With Docker (to run): the same file through `get_details`.
+
+**Amended, 2026-11-20 (G2's review, L3):** the counts were held only to summary's own layout, which is what makes
+them; `test_the_counts_equal_a_count_made_from_the_planted_records` now holds them, at every level, in every domain
+and period of two lives, to a count the test makes from the planted gold rows, and
+`test_a_person_filter_through_the_gateway_gives_that_persons_counts` drives a person filter through
+`core.Gateway._details` without Docker and holds the counts to the records the person is on.
+
+## DR-259: The counts widen nothing, at every level and in every domain (G2: GF6)
+
+**Status:** accepted, 2026-11-20. The security condition of the G2 brief; holds PDA-13, PDA-14, DR-96 and DR-104.
+
+The counts are summary's lines: numbers, days and fixed words, no person, no placeholder, no contact detail and no
+word of a record (PDA-13), so they add nothing a level withholds. Checked per level and domain:
+
+- **They count exactly the records the result gives.** With `person`, the counts are over `involving`'s selection
+  at the level (basics: the sender, the first three recipients of the user's own sent copy, an own event's first
+  five people, never a record's words, DR-96; errands select no one below full), the same records the pages list;
+  a person refused at summary (`bad-request`) is refused before anything is read, as before. A count therefore never
+  answers for a person the caller cannot name or for records the result does not give.
+- **Below full nothing a sender writes moves a count**: they are laid from `at_level(..., "summary", ...)`, which
+  carries no thread, no key and the flag alone (DR-104), at basics as at summary.
+- **Each number is one the listed lines already give**, but one: "correspondents" counts distinct sender
+  addresses, and a person's placeholder stands for one address (`person_for`), so against the placeholders it can
+  tell at most that one organisation's placeholder (by domain) covers two of its role addresses; no person, no
+  address. Calendar's counts (events, days, all day, the busiest day) and errands' (states, overdue, due) are the
+  listed lines' own.
+- **Placeholders, DR-96, DR-104 and the tickets behave as before**: the counts hold no placeholder, so a session's
+  letters are given in the same order; free text is placed as before; a ticket holds what it held.
+
+`data_as_of` (DR-262) gives the time of the sources' last good run (not their names), the same to every caller and
+level; a refusal's is its `given_at`, so it reads nothing. It can tell that a source failed (`none`, or a value that
+stops moving): DR-262 as amended, and the threat model's T1.
+
+Tested without Docker: `gateway/tests/test_counts.py::test_the_counts_hold_no_person_and_no_words_of_a_record`
+(each domain at basics and full: no placeholder, no address, no quoted text, no word of any record) and the person
+test above; the gateway's whole suite unchanged (`test_outsider.py`, `test_structured_only.py`,
+`test_question_words.py` read the layouts' lines, which did not move).
+
+**Amended, 2026-11-20 (G2's review, L4):** "correspondents" counts distinct sender addresses in lower case, and
+received messages with no sender address count together as one (the layout's empty address; the choice keeps the
+counts as they were and is said in the term's meaning). Excluding them was the alternative; not taken, so a
+message from no one still shows that someone, or something, wrote.
+
+## DR-260: `store/catalog/terms.yaml` is the semantic layer (G2: GF7; DR-13 as DR-244 amends it)
+
+**Status:** accepted, 2026-11-20. Design section 3 (GF7).
+
+A new file of the catalog, `store/catalog/terms.yaml`, defines every term a result uses: each with its words, its
+domain (or every), what it means in plain words, and the gold columns it comes from (`from`, each a field a gold
+entry of the catalog describes), and where a message's own line at full reads it otherwise, `at_full` and
+`at_full_from` (DR-98). 34 terms: mail's (messages, received, sent, correspondents, no reply yet, replied, in the
+thread, the user, others, someone, nobody, cc), the counts by day and by week, the calendar's (events, days, all day,
+the busiest day, moved, organiser, attendees, description), errands' (errands, open, done, dropped, overdue, due
+today, due in the next 7 days, due later, due, no date, notes), and `data_as_of`. It is no dataset (`store.catalog.load`
+reads `datasets`, which it has none of); `store/catalog/terms.py` reads and checks it (PyYAML alone). The gateway
+reads it at start from its own mounted code (`/src/store`), never from the store: a malformed file stops the start
+(`gateway: refused: store/catalog/terms.yaml: ...`). The design's "busy minutes" is no term: no layout writes it.
+
+The test the design asks for: `gateway/tests/test_terms.py` lays every domain out at every level over made-up
+records reaching each branch, takes out what the records gave (their quoted words, addresses, placeholders, marks,
+dates, times, numbers), and fails on any word left that is neither a defined term's nor one of a short list of
+joining words (articles, prepositions, the page line's own words); the check is checked (a line with "urgent"
+fails). `store/tests/test_terms.py` holds each column to the catalog, and the file's form.
+
+**Amended, 2026-11-20 (G2's review, L1, L2):** a 35th term, "other" ("to 1 other", "with 1 other": the layouts write
+it for a count of one), which the test now reaches with records of one recipient and one invitee. The start refuses
+cleanly for every malformed file: one that is no YAML or not UTF-8 is a `TermsError` (by its kind and line alone),
+and `load` checks the terms the code reads by name ("no reply yet" and "replied", each with `at_full`); each is the
+documented `gateway: refused: ...`, exit 2 (`gateway.__main__.terms_refusal`, tested in `gateway/tests/test_terms.py`).
+
+## DR-261: Where the terms are given (G2: GF7)
+
+**Status:** accepted, 2026-11-20. Design section 3 (GF7): "puts the terms into get_details's description and the
+assistant's two prompts".
+
+The gateway gives `terms.described()` (one line per term) in get_details's description wherever the gateway itself
+serves it: its local MCP entry (`gateway/stdio.py`, through `pda.tools.register(..., terms=...)`) and both of the
+assistant's doors (`assistant_api.build`, the `ask` and `chat` profiles); and in each door's instructions, so each
+profile's prompt, as the model is given it, carries the terms. Choices: the profiles' `SOUL.md` stay as they are
+(they are written by `assistant-setup`, which mounts no catalog, and a profile's hash tells setups apart): the terms
+reach both models through their doors, which the gateway serves from the file it read at start. The internet-facing
+connector holds no rule, mounts no catalog and has no YAML reader in its lock, so its get_details description is its
+own words alone, now naming the counts and `data_as_of`; an outside caller meets the one place two meanings meet,
+mail's "replied" at full, in the result's own terms line (DR-258). Carrying the terms to the connector would mean a
+new mount and dependency on the internet-facing container for words; not done.
+
+Tested without Docker: `gateway/tests/test_terms.py` (both doors' description and instructions, the local entry's
+description; the connector's without them).
+
+**Amended, 2026-11-20 (G2's review, M1; supersedes the connector's choice above):** GF7 gives the terms without
+exception, so the connector gives them too, with no new mount and no new dependency: `pda/terms.json` is a copy of
+`terms.described()` as JSON, written by `python -m store.catalog.terms` from terms.yaml, in `pda/`, which the
+connector already mounts; `pda.tools.shipped_terms` reads it with the standard library, and `connector.app.build_mcp`
+passes it to `register` (the connector refuses to start without a readable copy). The copy cannot drift silently:
+`test_the_shipped_copy_is_the_catalogs_terms` holds it byte for byte to what terms.yaml writes, and the gateway
+refuses to start when the copy is missing, malformed or not terms.yaml's terms (`terms_refusal`), so a build whose
+connector would give other words than its gateway does not start. PDA-61 (DR-263) now reads "in every entry that
+serves it". Tested without Docker: `gateway/tests/test_terms.py` (the connector's description carries every term;
+the copy equal; the gateway's and the connector's refusals).
+
+## DR-262: Every footer says how fresh its records are: `data_as_of` (G2: GF8)
+
+**Status:** accepted, 2026-11-20. Design section 3 (GF8); contract 0.2's PDA-60 (DR-263).
+
+A new footer key, last, after `given_at`: `data_as_of`. For mail and the calendar it is the oldest last good run of
+that domain's sources in `gold.source_runs` (G1's table, written by the runner), as RFC 3339 like `given_at`; for
+errands, live, the time given. Choices the design left: "the sources the result drew on" is every configured source of
+the domain (a count, and a count of none, draws on them all), not only those whose records appear; `none` when one
+of them has never been read without a failure, or none has been read (before the sources' first run); an `ask`
+answer gives the oldest of its reads' (`records.oldest`; `none` if any is, the time given when it read nothing); a
+released ticket's detail gives the value from when it was held (kept in the ticket's detail; a ticket held before
+G2 gives `none`); a result that gives no records (a refusal, `waiting`, `collected`, `declined`, `lapsed`,
+`unknown`, `unavailable`) gives its `given_at`. The structured fields carry it too. The scrubber's and the red team's
+footer patterns know the key, so a model's line forging it is taken out as a footer line.
+
+Tested without Docker: `gateway/tests/test_counts.py` (the oldest run, `none`, errands, the oldest of several reads,
+the footer's order, the connector entry's own `unavailable`). With Docker (to run): the same file through
+`get_details` (planted `gold.source_runs` rows: the oldest good run, `none`, errands and a refusal at `given_at`);
+`gateway/tests/test_details.py`'s footer check (the key, its form).
+
+**Amended, 2026-11-20 (G2's review, M2, L5, L6, L9):**
+
+- *Never later than `given_at`.* The value is capped at the time given: a run recorded ahead of the gateway's clock
+  (the demo's anchor in the future, clock skew) reads as `given_at`, so PDA-60's "never later" holds whatever the
+  sources' clock said (`test_data_as_of_is_never_later_than_the_time_given`).
+- *What moves it (M2).* G1's DR-247, merged here: a source's `last_good` moves only when its bronze, silver and gold
+  steps all succeeded, so `data_as_of` never claims a read whose gold was not rebuilt
+  (`sources/tests/test_robust.py::test_a_sources_last_good_run_moves_only_when_its_bronze_silver_and_gold_steps_all_did`,
+  Docker).
+- *What it tells (L6), recorded rather than redesigned.* The claim above that it never says whether a source failed
+  was too strong. It names no source, but it is a side channel on the sources, the same to every caller at every
+  level: the run times (when the sources run, when the machine was on); `none` (one of the domain's sources has
+  never been read well); a value that stops moving while time passes (one has been failing since); and an `ask`
+  answer's oldest read (which kind of read it drew on). None is a record, a person or an account, and a caller who
+  sees any result sees as much; the threat model's T1 says so.
+- *The Docker test (L9)* puts back the `gold.source_runs` rows it deletes.
+
+## DR-263: Contract 0.2: PDA-59 to PDA-61, and the suite's checks (G2)
+
+**Status:** accepted, 2026-11-20. The contract's rules (a version changes when a requirement's meaning changes).
+
+The contract gains requirements, so its version moves from 0.1 (draft, never released) to 0.2 (draft): §3.2's
+footer table gains `data_as_of`; §5's level table says basics and full begin with the summary lines; **PDA-59**
+(outside: the counts at every level), **PDA-60** (outside: `data_as_of`), **PDA-61** (operator: the terms defined
+in one place the build ships with, given to its assistant and in get_details's description where the entry holds
+them). §13's table gains PDA-59 and PDA-60; its CHANGELOG has the entry. The suite (`conformance/checks.py`):
+`data_as_of` is a footer key PDA-2 requires; PDA-60 checks every footer's value (RFC 3339 or `none`, never after
+`given_at`; errands and results that give no records at `given_at`); PDA-59 compares caller 1's mail and calendar at
+basics with caller 2's summary of the same period, the lines between each result's first and last marker line, the
+counts before any placeholder. A new test holds the contract's outside requirements, §13's table and the suite's
+list to each other.
+
+Every expected output that moved: each basics and full `get_details` result's records block (the counts first; mail
+at full, the terms line); every footer (`data_as_of` last: the gateway's, the stdio entry's and the connector's own
+`unavailable`); `gateway/tests/test_details.py`'s footer keys and its forged-footer test's last line (`data_as_of`,
+was `given_at`); the gateway README's two examples; get_details's descriptions (the local entry's and the doors'
+gain the terms, the connector's two sentences); the assistant's doors' instructions; the assistant stand-in quotes
+a result's numbered record lines (not the counts) where it has them. No layout's lines moved, so the gateway's
+non-Docker suite, the conformance fixture's other checks and the red team's and quality checks' stand-ins expect
+what they did.
+
+Tested without Docker: `conformance/tests/test_counts_freshness.py` (PDA-59 passed, failed for a missing or a
+different count, not tested alone; PDA-60 failed for no key, a bad value, a later time, errands or a refusal not at
+`given_at`; the table). With Docker (to run): `python -m conformance.reference` (the suite against the reference
+build, PDA-59 and PDA-60 included).
+
+**Amended, 2026-11-20 (G2's review, L7, L8, M1; the CI stand-in):** contract 0.2 is still a draft, never released,
+so its wording is amended without a new version (the contract's CHANGELOG says so): PDA-59 speaks of `get_details`
+results and leaves out a released ticket's detail (what was held, from a level the caller may lack; from basics to
+full the counts do not change); PDA-61 gives the terms in every entry, the connector's included (DR-261 as amended);
+§1 and §14 say "this version" for "v0.1", and the README names v0.2. The suite's PDA-59 is wider: caller 1 asks a
+mail page past the first (whose counts must still be the period's), its basics results asked at full count too, and
+each result for one person must count as many records as it lists. Full is not checked from outside: no fixture
+caller is allowed it. The reference test (Docker) now expects the suite's own list of outside requirements
+(`checks.OUTSIDE`, 35) rather than a number, so a new requirement cannot leave it behind. More expected output
+moved: `docs/connector.md`'s example (the counts, and `data_as_of` in both footers); get_details's description in
+the connector (the terms).

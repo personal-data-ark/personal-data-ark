@@ -177,6 +177,29 @@ def _sweeper(gateway, stop: threading.Event) -> None:
             print(f"gateway: the ticket sweep failed ({type(exc).__name__})", file=sys.stderr, flush=True)
 
 
+def terms_refusal() -> str | None:
+    """The catalog's terms, from the code it ships with, read at start (GF7, DR-260): the refusal's words when
+    terms.yaml cannot be read as the results need it (a file that is no YAML, not UTF-8, or lacks a term the code
+    reads), or when the connector's stdlib copy, pda/terms.json, is not the same terms (DR-261); None when both
+    are good."""
+    from pda import tools
+    from store.catalog import terms
+
+    try:
+        described = terms.described(terms.load())
+    except (OSError, terms.TermsError) as exc:
+        reason = exc if isinstance(exc, terms.TermsError) else f"could not be read ({type(exc).__name__})"
+        return f"gateway: refused: store/catalog/terms.yaml: {reason}"
+    try:
+        copy = tools.shipped_terms()
+    except tools.TermsCopyError as exc:
+        return f"gateway: refused: {exc}"
+    if copy != described:
+        return ("gateway: refused: pda/terms.json is not the terms of store/catalog/terms.yaml; write it again with "
+                "`python -m store.catalog.terms`")
+    return None
+
+
 def serve(args) -> int:
     from pda import settings as settings_module
     from store import db
@@ -191,6 +214,10 @@ def serve(args) -> int:
         print(f"gateway: refused: PDA_CONNECTOR_CLIENTS: {exc}", file=sys.stderr, flush=True)
         return 2
     mode, database, user_database, today, zone = configure(args, settings)
+    refusal = terms_refusal()
+    if refusal:
+        print(refusal, file=sys.stderr, flush=True)
+        return 2
     fixture_file = args.conformance or _env("PDA_GATEWAY_CONFORMANCE")
     fixture_callers: list = []
     connect = partial(db.connect_service, settings, database, test=args.test)

@@ -1,8 +1,9 @@
 """The store's gold as `gateway.records` reads it, in memory and without Docker: the quality life rendered and
 imported as the demo loads it (bronze mail and calendar rows, silver mail, errands), gold built from those by the
 sources' own code (`sources.gold`, as a run builds it: G1), and a connection whose `execute` answers the selects
-`records.mail`, `records.calendar`, `records.calendar_window`, `records.errands` and `records.directory` make, by
-the table each names. So a test calls the gateway's own functions, and follows them when they change, rather than
+`records.mail`, `records.calendar`, `records.calendar_window`, `records.errands`, `records.directory` and
+`records.data_as_of` make, by the table each names (the sources' runs: one good run of each, at the life's load,
+G2). So a test calls the gateway's own functions, and follows them when they change, rather than
 copying their calls."""
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from demo import life as demo_life
 from sources import gold, people
 from sources.mail_imap import patterns
 
-TABLES = ("gold.mail_messages", "gold.calendar_occurrences", "gold.calendar_window", "gold.people", "gold.errands")
+TABLES = ("gold.mail_messages", "gold.calendar_occurrences", "gold.calendar_window", "gold.people", "gold.errands",
+          "gold.source_runs")
 
 
 class _Column:
@@ -58,6 +60,9 @@ class Store:
             "gold.people": people.people_rows(silver, bronze, events, own, side),
             "gold.errands": [{k: r[k] for k in ("errand_id", "title", "notes", "due_on", "state", "done_at")}
                              for r in errands],
+            # as the runner writes it after a run (GF8): one row per configured source, each read without failure
+            "gold.source_runs": [{"kind": kind, "source": "demo", "last_try": loaded, "last_good": loaded,
+                                  "failed": False} for kind in ("mail", "calendar")],
         }
 
     def execute(self, sql: str, params=()):
@@ -67,6 +72,8 @@ class Store:
             rows = [r for r in rows if params[0] <= r["sent_at"] < params[1]]
         elif params and table == "gold.calendar_occurrences":
             rows = [r for r in rows if r["starts_at"] < params[0] and (r["ends_at"] or r["starts_at"]) >= params[1]]
+        elif params and table == "gold.source_runs":
+            rows = [r for r in rows if r["kind"] == params[0]]
         elif params and table == "gold.errands":
             rows = [r for r in rows if r["due_on"] is not None and params[0] <= r["due_on"] <= params[1]]
         if "where own_side" in sql:

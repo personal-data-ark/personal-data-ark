@@ -10,6 +10,30 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Gold first, G2: counts, terms and freshness (implements contract 0.2)
+
+- **Counts at every level** (DR-258, DR-259): a basics or full result of mail, calendar or errands begins with the
+  summary's lines for the same records (the period's, and the person's where one is given), worked out by code with
+  summary's meanings, so the same question gives the same numbers whatever the level; mail at full adds one line
+  saying its counts' "no reply yet" is the account's flag and each message's own "replied" its thread's. The counts
+  hold no person and no words of a record: nothing a level withholds.
+- **The catalog's terms** (DR-260, DR-261): `store/catalog/terms.yaml` defines every word a result uses, each with the
+  gold column it comes from; the gateway reads it at start from its own code (a malformed file stops it) and gives
+  the terms in get_details's description (its local entry, the assistant's two doors) and the doors' instructions. A
+  test fails if a layout writes a word the file does not define.
+- **Freshness in every footer** (DR-262): a new last footer key, `data_as_of`: for mail and the calendar the oldest last
+  good run of their sources (`none` when one never ran well), for errands (live) and results that give no records the
+  time given.
+- **Contract 0.2** (DR-263): PDA-59 (counts at every level) and PDA-60 (`data_as_of`), both checked by the conformance
+  suite, and PDA-61 (the terms). A client that reads the footer by its keys needs nothing; one that takes the
+  footer's last line for `given_at` now meets `data_as_of` there.
+- **G2's review fixes**: the internet-facing connector gives the terms too, from `pda/terms.json`, a copy of
+  terms.yaml the standard library reads (`python -m store.catalog.terms` writes it; the gateway refuses to start when
+  it differs); the term "other"; a terms.yaml that is no YAML, not UTF-8 or lacks a needed term refuses the start
+  cleanly; `data_as_of` is never later than `given_at`, and its side channels are recorded (DR-262, threat model T1);
+  the counts are tested against a count made from the planted records; the suite's PDA-59 checks a later page and a
+  person's result; contract 0.2's PDA-59 and PDA-61 reworded before release.
+
 ### Gold first, G1: gold is what's read (run `python -m store migrate`)
 
 - **Run `python -m store migrate`, then let the sources run** (or `python -m sources run --once`): migrate adds gold's

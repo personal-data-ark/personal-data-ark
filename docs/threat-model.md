@@ -89,6 +89,15 @@ approval (PDA-29 to PDA-36); budgets and the kill switch stop a runaway caller
 **Left over:** whatever a caller is allowed to see, it can keep and pass on. The Ark
 decides what crosses; it cannot recall it.
 
+Every footer's `data_as_of` (PDA-60, DR-262) tells any caller, at any level, a little
+about the sources rather than the records: when they were last read well (so roughly
+when the sources run, and when this machine was on), that one of a domain's sources
+has never been read well (`none`), and, by a value that stops moving while the
+sources keep running, that one of them has been failing since. An `ask` answer's is
+its oldest read's, so it also tells which kind of read the answer drew on. It names
+no source, no account and no record, and is the same for every caller; it is
+accepted, not hidden.
+
 ### T2. Injected outside content
 
 **Who:** anyone who can put words where the Ark reads them: a stranger's mail, a

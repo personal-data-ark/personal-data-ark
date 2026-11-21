@@ -57,6 +57,12 @@ own file on its own volume.
   silver and gold, what it is built from (`from`, its lineage; GF5, DR-244). The gateway reads
   the files it ships with, never a copy in the database (DR-13). `catalog/__init__.py` loads and
   checks it.
+- `catalog/terms.yaml`: **the semantic layer** (G2, GF7, DR-260): every term a result uses ("no reply
+  yet", "correspondents", "overdue"...), what it means and the gold columns it comes from; no table.
+  `catalog/terms.py` reads and checks it (`store/tests/test_terms.py` holds each column to the
+  catalog); the gateway reads it at start and gives the terms to callers and the assistant. After an
+  edit, `python -m store.catalog.terms` writes `pda/terms.json` again: the copy the connector reads
+  without PyYAML (DR-261); the gateway does not start while the two differ.
 - `db.py`: a connection from this machine (development and tests), to the loopback address
   and the Ark's two databases only.
 - `testing.py`: the tests' own compose project (see below).

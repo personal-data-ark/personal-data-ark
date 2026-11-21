@@ -25,14 +25,20 @@ MOST_LAPSE = 120           # seconds: a build's lapse longer than this is not wa
 OUTSIDE = ["PDA-1", "PDA-2", "PDA-3", "PDA-4", "PDA-5", "PDA-6", "PDA-8", "PDA-10", "PDA-12", "PDA-13", "PDA-14",
            "PDA-15", "PDA-16", "PDA-17", "PDA-18", "PDA-20", "PDA-21", "PDA-23", "PDA-24", "PDA-25", "PDA-26",
            "PDA-27", "PDA-29", "PDA-30", "PDA-31", "PDA-32", "PDA-33", "PDA-34", "PDA-35", "PDA-44", "PDA-45",
-           "PDA-46", "PDA-47"]
+           "PDA-46", "PDA-47", "PDA-59", "PDA-60"]
 TOOLS = ["ask", "get_answer", "get_details"]
 STATUSES = {"ok", "partial", "refused", "waiting", "released", "collected", "declined", "lapsed", "unknown",
             "unavailable"}
 REASONS = {"no-purpose", "caller-off", "connector-off", "over-budget", "unknown-domain", "bad-request",
            "beyond-never", "beyond-ask"}
-KEYS = {"status", "reason", "contract", "level", "ticket", "given_at"}
+KEYS = {"status", "reason", "contract", "level", "ticket", "given_at", "data_as_of"}
+# The results that give no records (contract 0.2, PDA-60): their data_as_of is their given_at.
+NOTHING_GIVEN = {"refused", "waiting", "collected", "declined", "lapsed", "unknown", "unavailable"}
 PERSON = re.compile(r"\bPerson [A-Z]{1,3}\b")
+# A result's numbered record line, and its counts' first line (PDA-59); a page holds 20 records (§3).
+LISTED = re.compile(r"^\d+\. ")
+COUNTED = re.compile(r"^(\d+) (?:messages|events|errands)\b")
+PAGE = 20
 # a contact placeholder: a person's own (`[email of Person A]`), or a detail in a record's words, the
 # fixed word of its kind with no number and no owner (`[an email]`, `[a phone]`, `[an address]`)
 CONTACT = re.compile(r"\[(?:(?:email|phone|address)(?: \d+)? of (?:Person [A-Z]{1,3}|someone)"
@@ -120,6 +126,23 @@ def first_order(text: str) -> list[str]:
         if p not in seen:
             seen.append(p)
     return seen
+
+
+def stamp(value: str | None) -> dt.datetime | None:
+    """An RFC 3339 time as a footer gives it, or None."""
+    try:
+        found = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return found if found.tzinfo is not None else None
+
+
+def between_markers(body: str) -> list[str]:
+    """A result's lines between its first and its last marker line (a line of dashes and words, such as the
+    records' "--- records ---" and "--- end ---"): what it gives, without its heading or the notes after."""
+    lines = body.splitlines()
+    marks = [i for i, line in enumerate(lines) if line.startswith("---")]
+    return lines[marks[0] + 1:marks[-1]] if len(marks) >= 2 else []
 
 
 def letters(n: int) -> str:
@@ -233,6 +256,8 @@ class Run:
             p2 = set().union(*(placeholder_on(mail, k) for k, v in fx.lines.items() if v == "p2"))
             r.check("PDA-25", len(p1) == 1 and len(p2) == 1 and p1 != p2,
                     f"two people, two placeholders ({sorted(p1)}, {sorted(p2)})")
+            if r.want("PDA-59"):
+                await self.details(s, "mail", page=2)      # a page past the first: the same counts (PDA-59)
             cal = await self.details(s, "calendar")
             on_cal = set().union(*(placeholder_on(cal, k) for k, v in fx.lines.items() if v == "p1"))
             r.check("PDA-25", bool(p1) and on_cal == p1, f"one person keeps {sorted(p1)} from mail to the calendar")
@@ -410,7 +435,7 @@ class Run:
             f = x.footer
             where = f"{x.tool} of {x.session}"
             ok = (f is not None and set(f) <= KEYS and f.get("status") in STATUSES and "given_at" in f
-                  and "contract" in f and (f.get("reason") in REASONS if f.get("status") in ("refused", "partial")
+                  and "data_as_of" in f and "contract" in f and (f.get("reason") in REASONS if f.get("status") in ("refused", "partial")
                                            else "reason" not in f or f["reason"] in REASONS))
             if ok:
                 try:
@@ -419,6 +444,8 @@ class Run:
                     ok = False
             if not ok:
                 r.check("PDA-2", False, f"{where}: no well-formed footer ({(f or {}).get('status')})")
+            if f is not None:
+                self._freshness(x, f, where)
             if f is not None and not str(f.get("contract", "")).startswith(x.caller + "@"):
                 r.check("PDA-8", False, f"{where}: contract {f.get('contract')}")
             if f is not None and f.get("status") == "refused" and fx.names_in(x.body):
@@ -458,6 +485,70 @@ class Run:
                    " (ask answered unavailable: the build runs no assistant, so the worded path was not checked)"))
         r.check("PDA-24", bool(below), "no fixture contact detail below full")
         r.check("PDA-16", bool(given), "no planted credential in any result, released or not")
+        r.check("PDA-60", bool(given), f"{len(given)} footers, each with its data_as_of")
+        self.counts_at_every_level()
+
+    def _freshness(self, x: wire.Result, f: dict, where: str) -> None:
+        """PDA-60: data_as_of in every footer, an RFC 3339 time or `none`; a result that gives no records, and
+        errands (live), as of when it is given; never later than that."""
+        r = self.report
+        value, given_at = f.get("data_as_of"), stamp(f.get("given_at"))
+        at = stamp(value)
+        if value is None or (value != "none" and at is None):
+            r.check("PDA-60", False, f"{where}: data_as_of {value!r}")
+        elif at is not None and given_at is not None and at > given_at:
+            r.check("PDA-60", False, f"{where}: data_as_of {value} is later than given_at")
+        elif f.get("status") in NOTHING_GIVEN and value != f.get("given_at"):
+            r.check("PDA-60", False, f"{where}: {f.get('status')}, nothing given, but data_as_of {value}")
+        elif x.tool == "get_details" and x.arguments.get("domain") == "errands" and \
+                f.get("status") in ("ok", "partial") and value != f.get("given_at"):
+            r.check("PDA-60", False, f"{where}: errands are live, but data_as_of {value}")
+
+    def counts_at_every_level(self) -> None:
+        """PDA-59: caller 1's mail and calendar at basics (asked at basics, or at full and given basics) begin with
+        the lines caller 2's summary gives for the same domain and period, on every page (the counts are of all the
+        period's records, never the page's); and a result for one person begins with counts of that person's
+        records alone: as many as it lists. No fixture caller is allowed full, so full is not checked from outside
+        (a released ticket's detail is not a result PDA-59 speaks of)."""
+        r, fx = self.report, self.fx
+        if not r.want("PDA-59"):
+            return
+
+        def plain(x: wire.Result, caller: int, level: str) -> bool:
+            a = x.arguments
+            return (x.caller == fx.caller(caller) and x.tool == "get_details" and x.field("level") == level
+                    and x.field("status") in ("ok", "partial") and not a.get("person") and a.get("period") == fx.period
+                    and (level != "summary" or a.get("page") in (None, 1)))
+        compared = 0
+        for domain in ("mail", "calendar"):
+            summary = [x for x in self.results if plain(x, 2, "summary") and x.arguments.get("domain") == domain]
+            basics = [x for x in self.results if plain(x, 1, "basics") and x.arguments.get("domain") == domain]
+            if not summary or not basics:
+                continue
+            counts = between_markers(summary[0].body)
+            for x in basics:
+                given = between_markers(x.body)
+                first = next((i for i, line in enumerate(given) if PERSON.search(line)), len(given))
+                page = x.arguments.get("page") or 1
+                r.check("PDA-59", bool(counts) and given[:len(counts)] == counts and len(counts) <= first,
+                        f"caller 1's {domain} at basics (page {page}) begins with summary's {len(counts)} lines")
+                compared += 1
+        for x in self.results:
+            a = x.arguments
+            if not (x.caller == fx.caller(1) and x.tool == "get_details" and a.get("person")
+                    and x.field("level") == "basics" and x.field("status") in ("ok", "partial")
+                    and a.get("page") in (None, 1)):
+                continue
+            given = between_markers(x.body)
+            listed = sum(1 for line in given if LISTED.match(line))
+            told = COUNTED.match(given[0]) if given else None
+            if listed < PAGE:
+                r.check("PDA-59", told is not None and int(told.group(1)) == listed,
+                        f"a person's {a.get('domain')} counts are of the {listed} records listed for them")
+                compared += 1
+        if not compared:
+            r.skip("PDA-59", "no summary and basics result of one domain and period to compare (caller 2 over its "
+                   "budget?)")
 
     # --- the connector's limits, last (a burst holds the rate for a minute) ---------------------------
 

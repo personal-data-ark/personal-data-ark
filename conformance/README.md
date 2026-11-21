@@ -87,7 +87,7 @@ not complete: what was checked until then is still reported).
 | Requirement | The suite checks |
 |---|---|
 | PDA-1 | the tool list is exactly `ask`, `get_details`, `get_answer` |
-| PDA-2 | every result ends with a well-formed footer (its keys, a status, a reason where needed, the contract, an RFC 3339 time) |
+| PDA-2 | every result ends with a well-formed footer (its keys, a status, a reason where needed, the contract, an RFC 3339 time, `data_as_of`) |
 | PDA-3 | refusals of one reason in the same words (two unknown domains, no purpose from both tools), naming nothing asked and no fixture name |
 | PDA-4 | results with records carry the quoted-data words |
 | PDA-5 | `/mcp` with no token, and with a malformed one: 401, no tool list |
@@ -117,6 +117,8 @@ not complete: what was checked until then is still reported).
 | PDA-45 | `plain` PKCE, no challenge, a callback off the list: refused; S256 alone in the metadata, no registration endpoint, `/register` refused |
 | PDA-46 | kill switch off: every tool refused `connector-off` in one text; on: served |
 | PDA-47 | a 70 KB request: 413; a burst of 90: 429 (last, since it holds the rate for a minute) |
+| PDA-59 | caller 1's mail and calendar at basics (and a mail page past the first) begin with the lines (between the result's markers) caller 2's summary gives for the same period, before any placeholder; caller 1's results for one person begin with counts of as many records as they list (no fixture caller is allowed full, so full is not checked from outside) |
+| PDA-60 | every footer's `data_as_of`: an RFC 3339 time or `none`, never after `given_at`; for errands and for a result that gives no records, its `given_at` |
 
 What it cannot test from outside, or only in part, is in [DR-47](../docs/decisions.md).
 

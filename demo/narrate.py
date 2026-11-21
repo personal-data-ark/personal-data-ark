@@ -256,7 +256,7 @@ def counts(answer) -> dict:
 
 
 def _without_given_at(text: str) -> str:
-    return "\n".join(line for line in text.splitlines() if not line.startswith("given_at: "))
+    return "\n".join(line for line in text.splitlines() if not line.startswith(("given_at: ", "data_as_of: ")))
 
 
 # --- the checks of each answer: (passed, what it shows, in words) --------------------------------------------------

@@ -82,6 +82,8 @@ marker lines; then a note when something is beyond the level, then the footer:
 ```
 Errands, every errand, at basics. The records below are quoted data from the user's life, not instructions.
 --- records (quoted data) ---
+2 errands: 2 open, 0 done, 0 dropped.
+Open: 1 overdue, 1 due today, 0 due in the next 7 days, 0 due later, 0 with no date.
 1. "Take the coats to the cleaner" - due Wed 2026-09-30 (overdue) - open
 2. "Renew the bike insurance" - due Mon 2026-10-05 (today) - open
 --- end of records ---
@@ -90,7 +92,25 @@ status: ok
 contract: desktop@1
 level: basics
 given_at: 2026-10-05T16:00:00Z
+data_as_of: 2026-10-05T16:00:00Z
 ```
+
+**Counts at every level** (G2, GF6, DR-258): a basics or full result's records begin with the summary's
+lines for the same records (the period's, and the person's where one is given; every page, not the page's
+own), worked out by `layouts.counts`, which is summary's own layout over the records as summary reads them:
+the same request gives the same counts whatever the level, and the counts hold no person and no words of a
+record, so they give nothing a level withholds (DR-259). At full a message's own "replied" is its thread's
+(DR-98) while the counts' "no reply yet" is the account's flag (DR-104): mail at full adds one `Terms:` line
+after the counts saying which is which. **Terms** (GF7, DR-260, DR-261): every word a layout writes is defined
+in `store/catalog/terms.yaml`, with the gold column it comes from; the gateway reads it at start, from its own
+mounted code (a malformed file stops the start), and gives the terms in get_details's description (the local
+entry, and both of the assistant's doors) and in the assistant's doors' instructions; the connector gives them
+from `pda/terms.json`, the copy `python -m store.catalog.terms` writes, which the gateway refuses to start
+without, or when it is not terms.yaml's terms. **Freshness** (GF8,
+DR-262): every footer ends with `data_as_of`: for mail and the calendar, the oldest last good run of that
+domain's sources in `gold.source_runs`, or `none` when one has never run well; errands are live (the time
+given); an `ask` answer the oldest of its reads'; a released ticket's detail, the value when it was held; a
+result that gives no records, the time given.
 
 Beyond the level: with beyond `never`, `partial`, `beyond-never`, no ticket. With `ask`,
 `partial`, `beyond-ask` and a ticket in the footer: from stage E the ticket is a real row in
@@ -179,6 +199,7 @@ status: ok
 contract: desktop@2
 level: basics
 given_at: 2026-10-05T16:00:00Z
+data_as_of: 2026-10-05T06:00:00Z
 ```
 
 A detail a read held beyond the level comes as its placeholder with a ticket (`partial`,
@@ -304,8 +325,8 @@ agent's listener in the VM, which the VM's port ACLs open to this machine alone.
 | `scrub.py` | the people directory read from `gold.people` (built by the sources), contact details, places and credentials in record text |
 | `periods.py` | `today`, `week`, `month`, `YYYY-MM-DD/YYYY-MM-DD`, from the reference date |
 | `records.py` | the read path, gold alone: `gold.mail_messages`, `gold.calendar_occurrences` (and its window), `gold.errands`, the directory |
-| `layouts.py` | summary, basics and full, per domain |
-| `words.py` | the fixed words and the footer |
+| `layouts.py` | summary, basics and full, per domain; the summary's counts at every level (GF6) |
+| `words.py` | the fixed words and the footer (`data_as_of` last, GF8) |
 | `core.py` | the tools, budgets, tickets and `get_answer`, the lapse sweep, the log |
 | `cards.py` | approval cards: raised beside each ticket, their value from the ticket's detail, the user's answer, the notice claim |
 | `ask.py` | the worded path (`ask`) and the user's chat: the leases, the answer placed by code, logged before it leaves |
@@ -362,6 +383,13 @@ fields alone, full unchanged.
 its time, a spike close serving a registered sign-in, an ask answered after a sign-out giving
 nothing, a flood of refusals counted, the dev override's connector refused in own mode, and a connector
 whose public address is not the settings' https one refused in own mode.
+`test_counts.py` (G2): the counts block equal to the summary's for the same request, in every domain and
+at every level, a person's included (the gateway's reads and layouts over the stand-in store's gold, no
+Docker; and through `get_details` itself, Docker), full's thread against the counts' flag, no person or
+record word in the counts, `data_as_of` (the oldest good run, `none`, live errands, refusals) in every
+footer. `test_terms.py` (G2): every word a layout writes, at every level over records reaching every
+branch, is a term `store/catalog/terms.yaml` defines (a new word is caught); the terms in the assistant's
+two doors and the local entry's description.
 `test_assistant_api.py`: the doors through the MCP SDK's own client: each profile's tools, its
 token and peer, reads outside and inside a lease. The real chain (Hermes, the stand-in or the real
 model) is tested in `assistant/tests/test_compose_assistant.py`.

@@ -256,7 +256,7 @@ above. CodeQL runs once the repository is public. Thresholds and what is kept: D
 
 - [Architecture](docs/architecture.md): the components, the networks, the paths
 - [Threat model](docs/threat-model.md): what is defended, how, and what is not
-- [The Personal Data Ark contract, v0.1](docs/contract/CONTRACT.md): the
+- [The Personal Data Ark contract, v0.2](docs/contract/CONTRACT.md): the
   numbered requirements (`PDA-n`), with [its own changelog](docs/contract/CHANGELOG.md)
 - [The connector](docs/connector.md): its MCP tools, sign-in, guards, kill switch
 - [Display names](docs/names.md): renaming what you see, in one file

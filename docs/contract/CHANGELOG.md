@@ -4,6 +4,30 @@ The contract is versioned apart from the code. A version changes when the meanin
 of a requirement changes; wording fixes that change no meaning are noted as such
 and keep the version. Requirement numbers are never reused.
 
+## 0.2 (draft, 2026-11-20; the user's decision of 2026-11-20, "gold first": G2, DR-258 to DR-263)
+
+New requirements, so the version changes (0.1 was never released; a build meeting 0.1 does not yet meet 0.2):
+
+- **PDA-59** (outside, §5): a `basics` or `full` result begins with the `summary` lines for the same records,
+  worked out as `summary` works them out, with its meanings at every level (mail waiting on a reply: the
+  account's answered flag alone, at `full` too); at `full`, where a record's own "replied" reads otherwise,
+  one line says which is which. The level table's `basics` and `full` rows say so. Nothing a level may show
+  widens: the lines are `summary`'s, which every level may see.
+- **PDA-60** (outside, §3.2): a new footer key, `data_as_of`, always present: how fresh the records given are
+  (for mail and the calendar, the oldest last good read of their sources, or `none`; for errands, live, and a
+  result that gives no records, `given_at`). PDA-2's footer carries it.
+- **PDA-61** (operator, §5): every term a result uses is defined in one place the build ships with, with the
+  stored field it comes from, and given to the assistant and in `get_details`'s description where the entry
+  holds them.
+
+The conformance suite checks PDA-59 and PDA-60 (§13's table), and its footer check (PDA-2) knows `data_as_of`.
+
+Amended in the same draft before release (G2's review, DR-261, DR-263; 0.2 was never released, so the version
+stays): PDA-59 speaks of `get_details` results and says a released ticket's detail need not carry the counts;
+PDA-61 gives the terms in every entry's `get_details` description, the internet-facing connector's included (it
+no longer allows an entry to leave them out); PDA-60's "never later than `given_at`" is unchanged and the reference
+build now holds it when its sources' clock runs ahead. §1 and §14 say "this version" for "v0.1".
+
 ## 0.1, amended before release (the user's decision of 2026-11-20, "gold first", DR-245)
 
 §5: a calendar result covers the days the data store keeps the calendar's occurrences for; a period

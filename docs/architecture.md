@@ -122,7 +122,13 @@ model is on the path.
 - **The records path (`get_details`)**: code reads the records from the data store,
   holds each to its level, puts placeholders in, logs, and answers. **No model is
   on this path**, so nothing written inside a record (a stranger's mail saying
-  "ignore your rules") can steer what leaves. It answers in seconds.
+  "ignore your rules") can steer what leaves. It answers in seconds. At basics and full
+  a result's records begin with the counts summary gives for the same records, worked
+  out by code over all of them with summary's meanings, so the same question gives the
+  same numbers at every level; every word a result uses is defined in the catalog's
+  `store/catalog/terms.yaml`, which the gateway reads from its own code; and every
+  footer says how fresh the records are (`data_as_of`, from the sources' last good
+  runs in `gold.source_runs`; errands are live) (G2, DR-258 to DR-262).
 - **The worded path (`ask`)**: the assistant answers a question in words, using the
   gateway's read tools, which apply the caller's levels. Then the gateway runs its
   placeholder and level checks over the answer, by code, before it is logged and

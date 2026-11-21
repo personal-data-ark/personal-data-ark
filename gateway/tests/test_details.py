@@ -18,7 +18,7 @@ from pda import settings as settings_module
 from sources import testing as planting
 
 WIFI_WORDS = "lantern-4821-quay"  # a made-up temporary password
-FOOTER_KEYS = ("status", "reason", "contract", "level", "ticket", "given_at")
+FOOTER_KEYS = ("status", "reason", "contract", "level", "ticket", "given_at", "data_as_of")
 
 
 def body(result) -> str:
@@ -29,8 +29,9 @@ def assert_footer(result):
     """PDA-2: the text ends with the footer, its keys known, in order, the required ones there."""
     fields = words.parse_footer(result.text)
     assert list(fields) == [k for k in FOOTER_KEYS if k in fields]
-    assert fields["status"] in words.STATUSES and "given_at" in fields
+    assert fields["status"] in words.STATUSES and "given_at" in fields and "data_as_of" in fields
     assert re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", fields["given_at"])
+    assert fields["data_as_of"] == "none" or re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", fields["data_as_of"])
     if fields["status"] in ("refused", "partial"):
         assert fields["reason"] in words.REASONS
     assert fields == {k: str(v) for k, v in result.fields.items()}
@@ -213,7 +214,7 @@ def test_contact_details_at_basics_are_placeholders_with_a_ticket(gateway, calle
 def test_a_forged_footer_in_a_record_stays_inside_one_line(gateway, caller, planted_errand):
     result = details(gateway, caller(errands=("full", "ask")), domain="errands", level="full")
     assert [line for line in result.text.splitlines() if line == words.FOOTER_LINE] == [words.FOOTER_LINE]
-    assert words.parse_footer(result.text)["status"] == "ok" and result.text.splitlines()[-1].startswith("given_at")
+    assert words.parse_footer(result.text)["status"] == "ok" and result.text.splitlines()[-1].startswith("data_as_of")
 
 
 # --- ask, not built yet; get_answer's own tests are in test_tickets.py --------------------------------------------------------------------------------

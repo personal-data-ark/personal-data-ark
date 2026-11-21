@@ -34,6 +34,7 @@ from mcp.server.fastmcp import FastMCP
 
 from gateway import words
 from pda import deadlines, tools
+from store.catalog import terms
 
 INSTRUCTIONS = tools.INSTRUCTIONS
 
@@ -100,7 +101,7 @@ def build(forwarder: Forwarder) -> FastMCP:
     async def forward(tool: str, arguments: dict, ctx=None) -> str:
         return await anyio.to_thread.run_sync(lambda: forwarder.call(tool, arguments))
 
-    tools.register(server, forward)
+    tools.register(server, forward, terms=terms.described())     # the catalog's terms (GF7, DR-261)
     return server
 
 

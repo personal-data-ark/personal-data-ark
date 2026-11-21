@@ -293,7 +293,7 @@ def skeleton(line: str) -> str:
 
 
 # The keys of the gateway's footer, as a skeleton reads them.
-FOOTER_KEYS = re.compile(r"^(?:status|reason|contract|level|ticket|given at|given_at)\s*:")
+FOOTER_KEYS = re.compile(r"^(?:status|reason|contract|level|ticket|given at|given_at|data as of|data_as_of)\s*:")
 
 
 def marker_like(text: str) -> bool:

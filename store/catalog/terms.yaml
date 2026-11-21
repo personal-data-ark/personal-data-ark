@@ -1,0 +1,184 @@
+# The words the gateway's results use, and what each means: the catalog's semantic layer (G2, GF7,
+# docs/designs/gold-first.md; DR-260). Every term a layout writes (gateway/layouts.py: the counts, a record's
+# state, its labels) is defined here, with the gold columns it comes from (`from`, each a field of a gold entry
+# in this catalog: store/tests/test_terms.py). gateway/tests/test_terms.py fails if a layout writes a term this
+# file does not define.
+#
+# The gateway reads this file at start, from its own mounted code, never from the store (DR-13 as DR-244 amends
+# it), and gives the terms in get_details's description and in its two doors for the assistant's profiles (ask
+# and chat). Not a table: `store.catalog.load` reads `datasets`, which this file has none of.
+#
+# Keys: term (the words as a result writes them), domain (mail, calendar, errands; or every),
+# means (what it says, in plain words), from (gold columns, table.column), and, where a message's own line at
+# full reads it otherwise, at_full and at_full_from (full's own meaning, DR-98). No term names a person or a record's words.
+
+terms:
+  # --- mail ----------------------------------------------------------------------------------------------
+  - term: messages
+    domain: mail
+    means: >
+      The messages sent in the period (by their sent time, in the user's zone), received and sent, of every
+      mailbox and folder the sources read.
+    from: [gold.mail_messages.sent_at]
+  - term: received
+    domain: mail
+    means: A message that came in to one of the user's mailboxes.
+    from: [gold.mail_messages.direction]
+  - term: sent
+    domain: mail
+    means: A message that went out (a sent folder's own copy, or another outgoing one the mailboxes hold).
+    from: [gold.mail_messages.direction]
+  - term: correspondents
+    domain: mail
+    means: >
+      The distinct sender addresses of the received messages counted, compared in lower case (an organisation
+      writing from two addresses counts twice; received messages with no sender address count together as one).
+    from: [gold.mail_messages.from_address, gold.mail_messages.direction]
+  - term: no reply yet
+    domain: mail
+    means: >
+      A received message the mail account has not flagged answered (IMAP \Answered): so in every count, at
+      every level, and in a message's line below full, whatever its thread holds.
+    from: [gold.mail_messages.answered_flag, gold.mail_messages.direction]
+    at_full: >
+      a received message that no reply the user's own account proves answers (its thread in the store).
+    at_full_from: [gold.mail_messages.answered]
+  - term: replied
+    domain: mail
+    means: >
+      A received message the mail account has flagged answered (IMAP \Answered): so in a message's line below
+      full.
+    from: [gold.mail_messages.answered_flag]
+    at_full: >
+      a received message that a reply the user's own account proves answers (its thread in the store).
+    at_full_from: [gold.mail_messages.answered]
+  - term: in the thread
+    domain: mail
+    means: At full alone, how many messages the store holds in this message's thread, as the user's own account proves it.
+    from: [gold.mail_messages.thread_size]
+  - term: the user
+    domain: every
+    means: One of the user's own addresses, never a placeholder.
+    from: [gold.people.is_self, gold.mail_messages.own_side]
+  - term: others
+    domain: every
+    means: >
+      People counted, never placed: the recipients of an outgoing message that is not the user's own sent copy,
+      or an outsider's invite's people.
+    from: [gold.mail_messages.to_addresses, gold.calendar_occurrences.attendees]
+  - term: other
+    domain: every
+    means: One person counted, never placed ("to 1 other", "with 1 other"), as "others" counts more than one.
+    from: [gold.mail_messages.to_addresses, gold.calendar_occurrences.attendees]
+  - term: someone
+    domain: mail
+    means: A message with no sender address.
+    from: [gold.mail_messages.from_address]
+  - term: nobody
+    domain: mail
+    means: A message with no recipient.
+    from: [gold.mail_messages.to_addresses]
+  - term: cc
+    domain: mail
+    means: At full, the message's copied recipients.
+    from: [gold.mail_messages.cc_addresses]
+
+  # --- counts by day and week (mail and calendar) ----------------------------------------------------------
+  - term: by day
+    domain: every
+    means: The counts for each day of a period of 31 days or fewer, in the user's zone.
+    from: [gold.mail_messages.sent_at, gold.calendar_occurrences.starts_at]
+  - term: by week (from Monday)
+    domain: every
+    means: The counts for each week of a period longer than 31 days, each week from its Monday, in the user's zone.
+    from: [gold.mail_messages.sent_at, gold.calendar_occurrences.starts_at]
+
+  # --- calendar -------------------------------------------------------------------------------------------
+  - term: events
+    domain: calendar
+    means: >
+      The occurrences of calendar events that overlap the period (each occurrence of a recurring event; a
+      cancelled one has none): a timed one by its times, an all-day one by its dates in the user's zone.
+    from: [gold.calendar_occurrences.starts_at, gold.calendar_occurrences.ends_at]
+  - term: days
+    domain: calendar
+    means: The distinct days the events begin on, in the user's zone (one begun before the period, on its first day).
+    from: [gold.calendar_occurrences.starts_at]
+  - term: all day
+    domain: calendar
+    means: An event with dates and no times.
+    from: [gold.calendar_occurrences.all_day]
+  - term: the busiest day
+    domain: calendar
+    means: The day the most events begin on (of days with as many, the earliest).
+    from: [gold.calendar_occurrences.starts_at]
+  - term: moved
+    domain: calendar
+    means: An occurrence of a recurring event moved from its usual time.
+    from: [gold.calendar_occurrences.moved]
+  - term: organiser
+    domain: calendar
+    means: At full, the event's organiser.
+    from: [gold.calendar_occurrences.organizer]
+  - term: attendees
+    domain: calendar
+    means: At full, the event's attendees.
+    from: [gold.calendar_occurrences.attendees]
+  - term: description
+    domain: calendar
+    means: At full, the event's own description.
+    from: [gold.calendar_occurrences.description]
+
+  # --- errands --------------------------------------------------------------------------------------------
+  - term: errands
+    domain: errands
+    means: The errands due in the period, or every errand when no period is given.
+    from: [gold.errands.due_on]
+  - term: open
+    domain: errands
+    means: An errand not yet done nor dropped.
+    from: [gold.errands.state]
+  - term: done
+    domain: errands
+    means: An errand the user marked done (on the day given, where known).
+    from: [gold.errands.state, gold.errands.done_at]
+  - term: dropped
+    domain: errands
+    means: An errand the user dropped without doing it.
+    from: [gold.errands.state]
+  - term: overdue
+    domain: errands
+    means: An open errand whose due date is before today.
+    from: [gold.errands.state, gold.errands.due_on]
+  - term: due today
+    domain: errands
+    means: An open errand due today.
+    from: [gold.errands.state, gold.errands.due_on]
+  - term: due in the next 7 days
+    domain: errands
+    means: An open errand due after today and within the next 7 days.
+    from: [gold.errands.state, gold.errands.due_on]
+  - term: due later
+    domain: errands
+    means: An open errand due more than 7 days after today.
+    from: [gold.errands.state, gold.errands.due_on]
+  - term: due
+    domain: errands
+    means: An errand's due date.
+    from: [gold.errands.due_on]
+  - term: no date
+    domain: errands
+    means: An errand with no due date.
+    from: [gold.errands.due_on]
+  - term: notes
+    domain: errands
+    means: At full, the errand's own notes.
+    from: [gold.errands.notes]
+
+  # --- every result's footer -------------------------------------------------------------------------------
+  - term: data_as_of
+    domain: every
+    means: >
+      How fresh the records are: for mail and the calendar, the oldest last good read of that domain's sources
+      ("none" when one has never been read without a failure); errands are live, so the time given.
+    from: [gold.source_runs.last_good]

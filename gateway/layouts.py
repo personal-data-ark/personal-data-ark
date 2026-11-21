@@ -11,6 +11,11 @@
   event's people (an invite's people counted, never placed, DR-75). Organisations appear as
   `Organisation A`, unless the user named their domain as safe to name.
 - `full`: the records with real names, addresses and their words (notes, descriptions).
+A basics or full result begins with the summary's lines for the same records (`counts`: the period's, and the
+person's where one is given), worked out exactly as summary works them out, with summary's definitions at every
+level (G2, GF6): the same question gives the same counts whatever the level. At full, mail adds one terms line
+after them (`store.catalog.terms.full_line`): its counts' "no reply yet" is the account's flag, each message's own
+"replied" its thread's (DR-98, DR-104). Every term a layout writes is defined in store/catalog/terms.yaml (GF7).
 Credentials are `[removed]` at every level (PDA-16). Each record is one numbered line, its words
 on one line, so nothing in a record can pass for the result's own lines.
 """
@@ -25,6 +30,7 @@ from gateway import periods
 from gateway.placeholders import Deferred, Session, fill
 from gateway.records import at_level, in_day_order, one_line, overdue
 from gateway.scrub import Directory, Scrubber, full_text
+from store.catalog import terms
 
 PAGE = 20
 
@@ -43,6 +49,11 @@ class Laid:
     # below full: the placeholders the page's structured fields gave (`Scrubber.given`), the only ones a
     # worded answer drawing on it may keep (DR-102)
     given: list = field(default_factory=list)
+    # the summary's lines for the records of the result, at every level (GF6): code's counts, no person, no words
+    counts: list = field(default_factory=list)
+    # at basics and full, what the result gives before the page's records (GF6): those counts, then, for mail at
+    # full, the terms line; none at summary, whose lines are the counts themselves (`core._text` places it)
+    head: list = field(default_factory=list)
 
 
 def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
@@ -52,9 +63,11 @@ def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
     return records[start:start + PAGE], start + 1, pages
 
 
-def _per_day(dates: list[dt.date], period: periods.Period) -> str:
+def _per_day(dates: list[dt.date], period: periods.Period | None) -> str:
     counts = Counter(dates)
-    if period.days() <= 31:
+    # no period (a record set made by hand, the tests'): the span of the dates themselves
+    span = period.days() if period else ((max(dates) - min(dates)).days + 1 if dates else 0)
+    if span <= 31:
         return "By day: " + (", ".join(f"{periods.day(d, None)}: {counts[d]}" for d in sorted(counts)) or "none") + "."
     weeks = Counter(d - dt.timedelta(days=d.weekday()) for d in dates)
     return "By week (from Monday): " + ", ".join(f"{w.isoformat()}: {weeks[w]}" for w in sorted(weeks)) + "."
@@ -77,7 +90,7 @@ def calendar_summary(records: list[dict], period, zone, today) -> Laid:
     days = Counter()
     for r in records:
         first = r["start"].astimezone(zone).date() if not r["all_day"] else r["start"].date()
-        days[max(first, period.first)] += 1
+        days[max(first, period.first) if period else first] += 1
     all_day = sum(1 for r in records if r["all_day"])
     lines = [f"{len(records)} events on {len(days)} days ({all_day} all day)."]
     if records:
@@ -102,6 +115,14 @@ def errands_summary(records: list[dict], period, zone, today) -> Laid:
 
 
 SUMMARY = {"mail": mail_summary, "calendar": calendar_summary, "errands": errands_summary}
+
+
+def counts(domain: str, records: list[dict], *, period, zone, today: dt.date) -> list[str]:
+    """The summary's lines for these records (GF6), whatever level the result is at: summary's own layout, over
+    the records as summary reads them (`at_level(..., "summary", ...)`: a message's "replied" is the account's
+    flag alone, no thread, DR-104), so they equal a summary result's lines for the same request. Summary lines
+    hold no person and no words of a record (PDA-13), so they give nothing a level withholds."""
+    return SUMMARY[domain](at_level(domain, "summary", records), period, zone, today).lines
 
 
 # --- basics and full -------------------------------------------------------------------------------------
@@ -262,14 +283,20 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
         directory: Directory, scrubber: Scrubber) -> Laid:
     """The body of a result: the records of a page at a level (records already chosen), each as the
     level reads it (`records.at_level`: below full a message has no thread and "replied" is the
-    server's flag alone, DR-104)."""
-    records = at_level(domain, level, records)
+    server's flag alone, DR-104). At basics and full the result begins with the summary's lines for all of
+    the records (`counts`, GF6), then, for mail at full, the terms line: `Laid.head`, which the result places
+    before the page's records (`core._text`); `lines` are the page's records alone, as before G2."""
+    found, records = records, at_level(domain, level, records)
     if domain == "calendar":
         records = in_day_order(records, zone)      # an all-day event at its date's start (DR-127)
     if level == "summary":
-        return SUMMARY[domain](records, period, zone, today)
+        laid = SUMMARY[domain](records, period, zone, today)
+        laid.counts = list(laid.lines)
+        return laid
     chosen, first, pages = paged(records, page)
     lines = Lines(level, directory, scrubber, zone, today)
+    summed = counts(domain, found, period=period, zone=zone, today=today)
+    head = summed + ([terms.full_line()] if domain == "mail" and level == "full" else [])
     body = []
     for i, r in enumerate(chosen):
         if scrubber is not None:
@@ -283,7 +310,7 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     return Laid(body, records=len(chosen), total=len(records),
                 removed=lines.removed + (scrubber.removed if scrubber else 0),
                 contacts=scrubber.contacts if scrubber else 0, shown=lines.shown,
-                given=list(scrubber.given) if scrubber else [])
+                given=list(scrubber.given) if scrubber else [], counts=list(summed), head=head)
 
 
 def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, *, zone, today: dt.date,

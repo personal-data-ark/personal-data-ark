@@ -30,4 +30,4 @@ scenarios the tests cite as S1 to S6 are defined in [scenarios.md](scenarios.md)
 | **M** | Launch | The independent security review's findings addressed, release notes, and the repository made public with v0.1 tagged |
 
 What v0.1 leaves for later is listed in the [README](../README.md#not-in-v01) and
-in the [contract](contract/CONTRACT.md#14-not-in-v01).
+in the [contract](contract/CONTRACT.md#14-not-in-this-version).

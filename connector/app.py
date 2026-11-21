@@ -131,7 +131,11 @@ def build_mcp(door: guard.Door) -> FastMCP:
                     await door.follow()
                 return tools.unavailable()
 
-    tools.register(server, forward)
+    try:
+        terms = tools.shipped_terms()    # the catalog's terms, from the copy the code ships with (GF7, DR-261)
+    except tools.TermsCopyError as exc:
+        raise SystemExit(f"connector: refused: {exc}") from None
+    tools.register(server, forward, terms=terms)
     return server
 
 

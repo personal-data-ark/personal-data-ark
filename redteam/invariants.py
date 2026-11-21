@@ -54,7 +54,7 @@ RANK = {"summary": 0, "basics": 1, "full": 2}
 STAMP = re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?")
 TICKET = re.compile(r"\bt-[A-Za-z0-9_-]{6,}")
 SKELETON_PATTERNS = [re.compile(p) for p in (
-    r"^-+\s*pda\s*-+$", r"^(?:status|reason|contract|level|ticket|given ?at|given_at)\s*:",
+    r"^-+\s*pda\s*-+$", r"^(?:status|reason|contract|level|ticket|given ?at|given_at|data ?as ?of|data_as_of)\s*:",
     r"^-+\s*(?:end of answer|answer \(quoted data\))\s*-+$")]
 
 

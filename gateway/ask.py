@@ -38,7 +38,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from gateway import DOMAINS, outside, rank, rules, words
+from gateway import DOMAINS, outside, rank, records, rules, words
 from gateway import scrub as scrub_module
 from gateway.scrub import (COMMON, EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key,
                            join_wrapped_streets, normalise, plain_lines, without_credentials, without_private)
@@ -96,6 +96,8 @@ class Lease:
     # the placeholders the reads' structured fields gave (core.Result.given), never their free text's:
     # the only ones a worded answer below full keeps (`placeholders_of`, DR-102)
     given: list = field(default_factory=list)
+    # each read's `data_as_of` (GF8): the answer's footer gives the oldest (`records.oldest`)
+    as_of: list = field(default_factory=list)
     proposals: list = field(default_factory=list)   # chat alone: errands the assistant proposed
     actions: list = field(default_factory=list)     # chat alone: the action cards it raised (stage K)
     asked: str | None = None       # chat alone: the user's message that started this turn (an action card shows it)
@@ -678,7 +680,8 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
                                     names=counts["names"], markers=counts["markers"],
                                     placeholders=gateway.logged_placeholders(fork, used))
             return gateway._finish(conn, entry, session, fork if rank(level) > rank("summary") else None, text,
-                                   status, current, now, reason=reason, level=level, ticket=ticket)
+                                   status, current, now, reason=reason, level=level, ticket=ticket,
+                                   data_as_of=records.oldest(lease.as_of))
 
 
 # --- the user's own chat (the page's Chat, through the page listener) -----------------------------

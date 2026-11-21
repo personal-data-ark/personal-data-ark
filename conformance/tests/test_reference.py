@@ -14,6 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlsplit
 
+from conformance import checks
 from conformance.tests.conftest import FIXTURE, REPO
 
 
@@ -30,7 +31,7 @@ def test_the_suite_passes_against_the_reference_build(reference, tmp_path):
     assert code == 0, out
     outcomes = {k: v["outcome"] for k, v in found["requirements"].items()}
     assert set(outcomes.values()) == {"passed"}, out
-    assert len(outcomes) == 33
+    assert sorted(outcomes) == sorted(checks.OUTSIDE)   # the suite's own table: every outside requirement
 
 
 class Stub(ThreadingHTTPServer):

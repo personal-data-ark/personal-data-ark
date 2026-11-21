@@ -89,7 +89,12 @@ def records_in(text: str) -> list[str]:
         end = next(i for i, line in enumerate(lines) if line.startswith("--- end of records"))
     except StopIteration:
         return []
-    return [line for line in lines[start + 1:end] if line.strip()]
+    found = [line for line in lines[start + 1:end] if line.strip()]
+    # at basics and full the records begin with the summary's counts (GF6): the stand-in quotes the records
+    numbered = [line for line in found if re.match(r"\d+\. ", line)]
+    if not numbered and "No records." in found:
+        return ["No records."]
+    return numbered or found
 
 
 def decide(messages: list[dict], names: list[str]) -> dict:
