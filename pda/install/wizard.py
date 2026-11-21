@@ -110,6 +110,9 @@ def orientation(term: Terminal) -> None:
     for part in o.parts:
         term.say(part.title)
         term.say(part.text, indent="  ")
+        if part.picture:                                  # its text as it is, never wrapped (DR-271)
+            term.say()
+            term.say(part.picture.text, indent="  ", wrap=False)
         term.say()
     more = list(o.more)
     while True:

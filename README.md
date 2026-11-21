@@ -18,6 +18,8 @@ agent that sees only what a card you approved carries, for that one task. The **
 such system must do, so it can be built more than once; this repository is its
 reference implementation, and a conformance suite tests any build against it.
 
+![Your online services, such as email, calendar and smart home devices, bring your data into your Ark on your computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT.](docs/images/ark-intro.svg)
+
 **Status:** v0.1 is being built in stages (the [roadmap](docs/roadmap.md)). The
 front door (the design, the threat model, the contract, the repository's hooks), the
 data store with its made-up life, the sources (mail and calendars, read-only), your

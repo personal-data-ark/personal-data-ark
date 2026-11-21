@@ -226,6 +226,13 @@ agent will and won't touch) follows the orientation, never replaces it.
 kind `orientation`), with its five parts and its "more" topics, so every guide shows it the same way; the
 wizard prints it before its first question.
 
+*(Amended 2026-11-20, the user: "Put the intro picture in the installer and readme"; DR-271.)* "What an Ark
+is" carries the **intro picture**: your online services, then your Ark on your computer ("your data, kept
+here", "you decide who sees what"), then only the answers you allow, out to the AI assistants you choose. The
+part's `picture` gives its text, shown in a fixed-width block as it is in a terminal or a chat; the drawn
+image's path (`docs/images/ark-intro.svg`, the README's too), for a guide that can show an image; and one
+sentence saying the same, for anyone who cannot see it. The wizard prints the text under the part's words.
+
 ### 4.0 Before any question: what the engine checks
 
 Not questions: the preflight (`python -m pda.install --agent plan`, new) reports each, and stops on the
@@ -2293,7 +2300,8 @@ the tour says. You ask its questions, show its explanations, and pass the answer
    stop until they confirm.
 2. Run `python -m pda.install --agent plan`. Its first step is the **orientation**: show its five parts as
    given (what an Ark is, "Consistent and accurate, not approximate", why someone would want one, the three
-   rules at the line, what today is), then ask
+   rules at the line, what today is), with the first part's picture under its words (the image where
+   your chat can show one, else its text in a fixed-width block, unchanged), then ask
    "ready, or would you like to hear more first?" and give the "more" topics one at a time, as given. Assume
    the person knows nothing of the Ark. Then show what it will touch, what it will never touch, and the
    rules it prints, complete. Wait for their yes. If it refuses, say what it said; do not work around it.

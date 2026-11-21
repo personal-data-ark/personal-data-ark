@@ -27,11 +27,21 @@ from pda.install.docs import Passage
 
 
 @dataclass(frozen=True)
+class Picture:
+    """A picture beside a part's words (DR-271): its text, for a terminal or a chat, shown in a fixed-width block as
+    it is; the drawn image's path in the clone, for a guide that can show one; and one sentence saying the same."""
+    text: str
+    image: str
+    alt: str
+
+
+@dataclass(frozen=True)
 class Part:
     id: str
     title: str
     text: str
     docs: tuple[str, ...] = ()
+    picture: Picture | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +71,26 @@ THREE_RULES = ("Nothing leaves without a rule that allows it. What leaves is the
 # building, connecting and hosting your own in "Why", and "any other personal data" for what an Ark holds;
 # and (the user, later that day) "Your data stays on your own computer; only the answers you allow are sent,
 # to the assistants you choose" in place of "nothing is uploaded or kept anywhere else", which answers do.
+# The intro picture (the user's pick, 2026-11-20: "Put the intro picture in the installer and readme"): online
+# services, the Ark on your computer, only the answers you allow out to your assistants. The drawn image is the
+# README's too; the text is the board's own terminal version, word for word. The words never change apart from it.
+INTRO_PICTURE = Picture(
+    text="\n".join((
+        "Your online services     Your computer            Your AI assistants",
+        "+----------------+      +------------------+      +----------------+",
+        "| email          |      |     Your Ark     | ---> | Claude         |",
+        "| calendar       | ---> | your data, kept  | ---> | ChatGPT        |",
+        "| smart home     |      | here; you decide | ---> | others         |",
+        "| and more       |      | who sees what    |      |                |",
+        "+----------------+      +------------------+      +----------------+",
+        "                                       only the answers you allow",
+    )),
+    image="docs/images/ark-intro.svg",
+    alt="Your online services, such as email, calendar and smart home devices, bring your data into your Ark on your "
+        "computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as "
+        "Claude and ChatGPT.",
+)
+
 ORIENTATION = Orientation(
     parts=(
         Part("what", "What an Ark is",
@@ -70,7 +100,7 @@ ORIENTATION = Orientation(
              "you use can ask it questions, and it hands out only what you've agreed to in advance (the level you "
              "set for each assistant) or what you approve at the moment, on your phone. You can see everything they "
              "ever asked.",
-             ("README.md",)),
+             ("README.md",), INTRO_PICTURE),
         # The principle, in the user's words (docs/designs/gold-first.md section 2; DR-268): gold first makes it true.
         Part("numbers", "Consistent and accurate, not approximate",
              "Numbers are worked out by code over all of your records, never counted by the AI from a sample. Ask the "
@@ -409,11 +439,14 @@ LATER = {
 
 
 def orientation_step(done: bool) -> dict:
-    """`plan`'s first step: the five parts, the question, the "more" topics with their passages' text."""
+    """`plan`'s first step: the five parts (the first with its picture), the question, the "more" topics with
+    their passages' text."""
     from pda.install import docs
 
     return {"kind": "orientation", "done": done,
-            "parts": [{"id": p.id, "title": p.title, "text": p.text, "docs": list(p.docs)}
+            "parts": [{"id": p.id, "title": p.title, "text": p.text, "docs": list(p.docs),
+                       **({"picture": {"text": p.picture.text, "image": p.picture.image, "alt": p.picture.alt}}
+                          if p.picture else {})}
                       for p in ORIENTATION.parts],
             "ask": ORIENTATION.ask,
             "more": [{"id": m.id, "title": m.title,

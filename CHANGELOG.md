@@ -10,6 +10,13 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The intro picture
+
+- **What an Ark is, drawn** (DR-271): the installer's orientation and the README show the intro picture: your online
+  services, your Ark on your computer, and only the answers you allow out to the AI assistants you choose. The README
+  shows `docs/images/ark-intro.svg` (light and dark, the system's fonts); the orientation's first part gives its text
+  for a terminal or a chat, the image's path, and one sentence saying the same.
+
 ### The installer (Part 8.1: the wizard)
 
 - **`python -m pda.install`**, in a terminal of your own, is the wizard (DR-254): the orientation first, every run,

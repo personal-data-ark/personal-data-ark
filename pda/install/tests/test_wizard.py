@@ -41,6 +41,9 @@ def test_the_orientation_comes_first_and_nothing_runs_before_ready(clone, docker
     flat = " ".join(out.split())
     for part in tour.ORIENTATION.parts:
         assert 0 <= out.find(part.title) < first_question and " ".join(part.text.split()) in flat
+    picture = "\n".join(f"  {line}".rstrip() for line in tour.INTRO_PICTURE.text.split("\n"))
+    assert out.find(tour.ORIENTATION.parts[0].title) < out.find(picture) < out.find(tour.ORIENTATION.parts[1].title), \
+        "the intro picture, its lines as they are, under What an Ark is (DR-271)"
     for more in tour.ORIENTATION.more:
         assert more.title in out                       # one topic at a time, each from the docs
     assert "That is all there is to hear first" in out and "Type ready to start" in out

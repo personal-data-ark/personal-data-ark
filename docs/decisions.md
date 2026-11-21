@@ -8733,3 +8733,35 @@ sampling as fixed (DR-267, amended).
   The check tells a person's terminal from a pipe, a file and NUL; it is not a proof that a person is typing, which no
   check of the standard streams can give. The yes stays a guard against a mistaken run, not against a program that
   means to answer it; an agent's yes is the user's, given in conversation (DR-256).
+
+## DR-271: The intro picture, in the orientation and the README
+
+*2026-11-20. The user: "Put the intro picture in the installer and readme" (the picture they chose on the install
+mockup's board, option A reworked, with the "three layers" Ark icon; option B, the ring, set aside).*
+
+**Decision.** "What an Ark is", the orientation's first part (section 4.00), carries a picture: your online services
+(email, calendar, smart home, and more), then your Ark on your computer ("your data, kept here", "you decide who sees
+what"), then "only the answers you allow" out to your AI assistants (Claude, ChatGPT, others you choose). Its words are
+the board's, word for word, and live in one place, `pda/install/tour.py`'s `INTRO_PICTURE`, beside the drawn image
+`docs/images/ark-intro.svg`.
+
+- **Three forms of one picture.** `plan`'s orientation step gives the part a `picture`: its `text` (the board's own
+  terminal version, 72 columns at most, ASCII), shown in a fixed-width block as it is; its `image`, the drawn file's
+  path in the clone, for a guide whose chat can show an image; and its `alt`, one sentence saying the same, which is
+  also the image's `desc` and the README's alt text. The wizard prints the text under the part's words.
+- **The README** shows the image near the top, before the status. The file renders on GitHub as it is: plain SVG
+  shapes and text, no foreignObject, no script, nothing fetched, the system's fonts; its colours follow a dark theme
+  through `prefers-color-scheme` (the viewer's system setting, as the README's other drawings do; the card paints
+  its own background, so it reads either way).
+- **Narrow widths and fonts.** The image scales evenly with its width, so whether a label fits depends on the font,
+  not the width: each label was measured in a browser (Segoe UI, light and dark) and from the metrics of the wider
+  fallbacks (Arial Bold, and Verdana Bold for a Linux system's DejaVu Sans). One label moves from the board: "only the
+  answers you allow" is centred 8 units left of the board's (x 564, not 572), so in the widest font it still ends
+  inside the card; nothing else moves. At a phone's width the smallest labels are small; the picture's sentence and
+  the words around it say the same.
+- **The icon in a dark theme.** The Ark icon keeps the user's three colours; its hull is faint on the dark card
+  (about 2:1). It is drawn, not read (`aria-hidden`), so it stays as chosen.
+
+**Tested:** `pda/install/tests/test_orientation.py`: the first part alone carries the picture, its text's width and
+words, its sentence, the image's elements (nothing outside plain shapes and text, nothing fetched, a dark theme), its
+words against the board's, and the README showing it with the same sentence before the status.

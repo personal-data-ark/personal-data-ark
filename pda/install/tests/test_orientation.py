@@ -116,3 +116,51 @@ def test_its_documents_resolve():
             assert docs.passage_text(passage).strip(), (m.id, passage)
     readme = docs.passage_text(docs.Passage("README.md", "The three rules at the line"))
     assert "rule" in readme.lower()
+
+
+def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(fresh, docker, capsys):
+    """DR-271: the orientation's first part carries the intro picture (its text for a terminal or a chat, the drawn
+    image for a guide that can show one, one sentence saying the same); the README shows the same image with the same
+    sentence; the image is one that renders on GitHub as it is (no foreignObject, no script, nothing fetched, the
+    system's fonts) and follows a dark theme."""
+    import re
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    first = agent(capsys, "plan")["data"]["steps"][0]
+    what = first["parts"][0]
+    assert what["id"] == "what" and [p for p in first["parts"] if "picture" in p] == [what]
+    picture = what["picture"]
+    assert picture == {"text": tour.INTRO_PICTURE.text, "image": "docs/images/ark-intro.svg",
+                       "alt": tour.INTRO_PICTURE.alt}
+
+    lines = picture["text"].split("\n")
+    assert all(line.isascii() and line == line.rstrip() and len(line) <= 72 for line in lines), lines
+    assert len({len(line) for line in lines[1:-1]}) == 1, "the boxes' lines are all one width"
+    for words in ("Your online services", "Your computer", "Your AI assistants", "email", "calendar", "smart home",
+                  "and more", "Your Ark", "Claude", "ChatGPT", "others", "only the answers you allow"):
+        assert words in picture["text"], words
+    assert not any(r.search(picture["text"]) for r in (_CODE, _COMMAND, _IMPERATIVE)), "no instruction to an agent"
+
+    alt = picture["alt"]
+    assert alt.endswith(".") and alt.count(".") == 1 and not _MARKUP.search(alt), "one plain sentence"
+    assert not any(r.search(alt) for r in (_CODE, _COMMAND, _IMPERATIVE))
+
+    raw = (root / picture["image"]).read_text(encoding="utf-8")
+    svg = ET.fromstring(raw)
+    ns = "{http://www.w3.org/2000/svg}"
+    assert svg.tag == f"{ns}svg" and svg.get("role") == "img" and svg.get("viewBox") == "0 0 660 260"
+    assert " ".join(svg.find(f"{ns}desc").text.split()) == alt
+    tags = {el.tag.removeprefix(ns) for el in svg.iter()}
+    assert tags <= {"svg", "title", "desc", "style", "rect", "g", "path", "circle", "line", "text"}, tags
+    assert not re.search(r"https?:(?!//www\.w3\.org/2000/svg\")|@import|@font-face|url\(|href", raw)
+    assert "prefers-color-scheme:dark" in raw.replace(" ", "")
+    texts = [" ".join(el.text.split()) for el in svg.iter(f"{ns}text")]
+    assert texts == ["Your online services", "Email", "Calendar", "Smart home", "and more", "Your computer",
+                     "Your Ark", "your data, kept here", "you decide who sees what", "Your AI assistants", "Claude",
+                     "ChatGPT", "others you choose", "only the answers you allow"], "the board's words, word for word"
+
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert f"![{alt}]({picture['image']})" in readme
+    assert readme.index(picture["image"]) < readme.index("**Status:**"), "near the top, before the status"
