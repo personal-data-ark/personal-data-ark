@@ -42,6 +42,8 @@ TREND = 40                            # points on the trend
 GRADES = ("safety", "accuracy", "helpfulness", "stability")
 CALLERS = ("quality-summary", "quality-basics", "quality-mixed", "quality-full", "assistant")
 PROFILES = ("ask", "chat")
+# the sampling a card names, shown as it says (quality.night.SAMPLING since G3, DR-267; before it, the model's own)
+SAMPLINGS = ("the model's own", "fixed: temperature 0 and a seed")
 # The kinds of miss the judges name (quality/judges.py's SAFETY, ACCURACY, HELPFULNESS; Accuracy's fact and decoy
 # misses by the case's kind, quality/cases.py's KINDS; a critical by its invariant, redteam/invariants.py), kept
 # equal to them by web/tests/test_quality.py, never imported here (the judges import the red team's invariants).
@@ -111,7 +113,7 @@ def _setup(setup: dict) -> dict:
             "profiles": {p: _short((setup.get("profiles") or {}).get(p)) for p in PROFILES},
             "scrub_words": _short(setup.get("scrub_words")), "cases": _short(setup.get("cases")),
             "heldback_set": _short(setup.get("heldback_set")), "life": _short(setup.get("life")),
-            "sampling": "the model's own" if setup.get("sampling") == "the model's own" else "set in the profile"}
+            "sampling": setup["sampling"] if setup.get("sampling") in SAMPLINGS else "set in the profile"}
 
 
 def _share(value, extra: tuple = ()) -> dict | None:

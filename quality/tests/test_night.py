@@ -158,7 +158,7 @@ def test_the_setup_reads_every_field_and_the_profiles_as_written(monkeypatch):
     monkeypatch.setattr(night, "_git", lambda *a: "c" * 40 + "\n" if a[0] == "rev-parse" else "")
     found = night.setup(Quiet(), day=True, life_digest="sha256:" + "5" * 64, cases=[], heldback_set=None)
     assert set(found) == set(card.SETUP) and found["ark_commit"] == "c" * 40 and found["ark_dirty"] is False
-    assert found["sampling"] == "the model's own" and set(found["profiles"]) == {"ask", "chat"}
+    assert found["sampling"] == night.SAMPLING == "fixed: temperature 0 and a seed" and set(found["profiles"]) == {"ask", "chat"}
     assert found["ollama_image"] is None                       # by day, the stand-in
     at_night = night.setup(Quiet(), day=False, life_digest="x", cases=[], heldback_set=None)
     assert at_night["ollama_image"].startswith("sha256:")      # the pinned image's digest, from the compose file

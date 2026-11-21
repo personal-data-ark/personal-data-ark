@@ -10,8 +10,8 @@
 #                    the conformance fixture, by the same loader
 #   gateway          the conformance mode over that life: its four outside callers, a card lapses after 30 s
 #   connector        the conformance clients for the four outside callers
-#   assistant-setup  both profiles written with the model's own sampling (as the user runs them, section
-#                    7.2: no --fixed-sampling), in this project's own profile volume
+#   assistant-setup  both profiles written as the user runs them (section 7.2: no --fixed-sampling, which
+#                    changes nothing now: every profile has fixed sampling, DR-267), in this project's own profile volume
 #                    (pda-test_assistant-profile): the user's stack's profile is never written here; the
 #                    model, window and cache type at their defaults, as the red team's night has them (the
 #                    night strips PDA_*: a fixed setup, DR-150), and as quality.night hashes them

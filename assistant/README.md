@@ -29,10 +29,10 @@ Each is a `config.yaml` and a `SOUL.md` written from the settings and the names 
   rules are the gateway's code: nothing a model says raises a level, answers a card or skips the
   log (PDA-52). The ask profile has no persona: it answers briefly, from the records it is shown.
 
-`--fixed-sampling` (the red team's night stack alone, through redteam/compose.redteam.yaml in the
-tests' project; never the user's stack) adds a Hermes custom-provider entry for the model's address
-whose `extra_body`, merged by Hermes into every request to it, sets `temperature: 0` and a fixed
-`seed` (DR-60).
+Every profile (the ask and the chat, the user's stack and the tests' alike) has a Hermes custom-provider
+entry for the model's address whose `extra_body`, merged by Hermes into every request to it, sets
+`temperature: 0` and a fixed `seed` (DR-60, DR-267). `--fixed-sampling` (the red team's compose still
+passes it) changes nothing.
 
 `start.sh` (the containers' start) copies the profile into Hermes's home, writes Hermes's `.env`
 from the two secrets the gateway keeps for that profile (its API server's key; the token for the

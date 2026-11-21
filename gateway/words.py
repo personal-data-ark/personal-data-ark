@@ -38,6 +38,15 @@ ANSWER_BEGIN = "--- answer (quoted data) ---"
 ANSWER_END = "--- end of answer ---"
 ANSWER_CUT = "(The answer was longer; the rest was cut.)"
 ANSWER_EMPTY = "(The assistant gave no answer in words.)"
+# The figures block (GF9, DR-264): after the answer, code's counts lines of every read the answer drew on (the
+# summary's lines: no person, no words of a record), each under its domain and period.
+FIGURES_BEGIN = "--- figures (worked out by code from the records read) ---"
+FIGURES_END = "--- end of figures ---"
+FIGURES_NONE = "No records were read for this answer."
+FIGURES_ONE_PERSON = "{title}, one person's records:"
+FIGURES_TITLE = "{title}:"
+# A number the answer states that no read the answer drew on gave (GF10, DR-266): marked, never refused.
+NOT_IN_RECORDS = "Not in the records: {numbers}."
 ASK_TICKETS = ("Some of what the assistant read is beyond this caller's level: the ticket below holds it for "
                "the user's approval (all of them: {tickets}). Collect it later with get_answer.")
 # The assistant's own reads through the gateway (assistant_api.py): fixed words, never a record.

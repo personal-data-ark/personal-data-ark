@@ -190,7 +190,7 @@ holds; and "only the answers you allow are sent" in place of "nothing is uploade
 since answers do leave, at the levels set. The words live in one place, `pda/install/tour.py`'s
 `ORIENTATION` (DR-200); "What today is" keeps "mail, calendar and errands", the made-up life's.)*
 
-It answers four things, in this order:
+It answers five things, in this order:
 
 1. **What an Ark is**, privacy first (the user's words, 2026-11-20): "A private home for your personal
    data. The Ark keeps your mail, calendar and any other personal data secured and local. Your data stays
@@ -198,16 +198,21 @@ It answers four things, in this order:
    assistants you use can ask it questions, and it hands out only what you've agreed to in advance (the
    level you set for each assistant) or what you approve at the moment, on your phone. You can see
    everything they ever asked."
-2. **Why someone would want one** (the user's words, 2026-11-20): "AI assistants are most useful when
+2. **Consistent and accurate, not approximate**, the principle (the user's words, 2026-11-20, from
+   `docs/designs/gold-first.md` section 2; DR-268): "Numbers are worked out by code over all of your
+   records, never counted by the AI from a sample. Ask the same question twice over the same records and
+   you get the same numbers. The AI words the answer; it can't change what the records say, and a number
+   it adds that the records don't hold is marked."
+3. **Why someone would want one** (the user's words, 2026-11-20): "AI assistants are most useful when
    they know your life's details, and today that means handing those details over. With an Ark you build
    your own: you connect it to your own data services (your mail and calendar accounts) and host it
    yourself, on your own computer, so your data stays private and in your hands. The Ark then answers
    from there, at the level you choose for each assistant, and asks you on your phone before anything
    sensitive leaves."
-3. **The three rules at the line**, in plain words (README.md "The three rules at the line"): nothing
+4. **The three rules at the line**, in plain words (README.md "The three rules at the line"): nothing
    leaves without a rule that allows it; what leaves is the least the question needs; everything that
    crosses is logged where you can read it.
-4. **What today is**: "This installs a demo of the Ark, filled with a made-up person's mail, calendar and
+5. **What today is**: "This installs a demo of the Ark, filled with a made-up person's mail, calendar and
    errands, so you can see how it works without connecting anything of yours. It takes about 20 minutes,
    and the tour shows you one request from an outside AI, handled safely, start to finish."
 
@@ -218,7 +223,7 @@ own data will mean when it is supported. Nothing runs until the user says ready.
 agent will and won't touch) follows the orientation, never replaces it.
 
 `python -m pda.install --agent` gives the orientation as the first item of its plan (`plan`'s first step,
-kind `orientation`), with its four parts and its "more" topics, so every guide shows it the same way; the
+kind `orientation`), with its five parts and its "more" topics, so every guide shows it the same way; the
 wizard prints it before its first question.
 
 ### 4.0 Before any question: what the engine checks
@@ -1650,7 +1655,7 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) |
 | INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients. **(spikes)** The door's half is proved since Part 1 by `pda/tests/test_settings_validate.py` (the chosen clients' callers, `claude` alone by default; `CONNECTOR_CLIENTS` held to `PROVIDERS` with `chatgpt` pending until Part 7.2) |
 | INS-34 | **(spikes)** When a client that needs it is on, every authorization response the connector sends a client carries RFC 9207's `iss`, exactly its metadata's issuer, and nothing else does; with claude.ai alone, nothing changes | `connector/tests/test_iss.py`: with claude.ai alone, the metadata byte for byte as before and no `iss` in any response; with a client that needs it, the code and the refusal redirects, and the SDK's own error redirects, carry `iss` equal to the metadata's `issuer` and to the protected resource's `authorization_servers` entry; the metadata says `authorization_response_iss_parameter_supported`; the pairing form, the wait and the shut page carry none; an unknown client or callback gets no redirect at all; the MCP SDK's client reads the code and the state alone; every other connector test passes unchanged |
-| INS-35 | The orientation comes first, every time, and nothing runs before the user says ready | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its four parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
+| INS-35 | The orientation comes first, every time, and nothing runs before the user says ready | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its five parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
 | INS-36 | The tour opens with the story and ends with how a real Ark is used | `test_tour.py`: `welcome`'s explanation names the request the later steps follow, and each of `sign-in`, `levels`, `ticket`, `switch` and `log` names its part in it; `real-use` is the step before `end`, is never skipped by a missing answer (it needs nothing), and rests on docs that resolve |
 
 ## 11. Build steps
@@ -2268,8 +2273,9 @@ the tour says. You ask its questions, show its explanations, and pass the answer
 1. At the repository's root, run `git remote get-url origin`; if it is not
    `https://github.com/personal-data-ark/personal-data-ark` (or a fork the person confirms), say so and
    stop until they confirm.
-2. Run `python -m pda.install --agent plan`. Its first step is the **orientation**: show its four parts as
-   given (what an Ark is, why someone would want one, the three rules at the line, what today is), then ask
+2. Run `python -m pda.install --agent plan`. Its first step is the **orientation**: show its five parts as
+   given (what an Ark is, "Consistent and accurate, not approximate", why someone would want one, the three
+   rules at the line, what today is), then ask
    "ready, or would you like to hear more first?" and give the "more" topics one at a time, as given. Assume
    the person knows nothing of the Ark. Then show what it will touch, what it will never touch, and the
    rules it prints, complete. Wait for their yes. If it refuses, say what it said; do not work around it.

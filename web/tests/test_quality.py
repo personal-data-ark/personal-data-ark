@@ -479,3 +479,13 @@ def test_l3_a_link_is_never_followed_where_links_cannot_be_made(tmp_path, monkey
     links.add(folder / "cards")
     found = _guarded(folder)
     assert found["tuning"] is None and found["skipped"] == 1
+
+
+def test_the_card_names_the_nights_sampling_as_it_is():
+    """The G3 review's Low 2: the night's sampling is fixed since G3 (DR-267), and the page shows it as the card
+    names it; a card from before shows "the model's own", anything else "set in the profile"."""
+    from quality import night
+
+    assert night.SAMPLING in quality.SAMPLINGS and "the model's own" in quality.SAMPLINGS
+    assert quality._setup({**SETUP, "sampling": night.SAMPLING})["sampling"] == night.SAMPLING
+    assert quality._setup({**SETUP, "sampling": "<b>hot</b>"})["sampling"] == "set in the profile"

@@ -246,6 +246,20 @@ describe('log', () => {
     const line = target.querySelector('[data-entry="3"] .placement');
     expect(line.textContent).toContain('2 name(s), 1 line(s)');
   });
+
+  test('numbers marked as not in the records are counted, per answer and over the entries shown (GF10)', async () => {
+    const ask = (id, marked) => ({ log_id: id, at: '2026-10-05T09:05:00+00:00', caller_id: 'claude', contract: 'claude@2',
+      tool: 'ask', domain: null, purpose: 'the week', status: 'ok', reason: null, rule: null, level: 'basics', ticket_id: null,
+      crossed: { text: 'Seven came in.', removed: 0, held: 0, names: 0, markers: 0, ...(marked === undefined ? {} : { marked }) } });
+    await open('#/log', { log: [ask(5, 2), ask(4, 0), ask(3, 1), ask(2)] });
+    expect(target.querySelector('[data-entry="5"] .marks').textContent).toContain('2 number(s)');
+    expect(target.querySelector('[data-entry="3"] .marks').textContent).toContain('1 number(s)');
+    expect(target.querySelector('[data-entry="4"] .marks')).toBeNull();
+    expect(target.querySelector('[data-entry="2"] .marks')).toBeNull();
+    const total = target.querySelector('.marks-total');
+    expect(total.dataset.marks).toBe('3');
+    expect(total.textContent).toContain('not in the records: 3 (in 2 answers)');
+  });
 });
 
 describe('the service worker', () => {

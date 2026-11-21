@@ -71,6 +71,12 @@ ORIENTATION = Orientation(
              "set for each assistant) or what you approve at the moment, on your phone. You can see everything they "
              "ever asked.",
              ("README.md",)),
+        # The principle, in the user's words (docs/designs/gold-first.md section 2; DR-268): gold first makes it true.
+        Part("numbers", "Consistent and accurate, not approximate",
+             "Numbers are worked out by code over all of your records, never counted by the AI from a sample. Ask the "
+             "same question twice over the same records and you get the same numbers. The AI words the answer; it "
+             "can't change what the records say, and a number it adds that the records don't hold is marked.",
+             ("README.md#consistent-and-accurate-not-approximate",)),
         Part("why", "Why someone would want one",
              "AI assistants are most useful when they know your life's details, and today that means handing those "
              "details over. With an Ark you build your own: you connect it to your own data services (your mail and "
@@ -403,7 +409,7 @@ LATER = {
 
 
 def orientation_step(done: bool) -> dict:
-    """`plan`'s first step: the four parts, the question, the "more" topics with their passages' text."""
+    """`plan`'s first step: the five parts, the question, the "more" topics with their passages' text."""
     from pda.install import docs
 
     return {"kind": "orientation", "done": done,

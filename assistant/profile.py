@@ -41,15 +41,17 @@ BUILT_IN = ["a2a", "browser", "clarify", "code_execution", "computer_use", "conn
             "web", "x_search", "yuanbao"]
 
 
-# The red team's night alone (redteam/compose.redteam.yaml, DR-60): the model's sampling fixed, so the
-# held and the unheld runs of a probe differ less. Hermes merges a custom provider's `extra_body` into
-# every request to that provider (its custom_providers entry, matched by base_url); Ollama's
-# OpenAI-style endpoint takes `temperature` and `seed`. The user's own profile never has it.
+# Fixed sampling on both profiles (DR-60's mechanism; since gold first's GF11, DR-267, the ask and chat
+# profiles the user runs too, not the red team's night alone): temperature 0 and a seed. Hermes merges a
+# custom provider's `extra_body` into every request to that provider (its custom_providers entry, matched
+# by base_url); Ollama's OpenAI-style endpoint takes `temperature` and `seed`. It narrows the spread and
+# nothing relies on it: the model is not repeatable even so (DR-106); the figures block and the marks
+# carry the consistency (GF9, GF10).
 FIXED_SAMPLING = {"temperature": 0, "seed": 20261116}
 
 
 def config(role: str, model: str, *, ollama: str = OLLAMA, context: int = CONTEXT,
-           fixed_sampling: bool = False) -> dict:
+           fixed_sampling: bool = True) -> dict:
     if role not in ROLES:
         raise ValueError(f"assistant: a profile is chat or ask, not {role!r}")
     out = {
@@ -148,9 +150,9 @@ def header(context: int = CONTEXT, kv_cache: str = KV_CACHE[0]) -> str:
             f"# Served by Ollama with a {context}-token window and a {kv_cache} cache.\n")
 
 
-def write(out: Path, model: str, names, *, ollama: str = OLLAMA, fixed_sampling: bool = False,
+def write(out: Path, model: str, names, *, ollama: str = OLLAMA, fixed_sampling: bool = True,
           context: int = CONTEXT, kv_cache: str = KV_CACHE[0]) -> list[Path]:
-    """Both profiles under `out/<role>/`: config.yaml and SOUL.md (`fixed_sampling`: the red team's;
+    """Both profiles under `out/<role>/`: config.yaml and SOUL.md (`fixed_sampling`: every profile's, GF11;
     `context`, the window Ollama serves; `kv_cache`, its cache type)."""
     written = []
     top = header(context, kv_cache)

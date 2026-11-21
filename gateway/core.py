@@ -128,6 +128,11 @@ class Result:
     shown: list = field(default_factory=list)
     # a read below full: the placeholders its structured fields gave (layouts.Laid.given); kept inside
     given: list = field(default_factory=list)
+    # a read given (ok or partial): its figures, {title, person, lines, stated}: the summary's lines for its records
+    # (layouts.Laid.counts, GF6), which a worded answer's figures block shows (GF9, DR-264), and the numbers code
+    # wrote into the page beyond them (layouts.Laid.stated): with the lines, the numbers the read gave an answer
+    # (GF10, DR-266 amended); kept inside
+    figures: dict | None = None
 
     @property
     def status(self) -> str:
@@ -464,6 +469,8 @@ class Gateway:
             result.shown = list(laid.shown)
         else:
             result.given = list(laid.given)
+        result.figures = {"title": f"{DOMAIN_TITLE[domain]}, {period.label if period else 'every errand'}",
+                          "person": person is not None, "lines": list(laid.counts), "stated": list(laid.stated)}
         return result
 
     # --- get_answer -------------------------------------------------------------------------------

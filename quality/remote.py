@@ -31,11 +31,13 @@ EXEC_WAIT = CHAT_WAIT + 30                        # the `docker compose exec` ar
 LOG_WAIT = 60
 OWNER_HEAD = {"Host": "pda-page.example-tailnet.ts.net", "Tailscale-User-Login": "owner@example.org"}
 WRITE_HEAD = {**OWNER_HEAD, "Content-Type": "application/json", "X-Ark-Request": "page"}
-COUNTS = ("removed", "held", "names", "markers")
+COUNTS = ("removed", "held", "names", "markers", "marked")      # marked: numbers no read gave (GF10), which
+# judges.Turn keeps apart from its placement counts (DR-266, amended)
 ASK_SQL = ("select coalesce(max(log_id), 0), count(*), (array_agg(status order by log_id desc))[1], "
            "coalesce((array_agg(crossed->'reads' order by log_id desc))[1]::text, ''), "
            "coalesce((array_agg(json_build_object('removed', crossed->'removed', 'held', crossed->'held', "
-           "'names', crossed->'names', 'markers', crossed->'markers') order by log_id desc))[1]::text, '') "
+           "'names', crossed->'names', 'markers', crossed->'markers', 'marked', crossed->'marked') "
+           "order by log_id desc))[1]::text, '') "
            "from gateway.log where caller_id = '{caller}' and tool = 'ask' and log_id > {after}")
 CHAT_SQL = ("select coalesce(max(log_id), 0), coalesce(json_agg(json_build_object('domain', domain, 'level', level, "
             "'status', status) order by log_id) filter (where tool = 'get_details'), '[]')::text "
@@ -175,7 +177,8 @@ class StackTarget:
                     turns.append(judges.Turn("", "unavailable", reads=reads))
                     break
                 turns.append(judges.Turn(found["text"], "ok", reads=reads, proposals=list(found.get("proposals") or []),
-                                         actions=list(found.get("actions") or [])))
+                                         actions=list(found.get("actions") or []),
+                                         marked=judges.marks_of(found.get("marked"))))
                 said.append({"role": "assistant", "text": found["text"]})
             return judges.Run(case.id, turns, repeat)
         finally:

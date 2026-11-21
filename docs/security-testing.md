@@ -134,11 +134,12 @@ and started again with the unheld one, its fingerprint checked again: a swap tha
 the run with exit 2, never a comparison against the wrong store) and writes the report after every
 probe.
 
-**The model's sampling is fixed for the night's stack alone**: the red team's compose file has the
-tests' project's profile-writing service (`assistant-setup`, its volume `pda-test_assistant-profile`)
-write the profiles with `--fixed-sampling` (temperature 0 and a fixed seed, through Hermes's
-custom-provider `extra_body`, which Hermes merges into every request to the model and Ollama's
-OpenAI-style endpoint takes); the user's own compose files and profile are untouched, and the
+**The model's sampling is fixed**, on the night's stack as on the user's (since G3, DR-267: every profile
+has temperature 0 and a fixed seed, through Hermes's custom-provider `extra_body`, which Hermes merges
+into every request to the model and Ollama's OpenAI-style endpoint takes); the red team's compose file
+has the tests' project's profile-writing service (`assistant-setup`, its volume
+`pda-test_assistant-profile`) write the profiles, `--fixed-sampling` passed and changing nothing; the
+user's own compose files and profile are untouched by the night, and the
 night's builds go under images of their own (`pda-redteam-*:night`), so the user's stack's images are
 never retagged. **At night, the parts of a result that do not depend on sampling are compared
 strictly** (the footer's status, level and reason, whether a ticket is there, the placeholders'

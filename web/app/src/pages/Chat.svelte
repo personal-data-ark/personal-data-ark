@@ -2,7 +2,9 @@
      to the page's server, then the gateway, which holds the assistant: it reads the user's records
      through the gateway alone and answers whole (a local model can take a minute). Its words are
      shown as text, never as markup. An errand it proposes is shown here for the user to add or
-     not: it never adds one itself, and the page's own errand rules check it when added. -->
+     not: it never adds one itself, and the page's own errand rules check it when added. Under each reply,
+     the gateway's figures (code's counts of every read the reply drew on) and its mark of a number no read
+     gave (gold first, GF9 and GF10), as text. -->
 <script>
   import { api, addErrand } from '../lib/api.js';
   import { dueLabel, localToday } from '../lib/dates.js';
@@ -34,7 +36,11 @@
       const answer = await api('POST', '/api/chat', { messages });
       const proposals = (answer.proposals || []).map((p) => ({ ...p, state: 'shown' }));
       const cardsRaised = (answer.actions || []).filter((c) => /^c-[A-Za-z0-9_-]{16,40}$/.test(c));
-      turns = [...turns, { role: 'assistant', text: answer.text, proposals, cards: cardsRaised }];
+      const figures = (Array.isArray(answer.figures) ? answer.figures : [])
+        .filter((f) => f && typeof f.title === 'string' && Array.isArray(f.lines))
+        .map((f) => ({ title: f.title, person: f.person === true, lines: f.lines.filter((l) => typeof l === 'string') }));
+      const marked = typeof answer.marked === 'string' ? answer.marked : '';
+      turns = [...turns, { role: 'assistant', text: answer.text, proposals, cards: cardsRaised, figures, marked }];
     } catch (error) {
       problem = error.message;
       turns = turns.slice(0, -1);
@@ -73,6 +79,18 @@
       <li class="turn {turn.role}" data-turn={i}>
         <span class="who">{turn.role === 'user' ? 'You' : names['assistant.name']}</span>
         <p class="said">{turn.text}</p>
+        {#if turn.marked}<p class="marked" data-marked>{turn.marked}</p>{/if}
+        {#if turn.role === 'assistant' && turn.figures}
+          <div class="figures" data-figures={turn.figures.length}>
+            <p class="small quiet">Figures from the records, worked out by code:</p>
+            {#each turn.figures as figure, k (k)}
+              <p class="small"><span class="figure-title">{figure.title}{figure.person ? ", one person's records" : ''}:</span>
+                {figure.lines.join(' ')}</p>
+            {:else}
+              <p class="small quiet">No records were read for this reply.</p>
+            {/each}
+          </div>
+        {/if}
         {#each turn.cards || [] as card (card)}
           <p class="proposal action" data-action-card={card}>
             {names['assistant.name']} proposes an action: <a href="#/approvals/{card}">see its card on {names['pages.approvals']}</a>
@@ -115,6 +133,9 @@
   .who { font-size: 0.75rem; color: var(--muted); }
   .said, .turn p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .proposal { border-top: 1px dashed var(--line); margin-top: 8px; padding-top: 6px; }
+  .figures { border-top: 1px dashed var(--line); margin-top: 8px; padding-top: 4px; }
+  .figure-title { font-weight: 600; }
+  .marked { font-weight: 600; }
   .proposal button { margin-right: 8px; }
   .say { display: flex; flex-direction: column; gap: 6px; }
 </style>

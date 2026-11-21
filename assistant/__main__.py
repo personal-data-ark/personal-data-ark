@@ -5,8 +5,8 @@
         write the two Hermes Agent profiles (chat, ask) under DIR, from the display names file and
         the settings' assistant.model and assistant.num_ctx (compose: the one-off `assistant-setup`
         service, no network); --kv-cache, Ollama's cache type as the settings give it (q8_0, or q4_0
-        on a small GPU: DR-144); --fixed-sampling (the red team's night alone): temperature 0 and a
-        fixed seed
+        on a small GPU: DR-144); temperature 0 and a fixed seed on both profiles always (gold first's
+        GF11, DR-267); --fixed-sampling is kept for the red team's compose and changes nothing
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--num-ctx", type=int, help="the window Ollama serves, in tokens (default: assistant.num_ctx)")
     p.add_argument("--kv-cache", help="Ollama's cache type (default: q4_0 with assistant.small_gpu, else q8_0)")
     p.add_argument("--fixed-sampling", action="store_true",
-                   help="temperature 0 and a fixed seed (the red team's night stack alone)")
+                   help="kept for the red team's compose: every profile has temperature 0 and a fixed seed (GF11)")
     args = parser.parse_args(argv)
 
     from assistant import profile
@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     if kv_cache not in profile.KV_CACHE:
         print(f"assistant: Ollama's cache type is one of {', '.join(profile.KV_CACHE)}", file=sys.stderr)
         return 2
-    written = profile.write(args.out, model, names.load(args.names, settings=loaded), fixed_sampling=args.fixed_sampling,
+    written = profile.write(args.out, model, names.load(args.names, settings=loaded), fixed_sampling=True,
                             context=context, kv_cache=kv_cache)
     print(f"assistant: wrote {len(written)} files of the chat and ask profiles for {model} "
           f"({context}-token window, {kv_cache} cache)")

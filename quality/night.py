@@ -5,7 +5,7 @@
 It runs on the red team's night machinery (pda/nightstack.py, unchanged in its rules: the window from
 23:00 to 02:15, never Saturday night, the hard stop at the stop time, the separate watchdog), in the
 tests' compose project alone, with its own override (quality/compose.quality.yaml): the quality life in
-the conformance mode's place, both assistant profiles with the user's own sampling, the page's server and
+the conformance mode's place, both assistant profiles as the user runs them (fixed sampling, DR-267), the page's server and
 its stand-in sidecar. A night is segments, in turn, under one stop: the canary first when the setup is
 pending (`--canary auto`, quality/canary.py), then the half. A half is every active case once (its first
 runs), then a seeded sample of 30 run twice more (Stability). The results file is written after every run
@@ -49,7 +49,7 @@ ACCEPTED = REPO / "quality" / "accepted.json"
 SAMPLE, REPEATS = 30, 2
 ASSISTANT_IMAGE = "pda-assistant:0.1-dev"
 HERMES_LABEL = "org.personal-data-ark.hermes"
-SAMPLING = "the model's own"
+SAMPLING = "fixed: temperature 0 and a seed"      # the user's profiles, and so the night's (DR-267)
 NIGHT_FORMAT = "personal-data-ark/model-quality-night/1"
 OLLAMA_PIN = re.compile(r"image: ollama/ollama:[^@\s]+@(sha256:[0-9a-f]{64})")
 WATCHDOG_READY_S = nightstack.WATCHDOG_READY_S
@@ -130,7 +130,7 @@ def _git(*args: str) -> str | None:
 
 def profile_hashes(**written) -> dict:
     """Both profiles as assistant/profile.py writes them for the quality stack (the example's names, the
-    user's sampling, the quality stack's `assistant-setup` command): each role's files hashed as written, the
+    user's fixed sampling, DR-267; the quality stack's `assistant-setup` command): each role's files hashed as written, the
     config's header lines with them, so whatever the header says of the setup (the window Ollama serves, its
     cache type) tells two setups apart. `written`: more of `profile.write`'s arguments (none at night)."""
     import tempfile
@@ -271,16 +271,16 @@ def run_cases(target, cases: list, *, seed: int, stopping, data: dict, keep, ent
 
 
 def counts(cases: list, judged: list) -> dict:
-    """A held-back night's results: counts by grade, by profile and caller, and the kinds of miss; nothing
-    per case."""
-    from quality import grade
+    """A held-back night's results: counts by grade, by profile and caller, the kinds of miss, and the marks
+    (GF10: the answers the gateway marked a number in, and the numbers; counted, never graded); nothing per case."""
+    from quality import grade, judges
 
     by_id = {c.id: c for c in cases}
     made = [j for j in judged if j.run.not_made is None]
     return {"runs": {"made": len(made), "not_made": len(judged) - len(made),
                      "why_not": dict(Counter(j.run.not_made for j in judged if j.run.not_made is not None))},
             "grades": grade.grades(by_id, judged) if made else {}, "by": grade.breakdown(by_id, made),
-            "misses": grade.misses(by_id, judged)}
+            "misses": grade.misses(by_id, judged), "marks": judges.marks([j.run for j in made])}
 
 
 def runs_alone(judged: list) -> dict:

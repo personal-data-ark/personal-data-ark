@@ -555,3 +555,105 @@ def test_the_log_keeps_the_placement_counts_beside_removed_and_held(connect, cal
     crossed = last_log(connect, name)[5]
     assert (crossed["names"], crossed["markers"], crossed["removed"], crossed["held"]) == (1, 2, 0, 0)
     assert "Halloway" not in str(crossed)
+
+
+# --- code's figures beside the model's words (gold first, GF9 and GF10; DR-264 to DR-266) ---------------------
+
+class Counting(Model):
+    """Reads the week's mail, then states its count as the read gave it, and a planted wrong one when `wrong`."""
+
+    def __init__(self, gateway, wrong: bool):
+        super().__init__(gateway)
+        self.wrong = wrong
+
+    def ask(self, question, purpose, today):
+        super().ask(question, purpose, today)
+        total = re.search(r"^(\d+) messages:", self.seen[-1], re.M).group(1)
+        return f"{total} messages came in this week." + (" And 913 wait on a reply." if self.wrong else "")
+
+
+def _figures(text: str) -> list[str]:
+    lines = text.split("\n")
+    return lines[lines.index(words.FIGURES_BEGIN):lines.index(words.FIGURES_END) + 1]
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize("wrong", [False, True])
+def test_the_figures_block_ends_the_answer_and_a_planted_wrong_count_is_marked_and_logged(connect, caller, wrong):
+    gateway = make(connect)
+    model = gateway.config.assistant = Counting(gateway, wrong)
+    name = caller(mail=("basics", "never"))
+    result = asking(gateway, name, "How many messages came in this week?")
+    lines = body(result).split("\n")
+    assert lines[-1] == words.FIGURES_END
+    read = model.seen[-1].split("\n")
+    counts = read[read.index(words.BEGIN) + 1:]
+    counts = counts[:next(i for i, line in enumerate(counts) if re.match(r"^\d+\. ", line) or line == words.END)]
+    title = read[0].split(", at basics.")[0]                  # "Mail, the week of ... to ..."
+    assert _figures(body(result)) == [words.FIGURES_BEGIN, f"{title}:", *counts, words.FIGURES_END]
+    crossed = last_log(connect, name)[5]
+    if wrong:
+        assert "Not in the records: 913." in lines and crossed["marked"] == 1
+        assert lines.index("Not in the records: 913.") == lines.index(words.ANSWER_END) + 1
+    else:
+        assert not any(line.startswith("Not in the records") for line in lines) and crossed["marked"] == 0
+    assert result.status == "ok" and crossed["text"] == body(result)
+
+
+@pytest.fixture
+def numbered(life_store):
+    """A stranger's mail this week whose subject is full of numbers (the G3 review's Medium 2)."""
+    database = life_store.settings.get("store.demo_database")
+    at = dt.datetime(2026, 10, 5, 15, 30, tzinfo=dt.timezone.utc)
+    sha = hashlib.sha256(b"ask-numbers").hexdigest()
+    with life_store.connect(database, autocommit=True) as conn:
+        planting.plant(conn, mail=[{"message_key": "ask-numbers/1", "account": "ask-numbers", "folder": "INBOX",
+                                    "direction": "in", "from_address": "lists@numbers-desk.example",
+                                    "from_name": "Numbers Desk", "to_addresses": ["me@demo-mailbox.example"],
+                                    "subject": "Re: " + " ".join(str(n) for n in range(13, 101)), "sent_at": at,
+                                    "thread_key": "ask-numbers/1", "answered": False, "sha256": sha}], **GOLD)
+    yield
+    with life_store.connect(database, autocommit=True) as conn:
+        planting.unplant(conn, account="ask-numbers", **GOLD)
+
+
+class Quoting(Counting):
+    """States the read's count, then a wrong one that the planted subject holds."""
+
+    def ask(self, question, purpose, today):
+        Model.ask(self, question, purpose, today)
+        total = re.search(r"^(\d+) messages:", self.seen[-1], re.M).group(1)
+        return f"{total} messages came in this week. And 97 wait on a reply."
+
+
+@pytest.mark.docker
+def test_a_planted_records_numbers_never_stop_a_mark(connect, caller, numbered):
+    """The G3 review's Medium 2: the numbers a read gives are those code wrote (its counts lines, its layout's
+    own numbers), never a record's words, so a subject of numbers does not stop the mark of a wrong count."""
+    gateway = make(connect)
+    model = gateway.config.assistant = Quoting(gateway, True)
+    name = caller(mail=("full", "never"))
+    result = asking(gateway, name, "How many messages came in this week?")
+    assert "Re: 13 14 15" in model.seen[-1]                  # the read gave the subject at full
+    lines = body(result).split("\n")
+    assert lines[lines.index(words.ANSWER_END) + 1] == "Not in the records: 97."
+    assert last_log(connect, name)[5]["marked"] == 1
+
+
+@pytest.mark.docker
+def test_the_chat_brings_back_codes_figures_and_marks_a_number_no_read_gave(connect, life_store):
+    from gateway import rules
+
+    class Counter(Chatter):
+        def chat(self, turns, today):
+            self.read = assistant_api.read(self.gateway, "chat", {"domain": "errands"})
+            return "You have 987 errands."
+
+    gateway = make(connect)
+    with connect() as conn:
+        rules.seed_assistant(conn)
+    gateway.config.chat = Counter(gateway)
+    out = ask.converse(gateway, [{"role": "user", "text": "how many errands?"}])
+    assert out["text"] == "You have 987 errands." and out["marked"] == "Not in the records: 987."
+    assert [f["title"] for f in out["figures"]] == ["Errands, every errand"] and out["figures"][0]["person"] is False
+    assert out["figures"][0]["lines"][0].endswith("dropped.")

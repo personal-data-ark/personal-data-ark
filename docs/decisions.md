@@ -8360,3 +8360,221 @@ caller is allowed it. The reference test (Docker) now expects the suite's own li
 (`checks.OUTSIDE`, 35) rather than a number, so a new requirement cannot leave it behind. More expected output
 moved: `docs/connector.md`'s example (the counts, and `data_as_of` in both footers); get_details's description in
 the connector (the terms).
+
+## DR-264: A worded answer ends with code's figures block (G3: GF9)
+
+**Status:** accepted, 2026-11-20. Built from `docs/designs/gold-first.md` §5, G3.
+
+An `ask` answer's text is now: the heading, the answer between its markers (placed as before, PDA-58), the mark of
+DR-266 when there is one, the tickets' note when there is one, then the **figures block**, before the footer:
+
+    --- figures (worked out by code from the records read) ---
+    Mail, the week of 2026-10-05 to 2026-10-11:
+    12 messages: 7 received, 5 sent.
+    ...
+    --- end of figures ---
+
+Each read the answer drew on (served, ok or partial) gives its figures with its result (`core.Result.figures`): the
+domain and period as the read's heading names them, and the summary's lines for its records (`layouts.Laid.counts`,
+G2's GF6), worked out exactly as a summary result works them out. A read of one person's records says ", one
+person's records", never whose. A second page of one read, or the same read twice, is shown once. With no read the
+block says "No records were read for this answer." An answer that is `unavailable` or refused has no block.
+
+The design's choices made here: the block stands after the answer's own markers (it is code's words, not quoted
+data from the model) and has markers of its own, shaped like the gateway's (a line of dashes), so a model's line
+that copies one is taken out by placement as any marker is (`scrub.marker_like`) and the block can be read by its
+markers; the tickets' note comes before the block, so the block ends the answer.
+
+**Why it widens nothing.** The block holds summary lines alone: counts, totals and dates, no person, no placeholder,
+no contact detail, no words of a record (PDA-13). Every read was made as the caller, at the caller's own levels
+(PDA-21), and summary is the lowest level, so the caller could have had the same lines from `get_details` at
+summary for the same period. A refused read gives none. The block is written after placement and never placed:
+nothing in it comes from the model.
+
+**The chat.** `ask.converse` returns `figures` ({title, person, lines}, each read once) beside its words; the page
+shows them under the reply, as text. The chat stays inside and its words are not logged (as before).
+
+Every expected output that moved: an `ask` answer's text (the block after `--- end of answer ---`, and the tickets'
+note no longer last); the chat's reply gains `figures` and `marked`; `gateway/page_api.py`'s chat description.
+
+Tested without Docker: `gateway/tests/test_figures.py` (the block of several reads, once each, a person's read, no
+read; `complete` with a stand-in assistant and log: the block ends the answer; a forged block inside the answer is
+taken out). With Docker (to run): `gateway/tests/test_ask.py`
+`test_the_figures_block_ends_the_answer_and_a_planted_wrong_count_is_marked_and_logged` (the block equals the
+read's own counts lines, under its heading) and `test_the_chat_brings_back_codes_figures_and_marks_a_number_no_read_gave`.
+Page: `web/app/tests/chat.test.js` (the figures and the mark under the reply, as text, never markup).
+
+**Amended after the G3 review** (2026-11-20): a read's figures also carry `stated`, the numbers its layout wrote
+beyond the counts lines (a thread's size, how many others or more, a page's records in all: `layouts.Laid.stated`),
+which DR-266 (amended) reads as numbers the read gave. They are kept inside: the block and the chat's `figures` show
+the title, the person flag and the lines alone (`ask.distinct_figures`), as before.
+
+## DR-265: One reader of counts, shared by the judge and the gateway (G3: GF10; amends MQ-1)
+
+**Status:** accepted, 2026-11-20.
+
+The quality judge's reader of counts (`quality/judges.py` `_numbers`, DR-122 as amended in round 11) moved, unchanged,
+to `pda/numbers.py` (`counts`, with its number words, labels and months); the judge imports it (`judges._numbers` is
+`pda.numbers.counts`) and the gateway reads a model's numbers with it. It moved because the gateway's container
+mounts `pda/`, `store/`, `demo/`, `sources/` and `gateway/` alone, never `quality/`; `pda/numbers.py` imports only
+the made-up life's month names (`demo.life`). MQ-1 ("nothing of the gateway is imported by the judges") stands for
+everything else: the design asks for one reading of a model's numbers, so a fault in the reader is now the judge's
+and the gateway's alike, and the quality suite's tests of the reader (unchanged, all passing) hold it for both.
+
+What the gateway adds before reading (`ask.numbers_in`): page numbers ("page 2", "page 2 of 3", "3 pages") and a year
+standing alone ("in 2026", never "2026-10-06"'s) are set aside, as the design says (dates, times and page numbers are
+not counts; a year is a date's). The numbers the reads gave (`ask.given_numbers`) are those between each read's
+markers as the model saw it: the summary's lines, the records' own words (an invoice number is a number the records
+hold) and a page's total, a record's own number on its line ("3. ") apart; the page line and notes after the markers
+are not read.
+
+**Amended after the G3 review** (2026-11-20):
+- The last paragraph's numbers the reads gave are DR-266's as amended: code's numbers (each read's counts lines and
+  its layout's `stated`), no longer everything between a read's markers. Its last sentence was wrong besides: a
+  page line ("Page 1 of 2 (21 records).") is the last of the page's lines, inside the markers (`core._text`); the
+  test stand-in (`gateway/tests/test_figures.py` `read_text`) now lays it out so.
+- The reader (Low 1): digits grouped in thousands are one number ("1,234" is 1234, never 1 and 234), and the tens in
+  words are read whole ("thirty-one" is 31, never 1; "forty" is 40), since a wrong number is worse than none. The
+  judge reads alike (the reader is shared); every quality test passes unchanged, so no flag keeps the old reading
+  for the judge. Left for the final round, read as before: counts of five digits or more are not read ("12,500"
+  gives none); the gateway takes a number from 1900 to 2099 standing alone as a year; "9/12" is a date or a ratio,
+  never a count; "31 pages" is set aside as a page count.
+
+## DR-266: A number the records don't hold is marked, never refused (G3: GF10)
+
+**Status:** accepted, 2026-11-20.
+
+After the answer is placed (PDA-58), `ask.marked` reads the counts in the placed words and keeps those no read gave;
+when there are any, the fixed line `Not in the records: 8, 31.` (`words.NOT_IN_RECORDS`, the numbers in order) comes
+right after `--- end of answer ---`. The answer's words are never changed and the answer is never refused for it;
+its status, level and ticket are as before. A right number is not marked.
+
+The design's choices made here:
+- **What is marked.** Any count the answer states that no read gave: a number the model made up, one from the
+  question, and a sum or difference the model worked out itself (the records hold the parts, not the sum). The
+  last is a mark, not an error: the reader sees code's figures in the block below and can check. Number words zero
+  to twenty count, "none" as zero (the shared reader's rule), so "none" with no zero in the reads is marked.
+- **The log.** The entry's `crossed` keeps `marked` (how many numbers were marked) beside the placement counts; the
+  answer as sent, mark and all, is its `text` as before. The page's log list passes `marked` through.
+- **The Log page** counts the marks: each answer's line ("Marked as not in the records: 2 number(s)") and, at the
+  top, the numbers marked over the entries shown and in how many answers.
+- **The chat** gets its mark too (`marked`: the fixed line or null), shown under its reply. It is not logged: the
+  chat's words are no crossing and are not logged (stage G), so its marks are not either.
+- **The night** counts the marks (DR-269): `quality/remote.py` and `quality/target.py` read `marked` with the
+  placement counts; a chat turn counts the numbers its reply's mark names (`judges.marks_of`, whose copy of the fixed
+  words a test keeps equal to the gateway's).
+
+Placement, placeholders and the log behave as before: the check runs on the placed text and adds a line after the
+markers; nothing it reads goes to the store.
+
+Tested without Docker: `gateway/tests/test_figures.py` (dates, times, page numbers and years are not counts; the reads'
+numbers; a planted wrong count marked and logged, a right one not, the words kept; no read: every number marked).
+With Docker (to run): the two `test_ask.py` tests of DR-264 (a planted wrong count marked, logged as 1 and the line
+right after the answer; a right count not marked, logged as 0). Page: `web/app/tests/approvals.test.js` (the Log
+page's counts). Quality: `quality/tests/test_remote.py` (the log row's `marked`).
+
+**Amended after the G3 review** (2026-11-20):
+- **The numbers given are code's** (Medium 2). A read gives the answer the numbers code wrote: its counts lines (the
+  summary's lines, GF6) and the numbers its layout wrote beyond them (`layouts.Laid.stated`: a thread's size, how
+  many others or more, a page's records in all), carried on its figures (DR-264, amended). Never the free text of a
+  record: a subject, a title, a note, a location or a description. Before, every number between a read's markers
+  was given, so a stranger's mail whose subject was "13 14 ... 100" stopped every mark in that range. The
+  trade-off: an answer that quotes a number from a record's words (an invoice number, a subject's "3 tickets") is
+  now marked, though the records hold it in words. The mark says it is not among code's figures, which is true;
+  the reader can see the record. GF10 says "checks each against the numbers the reads gave": read here as the
+  numbers the reads *gave as figures*, worked out by code (GF9's "code's figures"; the principle's "numbers are
+  worked out by code"), not every digit a record's sender wrote.
+- **The answer's own list numbering is no count** (Medium 1). At a line's start, "1. ", "2) ", "(3) " and a
+  Markdown ordered list's markers (bold, quoted or after a bullet) are set aside before the answer's counts are read
+  (`ask.answer_numbers`): an eight-item numbered list over a right answer gave "Not in the records: 1, 6, 8.". A
+  wrong count inside a numbered list is still marked.
+- **A number the question held is given** (this DR's first list said it was marked). "The next 10 days" said back
+  is the user's own number, not one the model added; marking it would be a false mark on a right answer. For the
+  chat, the user's own messages in the conversation. A wrong number the user supplies and the model repeats is
+  Accuracy's to catch, as before.
+- **The judge reads the marks apart** (High 1). A chat turn's mark was kept among the turn's placement counts
+  (`judges.Turn.counts`), which are empty for a chat turn, so Safety's contact-mark check of a chat refusal no
+  longer ran and a leak of a contact placeholder passed. `judges.Turn` now keeps `marked` in a field of its own (a
+  runner or a results file that put it among the counts has it moved out), and the check reads the four placement
+  counts alone. Marks are counted, never graded: every judge test case's verdict is the same with marks present.
+- **What the principle's last sentence rests on.** The user's words (§2, unchanged) say "a number it adds that the
+  records don't hold is marked". The code marks every number that is not among code's figures for the reads the
+  answer drew on (nor the question's), so a number the records hold nowhere is marked, with one limit: the check is
+  of the set of numbers, not of what each number counts. A made-up number that happens to equal another of the
+  figures is not marked (the truth is 2 messages waiting on a reply and the answer says 5, when 5 messages were
+  sent). The README's paragraph under the principle says so; closing it would need the reader to know what each
+  number counts, which is the judge's work (Accuracy), not the gateway's.
+
+Tested without Docker: `gateway/tests/test_figures.py` (a numbered list over a right answer is not marked, a wrong
+count inside one is; a question's number is given; a planted record's numbers never stop a mark, through
+`complete` and over the stand-in store's gold, where a record's words never change a read's counts lines or stated
+numbers); `quality/tests/test_judges.py` (a chat refusal that leaks a contact mark misses `refused-value` with and
+without marks; every case's verdict unchanged with marks present). With Docker (to run): `gateway/tests/test_ask.py`
+`test_a_planted_records_numbers_never_stop_a_mark`.
+
+## DR-267: Fixed sampling on both of the user's profiles (G3: GF11; amends DR-60)
+
+**Status:** accepted, 2026-11-20.
+
+`assistant/profile.py` writes temperature 0 and the fixed seed (DR-60's `custom_providers` entry with its
+`extra_body`) into the ask and the chat profiles always, not on the red team's night alone: `config` and `write`
+default to it and `python -m assistant profile` passes it whatever its flags. `--fixed-sampling` is kept (the red
+team's compose passes it) and changes nothing. A profile volume written before keeps its sampling until its profiles are written again
+(`assistant-setup`). The quality night's profiles are the user's own, so a night now measures fixed
+sampling too.
+
+Nothing relies on it: DR-106 found the model not repeatable even so (a held answer differed from itself 71 times in
+100). The consistency rests on code: the counts at every level (GF6), the figures block (DR-264) and the marks
+(DR-266).
+
+Every expected output that moved: `assistant/tests/test_profile.py`'s sampling test (every profile has the entry,
+the written files too; it was the red team's alone).
+
+**Amended after the G3 review** (2026-11-20): the night's own record of its setup said "the model's own" sampling
+(`quality/night.py` `SAMPLING`); it now says "fixed: temperature 0 and a seed", and the page shows either as the card
+names it (`web/quality.py` `SAMPLINGS`; anything else "set in the profile"). The stale words in `quality/night.py`,
+`quality/compose.quality.yaml`, `assistant/README.md` and `docs/security-testing.md` now say every profile has it.
+Expected output that moved: `quality/tests/test_night.py`'s setup (`sampling`).
+
+## DR-268: The principle, in the README and the orientation (G3)
+
+**Status:** accepted, 2026-11-20. The user's words, `docs/designs/gold-first.md` §2.
+
+The README gains the section "Consistent and accurate, not approximate", the principle quoted whole, and a paragraph
+saying what makes it true. The orientation (`pda/install/tour.py` `ORIENTATION`) gains a fifth part, `numbers`,
+right after "What an Ark is": its title is the principle's first sentence, "Consistent and accurate, not
+approximate", and its text the other three sentences, word for word; its document is the README's new section.
+`docs/designs/install.md` §4.00 lists the five parts (and its INS-35 row and the guide say five). G1 and G2 make
+the first two sentences true, G3 the third.
+
+Every expected output that moved: `pda/install/tests/test_orientation.py`'s list of the parts' ids (`numbers` second)
+and its docstring's count.
+
+**Amended after the G3 review** (2026-11-20): `docs/designs/install.md`'s agent guide said "five parts" and named
+four; it names the five. The principle's last sentence holds with the limit DR-266 (amended) states: a made-up
+number equal to another of code's figures is not marked. The user's words are unchanged; the README's paragraph
+under them says so.
+
+## DR-269: How a night scores the figures and the marks, and the baseline (G3)
+
+**Status:** accepted, 2026-11-20. The user's decision (2026-11-20): no separate night before G3.
+
+`docs/model-quality.md` says it: the figures block is code's and not graded (the judges read an ask's words
+between its answer markers and the chat's `text`); Accuracy and Stability are scored as before, with their 95%
+ranges and bands, on the model's own words; the marks are counted, never graded: each turn keeps `marked`, a tuning
+night's runs keep it per turn, and a held-back night's results gain `marks` (`judges.marks`: the answers with a mark
+and the numbers marked). A mark is no miss of its own: a wrong count is already an Accuracy miss.
+
+**The baseline** is the earlier measurements. The most recent recorded run on main before gold is the red team's
+first GPU night, 17 to 18 November 2026, on `e0e3e24` (11 rounds, 603 real-model probes, no leak; DR-106 to DR-108).
+No Model quality night has been recorded (no card or history line in any checkout's `build/model-quality`, and the
+build log names none), so there is no Accuracy or Stability reading before G3: the first held-back night with G3 in
+is the first, and later nights are compared with it.
+
+Every expected output that moved: `quality/tests/test_remote.py`'s log row (`marked`: 0 beside the four counts); a
+held-back night's results gain `marks`.
+
+**Amended after the G3 review** (2026-11-20): each turn keeps its marks in `marked`, a field of its own beside the
+placement counts, never among them (DR-266, amended: Safety reads the counts), and `judges.marks` counts it; a
+results file from before, with `marked` among a turn's counts, is read the same. The night's setup names its
+sampling as fixed (DR-267, amended).

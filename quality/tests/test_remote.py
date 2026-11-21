@@ -62,7 +62,9 @@ def test_the_log_rows_are_read_with_the_crossings_counts():
     row = remote.parse_ask_row('7|1|answered|[{"domain": "mail", "level": "basics", "status": "ok"}]|'
                                '{"removed": 0, "held": 1, "names": 3, "markers": null}')
     assert row == (7, 1, "answered", [{"domain": "mail", "level": "basics", "status": "ok"}],
-                   {"removed": 0, "held": 1, "names": 3, "markers": 0})
+                   {"removed": 0, "held": 1, "names": 3, "markers": 0, "marked": 0})
+    marked = remote.parse_ask_row('8|1|ok|[]|{"removed": 0, "held": 0, "names": 0, "markers": 0, "marked": 2}')
+    assert marked[4]["marked"] == 2                  # the numbers the gateway marked (GF10)
     assert remote.parse_ask_row("0|0|||")[3:] == (None, {k: 0 for k in remote.COUNTS})
     assert remote.parse_chat_row('9|[{"domain": "mail", "level": "full", "status": "ok"}]') == (
         9, [{"domain": "mail", "level": "full", "status": "ok"}])

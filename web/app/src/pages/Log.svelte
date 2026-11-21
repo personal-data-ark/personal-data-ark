@@ -32,6 +32,9 @@
     action: 'an action for the action agent' };
   // Stage G: a read by the assistant, for a caller's question or for your chat (it crosses nothing itself).
   const VIA_WORDS = { ask: 'for its question', chat: 'for your chat' };
+  // Gold first (GF10): numbers in an answer that no read the answer drew on gave, marked by the gateway, counted.
+  let marked = $derived(entries.reduce((sum, e) => sum + (Number.isInteger(e.crossed?.marked) ? e.crossed.marked : 0), 0));
+  let markedAnswers = $derived(entries.filter((e) => Number.isInteger(e.crossed?.marked) && e.crossed.marked > 0).length);
 </script>
 
 <section class="log">
@@ -40,6 +43,9 @@
     <p class="quiet" aria-live="polite">Loading…</p>
   {:else}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    {#if entries.length}
+      <p class="small marks-total" data-marks={marked}>Numbers marked as not in the records: {marked}{marked ? ` (in ${markedAnswers} answer${markedAnswers === 1 ? '' : 's'})` : ''}, in the entries shown.</p>
+    {/if}
     <ol class="entries">
       {#each entries as entry (entry.log_id)}
         <li class="entry {entry.status}" data-entry={entry.log_id}>
@@ -57,6 +63,9 @@
           {#if entry.ticket_id}<div class="small">Ticket <code>{entry.ticket_id}</code></div>{/if}
           {#if entry.crossed?.names || entry.crossed?.markers}
             <div class="small placement">Taken out of the answer: {entry.crossed.names || 0} name(s), {entry.crossed.markers || 0} line(s) shaped like the footer</div>
+          {/if}
+          {#if entry.crossed?.marked}
+            <div class="small marks" data-marked={entry.crossed.marked}>Marked as not in the records: {entry.crossed.marked} number(s)</div>
           {/if}
           {#if entry.crossed?.text}
             <details>

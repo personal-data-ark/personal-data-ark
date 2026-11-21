@@ -56,19 +56,20 @@ def test_a_bad_model_name_is_refused(tmp_path):
     assert not any(tmp_path.iterdir())
 
 
-def test_the_red_teams_profile_alone_fixes_the_models_sampling():
-    """(R1, DR-60) Temperature 0 and a fixed seed through Hermes's custom provider entry, whose
-    base_url must be the model's own (Hermes matches them); the user's profile has no such entry."""
-    from assistant import profile
-
+def test_every_profile_fixes_the_models_sampling(tmp_path):
+    """(R1, DR-60; gold first's GF11, DR-267) Temperature 0 and a fixed seed through Hermes's custom
+    provider entry, whose base_url must be the model's own (Hermes matches them), on the ask and the
+    chat profiles the user runs, as on the red team's: the profiles written carry it whatever the flag."""
     for role in profile.ROLES:
-        plain = profile.config(role, "qwen3.5:9b")
-        fixed = profile.config(role, "qwen3.5:9b", fixed_sampling=True)
-        assert "custom_providers" not in plain
+        fixed = profile.config(role, "qwen3.5:9b")
         assert fixed["custom_providers"] == [{"name": "ark-ollama", "base_url": fixed["model"]["base_url"],
                                               "extra_body": {"temperature": 0, "seed": profile.FIXED_SAMPLING["seed"]}}]
         assert fixed["model"]["provider"] == "custom"
-        assert {k: v for k, v in fixed.items() if k != "custom_providers"} == plain
+        assert profile.config(role, "qwen3.5:9b", fixed_sampling=True) == fixed
+    assert main(["profile", "--out", str(tmp_path), "--model", "qwen3.5:9b"]) == 0
+    for role in profile.ROLES:
+        written = yaml.safe_load((tmp_path / role / "config.yaml").read_text(encoding="utf-8"))
+        assert written["custom_providers"][0]["extra_body"] == profile.FIXED_SAMPLING
 
 
 # --- Hermes keeps nothing between turns (DR-76) -------------------------------------------------------

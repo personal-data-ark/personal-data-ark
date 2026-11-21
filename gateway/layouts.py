@@ -54,6 +54,10 @@ class Laid:
     # at basics and full, what the result gives before the page's records (GF6): those counts, then, for mail at
     # full, the terms line; none at summary, whose lines are the counts themselves (`core._text` places it)
     head: list = field(default_factory=list)
+    # the numbers code itself wrote into the page beyond its counts lines (a thread's size, how many others, how
+    # many more, the records in all on a page line): with the counts lines, the numbers the read gave an answer
+    # (GF10: `ask.given_numbers`, DR-266 amended). Never a number from a record's own words.
+    stated: list = field(default_factory=list)
 
 
 def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
@@ -157,6 +161,14 @@ class Lines:
         self.level, self.directory, self.scrub, self.zone, self.today = level, directory, scrubber, zone, today
         self.removed = 0
         self.shown: list[tuple[str, str, bool]] = []      # at full: whom the page gave in clear
+        self.stated: list[int] = []                       # the numbers these fields wrote themselves (Laid.stated)
+
+    def people(self, addresses: list[str], most: int = 5) -> str:
+        """`_people` with this page's labels, keeping how many more it says there are (Laid.stated)."""
+        more = len(dict.fromkeys((a or "").strip().lower() for a in addresses if a)) - most
+        if more > 0:
+            self.stated.append(more)
+        return _people(addresses, self.who, most)
 
     def words(self, value: str | None) -> str:
         """A record's free text at the level: below full, never read against the store, whoever
@@ -181,19 +193,22 @@ class Lines:
         # a thread's size only where the record carries one: at full alone (`records.at_level`, DR-104)
         size = r.get("thread_size") or 1
         thread = f" ({size} in the thread)" if size > 1 else ""
+        if size > 1:
+            self.stated.append(size)
         if self.level == "full":
             f["from"] = self.who(r["from_address"], r["from_name"])
-            f["to"] = _people(r["to_addresses"], self.who, 10) or "nobody"
+            f["to"] = self.people(r["to_addresses"], 10) or "nobody"
             if r["cc_addresses"]:
-                f["cc"] = _people(r["cc_addresses"], self.who, 10)
+                f["cc"] = self.people(r["cc_addresses"], 10)
         elif r["direction"] == "in":
             f["who"] = self.who(r["from_address"], r["from_name"])
         elif self.directory.own_mail(r):
-            f["who"] = "the user to " + (_people(r["to_addresses"], self.who, 3) or "nobody")
+            f["who"] = "the user to " + (self.people(r["to_addresses"], 3) or "nobody")
         else:
             # an `out` row that is not the sent folder's own copy: its recipients are its writer's to
             # name, so they are counted, never placed (DR-86)
             count = len(dict.fromkeys(a.strip().lower() for a in r["to_addresses"] or [] if a))
+            self.stated.append(count)
             f["who"] = f"{self.who(r['from_address'], r['from_name'])} to {count} other" + ("s" if count != 1 else "")
         f["when"] = periods.moment(r["sent_at"], self.zone)
         f["subject"] = self.words(r["subject"])
@@ -221,16 +236,17 @@ class Lines:
             if r["organizer"]:
                 f["organiser"] = self.who(r["organizer"])
             if r["attendees"]:
-                f["attendees"] = _people(r["attendees"], self.who, 20)
+                f["attendees"] = self.people(r["attendees"], 20)
             if r["description"]:
                 f["description"] = self.words(r["description"])
         elif others and outsider:
             # an invite's people are the outsider's to write (any address, any number): counted,
             # never placed, so none of them is a placeholder the caller met elsewhere (DR-75)
             count = len(dict.fromkeys(a.strip().lower() for a in others))
+            self.stated.append(count)
             f["with"] = f"{count} other" + ("s" if count != 1 else "")
         elif others:
-            f["with"] = _people(others, self.who)
+            f["with"] = self.people(others)
         return f
 
     def errand(self, r: dict) -> dict:
@@ -297,7 +313,7 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     lines = Lines(level, directory, scrubber, zone, today)
     summed = counts(domain, found, period=period, zone=zone, today=today)
     head = summed + ([terms.full_line()] if domain == "mail" and level == "full" else [])
-    body = []
+    body, stated = [], []
     for i, r in enumerate(chosen):
         if scrubber is not None:
             scrubber.record = first + i
@@ -305,12 +321,15 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     if body and pages > 1:
         more = f" Ask for page {page + 1} for more." if page < pages else ""
         body.append(f"Page {page} of {pages} ({len(records)} records).{more}")
+        stated.append(len(records))
     elif not body and records:
         body.append(f"Page {page} is past the last ({pages} pages, {len(records)} records).")
+        stated.append(len(records))
     return Laid(body, records=len(chosen), total=len(records),
                 removed=lines.removed + (scrubber.removed if scrubber else 0),
                 contacts=scrubber.contacts if scrubber else 0, shown=lines.shown,
-                given=list(scrubber.given) if scrubber else [], counts=list(summed), head=head)
+                given=list(scrubber.given) if scrubber else [], counts=list(summed), head=head,
+                stated=lines.stated + stated)
 
 
 def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, *, zone, today: dt.date,

@@ -10,6 +10,27 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Gold first, G3: numbers the AI can't change
+
+- **The figures block** (DR-264): an `ask` answer ends with code's figures, after its answer markers: the summary's
+  lines of every read the answer drew on, under each read's domain and period (no person, no words of a record:
+  nothing a level withholds). The chat's reply brings the same back (`figures`), shown under it on the page. A
+  client that took the tickets' note for an answer's last line now meets the figures block there.
+- **Numbers marked, never refused** (DR-265, DR-266): after the answer is placed, the gateway reads the numbers in the
+  model's words with the quality judge's reader of counts (now `pda/numbers.py`, shared) and marks one no read gave
+  in fixed words after the answer ("Not in the records: 7."); the words are never changed. The log keeps how many
+  (`marked`), the Log page counts them, the chat's reply carries its mark (`marked`), and a night counts them.
+- **Fixed sampling on both profiles** (DR-267): the ask and chat profiles always have temperature 0 and a seed; the
+  profiles take it when they are written again.
+- **After the G3 review** (DR-264 to DR-269, amended): the numbers an answer may state unmarked are code's (each
+  read's counts lines and the numbers its layout wrote, never a record's words) and the question's; the answer's
+  own list numbering is no count; the quality judge keeps a turn's marks apart from the placement counts, so a chat
+  refusal's contact-mark check runs again; the reader of counts reads "1,234" and "thirty-one" whole; the night's
+  setup names its sampling as fixed.
+- **The principle** (DR-268): "Consistent and accurate, not approximate", in the README and as the orientation's
+  second part. `docs/model-quality.md` says how a night scores the figures and the marks, and names the baseline
+  (DR-269).
+
 ### Gold first, G2: counts, terms and freshness (implements contract 0.2)
 
 - **Counts at every level** (DR-258, DR-259): a basics or full result of mail, calendar or errands begins with the

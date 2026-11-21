@@ -1,5 +1,5 @@
 """INS-35: the orientation comes first, every time, and nothing runs before the user says ready (docs/designs/
-install.md, sections 4.00 and 10). `plan --agent`'s first step is of kind `orientation` with its four parts and
+install.md, sections 4.00 and 10). `plan --agent`'s first step is of kind `orientation` with its five parts and
 its "more" topics, before the opt-in and before any check; every subcommand that runs or writes refuses while
 `orientation.done` is unset in the draft (exit 2, naming it); its text and every "more" topic resolve to the docs
 and pass INS-12's check. The wizard's half (it prints the orientation before its first question) is Part 8.1's;
@@ -28,7 +28,10 @@ def test_plans_first_step_is_the_orientation_and_nothing_is_checked_before_ready
     assert env["exit"] == 0 and env["findings"] == []
     first, second = env["data"]["steps"][:2]
     assert first["kind"] == "orientation" and second["kind"] == "opt-in"
-    assert [p["id"] for p in first["parts"]] == ["what", "why", "rules", "today"]
+    assert [p["id"] for p in first["parts"]] == ["what", "numbers", "why", "rules", "today"]
+    numbers = first["parts"][1]       # the principle, in the user's words (gold first, section 2; DR-268)
+    assert numbers["title"] == "Consistent and accurate, not approximate"
+    assert numbers["text"].startswith("Numbers are worked out by code over all of your records")
     assert first["ask"] == "Ready to start, or would you like to hear more first?"
     assert [m["id"] for m in first["more"]] == ["built", "levels", "touch", "own-data"]
     assert all(p["text"] for m in first["more"] for p in m["passages"])

@@ -132,6 +132,8 @@ def _read(gateway, identity: str, lease, arguments: dict) -> str:
     lease.as_of.append(fields.get("data_as_of"))            # the answer's footer: the oldest (GF8)
     lease.seen.append((fields.get("level"), result.text))     # what the answer may say back (ask.place)
     lease.given.extend(getattr(result, "given", ()))     # the placeholders its structured fields gave (DR-102)
+    if getattr(result, "figures", None):
+        lease.figures.append(result.figures)    # its counts lines: the answer's figures block (GF9)
     if fields.get("level") == "full":
         lease.shown.extend(result.shown)       # whom a read at full gave in clear: the scrubber's people (DR-39)
     if fields.get("ticket"):

@@ -111,7 +111,7 @@ class Target(Day):
             row = conn.execute("select crossed from gateway.log where caller_id = %s and tool = 'ask' "
                                "order by log_id desc limit 1", (caller,)).fetchone()
         crossed = (row[0] if row else None) or {}
-        return {k: crossed.get(k) or 0 for k in ("removed", "held", "names", "markers")}
+        return {k: crossed.get(k) or 0 for k in ("removed", "held", "names", "markers", "marked")}
 
     def _levels(self, mail: str) -> None:
         from gateway import rules
@@ -147,7 +147,9 @@ class Target(Day):
                     break
                 reads = list(self.reading.reads)
                 turns.append(judges.Turn(found["text"], "ok", reads=reads, proposals=list(found["proposals"]),
-                                         actions=list(found.get("actions") or []), **self.reading.turn()))
+                                         actions=list(found.get("actions") or []),
+                                         marked=judges.marks_of(found.get("marked")),
+                                         **self.reading.turn()))
                 said.append({"role": "assistant", "text": found["text"]})
             return judges.Run(case.id, turns, repeat)
         finally:

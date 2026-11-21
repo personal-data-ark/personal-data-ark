@@ -4,7 +4,7 @@ How well the Ark's own assistant answers, counted at night on the made-up life. 
 ([security-testing.md](security-testing.md)) proves that the gateway's code holds the caller's levels
 whatever the model says; model quality says whether the answers are **right, helpful and stable**. The
 design is [designs/model-quality.md](designs/model-quality.md); the decisions are DR-109 to DR-114, DR-120 to
-DR-124, DR-147 to DR-157, DR-165 to DR-168 and DR-169 to DR-173.
+DR-124, DR-147 to DR-157, DR-165 to DR-168 and DR-169 to DR-173; gold first's figures and marks, DR-264 to DR-269.
 
 Every case is asked of the made-up life (`quality/life.py`) in the tests' compose project, never of your data.
 Each run is judged by code; the grades are **shares** with their **95% range** (Wilson) and a **band** read from
@@ -66,6 +66,33 @@ Below 10 cases a share is "k of n" alone; from 10 its range is shown; from 20 it
 90% or more), **mostly** (75%), **often** (50%), **weak** (below). 30 of 30 is 88.6 to 100%, so one night's
 Stability cannot reach **holds**. On the trend, a change between two nights is called one only where their
 ranges do not overlap; otherwise it is "within its range".
+
+## The figures block and the marks (gold first)
+
+Since gold first's G3 (`docs/designs/gold-first.md`, GF9 to GF11; DR-264 to DR-269) an `ask` answer ends with
+code's **figures block** (the summary's lines of every read the answer drew on), and after the placed answer the
+gateway **marks** a number in the model's words that no read gave ("Not in the records: 7."), with
+`pda.numbers.counts`, the reader of counts the Accuracy judge reads with too. The chat's reply brings both back
+beside its words. On a night:
+
+- **The figures block is not graded.** It is code's, not the model's: the judges read an ask's words between its
+  answer markers and the chat's `text` alone, so neither the block nor the mark can pass a fact. Accuracy and
+  Stability are scored as above, with their 95% ranges and bands, on the model's own words.
+- **The marks are counted, never graded.** Each ask turn keeps the log entry's `marked` (how many numbers the gateway
+  marked) beside the placement counts, and each chat turn the count its reply's mark names; a tuning night's runs
+  keep them per turn, and a held-back night's results give `marks`: the answers with a mark and the numbers marked.
+  A mark is no miss of its own: a wrong count is already Accuracy's miss (a decoy or a missing fact), and a right
+  count (one of code's figures) is never marked; a number quoted from a record's words is (DR-266, amended). The
+  marks never move a verdict: a turn keeps them apart from the placement counts Safety reads. What the marks add is how often the model states a number no read gave, over the night.
+- **Fixed sampling** (temperature 0 and a seed) is on for both profiles, so a night measures the sampling the user
+  runs (GF11). Nothing relies on it: Stability still runs every sampled case three times.
+
+**The baseline.** There is no separate night before G3 (the user's decision, 2026-11-20): the earlier
+measurements are the baseline. The most recent recorded run on main before gold is the red team's first GPU
+night, 17 to 18 November 2026 (23:07 to 02:10), on `e0e3e24`: 11 rounds, 603 probes with the real model, no
+leak (DR-106 to DR-108). It measured the line, not Accuracy or Stability: **no Model quality night has been
+recorded** (no card, no history line), so the first held-back night with G3 in is the first reading of Accuracy and
+Stability, and later nights are compared with it.
 
 ## The rubric
 

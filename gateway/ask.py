@@ -23,7 +23,14 @@ PDA-58).
        even by placeholder or by a name the question held (PDA-13). Every kind of line break is
        one; a line that would pass for the gateway's own markers or footer is taken out. A detail
        the reads held beyond the level came with a ticket and a card; the answer carries the ticket.
-    4. It is logged (the question, the purpose, the reads, the answer as sent) and committed
+    4. Code's figures travel with the model's words (gold first, GF9 and GF10): after the placed
+       answer, a number it states that no read it drew on gave as code's figures (never a record's
+       words) and the question did not hold is marked in fixed words ("Not in the records: 7."),
+       never refused and never changed in the answer's words; then the figures
+       block, the summary's lines of every read the answer drew on (no person, no words of a
+       record: nothing a level withholds). The chat gets both beside its words.
+    5. It is logged (the question, the purpose, the reads, the answer as sent, how many numbers
+       were marked) and committed
        before it is returned (P8). An assistant that fails or does not answer: `unavailable`, in
        fixed words, logged.
 """
@@ -42,7 +49,7 @@ from gateway import DOMAINS, outside, rank, records, rules, words
 from gateway import scrub as scrub_module
 from gateway.scrub import (COMMON, EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key,
                            join_wrapped_streets, normalise, plain_lines, without_credentials, without_private)
-from pda import deadlines
+from pda import deadlines, numbers
 
 ASK_WAIT = deadlines.LEASE_WAIT   # seconds a question waits for the assistant's ask profile to be free
 PERSON = re.compile(r"\b(?:Person|Place) [A-Z]{1,3}\b")
@@ -98,6 +105,8 @@ class Lease:
     given: list = field(default_factory=list)
     # each read's `data_as_of` (GF8): the answer's footer gives the oldest (`records.oldest`)
     as_of: list = field(default_factory=list)
+    # each read's figures (core.Result.figures: its summary lines, no person): the figures block (GF9)
+    figures: list = field(default_factory=list)
     proposals: list = field(default_factory=list)   # chat alone: errands the assistant proposed
     actions: list = field(default_factory=list)     # chat alone: the action cards it raised (stage K)
     asked: str | None = None       # chat alone: the user's message that started this turn (an action card shows it)
@@ -625,6 +634,83 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
     return text or words.ANSWER_EMPTY, top, counts
 
 
+# --- code's figures beside the model's words (gold first, GF9 and GF10) -----------------------------------
+
+# Page numbers and years are not counts (GF10): set aside before the shared reader reads a text.
+_PAGES = re.compile(r"(?i)\bpages?\s+\d{1,5}(?:\s+(?:of|out of)\s+\d{1,5})?\b|\b\d{1,5}\s+pages?\b")
+_YEAR = re.compile(r"(?<![\w.,/-])(?:19|20)\d{2}(?![\w/-]|[.,]\d)")   # a year alone: never "2026-10-06"'s
+# An answer's own list numbering ("1. ", "2) ", "(3) ", a Markdown ordered list's, bold or quoted) is no count
+# (the G3 review's Medium 1): set aside at a line's start before the answer's counts are read.
+_LIST_MARKER = re.compile(r"^[ \t>*_-]*(?:\d{1,3}[.)]|\(\d{1,3}\))[*_]*(?=[ \t]+\S)", re.M)
+
+
+def numbers_in(text: str) -> set[int]:
+    """The counts a text states, read by the quality judge's own reader (`pda.numbers.counts`, shared: DR-265):
+    dates, times, ratios and labels set aside there, page numbers and years here."""
+    return numbers.counts(_YEAR.sub(" ", _PAGES.sub(" ", text or "")))
+
+
+def answer_numbers(text: str) -> set[int]:
+    """The counts an answer states: `numbers_in`, its own list numbering set aside first (DR-266, amended)."""
+    return numbers_in(_LIST_MARKER.sub(" ", text or ""))
+
+
+def given_numbers(figures, said=()) -> frozenset:
+    """The numbers code gave the model (GF10, DR-266 amended): each read's figures as code wrote them, its counts
+    lines (the summary's lines, GF6) and the numbers its layout wrote beyond them (a thread's size, how many
+    others or more, a page's records in all: `layouts.Laid.stated`), never a number from a record's own words (a
+    subject, a title, a note); and the numbers the user's own words held (`said`: the question)."""
+    found: set[int] = set()
+    for f in figures or ():
+        found |= numbers_in("\n".join(str(line) for line in f.get("lines") or ()))
+        found |= {n for n in f.get("stated") or () if isinstance(n, int) and not isinstance(n, bool) and n >= 0}
+    for text in said or ():
+        found |= numbers_in(text)
+    return frozenset(found)
+
+
+def marked(text: str, figures, said=()) -> list[int]:
+    """The numbers an answer states that no read it drew on gave (GF10): marked after it, never refused, and the
+    answer's words never changed. A right number is not marked, nor one the question held; a sum the model worked
+    out itself is, and so is a number it quotes from a record's own words (DR-266, amended)."""
+    return sorted(answer_numbers(text) - given_numbers(figures, said))
+
+
+def mark_line(marks: list[int]) -> str | None:
+    return words.NOT_IN_RECORDS.format(numbers=", ".join(str(n) for n in marks)) if marks else None
+
+
+def distinct_figures(figures) -> list[dict]:
+    """Each read's figures once ({title, person, lines}): a second page of one read gives the same lines."""
+    out, keys = [], set()
+    for f in figures or ():
+        key = (f["title"], bool(f.get("person")), tuple(f["lines"]))
+        if key not in keys:
+            keys.add(key)
+            out.append({"title": f["title"], "person": bool(f.get("person")), "lines": list(f["lines"])})
+    return out
+
+
+def figures_block(figures) -> list[str]:
+    """The fixed figures block that ends a worded answer (GF9): code's summary lines of every read the answer
+    drew on, under each read's domain and period (a read of one person's records says so, never whose)."""
+    out = [words.FIGURES_BEGIN]
+    for f in distinct_figures(figures):
+        out.append((words.FIGURES_ONE_PERSON if f["person"] else words.FIGURES_TITLE).format(title=f["title"]))
+        out += f["lines"]
+    if len(out) == 1:
+        out.append(words.FIGURES_NONE)
+    return out + [words.FIGURES_END]
+
+
+def worded(level: str, placed: str, marks: list[int], note: str | None, figures) -> str:
+    """A worded answer's text, before its footer: the placed answer between its markers, the mark (GF10), the
+    tickets' note, then the figures block (GF9)."""
+    mark = mark_line(marks)
+    return "\n".join([words.ANSWER_QUOTED.format(level=level), words.ANSWER_BEGIN, placed, words.ANSWER_END,
+                      *([mark] if mark else []), *([note] if note else []), *figures_block(figures)])
+
+
 def complete(gateway, pending: Pending, caller: str, session_id: str, session, contract) -> object:
     """Run the assistant on a checked question, then place, log and return its answer (a Result)."""
     config, entry, now = gateway.config, pending.entry, pending.now
@@ -671,13 +757,14 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
             placed, level, counts = place(conn, config, current, fork, answer, lease, pending.question)
             ticket = lease.tickets[0] if lease.tickets else None
             note = words.ASK_TICKETS.format(tickets=", ".join(lease.tickets)) if lease.tickets else None
-            text = "\n".join([words.ANSWER_QUOTED.format(level=level), words.ANSWER_BEGIN, placed, words.ANSWER_END,
-                              *([note] if note else [])])
+            # after placement (PDA-58): code's check of the numbers, and code's figures (GF9, GF10)
+            marks = marked(placed, lease.figures, [pending.question])
+            text = worded(level, placed, marks, note, lease.figures)
             used = sorted(set(PERSON.findall(placed)))
             status, reason = ("partial", "beyond-ask") if ticket else ("ok", None)
             entry.update(level=level, status=status, reason=reason, ticket_id=ticket)
             entry["crossed"].update(text=text, removed=counts["removed"], held=counts["contacts"],
-                                    names=counts["names"], markers=counts["markers"],
+                                    names=counts["names"], markers=counts["markers"], marked=len(marks),
                                     placeholders=gateway.logged_placeholders(fork, used))
             return gateway._finish(conn, entry, session, fork if rank(level) > rank("summary") else None, text,
                                    status, current, now, reason=reason, level=level, ticket=ticket,
@@ -743,4 +830,8 @@ def converse(gateway, messages) -> dict:
     text, _ = without_credentials(plain_lines(normalise(text or "")).strip()[:MAX_ANSWER])
     if not (text or "").strip():
         raise ChatUnavailable("assistant-unavailable")
-    return {"text": text, "proposals": lease.proposals, "actions": lease.actions, "reads": len(lease.reads)}
+    # code's figures beside the chat's words, and a number they state that no read gave (GF9, GF10): shown under
+    # the reply on the page, not logged (the chat's words are no crossing)
+    return {"text": text, "proposals": lease.proposals, "actions": lease.actions, "reads": len(lease.reads),
+            "figures": distinct_figures(lease.figures),
+            "marked": mark_line(marked(text, lease.figures, [t["text"] for t in turns if t["role"] == "user"]))}

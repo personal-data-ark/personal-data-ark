@@ -81,6 +81,29 @@ describe('the chat', () => {
     expect(server.errands).toHaveLength(1);
   });
 
+  test("code's figures and the mark of a number no read gave show under the reply, as text (GF9, GF10)", async () => {
+    await open([{ body: { text: 'You have 7 open errands.', proposals: [], reads: 1, marked: 'Not in the records: 7.',
+      figures: [{ title: 'Errands, every errand', person: false,
+        lines: ['4 errands: 4 open, 0 done, 0 dropped.', 'Open: 1 overdue, 0 due today, <b>2</b> due in the next 7 days.'] },
+      { title: 'Mail, this week', person: true, lines: ['3 messages: 2 received, 1 sent.'] }] } },
+    { body: { text: 'Hello.', proposals: [], reads: 0, marked: null, figures: [] } }]);
+    await say('What is on my plate?');
+    const reply = target.querySelector('[data-turn="1"]');
+    expect(reply.querySelector('.marked').textContent).toBe('Not in the records: 7.');
+    const figures = reply.querySelector('.figures');
+    expect(figures.dataset.figures).toBe('2');
+    expect(figures.textContent).toContain('Errands, every errand:');
+    expect(figures.textContent).toContain('4 errands: 4 open, 0 done, 0 dropped.');
+    expect(figures.textContent).toContain("Mail, this week, one person's records:");
+    expect(figures.textContent).toContain('<b>2</b>');
+    expect(figures.querySelector('b')).toBeNull();
+    await say('hi');
+    const second = target.querySelector('[data-turn="3"]');
+    expect(second.querySelector('.marked')).toBeNull();
+    expect(second.querySelector('.figures').textContent).toContain('No records were read');
+    expect(target.querySelector('[data-turn="0"] .figures')).toBeNull();
+  });
+
   test('when the assistant is not there, the page says so and keeps the draft', async () => {
     await open([{ status: 503, body: { error: 'no-assistant', message: 'the assistant is not set up' } }]);
     await say('hello?');

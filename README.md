@@ -49,6 +49,21 @@ What holds these rules is **code**: the gateway's levels, placeholders, tickets 
 log, the connector's sign-in and guards, the action agent's gate. Models interpret
 and word answers; they never decide what may cross.
 
+## Consistent and accurate, not approximate
+
+> **Consistent and accurate, not approximate.** Numbers are worked out by code over all of your
+> records, never counted by the AI from a sample. Ask the same question twice over the same records and
+> you get the same numbers. The AI words the answer; it can't change what the records say, and a number
+> it adds that the records don't hold is marked.
+
+What makes it true ([gold first](docs/designs/gold-first.md)): every reader reads gold, and every
+result, at every level, begins with the summary's counts, worked out by code over all of the records
+for the period; the assistant's answer ends with code's figures (the counts lines of every read it drew
+on), and a number in its words that none of those figures holds (nor the question) is marked after it
+("Not in the records: 7."), never changed and never refused. The Log page counts the marks. The check is
+of the numbers, not of what each counts: a made-up number that equals another of code's figures is not
+marked, and a number quoted from a record's own words is (DR-266).
+
 ## The picture
 
 ![The Ark's parts and doors: an outside AI comes in through the Funnel sidecar and the connector, your phone through the page sidecar and the page server, both to the gateway; inside, on internal networks with no route out, the data store, the sources, the assistant and the local model behind its door; the gateway's side drives the host-side door into the action agent's own VM](docs/images/architecture.svg)
