@@ -45,7 +45,8 @@ each in the envelope (DR-187). In agent mode the installer never reads stdin and
 ## The installer
 
 `python -m pda.install [--agent] [--json] COMMAND`. A subcommand that a later part of the design builds is
-parsed and gated, and refuses with `refused.not-built`, naming its part, until it is built.
+parsed and gated, and refuses with `refused.not-built`, naming its part, until it is built; since Part 9 every
+subcommand is built.
 
 `python -m pda.install` with no subcommand is the **wizard**, for a person in a terminal of their own (Part 8.1,
 DR-254): the orientation first, every run, and nothing checked, asked, run or written until they say ready; then
@@ -77,10 +78,10 @@ A terminal is a console indeed: on Windows, stdin from `NUL` is none (DR-270). W
 | `python -m pda.install change` | 0, 1, 2 | Part 8.1 |
 | `python -m pda.install adopt` | 0, 1, 2 | Part 8.1 |
 | `python -m pda.install restore` | 0, 1, 2 | Part 8.1 |
-| `python -m pda.install doctor` | 2 | Part 9.1 |
-| `python -m pda.install stop` | 2 | Part 9.3 |
-| `python -m pda.install remove` | 2 | Part 9.3 |
-| `python -m pda.install reset` | 2 | Part 9.3 |
+| `python -m pda.install doctor` | 0, 1, 2 | Part 9.1 (`--bundle`: Part 9.2) |
+| `python -m pda.install stop` | 0, 1, 2 | Part 9.3 |
+| `python -m pda.install remove` | 0, 1, 2 | Part 9.3 |
+| `python -m pda.install reset` | 0, 1, 2 | Part 9.3 |
 
 ## The existing commands
 
@@ -192,6 +193,114 @@ and the leak scan's last line ([Funnel](#funnel)). With `--containers` it also r
 compose's labels, whatever the files or the draft say: running while the answers say Funnel is off, or there at all
 while a `connect --off funnel` has not finished, it fails (`funnel.node-running`, naming that command; DR-227). Every
 Docker call it makes is a read or runs inside a running container (`docker exec`): it makes no container (DR-231).
+
+## Doctor
+
+`python -m pda.install doctor [--containers] [--since HOURS]` (design section 5.7; DR-272, DR-273, DR-281) says what is
+wrong with the running demo now, and is what an agent runs first when something breaks, before it guesses. It
+**reads only**: it writes no file, starts, stops or recreates no container, runs no `git fetch` and opens no network
+beyond Docker's own socket; with `--containers` alone it runs `check`'s two reads inside the running containers (the
+gateway's health, and with Funnel the node's `test -r` of its key, each printing a word). It never takes a fix and has
+no `--fix`: each finding names its fix, `by: agent` (the agent runs it on the user's yes) or `by: user`.
+
+It reads, in order: **the made-up life** from the files alone (settings serving your own data, read from a file that
+does not parse too, or a store marked as holding it, give `demo.not-demo` or `demo.store-own` and **nothing else is
+read**); **versions** (the commit, the manifest, Python, the system, Docker, Compose: `version.compose-old`); **the
+settings and files, the secret, the GPU and where it runs from**, as `check` says them; **the install record**
+(`install.tied`, or `install.not-ours`, after which nothing of that `pda` is read); **the containers** of the running
+line (`containers.down`, `containers.unhealthy`, `containers.restarting`), their **logs** (`logs.unbounded` for a
+driver other than Docker's bounded `local`, `logs.errors`), their **published ports** (`ports.published` beyond
+127.0.0.1) and **the connector** (`connector.both` for both overrides in one line, `connector.funnel-on` with its days
+on every run while Funnel is on, `connector.untested-client`); **networks** (`networks.overlap`: the demo's fixed
+subnets against this computer's own networks, never shown, and the other Docker networks); **the tour and the mock
+AI** (`tour.unfinished`; `mockai.signed-out`, told by the sign-in file's presence alone, never its contents); and
+**disk** (`disk.low` below 10 GB free on the clone's drive, `disk.full` below 2 GB, and `docker system df`).
+
+**Errors by kind, never by text** (DR-273). Each service's log of the window (the last 24 hours, or `--since HOURS`)
+is read in doctor's own process with `docker compose ... logs --since <time> --timestamps --no-color --no-log-prefix
+SERVICE` and counted against a fixed table: a Python traceback (once, its frames and its exception line its own),
+the store's `FATAL`, the model's out of memory, a Tailscale node's refused key, and `other` for a line with an error
+mark that matches none. The output is the service, the kind, the count and the first and last hour; never a line, a
+part of one or a match. The connector's refusal totals (DR-138) are counted apart as refusals (`data.refusals`).
+
+Exit codes: 0 nothing fails (warnings allowed), 1 a finding fails, 2 refused (elevated, the orientation not answered,
+`PDA_SETTINGS` naming another file, a bad argument).
+
+## The support bundle
+
+`python -m pda.install doctor --bundle [--out FOLDER]` (design section 5.7; DR-274, DR-275) writes **one `.txt` file
+with one JSON block**, `build/install/pda-support-<UTC date and time>.txt` (or the same name in FOLDER, which must be
+there), for you to read and then attach to a GitHub issue or give your AI. It holds the **versions** (the commit, the
+manifest, the system and its release, Python, Docker, Compose, Desktop or Engine, Node, the GPU, and whether `origin`
+is the project's own address, yes or no); every **setting** of `settings.example.yaml`, its value only when the key is
+on `BUNDLE_SHOWN` (`assistant.*`, `gateway.mode`, `page.mode`, `compose.project`, `connector.clients` and the subnets)
+and the value is plain, every other key `default`, `changed` or `empty` (keys the example does not have counted, never
+named); **the draft's install-only answers**; **whether the install record ties `pda`** (yes or no); **doctor's
+findings**, each message with only the values of the engine's own it may carry (a service, a count, a kind, a file),
+every other `<not shown>`; **recent errors** by service, kind and count, since the demo was last started, up to 7 days
+back, the window named; and each container's state, health, restarts and image tag. This clone's folder is written
+`<clone>` and the home folder `<home>`.
+
+It never holds a secret, a token, a login, an address (mail, or an IP of this computer), a hostname you chose, your
+tailnet's name, the `origin` URL, a path under your home folder, a made-up record or a log line's text. **The privacy
+check runs before it is written**: the bundle is rendered in memory and `scripts/privacy_check.py`'s checker runs over
+it, with your private terms when `PDA_PRIVATE_NAMES` names a file; any finding refuses it, nothing is written, and the
+output holds the findings' kinds and line numbers alone (`bundle.refused`, exit 1). A text holding the check's allow
+marker is refused before the check runs. The engine never uploads it: the agent is given its path, its size and a
+summary by section (`bundle.written`), and asks you to read it first. The issue template
+(`.github/ISSUE_TEMPLATE/bug_report.yml`) asks for it, with a box to tick that you read it, and says never to paste
+`settings.yaml`, `deploy/.env`, `secrets/`, `build/install/mock-ai/` or a log's text.
+
+The file is written whole or not at all: to a scratch file beside it, then moved onto its name; a write that fails
+(a full disk, a folder it may not write) leaves nothing (`bundle.not-written`, exit 1).
+
+Exit codes: 0 written, 1 refused by the privacy check or not written (nothing left), 2 refused (as `doctor`, or
+`--out` naming no folder, or `--since`: the bundle's window is fixed).
+
+## Removing the demo
+
+The engine's undo (design section 5.9; DR-276 to DR-280): four levels, each a subcommand, each listing what it will
+remove and what it keeps before it does anything. They are an agent's safe undo, in place of `docker compose down
+-v`, `docker volume rm` or `docker system prune`, which the guide never runs.
+
+| Level | Removes | Keeps |
+|---|---|---|
+| `stop` | nothing: every container of `pda` stopped | everything; `start` brings it back |
+| `remove` | the mock AI's sign-in (signed out), the project's containers and networks (`down --remove-orphans`), the Ark's own built images at this clone's tag (`pda-*:<PDA_IMAGE_TAG>`) that no container outside the project was made from | every volume, `settings.yaml`, `deploy/.env`, the draft, the install record, the key's file, the images pulled from registries |
+| `reset` | what `remove` removes; `settings.yaml` when it is the engine's form (a hand edit is left, and named), `deploy/.env`, `deploy/services.local.yaml`, `build/install/` with the install record last; every volume of `pda` but two | `pda_ollama-models` (the model's download) and `pda_connector-tailscale` (the Funnel node's identity), named in `build/install/kept.json` so the next first start takes them; the key's file; the pulled images; the clone |
+| `remove --everything` | what `reset` removes, every volume of `pda`, `secrets/connector_ts_authkey`, the page's mount when it is the default `build/model-quality`, and the pulled images (`postgres`, `python`, `ollama/ollama`, `tailscale/tailscale` at the pinned versions) that the install record shows the install pulled, by their digest reference, and no container outside the project was made from | the clone's folder (the engine runs from it; yours to delete, named), a pulled image that was here before the install (named), every `repo:tag` reference (`postgres:17.11-alpine` and the like: a pull of your own), anything outside Docker and the engine's own files |
+
+The copies `adopt` and `restore` kept (`settings.yaml.before-*`) are kept by every level, and named: yours to delete.
+After `reset`, the installer begins again with the orientation.
+
+**Only what the installer made.** `pda` must be this install's by its record, its compose files and its volumes, and
+the settings must serve the made-up life: a `pda` it did not make is refused whole (`install.not-ours`), `pda-test` by
+name. Before a level removes a volume (`reset`, `--everything`), the gateway's health, read now, must say demo: a demo
+that is stopped or gone is `remove.needs-start` (the agent runs `start` on your yes, then the level), any other answer
+`demo.health`. A volume is removed only when it is labelled for `pda`, the record holds it with its creation time, and
+its name is one the installer's compose files declare; any other is left and named as yours to remove by hand
+(`remove.left`). An image is removed only when the install record is there and no container outside `pda` was made
+from it (`remove.kept` otherwise): a clone that never started removes none. A pulled image is removed only by its
+digest reference, and only when the record shows the install pulled it (absent before a start, there after it); one
+that was here before is kept and named (`remove.kept`), and a `repo:tag` reference is never removed. A file or folder
+only from the list above, inside the clone: a link, junction or other reparse point that leads out of it refuses the
+whole level (`remove.link-out`), and one inside is removed itself, never followed. The Tailscale node, its tag and policy, the connector in your AI's settings and a Claude
+Code entry (`claude mcp remove --scope local ark`) are yours, named (`remove.user-side`) and never touched. A demo the
+demo scripts made is never the engine's: `scripts/demo.ps1 -Down` or `sh scripts/demo.sh --down`.
+
+**Your yes.** `--dry-run` lists the steps (`data.remove`, each as it would run) and what is kept (`data.keep`) and
+changes nothing; `--yes` then runs those same steps, call for call. An agent shows you the list, and on your typed yes
+runs `python -m pda.install --agent LEVEL --yes`; with `--agent` and no `--yes` nothing is removed
+(`remove.needs-yes`, exit 1). Run by a person, the level asks in your own terminal (a console indeed), `reset` and
+`--everything` by typing `yes`; `--yes` is an agent's and never stands for a person's answer, and without a terminal
+nothing is removed (`refused.yes-in-terminal`). After the yes, and before the first step, what is there is read
+again (the tie, the health, the links, the images): a list other than the one you said yes to runs nothing
+(`remove.changed`, exit 2; run it again). A step that fails once another has run is not done (`remove.failed`, exit 1;
+`data.removed` lists the steps taken, `data.failed` names the one that failed): the install record goes last, so a
+rerun picks up where it stopped.
+
+Exit codes: 0 done, listed (`--dry-run`) or nothing to do, 1 not done (no `--yes`, your no, or a step that failed),
+2 refused.
 
 ## The tour
 
@@ -370,7 +479,7 @@ record's text. `--last` exits as the run it reports did; while the step still ru
 **`--sign-out`** (DR-216) deletes the mock AI's tokens from `build/install/mock-ai/`, asking nothing and opening
 no connection (`narrate.sign-out`, exit 0; exit 2 while a step runs). The connector has no revocation endpoint: the
 tokens it issued lapse there (the access token within an hour), or end at once with **Sign every outside client
-out** on the Domains page. Part 9.3's `remove` and `reset` are to call it.
+out** on the Domains page. `remove`, `reset` and `remove --everything` call it ([Removing the demo](#removing-the-demo)).
 
 It refuses (exit 2) as the engine does: settings or a store not on the made-up life, a release copy in use, the
 tests' project, a `pda` the install record does not tie to this clone (`install.not-ours`, `install.unknown`), the
@@ -403,7 +512,6 @@ sign-in, no answer from the connector), 2 refused.
 | `refused.orientation` | fail | {command} waits for the orientation: nothing is checked, asked, run or written until the user says ready (orientation.done is not set in the draft) | agent |
 | `refused.test-project` | fail | {project} is the tests' compose project: the installer never touches it | - |
 | `refused.both-connectors` | fail | {first} and {second} both set the connector's one public address: never in one start line | - |
-| `refused.yes-in-terminal` | fail | {command} asks your yes in a terminal, and this is not one: nothing was written | user |
 | `preflight.passed` | pass | {check}: {said} | - |
 | `preflight.os` | info | {system}: {said} | - |
 | `preflight.git-missing` | fail | git was not found: the installer needs it | user |
@@ -430,9 +538,6 @@ sign-in, no answer from the connector), 2 refused.
 | `draft.migrated` | info | {old}: {said} | - |
 | `settings.invalid` | fail | settings.yaml cannot be used: {error} | user |
 | `files.hand-edit` | warn | settings.yaml is not what the engine wrote ({keys}): it is left as it is | agent |
-| `files.not-applied` | info | {file} is not yet what the draft's answers make: apply writes it | agent |
-| `files.env-stale` | fail | {file} is not what env --write would write now | agent |
-| `files.cards-folder` | warn | {said} | - |
 | `adopt.nothing` | info | settings.yaml is what the engine wrote: there is no hand edit to adopt | - |
 | `adopt.not-kept` | fail | adopt takes no hand edit of this kind into the draft ({why}): nothing was written; the edit stays as it is, which check shows without blocking | user |
 | `adopt.layout` | info | settings.yaml is written in the engine's form: comments and layout of the edit are not kept | - |
@@ -446,6 +551,10 @@ sign-in, no answer from the connector), 2 refused.
 | `restore.done` | pass | settings.yaml is the engine's again | - |
 | `files.copy-kept` | info | {file} as it was is kept beside it, readable by you alone: {copy} | - |
 | `files.copy-not-kept` | fail | {file} was left as it is: a copy of it could not be kept beside it ({why}) | user |
+| `refused.yes-in-terminal` | fail | {command} asks your yes in a terminal, and this is not one: nothing was written | user |
+| `files.not-applied` | info | {file} is not yet what the draft's answers make: apply writes it | agent |
+| `files.env-stale` | fail | {file} is not what env --write would write now | agent |
+| `files.cards-folder` | warn | {said} | - |
 | `later.part` | info | {what}: {part} of docs/designs/install.md builds it | - |
 | `gpu.small` | warn | {said} | agent |
 | `gpu.said` | info | {said} | - |
@@ -499,15 +608,46 @@ sign-in, no answer from the connector), 2 refused.
 | `connect.off-already` | info | Funnel is not on in this install: nothing was stopped or written | - |
 | `connect.user-side` | info | the demo's node, its tag and its policy in your tailnet, and the connector in your AI's settings, are yours to remove; the key's file and the node's identity (the connector-tailscale volume) stay here until remove --everything | user |
 | `funnel.node-running` | fail | the Funnel node is {state} while {why}: the demo's connector may still be on the internet | agent |
+| `connect.sidecar-left` | fail | the Funnel node is still there after it was stopped ({state}): not done | user |
 | `connect.local-line` | info | Claude Code on this computer: the line below is yours to run, in {shell}, in a terminal of your own in this clone's folder ({folder}){other}; it changes your client's settings, so the agent never runs it. Claude Code then asks the demo as the caller desktop through the gateway's local entry, and the entry refuses a gateway that is not on the made-up life | user |
 | `connect.local-path` | fail | this clone's folder has a character in its path beyond ASCII letters, digits, spaces and the marks _ . - : and slashes, which a terminal could read as more than a path, so no line for Claude Code is given: {done} | user |
 | `connect.local-after-start` | info | the line for Claude Code is given once the demo runs and its gateway says demo: start gives it | agent |
 | `connect.local-off` | pass | the local entry is off in the installer: {done}; nothing ran for it, so nothing was stopped | - |
 | `connect.local-remove` | info | the server you added to your client stays until you remove it: for Claude Code, the line below, in a terminal of your own in this clone's folder ({folder}); remove takes everything else | user |
-| `connect.sidecar-left` | fail | the Funnel node is still there after it was stopped ({state}): not done | user |
 | `containers.down` | fail | {service} is {state} | agent |
 | `ports.published` | fail | {service} publishes {address}, beyond 127.0.0.1 | user |
 | `check.passed` | pass | {check}: {said} | - |
+| `doctor.passed` | pass | {area}: {said} | - |
+| `version.compose-old` | fail | {said} | user |
+| `containers.unhealthy` | fail | {service} is unhealthy (restarted {count} times) | user |
+| `containers.restarting` | warn | {service} has restarted {count} times (its last exit code {exit_code}) | user |
+| `logs.unbounded` | warn | {service} logs through Docker's {driver} driver, not the bounded local one (DR-138) | agent |
+| `logs.errors` | warn | {service}: {count} line(s) of the kind {kind}, between {first} and {last} | user |
+| `networks.overlap` | warn | the demo's {network} network ({subnet}) overlaps {other} | user |
+| `connector.funnel-on` | info | Funnel is on: the demo's connector has been reachable from the internet for {days} day(s), and stays so until you turn it off | agent |
+| `connector.both` | fail | the running line holds both connector overrides ({first} and {second}), which set the connector's one public address | agent |
+| `connector.untested-client` | info | the connector serves {client}, an untested client: its entry was written from public documentation alone and may not work | - |
+| `tour.unfinished` | info | the tour is not finished: {left} step(s) not taken or skipped yet | agent |
+| `mockai.signed-out` | info | the mock AI is not signed in: its steps ask nothing until it is | user |
+| `disk.low` | warn | {free} GB free on this clone's drive, below 10 GB | user |
+| `disk.full` | fail | {free} GB free on this clone's drive, below 2 GB: the demo may stop | user |
+| `bundle.written` | pass | the support bundle is written: {path} ({size} bytes); read it yourself before you attach it anywhere | user |
+| `bundle.refused` | fail | the support bundle was not written: the privacy check found {count} thing(s) in it ({kinds}) | user |
+| `bundle.not-written` | fail | the support bundle could not be written ({why}): nothing of it was left | user |
+| `remove.dry-run` | info | {level}: nothing was removed (--dry-run): data.remove lists what it would remove, data.keep what it keeps | agent |
+| `remove.needs-yes` | fail | {level} removes only on the user's typed yes, and --yes was not given: nothing was removed | agent |
+| `remove.declined` | info | nothing was removed: {level} was not confirmed | - |
+| `remove.stopped` | info | nothing was removed: the input ended before your answer | - |
+| `remove.done` | pass | {level}: done ({said}) | - |
+| `remove.nothing` | info | {level}: nothing of this install's is there for it: nothing was done | - |
+| `remove.left` | warn | {what} is left as it is: {why} | user |
+| `remove.kept` | info | {what} is kept: {why} | - |
+| `remove.needs-start` | fail | {level} removes volumes only beside a gateway that says demo, read now, and the demo is not running ({why}): nothing was removed | agent |
+| `remove.link-out` | fail | {path} is a link or a junction that leads out of this clone: nothing was removed | user |
+| `remove.changed` | fail | {level}: what is there changed after the list was made ({why}): nothing was removed | user |
+| `remove.failed` | fail | {step} did not succeed ({why}): {done} | user |
+| `remove.user-side` | info | the Tailscale node, its tag and its policy (if Funnel was ever on), the connector in your AI's settings, and a Claude Code server entry (claude mcp remove --scope local ark) are yours to remove: the engine never touches them | user |
+| `remove.clone` | info | this clone's folder is left ({folder}): the engine runs from it | user |
 | `settings.valid` | pass | settings: read {source}; valid | - |
 | `settings.refused` | fail | {error} | - |
 | `settings.compose-unread` | warn | {said} | - |

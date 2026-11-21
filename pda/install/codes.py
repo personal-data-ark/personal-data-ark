@@ -372,6 +372,100 @@ REGISTRY: dict[str, Code] = {
                             ("user", "say", "take the demo down with docker compose stop yourself, and report it"),
                             _D + "the-check"),
     "check.passed": Code("pass", "{check}: {said}", None, _D + "the-check"),
+    # --- doctor (section 5.7; Part 9.1, DR-272, DR-273, DR-281) -------------------------------------------------
+    "doctor.passed": Code("pass", "{area}: {said}", None, _D + "doctor"),
+    "version.compose-old": Code("fail", "{said}", ("user", "say", "update Docker (Desktop or Engine): Docker's own "
+                                                                  "update, yours"), _D + "doctor"),
+    "containers.unhealthy": Code("fail", "{service} is unhealthy (restarted {count} times)",
+                                 ("user", "say", "read its log yourself, in a terminal of your own: docker compose -p "
+                                                 "pda -f deploy/compose.yaml logs {service} (an agent never reads a "
+                                                 "log's text)"), _D + "doctor"),
+    "containers.restarting": Code("warn", "{service} has restarted {count} times (its last exit code {exit_code})",
+                                  ("user", "say", "read its log yourself, in a terminal of your own: docker compose -p "
+                                                  "pda -f deploy/compose.yaml logs {service} (an agent never reads a "
+                                                  "log's text)"), _D + "doctor"),
+    "logs.unbounded": Code("warn", "{service} logs through Docker's {driver} driver, not the bounded local one "
+                                   "(DR-138)", ("agent", "run", f"{_I} start"), _D + "doctor"),
+    "logs.errors": Code("warn", "{service}: {count} line(s) of the kind {kind}, between {first} and {last}",
+                        ("user", "say", "read its log yourself, in a terminal of your own: docker compose -p pda -f "
+                                        "deploy/compose.yaml logs {service} (an agent never reads a log's text)"),
+                        _D + "doctor"),
+    "networks.overlap": Code("warn", "the demo's {network} network ({subnet}) overlaps {other}",
+                             ("user", "say", "see deploy/README.md, Networks: choosing another subnet is a later "
+                                             "design's question"), "deploy/README.md#networks"),
+    "connector.funnel-on": Code("info", "Funnel is on: the demo's connector has been reachable from the internet for "
+                                        "{days} day(s), and stays so until you turn it off",
+                                ("agent", "run", f"{_I} connect --off funnel"), _D + "funnel"),
+    "connector.both": Code("fail", "the running line holds both connector overrides ({first} and {second}), which "
+                                   "set the connector's one public address",
+                           ("agent", "say", "on the user's yes: python -m pda.install --agent stop --yes, then python "
+                                            "-m pda.install --agent start"), _D + "doctor"),
+    "connector.untested-client": Code("info", "the connector serves {client}, an untested client: its entry was "
+                                              "written from public documentation alone and may not work", None,
+                                      "docs/connector.md#untested-clients"),
+    "tour.unfinished": Code("info", "the tour is not finished: {left} step(s) not taken or skipped yet",
+                            ("agent", "run", f"{_I} tour"), _D + "the-tour"),
+    "mockai.signed-out": Code("info", "the mock AI is not signed in: its steps ask nothing until it is",
+                              ("user", "run", "python -m demo.narrate sign-in"), _D + "the-mock-ai"),
+    "disk.low": Code("warn", "{free} GB free on this clone's drive, below 10 GB",
+                     ("user", "say", "free space yourself: docker system df shows what Docker holds, and python -m "
+                                     "pda.install --agent remove --dry-run lists the demo's own images"), _D + "doctor"),
+    "disk.full": Code("fail", "{free} GB free on this clone's drive, below 2 GB: the demo may stop",
+                      ("user", "say", "free space yourself: docker system df shows what Docker holds, and python -m "
+                                      "pda.install --agent remove --dry-run lists the demo's own images"),
+                      _D + "doctor"),
+    # --- the support bundle (section 5.7; Part 9.2, DR-274, DR-275) -------------------------------------------------
+    "bundle.written": Code("pass", "the support bundle is written: {path} ({size} bytes); read it yourself before "
+                                   "you attach it anywhere",
+                           ("user", "say", "read the file before you attach it to an issue or give it to an AI: it "
+                                           "should hold nothing you would not post in public"),
+                           _D + "the-support-bundle"),
+    "bundle.refused": Code("fail", "the support bundle was not written: the privacy check found {count} thing(s) in "
+                                   "it ({kinds})",
+                           ("user", "say", "report it without the bundle: name the kinds and lines above, never a "
+                                           "value"), _D + "the-support-bundle"),
+    "bundle.not-written": Code("fail", "the support bundle could not be written ({why}): nothing of it was left",
+                               ("user", "say", "make sure the folder can be written (free space, its permissions), "
+                                               "then run it again"), _D + "the-support-bundle"),
+    # --- the removals (section 5.9; Part 9.3, DR-276 to DR-280) ------------------------------------------------------
+    "remove.dry-run": Code("info", "{level}: nothing was removed (--dry-run): data.remove lists what it would remove, "
+                                   "data.keep what it keeps",
+                           ("agent", "say", "show the user both lists; on their typed yes: {run}"),
+                           _D + "removing-the-demo"),
+    "remove.needs-yes": Code("fail", "{level} removes only on the user's typed yes, and --yes was not given: nothing "
+                                     "was removed",
+                             ("agent", "say", "show the user data.remove and data.keep; on their typed yes: {run}"),
+                             _D + "removing-the-demo"),
+    "remove.declined": Code("info", "nothing was removed: {level} was not confirmed", None, _D + "removing-the-demo"),
+    "remove.stopped": Code("info", "nothing was removed: the input ended before your answer", None,
+                           _D + "removing-the-demo"),
+    "remove.done": Code("pass", "{level}: done ({said})", None, _D + "removing-the-demo"),
+    "remove.nothing": Code("info", "{level}: nothing of this install's is there for it: nothing was done", None,
+                           _D + "removing-the-demo"),
+    "remove.left": Code("warn", "{what} is left as it is: {why}",
+                        ("user", "say", "remove it by hand once you know it holds nothing of yours, or leave it"),
+                        _D + "removing-the-demo"),
+    "remove.kept": Code("info", "{what} is kept: {why}", None, _D + "removing-the-demo"),
+    "remove.needs-start": Code("fail", "{level} removes volumes only beside a gateway that says demo, read now, and "
+                                       "the demo is not running ({why}): nothing was removed",
+                               ("agent", "run", f"{_I} start"), _D + "removing-the-demo"),
+    "remove.link-out": Code("fail", "{path} is a link or a junction that leads out of this clone: nothing was removed",
+                            ("user", "say", "remove that link yourself, then run it again"), _D + "removing-the-demo"),
+    "remove.changed": Code("fail", "{level}: what is there changed after the list was made ({why}): nothing was "
+                                   "removed",
+                           ("user", "say", "run it again: it makes the list again from what is there now, and asks "
+                                           "again"), _D + "removing-the-demo"),
+    "remove.failed": Code("fail", "{step} did not succeed ({why}): {done}",
+                          ("user", "say", "make sure Docker answers (docker info), then have the agent run it again: "
+                                          "it picks up where it stopped"), _D + "removing-the-demo"),
+    "remove.user-side": Code("info", "the Tailscale node, its tag and its policy (if Funnel was ever on), the connector "
+                                     "in your AI's settings, and a Claude Code server entry (claude mcp remove --scope "
+                                     "local ark) are yours to remove: the engine never touches them",
+                             ("user", "say", "remove them in the Tailscale admin console, in your AI's settings and in "
+                                             "Claude Code once you are done with the demo"), _D + "removing-the-demo"),
+    "remove.clone": Code("info", "this clone's folder is left ({folder}): the engine runs from it",
+                         ("user", "say", "delete the folder yourself once you are done with it"),
+                         _D + "removing-the-demo"),
     # --- the existing commands' --json (section 5.3) -------------------------------------------------------
     "settings.valid": Code("pass", "settings: read {source}; valid", None, _D + "the-existing-commands"),
     "settings.refused": Code("fail", "{error}", None, _D + "the-existing-commands"),
@@ -393,7 +487,7 @@ REGISTRY: dict[str, Code] = {
 
 # Codes whose fix is a step only the user takes, given in `user_steps` although nothing waits on it: the engine's
 # part is done, and it cannot see whether the user took it (a line for their own client: DR-234).
-USER_STEPS = ("connect.local-line", "connect.local-remove")
+USER_STEPS = ("connect.local-line", "connect.local-remove", "bundle.written", "remove.user-side", "remove.clone")
 
 # Retired codes, never reused: {code: why}.
 RETIRED: dict[str, str] = {}

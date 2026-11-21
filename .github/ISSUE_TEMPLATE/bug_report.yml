@@ -1,0 +1,47 @@
+# The installer's issue template (docs/designs/install.md, section 5.7; Part 9.2, DR-275): it asks for the support
+# bundle that `python -m pda.install doctor --bundle` writes, read by you first, and never for a private file.
+name: Something broke
+description: The demo, the installer or the Ark did something it should not, or did not do what it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Please **never paste** `settings.yaml`, `deploy/.env`, anything from `secrets/`
+        or `build/install/mock-ai/`, or a log's text here: they can hold passwords, keys, tokens or your own data.
+        This page is public.
+
+        Instead, attach the support bundle: run `python -m pda.install doctor --bundle` in this clone (your AI can
+        run it for you). It writes one `.txt` file under `build/install/` and holds no secret, token, address,
+        hostname of yours or log line's text; it is checked by the privacy check before it is written. Read it
+        yourself before you attach it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. No password, key or personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: bundle
+    attributes:
+      label: The support bundle
+      description: Drag the `pda-support-<date>.txt` file here, or paste its JSON block.
+    validations:
+      required: false
+  - type: input
+    id: agent
+    attributes:
+      label: The AI that guided the install, if any
+      description: For example Claude Code (tested), Codex, Gemini CLI or Grok Build (untested).
+    validations:
+      required: false
+  - type: checkboxes
+    id: read
+    attributes:
+      label: Before you post
+      options:
+        - label: I read the bundle; it holds nothing I would not post in public.
+          required: true
+        - label: I pasted no settings.yaml, deploy/.env, secrets/, build/install/mock-ai/ or log text.
+          required: true

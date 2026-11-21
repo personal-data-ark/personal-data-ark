@@ -8765,3 +8765,264 @@ the board's, word for word, and live in one place, `pda/install/tour.py`'s `INTR
 **Tested:** `pda/install/tests/test_orientation.py`: the first part alone carries the picture, its text's width and
 words, its sentence, the image's elements (nothing outside plain shapes and text, nothing fetched, a dark theme), its
 words against the board's, and the README showing it with the same sentence before the status.
+
+## DR-272: Doctor reads only, in the engine, and names a fix for every finding (the installer's Part 9.1)
+
+**Status:** accepted, 2026-11-20. Design sections 5.3, 5.6 and 5.7; INS-23, INS-24, INS-27, INS-31's last clause.
+
+`python -m pda.install doctor [--containers] [--since HOURS]` (`pda/install/doctor.py`) answers "what is wrong now?"
+and is what an agent runs first when something breaks. It lives in the engine (no `python -m pda`), behind the same
+gate (allowed from a checkout, `_allowed` in `pda.release`), the elevated refusal (INS-7) and, like `check`, the
+orientation's wait (`AFTER_ORIENTATION`, INS-35: it asks the machine).
+
+- **It reads only.** No file written, no container started, stopped, recreated or made, no `git fetch`, no network
+  beyond Docker's own socket. Its Docker calls are `info`, `compose version`, `compose ls`, `volume ls`, `volume
+  inspect`, `compose ps --all`, one `docker inspect` of the line's containers, `compose logs` per service, `docker ps
+  --all --filter label=` (the Funnel node, DR-227), `network ls`, `network inspect` and `system df`. With
+  `--containers` alone it runs `check`'s item 6 inside the running containers: the gateway's health and, with Funnel,
+  the node's `test -r` of its key, each printing a word. **INS-23 amended**: its wording named `exec ... test -r`
+  alone; item 6, which section 5.7 gives doctor, holds the health's `exec` too, so both are allowed with
+  `--containers` and nothing else (`test_doctor.py`). It never runs the leak scan (its own process, which execs a probe
+  into the connector): `funnel.leakscan` names it for the agent, as `start` does.
+- **It never takes a fix**: no `--fix`. Each finding's fix is `by: agent` (on the user's yes) or `by: user`.
+- **The order**: the made-up life first, from the files alone; settings serving the user's own data (read from a file
+  that does not parse too, `check.own_signs`, as `restore` reads it) or a store marked as holding it give
+  `demo.not-demo` or `demo.store-own` and **nothing else is read** (section 9.4), not even Docker. Then versions
+  (`version.compose-old`), `check`'s items 1 to 5 (the same findings `check` gives: `files.*`, `settings.invalid`,
+  `secrets.*`, `gpu.small`, `release.refused`), the tie (`install.tied`; `install.not-ours` or `install.unknown`, after
+  which nothing of that `pda` is read), the containers and the connector, the networks, the tour and the mock AI, the
+  disk.
+- **New codes**: `doctor.passed`, `version.compose-old`, `containers.unhealthy`, `containers.restarting`,
+  `logs.unbounded`, `logs.errors`, `networks.overlap`, `connector.funnel-on` (INS-31's last clause: info, with the days
+  since the node's container was made, on every run while Funnel is in the running line), `connector.both`,
+  `connector.untested-client`, `tour.unfinished`, `mockai.signed-out`, `disk.low`, `disk.full`. `containers.down` and
+  `ports.published` are `check`'s. The mock AI's sign-in is told by its file's presence alone: doctor never opens it.
+- **Exit codes** (docs/commands.md): 0 nothing fails, 1 a finding fails, 2 refused (elevated, the orientation, a
+  `PDA_SETTINGS` naming another file, a bad argument such as `--since 0` or `--out` without `--bundle`).
+
+Tested without Docker: `pda/install/tests/test_doctor.py` (a clone with a problem in every area, the stand-in Docker
+recording each call, every file under the clone hashed before and after); `test_output.py` (0, 1, 2). The stand-in's
+answers are held to Docker's own by `test_docker_reads.py` (Docker, in `pda-test`). **Not claimed here**: "doctor on
+the demo's running project has no fail" is a by-hand step on a real demo (section 11, Part 9 as built).
+
+## DR-273: Errors by kind, never by text, and the two windows (the installer's Part 9.1 and 9.2)
+
+**Status:** accepted, 2026-11-20. Design section 5.7 (the user's decision 11); INS-25.
+
+- Each service's log of the window is read in doctor's own process, `docker compose -p pda <files> logs --since <UTC
+  time> --timestamps --no-color --no-log-prefix SERVICE`, and counted against `doctor.ERROR_KINDS`: `traceback`
+  (counted once: its frames and its exception line are its own), `store-fatal` (`FATAL:` or `PANIC:`),
+  `model-out-of-memory`, `tailscale-key-refused`, and `other` for a line with an error mark (`error`, `exception`,
+  `critical`, `fatal`, `panic` as words) that matches none. A JSON line with `"refused":` is DR-138's refusal totals:
+  counted apart (`data.refusals`), never an error. The output is the service, the kind, the count and the first and
+  last hour (`2026-11-20T08:00Z`); the text is dropped as soon as it is counted, and no line, part of one or match is
+  kept, printed or written.
+- **Doctor's window** is the last 24 hours, or `--since HOURS` (above 0).
+- **The bundle's window** is since the demo was last started, up to seven days back: the later of the install
+  record's last start and the gateway container's `State.StartedAt`, unless that is more than seven days ago, then
+  seven days back. The bundle names it (`window.since`, `window.basis`) in its JSON and in its plain text.
+
+## DR-274: The support bundle: one .txt file with one JSON block, default-deny (the installer's Part 9.2)
+
+**Status:** accepted, 2026-11-20. Design section 5.7 (the user's decision 12); INS-25.
+
+`python -m pda.install doctor --bundle [--out FOLDER]` (`pda/install/bundle.py`) writes
+`build/install/pda-support-<UTC time>.txt` (or into FOLDER, which must be there; never over a file, never through a
+link: the name is taken exclusively), a few lines of plain text and one JSON block. **Amended (install-9 review, L3)**:
+it is written whole or not at all, the text to a scratch file in the same folder (created exclusively) moved onto the
+name taken (`os.replace`); an `OSError` deletes both and answers `bundle.not-written` (exit 1) in the envelope, never a
+traceback. It runs doctor's reads (with
+`--containers` when given) over the bundle's window, and holds:
+
+- versions (the commit, the manifest, the system and its release, Python, Docker, Compose, Desktop or Engine, Node, the
+  GPU as `pda.gpu` reads it, and `origin_is_the_projects`: yes or no, never the URL);
+- every key of `settings.example.yaml`: its value only when the key is on `BUNDLE_SHOWN` (`assistant.*`,
+  `gateway.mode`, `page.mode`, `compose.project`, `connector.clients`, `store.subnet`, `store.test_subnet`,
+  `tunnel.connector_subnet`, `tunnel.page_subnet`, `action_agent.subnet`) and the value is a plain one-line scalar
+  (at most 200 characters) or a short list of names; every other key `default`, `changed` or `empty`; the keys the
+  example does not have counted, never named;
+- the draft's install-only answers (a value of the user's own `given`) and `orientation.done`;
+- whether the install record ties `pda` (yes, no, or not told), never its id or folder;
+- doctor's findings, each its code, its level and its message with the values of `SAFE_VALUES` alone (names and
+  counts of the engine's own: a service, a count, a kind, a file of the engine's, a check's name, a question's id, a
+  settings key under the example's name); every other value (a reason, a path, an address, a Docker network's name,
+  words from Docker or from a settings error) is `<not shown>`;
+- recent errors by service, kind and count with the window (DR-273), the refusal totals' counts, each container's
+  state, health, restarts and image tag (the tag alone: no name, no digest), and the disk's free space and `docker
+  system df`'s sizes.
+
+Every string has this clone's folder as `<clone>` and the home folder as `<home>`. The agent's envelope gives the
+path, the size and a count by section, and `bundle.written` hands the user the step to read it first (a user step: the
+engine cannot see it taken). **INS-25's test, as built**: markers planted in every settings key but those on
+`BUNDLE_SHOWN` (whose values the bundle shows by design: a value planted there is what INS-26's privacy check refuses),
+with and without the sources (with them, doctor says `demo.not-demo` alone), the tailnet and the hostname among them,
+`origin`, the home folder, the record's id and folder, the mock AI's tokens and a log line's subject and address: no
+marker and no part of 6 characters of one is in the bundle.
+
+## DR-275: The privacy check before the bundle is written, and the issue template (the installer's Part 9.2)
+
+**Status:** accepted, 2026-11-20. Design section 5.7; INS-26.
+
+The bundle is rendered in memory and `scripts/privacy_check.py`'s `Checker` is run over it, loaded by its path as
+`tests/conftest.py` loads it, with the private terms of `read_names_file()` when `PDA_PRIVATE_NAMES` is set (a names
+file that cannot be read refuses the bundle; with the variable unset no git config is asked). Any finding refuses it:
+nothing is written, `bundle.refused` (exit 1) and `data.problems` hold each finding's kind and line number alone,
+never what matched. A line holding the allow marker (`privacy-check: allow`), which the check would skip, refuses the
+bundle before the check runs. The engine never uploads it.
+
+`.github/ISSUE_TEMPLATE/bug_report.yml` (new) asks for the bundle, with two boxes to tick ("I read the bundle; it holds
+nothing I would not post in public"; no `settings.yaml`, `deploy/.env`, `secrets/`, `build/install/mock-ai/` or log
+text pasted) and the notice never to paste them; `config.yml` (new) turns blank issues off and points questions to the
+discussions and a vulnerability to the private report SECURITY.md names.
+
+Tested without Docker: `test_bundle.py` (an allow-listed `assistant.model` carrying a planted email address, a
+private term from a names file, the allow marker: each refused, exit 1, no file written, the output holding kinds and
+lines alone; and a bundle of the made-up life, made from the tests' stand-ins, passing `python scripts/privacy_check.py
+<the bundle>` run as a person runs it).
+
+## DR-276: The four levels, and what each removes and keeps, as built (the installer's Part 9.3)
+
+**Status:** accepted, 2026-11-20. Design section 5.9 (the user's decisions 8 and 13); INS-30.
+
+`stop`, `remove`, `reset` and `remove --everything` (`pda/install/remove.py`), each with `--dry-run` and `--yes`,
+behind the gate (`_live`: refused while this clone's Ark runs from a release copy), the elevated refusal and the
+orientation's wait, and the made-up life (`check.settings_refusals`: settings serving the user's own data, the store's
+mark, `PDA_SETTINGS`, `pda-test` named as the project).
+
+- `stop`: `docker compose -p pda <the running line's files> stop`; nothing when compose lists no `pda`
+  (`remove.nothing`, exit 0).
+- `remove`: the mock AI signed out in process (`demo.narrate.sign_out`, DR-216; only when `build/install/mock-ai/`
+  is there, and refused while a step of it runs, `narrate.running`), `down --remove-orphans` of the running line, and
+  the built images (DR-279).
+- `reset`: what `remove` does; the volumes but `pda_ollama-models` and `pda_connector-tailscale` (DR-277); then
+  `settings.yaml` **only when it carries the engine's header and is not a hand edit** (a hand edit is the user's: left
+  and named, `remove.left`; the design said "when it carries the engine's header", and a hand edit may keep it),
+  `deploy/.env`, `deploy/services.local.yaml`, every entry of `build/install/` but the record, `kept.json` (DR-278),
+  and the install record last, so a step that fails leaves the tie in place and a rerun picks up where it stopped.
+- `remove --everything`: what `reset` removes, every volume, `secrets/connector_ts_authkey` (and a `.new` beside it),
+  `build/model-quality` when the page's mount is that default (`pda.settings.page_mount` from deploy/.env, compose's
+  own default), and the pulled images (DR-279). The clone's folder is named as the user's to delete (`remove.clone`).
+- **Kept by every level**, and named: the copies `adopt` and `restore` kept (`settings.yaml.before-*`), which are not
+  on section 5.9's list of files.
+- After every level but `stop`: `remove.user-side` names the Tailscale node, its tag and policy, the connector in the
+  AI's settings and the Claude Code entry (`claude mcp remove --scope local ark`), never touched.
+
+Tested without Docker: `test_remove.py` (INS-30: after each level, every volume, file and folder in its "keeps" column
+untouched; after `reset`, the two volumes in `kept.json`, and the next `plan` and first `start` take them; the
+Tailscale and AI-side steps named, no `tailscale` or `claude` run). **Not claimed here**: "on a `pda` the engine made
+for it each level leaves what the table says" on real Docker is a by-hand step (section 11, Part 9 as built).
+
+## DR-277: A removal is tied to the install record, and a volume to the compose files and a demo health (Part 9.3)
+
+**Status:** accepted, 2026-11-20. Design sections 5.5 and 5.9; INS-29.
+
+- `pda` must be this install's (`start.tied`: the record, compose's files under this clone, every labelled volume in
+  the record with its creation time, or the volumes of a `kept.json`); a `pda` it cannot tie is refused whole
+  (`install.not-ours`, `install.unknown`), and nothing is asked of Docker but the tie's reads.
+- **Before a volume is removed** (`reset`, `--everything`): compose lists `pda` running, and the gateway's health read
+  now through `compose exec -T gateway` says demo. A demo that is stopped or gone is `remove.needs-start` (exit 2:
+  the health cannot be read, so it is a refusal, DR-129; its fix is `start`, the agent's on the user's yes); `own`,
+  `unmarked` or no answer is `demo.health`; nothing is removed.
+- **A volume** is removed only when it is labelled for `pda`, the record (or `kept.json`) holds it with its creation
+  time, and its name is `pda_<volume>` for a volume one of the installer's compose files declares. **As built**, the
+  declared names are read from the compose files themselves (the code's own `deploy/*.yaml` and
+  `assistant/tests/standin.compose.yaml`: a top-level volume without a `name:` or `external:` of its own), not from
+  `docker compose ... config --volumes`, which would need every override's secrets and files in place to answer. A
+  volume the record holds that Docker shows labelled for another project, or one labelled for `pda` that no file
+  declares, is listed, left and named (`remove.left`, the user's to remove by hand).
+- **A file or folder** only from the fixed list, inside the clone: a link or junction on the way to it, or anywhere
+  inside a folder to be removed, that leads out of the clone refuses the whole level before anything is done
+  (`remove.link-out`); a link inside the clone is removed itself, never followed. **Amended (install-9 review, H1)**:
+  a link is a symbolic link or any reparse point, read from `os.lstat` (`st_file_attributes &
+  FILE_ATTRIBUTE_REPARSE_POINT`), never from `os.path.isjunction`, which Python 3.10 and 3.11 (supported) lack, so on
+  them a junction was not seen and its target emptied. Neither the check's walk nor the removal's ever goes into a
+  link (a junction back into the clone is not walked, and is removed itself). Tested with real junctions (`mklink
+  /J`) and `os.path.isjunction` taken away, on Windows alone, and the same scenarios run under CPython 3.10.
+
+## DR-278: `kept.json`: the two volumes a reset keeps, in the record's place (Part 9.3)
+
+**Status:** accepted, 2026-11-20. Design section 5.9; INS-30.
+
+`reset` writes `build/install/kept.json` (`personal-data-ark/install-kept/1`, locked to the user as the record is)
+with the project, this clone's folder and each kept volume's creation time, then removes the record. `record.tie`
+takes a `pda` that compose does not list and whose every labelled volume is in `kept.json`, for this clone, with the
+same creation time, as this install's ("the volumes a reset kept for this clone"), so the next `plan` and first
+`start` go on. The first `start` takes those volumes into its new record (`record.taken_back`), then deletes
+`kept.json`. Anything else of `pda` (a container, a volume `kept.json` does not hold, or one made again) breaks the
+tie as before. `remove --everything` removes the volumes and `build/install/` whole, so no `kept.json` is left.
+**Amended (install-9 review, M1)**: `kept.json` also carries the record's pulled images (`images`, DR-279), which the
+next first start takes into its new record with the volumes.
+
+## DR-279: The images: the Ark's own at this clone's tag, and the pulled ones with `--everything` (Part 9.3)
+
+**Status:** accepted, 2026-11-20. Design section 5.9 (the user's decision 13).
+
+The images are read from the installer's compose files (as the volumes, DR-277), `${PDA_IMAGE_TAG:-0.1-dev}` from
+`deploy/.env` as compose reads it (DR-189: the shell's `PDA_*` never reaches compose). The built ones are `pda-*` at
+that tag (`remove`, `reset`, `--everything`); the pulled ones (`postgres`, `python`, `ollama/ollama`,
+`tailscale/tailscale` at the pinned versions) only with `--everything`. An image is looked for by its reference
+(`docker image inspect --format {{.Id}}`); one not here is passed over. It is removed (`docker image rm <ref>`, never
+`-f`) only when `docker ps --all --filter ancestor=<its id>` finds no container outside `pda` (a container labelled
+for another project, or for none, keeps it: `remove.kept`). The list is made before `down`, so the project's own
+containers are told by their label. An image Docker will not remove is left and said (`remove.left`), and the rest
+goes on.
+
+**Amended (install-9 review, M1 and L2)**: as built first, a pinned image was also looked for by its `repo:tag` and
+removed by it, though the compose files pull by digest alone, so a local `postgres:17.11-alpine` was most likely the
+user's own pull, even of another image. Now:
+
+- **No install record, no image**: a clone that never started (or whose record is gone) made none, and plans no
+  image removal at any level.
+- **A pulled image only by its digest reference** (`repo@digest`, `remove.digest_ref`), **never a `repo:tag`**
+  reference; an image not pinned by digest is never removed.
+- **Only what the install pulled**: each start reads which of the pulled images' digest references Docker does not
+  hold before it (`start.absent_images`, before the model's pull and `up`), and puts those it holds after the pull
+  and after each `up` into the install record (`images`, `start.took_images`). An image that was here before the
+  install is never claimed, and `--everything` keeps it and says so (`remove.kept`: "it was on this computer before
+  the install"). Docker that cannot be asked at that moment claims nothing. `reset` carries the list into `kept.json`
+  (DR-278). `data.keep` names the `repo:tag` references and the images here before as kept.
+
+## DR-280: A removal's yes: the list first, `--agent --yes` for an agent, a typed yes for a person (Part 9.3)
+
+**Status:** accepted, 2026-11-20. Design sections 5.9 and 9.1 (rule 9); DR-256, DR-270; INS-29.
+
+- `--dry-run` reads alone and prints the steps (`data.remove`: each step's kind, its words, and the exact `docker`
+  command it would run) and what is kept (`data.keep`), with `remove.dry-run` naming the `--yes` command. `--yes` runs
+  the same plan, made again from the same reads: its mutating calls equal the dry run's list, call for call
+  (`test_remove.py`).
+- **An agent** (`--agent`) runs a level only with `--yes`, which says the user saw the list and typed yes; without it
+  nothing is removed (`remove.needs-yes`, exit 1), as INS-29 asks.
+- **A person** (no `--agent`, `--json` or not) is asked in their own terminal, a console indeed (`check.interactive`,
+  DR-270): `stop` and `remove` with a yes or no, `reset` and `remove --everything` by typing the word `yes`. `--yes`
+  is an agent's word for the user's answer and never stands for a person's own: a person's `--yes` is asked all the
+  same, and without a terminal nothing is removed (`refused.yes-in-terminal`). A no is `remove.declined`, the input
+  ending `remove.stopped` (exit 1).
+- A step that fails once the level has begun is not done (`remove.failed`, exit 1, never a refusal: DR-230), naming
+  how many steps were taken; the install record goes last, so a rerun picks up where it stopped. **Amended (install-9
+  review, L4)**: `data.removed` lists the steps that completed before it, and `data.failed` names the one that
+  failed.
+- **Read again before the first step** (install-9 review, L1): a person's prompt may wait indefinitely, so after the
+  yes (an agent's `--yes` too) the draft, the settings' refusals, the narration's lock and the whole plan are read
+  again (the tie, the health, the links, the images), as `start` asks the tie again before each destructive call
+  (DR-188). A refusal on the second reading, or a plan other than the one the yes was given to, runs nothing:
+  `remove.changed` (exit 2), saying to run it again.
+
+## DR-281: What Part 9 changed beside it (the installer's Part 9)
+
+**Status:** accepted, 2026-11-20.
+
+- **`disk.low` and `disk.full`**: section 5.7 gave one code two levels (warn below 10 GB, fail below 2 GB); a code
+  has one level (section 5.3), so they are two codes.
+- **`networks.overlap`** compares the demo's fixed subnets (`store.subnet`; with Funnel `tunnel.connector_subnet`)
+  with this computer's own IPv4 networks (`ip -j addr`, `Get-NetIPAddress`; loopback left out; an address of this
+  computer is never shown, said as "a network of this computer") and every Docker network not labelled for `pda`. Its
+  fix is the later design's (deploy/README.md, Networks).
+- **`connector.untested-client`** reads `connector.clients` against `doctor.UNTESTED`, held equal to the providers
+  `connector/oauth.py` marks `tested=False` (`test_doctor.py`).
+- **The tour**: `tour.LATER` is empty (its end step named stop and remove as Part 9.3's); the mock AI's sign-out words
+  say remove and reset sign it out. **The topics** `doctor`, `bundle`, `remove`, `reset` and `uninstall` move from
+  `TOPICS_LATER` (now empty) into `TOPICS`, quoting docs/commands.md's new sections "Doctor", "The support bundle" and
+  "Removing the demo"; `test_output.py` stands a later topic in to keep `explain`'s documented exit 1 seen.
+- **The stand-in Docker** (`fake_docker.py`) answers `inspect`, `compose logs`, `network ls` and `inspect`, `system
+  df`, `image inspect`, `ps --filter ancestor=`, and makes `image rm`, `volume rm` and a whole project's `compose stop`
+  change its world; `test_docker_reads.py` (Docker, `pda-test`, reads alone) holds those answers to Docker's own.

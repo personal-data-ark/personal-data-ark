@@ -1,0 +1,9 @@
+# Questions go to the discussions; the issue form is for something that broke (Part 9.2, DR-275).
+blank_issues_enabled: false
+contact_links:
+  - name: A question about the Ark or the demo
+    url: https://github.com/personal-data-ark/personal-data-ark/discussions
+    about: Ask in the discussions. Please never paste settings.yaml, deploy/.env, secrets/ or a log's text.
+  - name: A security problem
+    url: https://github.com/personal-data-ark/personal-data-ark/security/policy
+    about: Report it privately, as SECURITY.md says, never in a public issue.

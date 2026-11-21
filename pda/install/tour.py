@@ -383,7 +383,7 @@ WORDS = {
                       "and opens no connection; the guide never runs a step itself, and never reads the answers' "
                       "text.",
     "sign_out": "The mock AI's sign-in stays kept in build/install/mock-ai/ until it is signed out: this deletes its "
-                "tokens. Part 9.3's remove and reset will sign it out too.",
+                "tokens. remove and reset sign it out too.",
     "repeat": "The step again, from its start; the mock AI's step starts again from its first request.",
     "finished": "Every step is done or skipped.",
     "resumed": "The tour resumes where it stopped.",
@@ -432,10 +432,8 @@ NARRATE_SIGN_OUT = "python -m demo.narrate --sign-out"    # the mock AI's tokens
 CONNECT_QUESTIONS = "python -m pda.install --agent questions --stage connect"
 COME_BACK = "python -m pda.install --agent tour"      # the guide's command, said as the guide's (DR-208)
 UNDO = ("python -m pda.install stop", "python -m pda.install remove")
-# Commands a step names whose subcommand a later part builds: (what, the part).
-LATER = {
-    "end": (("stopping and removing the demo (stop, remove)", "Part 9.3"),),
-}
+# Commands a step names whose subcommand a later part builds: (what, the part). Part 9.3 built stop and remove: none.
+LATER: dict[str, tuple] = {}
 
 
 def orientation_step(done: bool) -> dict:

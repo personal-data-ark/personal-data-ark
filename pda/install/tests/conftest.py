@@ -50,11 +50,11 @@ class Docker:
             if args[0] == "compose" and args[1] in ("version", "ls"):
                 out.add(f"compose {args[1]}")
             elif args[0] == "compose":
-                verb = next((a for a in args if a in ("up", "down", "exec", "ps", "run", "stop", "rm", "config")),
+                verb = next((a for a in args if a in ("up", "down", "exec", "ps", "run", "stop", "rm", "config", "logs")),
                             "?")
                 out.add(f"compose {verb}")
             else:
-                out.add(" ".join(args[:2]) if args[0] in ("volume", "network") else args[0])
+                out.add(" ".join(args[:2]) if args[0] in ("volume", "network", "image", "system") else args[0])
         return out
 
 
@@ -118,10 +118,12 @@ def clone(tmp_path, monkeypatch, docker):
     monkeypatch.setattr(start, "which", lambda name: None)
     monkeypatch.setattr(check, "origin", lambda root: (OWN, True))
     monkeypatch.setattr(check, "_port_free", lambda port: True)
+    from pda.install import doctor
+    monkeypatch.setattr(doctor, "host_networks", lambda: [])      # this computer's own networks are never read
     monkeypatch.setattr("pda.gpu.cards", lambda *a, **k: None)
     monkeypatch.setattr("pda.upgrade.elevated", lambda: False)
     monkeypatch.setattr(main, "prepare_run", lambda argv, cwd: (PREPARED.append(argv), (0, ""))[1])
-    for name in ("PDA_SETTINGS", "PDA_STORE_OWN_DATA"):
+    for name in ("PDA_SETTINGS", "PDA_STORE_OWN_DATA", "PDA_PRIVATE_NAMES"):
         monkeypatch.delenv(name, raising=False)
     # the user said ready after the orientation (INS-35: test_orientation.py starts without it)
     from pda.install import engine

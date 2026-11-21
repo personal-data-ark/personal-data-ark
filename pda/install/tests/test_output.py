@@ -76,7 +76,8 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
         return env
 
     run("explain", "demo")
-    run("explain", "doctor")                                  # a topic a later part writes: not done
+    monkeypatch.setattr("pda.install.manifest.TOPICS_LATER", {"a-later-topic": "a later part"})
+    run("explain", "a-later-topic")                           # a topic a later part writes: not done
     run("explain", "nothing-of-the-kind")
     run("questions")
     run("questions", "--stage", "nowhere")
@@ -93,6 +94,13 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("tour")                                               # the demo is not running yet: not done
     docker.set(health="demo", up_volumes=["pda_store-data"])
     run("start")
+    # Part 9: doctor reads the running demo; each removal lists first, and in agent mode needs --yes (not done: 1)
+    run("doctor")
+    run("doctor", "--bundle")
+    run("doctor", "--since", "0")                             # refused
+    for name in ("stop", "remove", "reset"):
+        run(name, "--dry-run")
+        run(name)
     run("tour")
     run("tour", "--list")
     run("tour", "--step", "no-such-step")                     # refused
@@ -100,6 +108,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("start")                                              # failing: not done
     docker.set(up_fails=False, health="own")
     run("start")                                              # refused, and taken down
+    run("doctor")                                             # the demo is down: failing, not done
     # Part 6.1: secrets and connect --off
     run("secrets")                                            # no option needs one
     run("secrets", "--replace", "no_such_secret")             # refused

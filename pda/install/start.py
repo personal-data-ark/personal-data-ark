@@ -298,6 +298,35 @@ def bring_up(clone: engine.Clone, rec: record.Record, ln: Line, env: dict, servi
     return up
 
 
+def absent_images(clone: engine.Clone, env: dict) -> set[str]:
+    """The pulled images (their digest references, remove.pulled_refs) Docker does not hold before this start: one
+    that is here after it, this start pulled, and the record says so (`took_images`). Docker that cannot be asked
+    claims nothing: an image is then never the install's."""
+    from pda.install import remove
+
+    try:
+        return {ref for ref in remove.pulled_refs() if remove.image_id(clone, ref, env) is None}
+    except record.Unknown:
+        return set()
+
+
+def took_images(clone: engine.Clone, rec: record.Record, absent: set[str], env: dict) -> None:
+    """Of the images not here before this start (`absent`), those here now: into the record (`Record.images`),
+    what `remove --everything` may take (DR-279). A pulled image that was here before is never claimed."""
+    from pda.install import remove
+
+    if not absent:
+        return
+    try:
+        now = {ref for ref in sorted(absent) if remove.image_id(clone, ref, env) is not None}
+    except record.Unknown:
+        return
+    absent -= now
+    if now - set(rec.images):
+        rec.images = sorted({*rec.images, *now})
+        record.write(clone.root, rec)
+
+
 def demo_or_down(clone: engine.Clone, ln: Line, env: dict) -> None:
     """The gateway's health, read now: anything but demo, and the project is taken down (never a volume) when it
     is still provably this install's, and refused (INS-14)."""
@@ -429,7 +458,16 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     rec = record.read(clone.root)
     if rec is None:
         rec = record.new(clone.root)
+        # the volumes a reset kept for this clone, as the tie just saw them: the new record's own (DR-278)
+        rec.volumes.update(record.taken_back(clone.root, found))
         record.write(clone.root, rec)
+    if record.kept_path(clone.root).exists():
+        for name, created in record.taken_back(clone.root, found).items():
+            rec.volumes.setdefault(name, created)
+        rec.images = sorted({*rec.images, *record.taken_back_images(clone.root)})
+        record.write(clone.root, rec)
+        record.kept_path(clone.root).unlink()          # the record holds them now: kept.json's part is done
+    absent = absent_images(clone, env)     # those this start pulls are the install's to remove (DR-279)
     model = chosen.get("machine.assistant") == "model"
     if model:
         findings += gpu_lines(current.loaded)
@@ -439,6 +477,7 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
                                  "run", "--rm", "ollama-pull", cwd=clone.root, env=env, timeout=PULL_TIMEOUT,
                                  check=False)
             _adopt(clone, rec, before, PULL_VOLUMES)
+            took_images(clone, rec, absent, env)
             record.docker("network", "rm", f"{PROJECT}_model-pull-egress", cwd=clone.root, env=env, check=False)
         except record.Unknown as exc:
             raise _unanswered(clone, rec, before, "the model's pull", exc, PULL_VOLUMES) from None
@@ -451,12 +490,15 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
         stop_node(clone, ln, env)          # never up while the rest is recreated: brought up last again (DR-229)
     before = tied(clone)[0]
     up = bring_up(clone, rec, ln, env, [s for s in ln.services if s != SIDECAR], before)
+    took_images(clone, rec, absent, env)
     demo_or_down(clone, ln, env)
     succeeded(up, "docker compose up")
     if funnel:
         # the node last, beside a gateway that has just said demo (INS-22)
         before = tied(clone)[0]
-        succeeded(bring_up(clone, rec, ln, env, [SIDECAR], before, "the Funnel node's up"), "the Funnel node's up")
+        node = bring_up(clone, rec, ln, env, [SIDECAR], before, "the Funnel node's up")
+        took_images(clone, rec, absent, env)
+        succeeded(node, "the Funnel node's up")
     if model:
         try:
             timed = record.docker(*ln.compose(), "exec", "-T", "model-door", "python", "/door/model_door.py", "time",

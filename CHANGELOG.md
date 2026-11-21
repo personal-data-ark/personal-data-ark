@@ -10,6 +10,32 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 9: doctor, the bundle and the undo)
+
+- **`python -m pda.install doctor [--containers] [--since HOURS]`** (DR-272, DR-273): what is wrong with the running
+  demo now, read only, each finding with its fix (`by: agent` on your yes, or `by: user`), and no `--fix`. Settings
+  serving your own data give `demo.not-demo` and nothing else is read. Then the versions, the files, the secret, the
+  GPU, the install record, the containers, their logs counted by kind (never a line shown), the published ports, the
+  connector (`connector.funnel-on` with its days on every run while Funnel is on), the networks, the tour, the mock
+  AI's sign-in and the disk. New codes `doctor.*`, `version.*`, `containers.unhealthy`, `containers.restarting`,
+  `logs.*`, `networks.overlap`, `connector.*`, `tour.unfinished`, `mockai.signed-out`, `disk.*`.
+- **`doctor --bundle [--out FOLDER]`** (DR-274, DR-275): one `.txt` file with one JSON block for an issue or your AI,
+  default-deny (settings' values only on `BUNDLE_SHOWN`, findings with the engine's own names and counts alone, your
+  folders as `<clone>` and `<home>`, errors since the demo's last start up to 7 days back), and never written past the
+  privacy check (`bundle.written`, `bundle.refused`). The issue template asks for it, read by you first.
+- **Part 9's review fixes** (install-9 review; DR-274, DR-277 to DR-280 amended): a junction is seen by its reparse
+  point on every Python (3.10 and 3.11 have no `os.path.isjunction`), and no removal walk goes into a link;
+  `remove --everything` removes a pulled image only by its digest and only when the install record shows the install
+  pulled it (the record's new `images`, carried through `kept.json`), never a `repo:tag`, and a clone with no record
+  removes no image; what is there is read again after the yes (`remove.changed`); a failed step leaves
+  `data.removed` and `data.failed`; the bundle is written whole or not at all (`bundle.not-written`).
+- **`stop`, `remove`, `reset` and `remove --everything`** (DR-276 to DR-280), each with `--dry-run` and `--yes`: the
+  engine's undo, tied to the install record; a volume only beside a gateway that says demo, read now, and only one the
+  compose files declare and the record holds; images only when no container outside `pda` was made from them; a link
+  leading out of the clone refuses the level; `reset` keeps the model's download and the Funnel node's identity in
+  `build/install/kept.json`, which the next first start takes (DR-278). An agent runs a level with `--agent ... --yes`
+  once you have seen its list and typed yes; a person is asked in their own terminal (`remove.*`).
+
 ### The intro picture
 
 - **What an Ark is, drawn** (DR-271): the installer's orientation and the README show the intro picture: your online

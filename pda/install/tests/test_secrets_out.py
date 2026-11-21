@@ -170,9 +170,10 @@ def test_ins5_with_the_key_typed_into_its_prompt(clone, docker, capsys, monkeypa
              (["start"], 0), (["check", "--containers"], 0), (["tour"], 0), (["tour", "--end"], 0),
              (["secrets", "--replace", "connector_ts_authkey"], 1)]
     # change is the wizard's (an agent is refused); adopt and restore find no hand edit (Part 8.1)
-    expected = {"change": 2, "doctor": 2, "stop": 2, "remove": 2, "reset": 2}
+    expected = {"change": 2, "doctor": 0, "stop": 1, "remove": 1, "reset": 1}   # a removal waits on --yes (DR-280)
     steps += [(_argv(n), expected.get(n, 0)) for n in sorted(_subcommands()) if n != "connect"]
     steps += [(["start"], 0), (["check", "--containers"], 0)]                    # Funnel on again, and running
+    steps += [(["doctor", "--containers"], 0), (["doctor", "--bundle"], 0)]       # Part 9: the bundle too (INS-25)
     # and with a hand edit: shown, adopted, edited again and restored (Part 8.1)
     steps += [("edit", 0), (["check"], 0), (["adopt", "--dry-run"], 0), (["adopt"], 0), ("edit", 0),
               (["restore", "--dry-run"], 0), (["restore"], 0)]
@@ -182,7 +183,7 @@ def test_ins5_with_the_key_typed_into_its_prompt(clone, docker, capsys, monkeypa
             path.write_text(path.read_text(encoding="utf-8") + "# a note of mine\n", encoding="utf-8")
             continue
         env = agent(capsys, *argv)
-        assert env["exit"] == code, (argv, env["findings"])
+        assert env["exit"] == code, (argv, [(f["code"], f["message"]) for f in env["findings"] if f["level"] == "fail"])
         seen.append(json.dumps(env))
     # a person's words too, stdout and stderr
     for argv in (["plan"], ["questions", "--stage", "connect"], ["explain", "connect.funnel"], ["check"],

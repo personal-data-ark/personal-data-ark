@@ -4,13 +4,20 @@ DR-178).
 The installer runs the Ark in its normal compose project, `pda`, which is also the project an Ark of the user's own
 runs in, so it never assumes a `pda` is its own: it proves it. Before compose creates anything, the first `start`
 writes `build/install/project.json` (locked to the user): the project, this clone's folder, an install id and
-the time; after the start, each of the project's volumes with the creation time Docker reports. `pda` is this
-install's only when all of these hold:
+the time; after the start, each of the project's volumes with the creation time Docker reports, and the pulled images
+(by their digest reference) that were not on this computer before a start and were after it (`images`: what
+`remove --everything` may take, DR-279). `pda` is this install's only when all of these hold:
 
 - the record exists and names `pda` and this clone's folder;
 - `docker compose ls --all` lists `pda` with every compose file under this clone's `deploy/` (or under
   `assistant/tests/` for the stand-in's file), or lists no `pda` at all;
 - every volume labelled `com.docker.compose.project=pda` is in the record with the same creation time.
+
+After `reset` (Part 9.3, DR-278) the record is gone and the two volumes it keeps (the model's download and the Funnel
+node's identity) are named in `build/install/kept.json` in the record's place, with their creation times (and the
+record's pulled images, which the next first start takes back with them): a `pda`
+that compose does not list and whose every labelled volume is in kept.json, for this clone, with the same creation
+time, is this install's, and the next first start takes those volumes into its new record (`taken_back`).
 
 Anything else is not this install's, and "cannot tell" (no Docker to ask, an answer that does not parse) is a
 refusal (DR-129). `pda-test` is refused by name. Reading the tie makes three kinds of Docker call alone:
@@ -32,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 FORMAT = "personal-data-ark/install-record/1"
+KEPT_FORMAT = "personal-data-ark/install-kept/1"
 PROJECT = "pda"
 LABEL = "com.docker.compose.project"
 # The compose files a start line may name, relative to the clone: only these may hold the installer's `pda`.
@@ -83,16 +91,25 @@ class Record:
     first_start: str
     last_start: str
     volumes: dict[str, str] = field(default_factory=dict)
+    images: list[str] = field(default_factory=list)      # the pulled images the install pulled, by digest reference
 
     def as_json(self) -> str:
         return json.dumps({"format": FORMAT, "project": self.project, "folder": self.folder,
                            "install_id": self.install_id, "first_start": self.first_start,
-                           "last_start": self.last_start, "volumes": dict(sorted(self.volumes.items()))},
-                          indent=2) + "\n"
+                           "last_start": self.last_start, "volumes": dict(sorted(self.volumes.items())),
+                           "images": sorted(set(self.images))}, indent=2) + "\n"
 
 
 def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _images(data: dict) -> list[str]:
+    """The `images` list of a record or kept.json: absent in one written before it was kept (an empty list)."""
+    images = data.get("images") or []
+    if not (isinstance(images, list) and all(isinstance(i, str) for i in images)):
+        raise ValueError
+    return list(images)
 
 
 def path_of(root: Path) -> Path:
@@ -113,9 +130,79 @@ def read(root: Path) -> Record | None:
                                                   for k, v in volumes.items())):
             raise ValueError
         return Record(str(data["project"]), str(data["folder"]), str(data["install_id"]), str(data["first_start"]),
-                      str(data["last_start"]), volumes)
+                      str(data["last_start"]), volumes, _images(data))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Unknown("build/install/project.json cannot be read") from None
+
+
+def kept_path(root: Path) -> Path:
+    return Path(root) / "build" / "install" / "kept.json"
+
+
+@dataclass
+class Kept:
+    """The volumes a `reset` kept, in the record's place (DR-278): the project, this clone's folder, each volume's
+    creation time; and the record's pulled images (`Record.images`), which a reset keeps too."""
+    project: str
+    folder: str
+    volumes: dict[str, str]
+    images: list[str] = field(default_factory=list)
+
+    def as_json(self) -> str:
+        return json.dumps({"format": KEPT_FORMAT, "project": self.project, "folder": self.folder,
+                           "volumes": dict(sorted(self.volumes.items())), "images": sorted(set(self.images))},
+                          indent=2) + "\n"
+
+
+def read_kept(root: Path) -> Kept | None:
+    """kept.json, or None when there is none; Unknown when one is there and cannot be read."""
+    path = kept_path(root)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        volumes = data.get("volumes") or {}
+        if data.get("format") != KEPT_FORMAT or not (isinstance(volumes, dict) and all(
+                isinstance(k, str) and isinstance(v, str) for k, v in volumes.items())):
+            raise ValueError
+        return Kept(str(data["project"]), str(data["folder"]), volumes, _images(data))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise Unknown("build/install/kept.json cannot be read") from None
+
+
+def write_kept(root: Path, kept: Kept) -> None:
+    """kept.json, locked to the user as the record is: it is what the tie trusts after a reset."""
+    from pda import secret_files
+
+    path = kept_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    secret_files.write(path, kept.as_json(), own_folder=False, encoding="utf-8")
+
+
+def _kept_ties(kept: Kept | None, root: Path, project: str, found: View) -> bool:
+    """Whether what Docker shows of `project` is exactly volumes a reset kept for this clone: compose lists nothing,
+    and every labelled volume is in kept.json with the same creation time."""
+    return (kept is not None and not found.listed and bool(found.volumes) and kept.project == project
+            and _same(kept.folder, root)
+            and all(kept.volumes.get(name) == created for name, created in found.volumes.items()))
+
+
+def taken_back(root: Path, found: View | None, project: str = PROJECT) -> dict[str, str]:
+    """The volumes kept.json names that Docker still shows with the same creation time: what the next first start
+    takes into its new record (DR-278). Unknown when kept.json cannot be read."""
+    kept = read_kept(root)
+    if kept is None or found is None or kept.project != project or not _same(kept.folder, root):
+        return {}
+    return {name: created for name, created in found.volumes.items() if kept.volumes.get(name) == created}
+
+
+def taken_back_images(root: Path, project: str = PROJECT) -> list[str]:
+    """The pulled images kept.json carries for this clone and project: what the next first start takes into its new
+    record with the volumes (DR-279). Unknown when kept.json cannot be read."""
+    kept = read_kept(root)
+    if kept is None or kept.project != project or not _same(kept.folder, root):
+        return []
+    return list(kept.images)
 
 
 def write(root: Path, record: Record) -> None:
@@ -187,6 +274,7 @@ def tie(root: Path, project: str = PROJECT, test_project: str = "pda-test",
     try:
         rec = read(root)
         found = seen or view(project)
+        kept = read_kept(root) if rec is None else None
     except Unknown as exc:
         return False, f"cannot tell: {exc}", None
     if not found.exists:
@@ -195,6 +283,8 @@ def tie(root: Path, project: str = PROJECT, test_project: str = "pda-test",
         if rec.project != project or not _same(rec.folder, root):
             return False, "the install record was not made by this clone for this project", found
         return True, "this install's record, and nothing of it is running or kept", found
+    if rec is None and _kept_ties(kept, root, project, found):
+        return True, "the volumes a reset kept for this clone, and nothing else: the first start takes them", found
     if rec is None:
         what = []
         if found.listed:

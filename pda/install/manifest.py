@@ -464,18 +464,20 @@ _TOPIC_ROWS = (
     # The installer's Part 7.2 (DR-223): what untested means, each untested client and the source of its entry.
     (("untested", "connect.clients"), (
         Passage("docs/connector.md", "Untested clients"),)),
+    # The installer's Part 9 (DR-272 to DR-281): doctor, the support bundle and the engine's undo.
+    (("doctor",), (
+        Passage("docs/commands.md", "Doctor"),)),
+    (("bundle",), (
+        Passage("docs/commands.md", "The support bundle"),)),
+    (("remove", "reset", "uninstall"), (
+        Passage("docs/commands.md", "Removing the demo"),)),
 )
 TOPICS: dict[str, tuple[Passage, ...]] = {name: passages for names, passages in _TOPIC_ROWS for name in names}
 
 # Topics of section 8.1 whose documents a later part writes: each moves into TOPICS with its document, and a
 # test holds this list to what does not exist yet.
-TOPICS_LATER = {
-    "doctor": "Part 9.1 writes docs/commands.md \"Doctor\"",
-    "bundle": "Part 9.2 writes docs/commands.md \"The support bundle\"",
-    "remove": "Part 9.3 writes docs/commands.md \"Removing the demo\"",
-    "reset": "Part 9.3 writes docs/commands.md \"Removing the demo\"",
-    "uninstall": "Part 9.3 writes docs/commands.md \"Removing the demo\"",
-}
+TOPICS_LATER: dict[str, str] = {}      # Part 9 wrote the last of them (docs/commands.md: Doctor, The support bundle,
+                                       # Removing the demo)
 
 
 def questions_of(stage: str) -> tuple[Question, ...]:

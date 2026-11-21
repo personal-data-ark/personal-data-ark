@@ -16,8 +16,12 @@ and `start`, Part 4.1 `tour` (pda/install/tour_run.py, its words in pda/install/
 (pda/install/secrets.py: the one secret, typed by the user in a window of their own, never taken from an agent)
 and `connect --off funnel` (pda/install/connect.py), Part 7.1 `connect.local: stdio`'s line for the user's own client
 and `connect --off local` (the same module), Part 8.1 the wizard, `change`, `adopt` and `restore`
-(pda/install/wizard.py: a second driver that runs these same subcommands in process, through `dispatch`); every
-other subcommand is parsed and gated here, and says which part builds it (exit 2, nothing done).
+(pda/install/wizard.py: a second driver that runs these same subcommands in process, through `dispatch`), Part 9.1
+`doctor` (pda/install/doctor.py: read only, each finding with its fix), Part 9.2 `doctor --bundle`
+(pda/install/bundle.py: one .txt file, nothing private, never written past the privacy check) and Part 9.3 `stop`,
+`remove`, `reset` and `remove --everything` (pda/install/remove.py: the engine's undo, tied to the install record,
+each on the user's typed yes). A subcommand a later part builds is parsed and gated here, and says which part builds
+it (exit 2, nothing done); none is left.
 """
 
 from __future__ import annotations
@@ -35,14 +39,14 @@ from pda import output, release
 from pda.install import codes, engine, manifest, record
 
 # Each subcommand not built yet, and the part of section 11 that builds it.
-PARTS = {"doctor": "Part 9.1", "stop": "Part 9.3", "remove": "Part 9.3", "reset": "Part 9.3"}
+PARTS: dict[str, str] = {}
 BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start", "tour", "secrets", "connect",
-         "change", "adopt", "restore")
+         "change", "adopt", "restore", "doctor", "stop", "remove", "reset")
 ELEVATED_OK = ("explain", "questions", "tour")      # read the manifests, and the tour Docker's reads (INS-7)
 # What checks the machine, asks a question, runs or writes waits for the user's "ready" after the orientation
 # (section 4.00, INS-35); `answer` may record that ready alone; `plan` gives the orientation alone until then.
 AFTER_ORIENTATION = ("prepare", "questions", "answer", "apply", "check", "start", "tour", "connect", "secrets",
-                     "change", "adopt", "restore", "stop", "remove", "reset")
+                     "change", "adopt", "restore", "doctor", "stop", "remove", "reset")
 ORIENTATION_ID = "orientation.done"
 ROOT: Path | None = None   # the clone (None: this repository); the tests point it at a folder of their own
 WIZARD = "start"   # the wizard ends in apply and start: it is gated as start is
@@ -97,16 +101,20 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("restore", help="put the engine's version of settings.yaml back").add_argument(
         "--dry-run", action="store_true", help="say what would be put back; write nothing")
     d = sub.add_parser("doctor", help="the running demo, read only, each problem with its fix")
-    d.add_argument("--containers", action="store_true")
-    d.add_argument("--since", type=float, metavar="HOURS")
-    d.add_argument("--bundle", action="store_true")
-    d.add_argument("--out", metavar="FOLDER")
-    for name in ("stop", "remove", "reset"):
-        r = sub.add_parser(name, help="the engine's undo (section 5.9)")
-        r.add_argument("--dry-run", action="store_true")
-        r.add_argument("--yes", action="store_true")
+    d.add_argument("--containers", action="store_true", help="and check's reads inside the running containers")
+    d.add_argument("--since", type=float, metavar="HOURS", help="the window of the logs' errors (24 by default)")
+    d.add_argument("--bundle", action="store_true", help="write the support bundle: one .txt file, nothing private")
+    d.add_argument("--out", metavar="FOLDER", help="with --bundle: the folder to write it into")
+    for name, words in (("stop", "stop every container of the demo; start brings it back"),
+                        ("remove", "remove the demo's containers, networks and built images (--everything: all of "
+                                   "it)"),
+                        ("reset", "start over: remove, the engine's files and every volume but two")):
+        r = sub.add_parser(name, help=words)
+        r.add_argument("--dry-run", action="store_true", help="say what it would remove and keep; remove nothing")
+        r.add_argument("--yes", action="store_true", help="an agent's: the user has seen the list and typed yes")
         if name == "remove":
-            r.add_argument("--everything", action="store_true")
+            r.add_argument("--everything", action="store_true",
+                           help="every volume, the key's file and the pulled images too")
     return p
 
 
@@ -691,10 +699,37 @@ def cmd_restore(args, clone: engine.Clone, r: Result) -> None:
     r.add("restore.done")
 
 
+def cmd_doctor(args, clone: engine.Clone, r: Result) -> None:
+    """`doctor [--containers] [--since HOURS]` (section 5.7; DR-272): read only, each finding with its fix; with
+    `--bundle [--out FOLDER]` the support bundle (DR-274, DR-275)."""
+    from pda.install import bundle, doctor
+
+    if args.out and not args.bundle:
+        raise engine.Refusal("refused.bad-argument", command="doctor", why="--out names the bundle's folder: give "
+                                                                           "--bundle too")
+    draft = engine.read_draft(clone)
+    for old, said in draft.said:
+        r.add("draft.migrated", old=old, said=said)
+    (bundle if args.bundle else doctor).run(args, clone, draft, r)
+
+
+def _removal(level: str):
+    def command(args, clone: engine.Clone, r: Result) -> None:
+        from pda.install import remove
+
+        remove.run("everything" if level == "remove" and args.everything else level, args, clone, r)
+    command.__doc__ = f"`{level}` (section 5.9; DR-276 to DR-280): the engine's undo, on the user's typed yes."
+    return command
+
+
+cmd_stop, cmd_remove, cmd_reset = _removal("stop"), _removal("remove"), _removal("reset")
+
+
 COMMANDS = {"plan": cmd_plan, "prepare": cmd_prepare, "questions": cmd_questions, "answer": cmd_answer,
             "explain": cmd_explain, "apply": cmd_apply, "check": cmd_check, "start": cmd_start, "tour": cmd_tour,
             "secrets": cmd_secrets, "connect": cmd_connect, "change": cmd_change, "adopt": cmd_adopt,
-            "restore": cmd_restore}
+            "restore": cmd_restore, "doctor": cmd_doctor, "stop": cmd_stop, "remove": cmd_remove,
+            "reset": cmd_reset}
 
 
 # --- the envelope, or words for a person ------------------------------------------------------------------------

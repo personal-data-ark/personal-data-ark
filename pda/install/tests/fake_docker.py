@@ -20,6 +20,15 @@ services, running and healthy, the dev connector published on 127.0.0.1:7405 (or
 removed, those `stop` stopped shown exited. `docker ps --all --filter label=...` (no compose) lists the same
 containers by their compose labels, each named `<project>-<service>-1`; `docker stop NAME` and `docker rm NAME`
 (and `compose ... stop SERVICE`, `compose ... rm ... SERVICE`) stop and remove them.
+Part 9 (doctor and the removals) adds, each a read but the last three:
+     "inspect": {service: {"RestartCount": 3, "Health": "unhealthy", "LogType": "json-file", "Created": "...",
+                 "StartedAt": "...", "ExitCode": 1, "Image": "pda-gateway:0.1-dev"}} (`docker inspect NAME...`),
+     "logs": {service: "<lines, each with its timestamp>"} (`compose ... logs ... SERVICE`),
+     "networks": [{"Name", "ID", "Labels", "Subnets": [...]}] (`network ls`, `network inspect`),
+     "df": [{"Type", "Size", "Reclaimable"}] (`system df`),
+     "images": {ref: {"Id": "sha256:..."}} (`image inspect REF`), "containers": [{"Image": id, "project": name}]
+     (`ps --all --filter ancestor=ID`), and `image rm REF`, `volume rm NAME...` remove from the world;
+     "up_images": {ref: {"Id": ...}} are the images `up` pulls: each not in "images" is put there by `up`.
 Standard library only."""
 
 import datetime
@@ -89,6 +98,58 @@ elif args[:3] == ["compose", "version", "--short"]:
     print(world.get("compose", "2.29.1"))
 elif args[:2] == ["compose", "ls"]:
     print(json.dumps(world.get("projects", [])))
+elif args[:1] == ["ps"] and any(a.startswith("ancestor=") for a in flag_values("--filter")):
+    wanted = next(a for a in flag_values("--filter") if a.startswith("ancestor=")).split("=", 1)[1]
+    for i, c in enumerate(world.get("containers", [])):
+        if c.get("Image") == wanted:
+            labels = f"com.docker.compose.project={c['project']}" if c.get("project") else ""
+            print(json.dumps({"Names": f"other-{i}", "State": "exited", "Labels": labels}))
+elif args[:2] == ["image", "inspect"]:
+    refs = [a for a in args[2:] if not a.startswith("-") and a not in flag_values("--format")]
+    found = [{"Id": world["images"][r]["Id"], "RepoTags": [r]} for r in refs if r in world.get("images", {})]
+    if not found:
+        print(f"Error response from daemon: No such image: {args[-1]}", file=sys.stderr)
+        sys.exit(1)
+    if "--format" in args:
+        print("\n".join(f["Id"] for f in found))
+    else:
+        print(json.dumps(found))
+elif args[:2] == ["image", "rm"]:
+    for ref in args[2:]:
+        world.get("images", {}).pop(ref, None)
+    save()
+elif args[:2] == ["volume", "rm"]:
+    if world.get("volume_rm_fails"):
+        print("Error response from daemon: remove: volume is in use", file=sys.stderr)
+        sys.exit(1)
+    for name in args[2:]:
+        world.get("volumes", {}).pop(name, None)
+    save()
+elif args[:1] == ["inspect"]:
+    out = []
+    for name in args[1:]:
+        if name.startswith("-"):
+            continue
+        service = service_of(name)
+        mine = world.get("inspect", {}).get(service, {})
+        state = next((c for c in listed() if c.get("Service") == service), {})
+        out.append({"Id": name, "Name": "/" + name, "RestartCount": mine.get("RestartCount", 0),
+                    "Created": mine.get("Created", "2026-11-19T10:00:00Z"),
+                    "State": {"Status": state.get("State", "running"), "ExitCode": mine.get("ExitCode", 0),
+                              "StartedAt": mine.get("StartedAt", "2026-11-19T10:00:00Z")},
+                    "HostConfig": {"LogConfig": {"Type": mine.get("LogType", "local")}},
+                    "Config": {"Image": mine.get("Image", f"pda-{service}:0.1-dev")}})
+    print(json.dumps(out))
+elif args[:2] == ["network", "ls"]:
+    for n in world.get("networks", []):
+        print(json.dumps({"Name": n["Name"], "ID": n["ID"], "Labels": n.get("Labels", "")}))
+elif args[:2] == ["network", "inspect"]:
+    print(json.dumps([{"Name": n["Name"], "Id": n["ID"],
+                       "IPAM": {"Config": [{"Subnet": s} for s in n.get("Subnets", [])]}}
+                      for n in world.get("networks", []) if n["ID"] in args[2:] or n["Name"] in args[2:]]))
+elif args[:2] == ["system", "df"]:
+    for row in world.get("df", []):
+        print(json.dumps(row))
 elif args[:1] == ["ps"]:
     labels = dict(a.split("=", 2)[1:] for a in flag_values("--filter") if a.startswith("label=") and a.count("=") == 2)
     project, service = labels.get("com.docker.compose.project"), labels.get("com.docker.compose.service")
@@ -129,6 +190,8 @@ elif args[:1] == ["compose"]:
         for name in world.get("up_volumes", []):
             world.setdefault("volumes", {}).setdefault(name, {
                 "CreatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(), "project": project})
+        for ref, spec in (world.get("up_images") or {}).items():
+            world.setdefault("images", {}).setdefault(ref, spec)
         save()
         if world.get("up_hangs"):        # Docker that never answers: the engine's timeout ends it
             time.sleep(300)
@@ -146,7 +209,13 @@ elif args[:1] == ["compose"]:
             save()
     elif "stop" in args or "rm" in args:
         verb = "stop" if "stop" in args else "rm"
-        stop_or_rm(verb, [a for a in args[args.index(verb) + 1:] if not a.startswith("-")])
+        named = [a for a in args[args.index(verb) + 1:] if not a.startswith("-")]
+        if verb == "stop" and not named:          # the whole project stopped: compose lists it exited
+            named = [c.get("Service") for c in listed()]
+            for p in world.get("projects", []):
+                if p["Name"] == project:
+                    p["Status"] = f"exited({len(named)})"
+        stop_or_rm(verb, named)
     elif "exec" in args and "connector-sidecar" in args:
         print(world.get("sidecar_reads", "readable"))
     elif "exec" in args and "health" in args:
@@ -154,8 +223,12 @@ elif args[:1] == ["compose"]:
             print("service not running", file=sys.stderr)
             sys.exit(1)
         print(json.dumps({"ok": True, "mode": world["health"]}))
+    elif "logs" in args:
+        print(world.get("logs", {}).get(args[-1], ""), end="")
     elif "ps" in args:
         for c in listed():
             if "ps" not in world and c["Service"] == "connector" and any("connector-dev" in f for f in files):
                 c["Publishers"] = [{"URL": "127.0.0.1", "TargetPort": 8000, "PublishedPort": 7405, "Protocol": "tcp"}]
+            c.setdefault("Name", f"{project}-{c.get('Service')}-1")
+            c.setdefault("ID", c["Name"])
             print(json.dumps(c))
