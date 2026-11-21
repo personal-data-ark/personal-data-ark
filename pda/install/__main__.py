@@ -15,8 +15,9 @@ Built in parts (section 11). Part 2 builds `plan`, `prepare`, `questions`, `answ
 and `start`, Part 4.1 `tour` (pda/install/tour_run.py, its words in pda/install/tour.py), Part 6.1 `secrets`
 (pda/install/secrets.py: the one secret, typed by the user in a window of their own, never taken from an agent)
 and `connect --off funnel` (pda/install/connect.py), Part 7.1 `connect.local: stdio`'s line for the user's own client
-and `connect --off local` (the same module); every other subcommand is parsed and gated here, and says
-which part builds it (exit 2, nothing done).
+and `connect --off local` (the same module), Part 8.1 the wizard, `change`, `adopt` and `restore`
+(pda/install/wizard.py: a second driver that runs these same subcommands in process, through `dispatch`); every
+other subcommand is parsed and gated here, and says which part builds it (exit 2, nothing done).
 """
 
 from __future__ import annotations
@@ -34,11 +35,9 @@ from pda import output, release
 from pda.install import codes, engine, manifest, record
 
 # Each subcommand not built yet, and the part of section 11 that builds it.
-PARTS = {
-    "change": "Part 8.1", "adopt": "Part 8.1", "restore": "Part 8.1", "doctor": "Part 9.1", "stop": "Part 9.3",
-    "remove": "Part 9.3", "reset": "Part 9.3",
-}
-BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start", "tour", "secrets", "connect")
+PARTS = {"doctor": "Part 9.1", "stop": "Part 9.3", "remove": "Part 9.3", "reset": "Part 9.3"}
+BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start", "tour", "secrets", "connect",
+         "change", "adopt", "restore")
 ELEVATED_OK = ("explain", "questions", "tour")      # read the manifests, and the tour Docker's reads (INS-7)
 # What checks the machine, asks a question, runs or writes waits for the user's "ready" after the orientation
 # (section 4.00, INS-35); `answer` may record that ready alone; `plan` gives the orientation alone until then.
@@ -93,8 +92,10 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("check", help="the files against the engine's render").add_argument("--containers",
                                                                                        action="store_true")
     sub.add_parser("change", help="the wizard for one question").add_argument("id", metavar="ID")
-    sub.add_parser("adopt", help="take a hand edit of settings.yaml as the engine's answer")
-    sub.add_parser("restore", help="put the engine's version of settings.yaml back")
+    sub.add_parser("adopt", help="take a hand edit of settings.yaml as the engine's answer").add_argument(
+        "--dry-run", action="store_true", help="say what would be taken; write nothing")
+    sub.add_parser("restore", help="put the engine's version of settings.yaml back").add_argument(
+        "--dry-run", action="store_true", help="say what would be put back; write nothing")
     d = sub.add_parser("doctor", help="the running demo, read only, each problem with its fix")
     d.add_argument("--containers", action="store_true")
     d.add_argument("--since", type=float, metavar="HOURS")
@@ -363,22 +364,30 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
     kept = dict(draft.answers)
     for qid, value in parsed:
         trial = {**kept, qid: value}
+        # an answer that turns a question off (the stand-in for the model, Funnel off) drops the answers of those it
+        # no longer asks, in any stage, and says so (install-8 review, M2): else `change` asks it again and again
+        asked_now = engine.values(trial, _facts())
+        trial = {k: v for k, v in trial.items() if k == qid or k in asked_now}
         try:
-            engine.check(trial, _facts())
+            engine.check(trial, _facts(), draft.kept)
         except engine.AnswerError as exc:
             results.append({"id": qid, "ok": False, "error": exc.message if exc.qid == qid else str(exc)})
             continue
         kept = trial
         results.append({"id": qid, "ok": True})
+    dropped = [qid for qid in draft.answers if qid not in kept]
     if kept != draft.answers:
         draft.answers = kept
         engine.write_draft(clone, draft)
+    for qid in dropped:
+        r.add("answer.dropped", id=qid, gate=manifest.CONDITION_ANSWERS[manifest.BY_ID[qid].ask_if][0])
     for each in results:
         if not each["ok"]:
             r.add("answer.invalid", id=each["id"], error=each["error"])
     chosen = engine.values(kept, _facts())
     stage = _next_stage(draft, chosen)
-    r.data = {"answers": results, "next": f"{AGENT} questions" if stage else f"{AGENT} apply --dry-run"}
+    r.data = {"answers": results, "dropped": dropped,
+              "next": f"{AGENT} questions" if stage else f"{AGENT} apply --dry-run"}
     if local and kept.get("connect.local") == "stdio":
         from pda.install import connect
 
@@ -516,9 +525,176 @@ def cmd_connect(args, clone: engine.Clone, r: Result) -> None:
     connect.run(args, clone, draft, current, r)
 
 
+def _person_terminal(args):
+    """The person's terminal, for the wizard and `change` (stderr when --json keeps stdout for the envelope), and
+    for `adopt` and `restore`'s yes."""
+    from pda.install import wizard
+
+    return wizard.Terminal(sys.stderr if args.json else sys.stdout)
+
+
+def cmd_change(args, clone: engine.Clone, r: Result) -> None:
+    """`change ID` (section 5.3; DR-255): the wizard for one question and those that depend on it, then apply and
+    start. An agent runs `answer`, `apply` and `start` instead; a person needs a terminal."""
+    from pda.install import check, wizard
+
+    if args.agent:
+        raise engine.Refusal("refused.bad-argument", command="change",
+                             why=f"change is the wizard's, for a person in a terminal: an agent runs {AGENT} answer "
+                                 "ID=VALUE, then apply and start")
+    q = manifest.BY_ID.get(args.id)
+    if q is None or q.kind == "check":
+        raise engine.Refusal("refused.bad-argument", command="change",
+                             why="no question of that name; python -m pda.install --agent questions lists them")
+    draft = engine.read_draft(clone)
+    check.settings_refusals(clone, draft)
+    if not manifest.asked(q, engine.values(draft.answers, _facts())):
+        gate, wanted = manifest.CONDITION_ANSWERS[q.ask_if]
+        shown = str(wanted).lower() if isinstance(wanted, bool) else wanted
+        raise engine.Refusal("refused.bad-argument", command="change",
+                             why=f"{q.id} is not asked with these answers: it is asked only when {gate} is {shown} "
+                                 f"(python -m pda.install change {gate})")
+    if not check.interactive():
+        raise engine.Refusal("refused.no-terminal")
+    wizard.change(_person_terminal(args), dispatch, clone, q.id, r)
+
+
+def _asked_yes(args, what: str, difference: dict, kept: list | None = None) -> bool | None:
+    """`adopt` and `restore` act on the user's yes: an agent (`--agent`) runs them only once the user said yes (each
+    code's fix says so); a person is asked in their terminal, `--json` or not (install-8 review, L2); without one,
+    nothing is written (DR-256). None: the input ended, or Ctrl-C, before the answer (L1)."""
+    from pda.install import check, wizard
+
+    if args.agent:
+        return True
+    if not check.interactive():
+        raise engine.Refusal("refused.yes-in-terminal", command=f"pda.install {args.command}")
+    try:
+        return wizard.confirm(_person_terminal(args), what, difference, kept)
+    except wizard.Stopped:
+        return None
+
+
+def _hand_edit_refusals(clone: engine.Clone) -> None:
+    """What `adopt` and `restore` refuse before they read settings.yaml as settings: PDA_SETTINGS naming another file,
+    a release copy in use, the store's own-data mark, and any sign that the file serves the user's own data, read
+    from a file that does not validate, parse or decode too (`check.own_signs`; design section 9.4; DR-257 amended:
+    every engine command refuses once the settings serve the user's own data)."""
+    from pda import settings
+    from pda.install import check
+
+    named = os.environ.get(settings.PATH_VARIABLE)
+    if named and Path(named).resolve() != clone.settings.resolve():
+        raise engine.Refusal("refused.settings-variable")
+    why = release.refusal("pda.install", clone.root)
+    if why:
+        raise engine.Refusal("refused.release-copy", command="pda.install", why=why)
+    mark = check.own_mark(clone)
+    if mark:
+        raise engine.Refusal("demo.store-own", where=mark)
+    signs = check.own_signs(clone)
+    if signs:
+        raise engine.Refusal("demo.not-demo", keys=", ".join(signs))
+
+
+_NO_DIFFERENCE = {"keys": [], "lines": {"added": [], "removed": []}}
+
+
+def cmd_adopt(args, clone: engine.Clone, r: Result) -> None:
+    """`adopt [--dry-run]` (section 5.7; DR-256): a hand edit of settings.yaml becomes the engine's answers. Refused
+    unless the file validates and serves the made-up life; the keys no asked question sets are kept as written (never
+    a password, secret, token or key, a value of the user's own or a source: `adopt.not-kept`); comments and layout
+    are not kept. Then settings.yaml in the engine's form, and apply."""
+    from pda.install import check
+
+    _hand_edit_refusals(clone)                                # own data, by any sign, before anything is read
+    draft = engine.read_draft(clone)
+    for old, said in draft.said:
+        r.add("draft.migrated", old=old, said=said)
+    current, _ = check.settings_refusals(clone, draft)       # validation, the made-up life, the store's mark, pda
+    if not current.hand_edit:
+        r.add("adopt.nothing")
+        r.data = {"answers": [], "kept": [], "difference": _NO_DIFFERENCE, "written": False}
+        return
+    taken = engine.adoption(current.text, draft, _facts())
+    diff = engine.difference(current.text, taken.target)
+    kept = list(taken.kept)                 # ADOPT_KEEPS' names alone: the example has each, so each is its own name
+    r.data = {"answers": taken.changed, "kept": kept, "difference": diff, "written": False}
+    if kept:
+        r.add("adopt.kept", keys=", ".join(kept))           # for the agent to show before it asks (design 5.3)
+    if diff["lines"]["added"] or diff["lines"]["removed"]:
+        r.add("adopt.layout")
+    if args.dry_run:
+        return
+    yes = _asked_yes(args, "settings.yaml as the engine will write it, with your edit", diff, kept)
+    if not yes:
+        r.add("adopt.stopped" if yes is None else "adopt.declined")
+        r.exit = 1
+        return
+    copy = engine.keep_copy(clone, "adopt")
+    if copy:
+        r.add("files.copy-kept", file="settings.yaml", copy=copy)
+        r.data["copy"] = copy
+    engine.put(clone, taken.target)
+    draft.answers, draft.kept = taken.answers, taken.kept
+    draft.applied = engine.values(taken.answers, _facts())
+    engine.write_draft(clone, draft)
+    done = engine.apply(clone, draft, _facts())
+    r.found += done.pop("findings")
+    r.data["written"] = True
+    r.data["files"] = done["files"]
+    r.add("adopt.done", count=len(taken.changed), kept=len(taken.kept))
+
+
+def cmd_restore(args, clone: engine.Clone, r: Result) -> None:
+    """`restore [--dry-run]` (section 5.7; DR-257): the engine's version put back over a hand edit, after showing
+    the difference: the draft's answers rendered (with what an adopt kept), written in the engine's form, then
+    apply. It is the way out of an edit that fails validation, so the file on disk need not validate or parse."""
+    _hand_edit_refusals(clone)                 # own data by any sign, from a file that need not parse (DR-257)
+    draft = engine.read_draft(clone)
+    for old, said in draft.said:
+        r.add("draft.migrated", old=old, said=said)
+    try:
+        current = engine.settings_file(clone, draft)
+        text, hand = current.text, current.hand_edit
+    except engine.Refusal:                     # a file that is not UTF-8: a hand edit, its lines never shown
+        text, hand = None, True
+    kept = {k: v for k, v in draft.kept.items() if k in engine.ADOPT_KEEPS}     # the allow-list's keys alone (M1)
+    try:
+        target = engine.render(draft.answers, _facts(), kept)
+    except engine.AnswerError as exc:
+        raise engine.Refusal("answer.invalid", id=exc.qid, error=exc.message) from None
+    if not hand:
+        r.add("restore.nothing")
+        r.data = {"difference": _NO_DIFFERENCE, "written": False}
+        return
+    diff = engine.difference(text, target)
+    r.data = {"difference": diff, "written": False}
+    if args.dry_run:
+        return
+    yes = _asked_yes(args, "the engine's settings.yaml back, over your edit", diff)
+    if not yes:
+        r.add("restore.stopped" if yes is None else "restore.declined")
+        r.exit = 1
+        return
+    copy = engine.keep_copy(clone, "restore")    # whatever it replaces is kept first, locked to the user
+    if copy:
+        r.add("files.copy-kept", file="settings.yaml", copy=copy)
+        r.data["copy"] = copy
+    engine.put(clone, target)
+    draft.applied = engine.values(draft.answers, _facts())
+    engine.write_draft(clone, draft)
+    done = engine.apply(clone, draft, _facts())
+    r.found += done.pop("findings")
+    r.data["written"] = True
+    r.data["files"] = done["files"]
+    r.add("restore.done")
+
+
 COMMANDS = {"plan": cmd_plan, "prepare": cmd_prepare, "questions": cmd_questions, "answer": cmd_answer,
             "explain": cmd_explain, "apply": cmd_apply, "check": cmd_check, "start": cmd_start, "tour": cmd_tour,
-            "secrets": cmd_secrets, "connect": cmd_connect}
+            "secrets": cmd_secrets, "connect": cmd_connect, "change": cmd_change, "adopt": cmd_adopt,
+            "restore": cmd_restore}
 
 
 # --- the envelope, or words for a person ------------------------------------------------------------------------
@@ -568,6 +744,56 @@ def _prescan_agent(argv: list[str]) -> bool:
     return False
 
 
+def _run(command: str | None, args, name: str) -> tuple[Result, engine.Refusal | None]:
+    """One subcommand (None: the wizard) behind pda.release's gate, the elevated refusal and the orientation's wait,
+    its refusal caught: what `main` prints and what `dispatch` hands the wizard."""
+    r = Result()
+    refusal = None
+    # pda.release's one shared check, for every subcommand (DR-130)
+    moved = release.gate("pda.install", command or WIZARD, args, what=f"pda.install: {command or 'the wizard'}")
+    if moved:
+        print(moved, file=sys.stderr)
+        return r, engine.Refusal("refused.release-copy", command=name, why=moved)
+    from pda import upgrade
+
+    try:
+        if command not in ELEVATED_OK and upgrade.elevated():
+            refusal = engine.Refusal("refused.elevated", command=name)
+        elif command in AFTER_ORIENTATION and not engine.read_draft(engine.Clone(ROOT)).orientation_done \
+                and not (command == "answer" and _only_ready(args)):
+            refusal = engine.Refusal("refused.orientation", command=name)
+        elif command is None:
+            from pda.install import check, wizard
+            if args.agent or not check.interactive():
+                refusal = engine.Refusal("refused.no-terminal")
+            else:
+                # the orientation first, every run; nothing is run or written before the person's ready (INS-35)
+                wizard.run(_person_terminal(args), dispatch, engine.Clone(ROOT), r)
+        elif command not in BUILT:
+            refusal = engine.Refusal("refused.not-built", command=name, part=PARTS[command])
+        else:
+            COMMANDS[command](args, engine.Clone(ROOT), r)
+    except engine.Refusal as exc:
+        refusal = exc
+    except record.Unknown as exc:
+        # Docker, or the record, could not be read where no step said so: "cannot tell", a refusal (DR-129)
+        # in the envelope, never a traceback (DR-187)
+        refusal = engine.Refusal("install.unknown", project=record.PROJECT, why=str(exc))
+    return r, refusal
+
+
+def dispatch(argv: list[str]) -> dict:
+    """One subcommand run in process for the wizard (DR-254): the same parser, gate, refusals and functions as on the
+    command line, as a person runs it (never --agent: the secret's prompt is the person's own), its envelope
+    returned and nothing printed. The wizard is a second driver of the same engine, never a second engine."""
+    args = parser().parse_args(argv)
+    if args.command in (None, "change"):
+        raise ValueError("the wizard dispatches the engine's subcommands, never itself")
+    name = f"pda.install {args.command}"
+    r, refusal = _run(args.command, args, name)
+    return _envelope(name, r, refusal)
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     try:
@@ -587,38 +813,12 @@ def main(argv: list[str] | None = None) -> int:
     agent = args.agent or args.json
     command = args.command or ("plan" if args.agent else None)
     name = f"pda.install {command or 'wizard'}"
-    r = Result()
-    refusal = None
-    # pda.release's one shared check, for every subcommand (DR-130)
-    moved = release.gate("pda.install", command or WIZARD, args, what=f"pda.install: {command or 'the wizard'}")
-    if moved:
-        print(moved, file=sys.stderr)
-        refusal = engine.Refusal("refused.release-copy", command=name, why=moved)
-    else:
-        from pda import upgrade
-
-        try:
-            if command not in ELEVATED_OK and upgrade.elevated():
-                refusal = engine.Refusal("refused.elevated", command=name)
-            elif command in AFTER_ORIENTATION and not engine.read_draft(engine.Clone(ROOT)).orientation_done                     and not (command == "answer" and _only_ready(args)):
-                refusal = engine.Refusal("refused.orientation", command=name)
-            elif command is None:
-                from pda.install import check
-                refusal = (engine.Refusal("refused.not-built", command="the wizard", part="Part 8.1")
-                           if check.interactive() else engine.Refusal("refused.no-terminal"))
-            elif command not in BUILT:
-                refusal = engine.Refusal("refused.not-built", command=name, part=PARTS[command])
-            else:
-                COMMANDS[command](args, engine.Clone(ROOT), r)
-        except engine.Refusal as exc:
-            refusal = exc
-        except record.Unknown as exc:
-            # Docker, or the record, could not be read where no step said so: "cannot tell", a refusal (DR-129)
-            # in the envelope, never a traceback (DR-187)
-            refusal = engine.Refusal("install.unknown", project=record.PROJECT, why=str(exc))
+    r, refusal = _run(command, args, name)
     env = _envelope(name, r, refusal)
     if agent:
         return output.emit(env)
+    if command in (None, "change") and refusal is None:
+        return env["exit"]               # the wizard said everything in the terminal as it went
     _words(env)
     if command == "secrets" and getattr(args, "in_window", False):
         from pda.install import secrets

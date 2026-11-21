@@ -128,6 +128,37 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
         argv = {"change": ["change", "demo.page"]}.get(name, [name])
         assert agent(capsys, *argv)["exit"] == 2
         SEEN.setdefault(f"pda.install {name}", set()).add(2)
+    # Part 8.1, in a clone of its own: adopt and restore (an agent's, and a person's no), change (the wizard's)
+    from pda.install import __main__ as main
+    from pda.install.tests.test_drivers import Tty, fresh
+
+    monkeypatch.setattr("pda.upgrade.elevated", lambda: False)
+    docker.world_file.write_text("{}", encoding="utf-8")
+    root = tmp_path / "part8"
+    fresh(root, monkeypatch, ready=True)
+    run("answer", *_pairs({**ALL, "machine.assistant": "model", "assistant.small_gpu": True}))
+    run("apply")
+    for name in ("adopt", "restore"):
+        run(name)                                             # no hand edit: nothing to do
+        (root / "settings.yaml").write_text("page:\n  today: 2026-10-05\n", encoding="utf-8")
+        run(name, "--dry-run")
+        monkeypatch.setattr("sys.stdin", Tty("no\n"))
+        _seen(f"pda.install {name}", main.main([name]))       # a person's no: not done
+        capsys.readouterr()
+        run(name)
+    from pda.install.tests.test_check import MARKER
+
+    (root / "settings.yaml").write_text(f"store:\n  password: {MARKER}\n", encoding="utf-8")
+    run("adopt")                                              # a password is never kept in the draft: refused
+    run("restore")
+    run("change", "demo.page")                                # an agent runs answer, apply and start: refused
+    docker.set(health="demo", up_volumes=["pda_store-data"])
+    for lines in ("\ny\nn\n", "\ny\ny\n"):                     # keep the answer, write; start not now, then start
+        monkeypatch.setattr("sys.stdin", Tty(lines))
+        code = main.main(["--json", "change", "demo.page"])
+        env = json.loads(capsys.readouterr().out)
+        assert output.validate(env) == [] and env["exit"] == code
+        _seen("pda.install change", code)
     for name, codes in DOCUMENTED.items():
         if name.startswith("pda.install "):
             assert SEEN.get(name) == codes, (name, SEEN.get(name), codes)

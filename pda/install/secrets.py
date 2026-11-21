@@ -61,9 +61,23 @@ ASK_PERSONAL = {"tunnel.tailnet": "Your tailnet's DNS name, as the admin console
                 "tunnel.connector_hostname": "The connector's machine name in your tailnet (its whole name goes into "
                                              "the public certificate logs); it is yours, not a secret. Press Enter "
                                              "to keep the demo's demo-mcp, or to give it in the chat instead: "}
-# The tests replace these: no key is ever typed by a test, no window opened, no terminal asked.
+
+
+def _ask(prompt: str) -> str:
+    """A line typed by the user, its prompt on stderr: stdout holds the envelope alone with --json, even while the
+    wizard's Funnel step asks here (install-8 review, L3). EOFError at the end of the input, as `input`."""
+    sys.stderr.write(prompt)
+    sys.stderr.flush()
+    line = sys.stdin.readline()
+    if not line:
+        raise EOFError
+    return line.rstrip("\r\n")
+
+
+# The tests replace these: no key is ever typed by a test, no window opened, no terminal asked. getpass writes its
+# prompt to the terminal itself (the console on Windows, /dev/tty or stderr elsewhere), never to stdout.
 getpass = _getpass.getpass
-ask = input
+ask = _ask
 
 
 def windows() -> bool:
@@ -71,9 +85,12 @@ def windows() -> bool:
 
 
 def interactive() -> bool:
-    """A terminal of the user's own: stdin and stdout both one."""
+    """A terminal of the user's own: stdin a console indeed (`check.console`: on Windows, NUL is none) and stderr a
+    terminal, where the prompts go (install-8 review, L2, L3)."""
+    from pda.install import check
+
     try:
-        return bool(sys.stdin is not None and sys.stdin.isatty() and sys.stdout is not None and sys.stdout.isatty())
+        return bool(check.console(sys.stdin) and sys.stderr is not None and sys.stderr.isatty())
     except (AttributeError, ValueError):
         return False
 
@@ -241,7 +258,7 @@ def _prompt(clone: engine.Clone, draft: engine.Draft, paths: dict, replace: str 
         if st["state"] == "set" and not replace:
             r.found += findings_for(st)
             continue
-        print(ASK[name], flush=True)
+        print(ASK[name], file=sys.stderr, flush=True)
         try:
             typed = getpass(f"{name} (not shown as you type): ")
         except (EOFError, KeyboardInterrupt):
@@ -289,7 +306,7 @@ def _ask_personal(clone: engine.Clone, draft: engine.Draft, r) -> None:
             continue
         trial = {**draft.answers, item["id"]: said}
         try:
-            engine.check(trial, check.facts_cached())
+            engine.check(trial, check.facts_cached(), draft.kept)
         except engine.AnswerError as exc:
             r.add("answer.invalid", id=item["id"], error=exc.message)
             continue

@@ -1488,8 +1488,8 @@ driving the engine) on this repository:
    revoking it and making a new one, typed into the Ark's prompt.
 3. **Never improvises configuration.** It writes no setting, no `.env` line and no secrets file; it
    changes them only through the engine.
-4. **Never reads the private files**: `settings.yaml`, `deploy/.env`, `deploy/services.local.yaml`,
-   `names.yaml`, `secrets/`, `build/install/mock-ai/`.
+4. **Never reads the private files**: `settings.yaml`, `settings.yaml.before-*`, `deploy/.env`,
+   `deploy/services.local.yaml`, `names.yaml`, `secrets/`, `build/install/mock-ai/`.
 5. **Never reads records, made-up or not**: it does not query the store, the gateway or the page's API;
    it never runs the mock AI itself: it leaves the narration to the user's window and reads that window's
    verdicts alone with `python -m demo.narrate --last --json`, which runs nothing (DR-214).
@@ -2022,6 +2022,24 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
 **Part 8: the wizard** (about 400 lines)
 - 8.1 The terminal wizard; `change`; `adopt`; `restore`. **Done when** INS-4 and INS-9 pass and a scripted wizard run on
   Windows and Linux CI ends in the same files.
+- **(Part 8.1, as built: DR-254 to DR-257)** `pda/install/wizard.py` is a second driver of the same engine: every
+  step is one of the agent's subcommands run in process (`__main__.dispatch`, behind the same gate, elevated refusal
+  and orientation wait), so the same answers write the same bytes and every refusal stands; it prints the orientation
+  first on every run and records "ready" as `answer orientation.done=true`; the opt-in it prints is what the engine
+  will and won't touch (the guide's `RULES` are an agent's); the key goes in through `secrets`' own prompt alone; a
+  value of the person's own is shown as "given". `change ID` asks the question and those whose condition reads it,
+  then the wizard's end; with `--agent` it is refused (the agent runs `answer`, `apply`, `start`). `adopt` keeps the
+  keys no asked question sets as written, in the draft's new `kept` (never a password, secret, token or key, a value
+  of the user's own, a source, or a key the example lacks: `adopt.not-kept`), and writes the engine's form, so
+  comments are not kept; `restore` puts the render back from any file, one that does not validate, parse or decode
+  included. Both take `--dry-run`; an agent runs them on the user's yes, a person is asked in a terminal, and without
+  one nothing is written (`refused.yes-in-terminal`). INS-4's pseudo-terminal is a scripted stdin that says it is a
+  terminal (`test_drivers.py`): run here on Windows, and unchanged by CI's Linux job when its billing is back.
+- **(Part 8.1, after its review: DR-254 to DR-257 amended, DR-270)** `restore` and `adopt` refuse a file that shows any
+  own-data sign, read from a file that does not parse too (section 9.4 holds for every engine command again), and keep
+  what they replace in a copy beside it, locked to the user; `adopt` keeps an allow-list alone and names it before the
+  yes; an answer that turns a question off drops the answers it no longer asks; a terminal is a console indeed, and
+  only `--agent` skips a person's yes.
 
 **Part 9: doctor, the bundle and the undo** (about 1,100 lines)
 - 9.1 `doctor`. **Done when** INS-23 passes and `doctor` on the demo's running project has no `fail`.

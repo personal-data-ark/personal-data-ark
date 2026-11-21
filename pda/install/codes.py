@@ -122,6 +122,8 @@ REGISTRY: dict[str, Code] = {
     "answer.invalid": Code("fail", "{id}: {error}",
                            ("agent", "say", "ask the user again, within what explain {id} says"),
                            _D + "settings-and-files"),
+    "answer.dropped": Code("info", "{id}: its answer is dropped: {gate} no longer asks it", None,
+                           _D + "settings-and-files"),
     "questions.unanswered": Code("info", "{count} of the {stage} stage's questions are not answered yet: their "
                                          "defaults apply", ("agent", "run", f"{_I} questions"),
                                  _D + "settings-and-files"),
@@ -133,12 +135,47 @@ REGISTRY: dict[str, Code] = {
                              _D + "settings-and-files"),
     "draft.migrated": Code("info", "{old}: {said}", None, _D + "settings-and-files"),
     "settings.invalid": Code("fail", "settings.yaml cannot be used: {error}",
-                             ("user", "say", "fix it by hand (from Part 8.1: python -m pda.install restore)"),
+                             ("user", "say", "fix it by hand, or put the engine's version back: python -m "
+                                             "pda.install restore"),
                              _D + "settings-and-files"),
     "files.hand-edit": Code("warn", "settings.yaml is not what the engine wrote ({keys}): it is left as it is",
                             ("agent", "say", "on the user's yes: python -m pda.install adopt (the edit becomes the "
                                              "engine's answer) or python -m pda.install restore (the engine's "
-                                             "version back); both are Part 8.1's"), _D + "settings-and-files"),
+                                             "version back); each shows the difference with --dry-run first"),
+                            _D + "settings-and-files"),
+    # --- adopt and restore (section 5.7; Part 8.1, DR-256, DR-257) ---------------------------------------------
+    "adopt.nothing": Code("info", "settings.yaml is what the engine wrote: there is no hand edit to adopt", None,
+                          _D + "adopt-and-restore"),
+    "adopt.not-kept": Code("fail", "adopt takes no hand edit of this kind into the draft ({why}): nothing was "
+                                   "written; the edit stays as it is, which check shows without blocking",
+                           ("user", "say", "keep the edit as it is, or put the engine's version back: python -m "
+                                           "pda.install restore"), _D + "adopt-and-restore"),
+    "adopt.layout": Code("info", "settings.yaml is written in the engine's form: comments and layout of the edit "
+                                 "are not kept", None, _D + "adopt-and-restore"),
+    "adopt.kept": Code("info", "adopt keeps these keys as written, by name: {keys}",
+                       ("agent", "say", "show the user these keys and the difference before you ask their yes"),
+                       _D + "adopt-and-restore"),
+    "adopt.declined": Code("info", "nothing was adopted: the edit stays as it is", None, _D + "adopt-and-restore"),
+    "adopt.stopped": Code("info", "nothing was adopted: the input ended before your answer; the edit stays as it is",
+                          None, _D + "adopt-and-restore"),
+    "adopt.done": Code("pass", "the edit is the engine's now: {count} answers changed, {kept} keys kept as written",
+                       None, _D + "adopt-and-restore"),
+    "restore.nothing": Code("info", "settings.yaml is what the engine wrote: there is nothing to restore", None,
+                            _D + "adopt-and-restore"),
+    "restore.declined": Code("info", "nothing was restored: the edit stays as it is", None, _D + "adopt-and-restore"),
+    "restore.stopped": Code("info", "nothing was restored: the input ended before your answer; the edit stays as it "
+                                    "is", None, _D + "adopt-and-restore"),
+    "restore.done": Code("pass", "settings.yaml is the engine's again", None,
+                         _D + "adopt-and-restore"),
+    "files.copy-kept": Code("info", "{file} as it was is kept beside it, readable by you alone: {copy}", None,
+                            _D + "adopt-and-restore"),
+    "files.copy-not-kept": Code("fail", "{file} was left as it is: a copy of it could not be kept beside it ({why})",
+                                ("user", "say", "make sure this clone's folder can be written to, then run it again"),
+                                _D + "adopt-and-restore"),
+    "refused.yes-in-terminal": Code("fail", "{command} asks your yes in a terminal, and this is not one: nothing was "
+                                            "written",
+                                    ("user", "say", "run it in a terminal window of your own; an agent runs it with "
+                                                    "--agent, on your yes"), _D + "refusals"),
     "files.not-applied": Code("info", "{file} is not yet what the draft's answers make: apply writes it",
                               ("agent", "run", f"{_I} apply"), _D + "settings-and-files"),
     "files.env-stale": Code("fail", "{file} is not what env --write would write now",

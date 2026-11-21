@@ -26,6 +26,8 @@ node_modules/
 !.env.example
 names.yaml
 settings.yaml
+# the copies adopt and restore keep beside it, locked to you (settings.yaml.before-*)
+settings.yaml.*
 *.local.yaml
 
 # The made-up life, as the demo's generator writes it on this machine (python -m demo generate)

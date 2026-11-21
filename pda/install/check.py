@@ -9,6 +9,7 @@ anything but the made-up life fails. Both read only: nothing written, nothing st
 
 from __future__ import annotations
 
+import io
 import os
 import platform
 import re
@@ -17,6 +18,8 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+
+import yaml
 
 from pda import release, settings
 from pda.install import engine, manifest, record, start
@@ -70,6 +73,90 @@ def own_mark(clone: engine.Clone) -> str | None:
     if engine._env_values(clone.text(clone.env)).get("PDA_STORE_OWN_DATA", "").strip() == "1":
         return "PDA_STORE_OWN_DATA=1 in deploy/.env"
     return None
+
+
+# Own-data signs read from the text of a settings file that does not parse (DR-257, amended): a `mode` key whose
+# value is not demo, a mailbox or calendar list that is not empty, a password, and the store's mark.
+_MODE_TEXT = re.compile(r"""(?<![A-Za-z0-9_])["']?mode["']?[ \t]*:[ \t]*["']?([^\s"',}\]#]*)""")
+_SOURCE_TEXT = re.compile(r"""(?<![A-Za-z0-9_])["']?(mail|calendars)["']?[ \t]*:[ \t]*([^#\n]*)""")
+_PASSWORD_TEXT = re.compile(r"""(?<![A-Za-z0-9_])["']?password["']?[ \t]*:[ \t]*["']?([^\s"',}\]#]*)""")
+
+
+def _get(raw: dict, key: str):
+    node = raw
+    for part in key.split("."):
+        if not isinstance(node, dict) or part not in node:
+            raise KeyError(key)
+        node = node[part]
+    return node
+
+
+def own_signs(clone: engine.Clone) -> list[str]:
+    """What in settings.yaml says it may serve the user's own data, by name alone (never a value), for `restore`
+    and `adopt`, which read a file that need not validate (design section 9.4; DR-257, amended). A file that parses:
+    `gateway.mode` or `page.mode` set to other than demo (or either section not a mapping), a mailbox or calendar
+    listed, `PDA_STORE_OWN_DATA` anywhere in it. A file that does not parse, or is not UTF-8, is read as text and
+    refused when in doubt: a `mode` that is not demo, a `mail` or `calendars` that is not `[]`, a password that is not
+    one of the example's, the mark; and a file with a NUL byte (UTF-16, or not text) or that cannot be read at all."""
+    from pda import settings
+
+    try:
+        data = clone.settings.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return ["settings.yaml cannot be read, so its own-data settings cannot be told"]
+    signs = ["PDA_STORE_OWN_DATA"] if b"PDA_STORE_OWN_DATA" in data else []
+    try:
+        raw = yaml.safe_load(data.decode("utf-8"))
+        parsed = raw is None or isinstance(raw, dict)
+    except (UnicodeDecodeError, yaml.YAMLError):
+        raw, parsed = None, False
+    if parsed:
+        raw = raw or {}
+        for section in ("gateway", "page"):
+            if section in raw and not isinstance(raw[section], dict):
+                signs.append(f"{section}.mode")
+                continue
+            try:
+                if _get(raw, f"{section}.mode") != "demo":
+                    signs.append(f"{section}.mode")
+            except KeyError:
+                pass
+        for key in ("sources.mail", "sources.calendars"):
+            try:
+                if _get(raw, key):
+                    signs.append(key)
+            except KeyError:
+                pass
+        return signs
+    if b"\x00" in data:
+        return [*signs, "settings.yaml is not text the installer can read, so its own-data settings cannot be told"]
+    text = data.decode("utf-8", errors="replace")
+    if any(m.group(1) != "demo" for m in _MODE_TEXT.finditer(text)):
+        signs.append("a mode that is not demo")
+    if any(_listed(m.group(2).strip(), text, m.end()) for m in _SOURCE_TEXT.finditer(text)):
+        signs.append("a mailbox or calendar")
+    examples = settings.example_passwords()
+    if any(m.group(1) not in examples for m in _PASSWORD_TEXT.finditer(text)):
+        signs.append("a password that is not the example's")
+    return signs
+
+
+def _listed(value: str, text: str, at: int) -> bool:
+    """A `mail:` or `calendars:` that lists something: a value of its own that is neither `[]` nor a mapping (a
+    caller's `mail: {level: ...}`), or nothing on its line and a list item on the next."""
+    if value:
+        return value != "[]" and not value.startswith("{")
+    return _list_follows(text, at)
+
+
+def _list_follows(text: str, at: int) -> bool:
+    """Whether the next line that holds anything after `at` is a list item (`mail:` with its mailboxes below)."""
+    for line in text[at:].splitlines()[1:]:
+        if line.strip() and not line.strip().startswith("#"):
+            return line.strip().startswith("-")
+    return False
 
 
 def settings_refusals(clone: engine.Clone, draft: engine.Draft) -> tuple[engine.SettingsFile, list]:
@@ -202,7 +289,7 @@ def check(clone: engine.Clone, draft: engine.Draft, containers: bool, found: lis
         found.append(("files.hand-edit", {"keys": ", ".join(k["key"] for k in diff["keys"]) or "comments or layout"}))
     else:
         try:
-            wanted = engine.render(draft.answers, facts_cached())
+            wanted = engine.render(draft.answers, facts_cached(), draft.kept)
         except engine.AnswerError as exc:
             wanted = current.text
             found.append(("answer.invalid", {"id": exc.qid, "error": exc.message}))
@@ -375,7 +462,7 @@ def not_applied(clone: engine.Clone, draft: engine.Draft, current: engine.Settin
     out = []
     if not current.hand_edit:
         try:
-            if engine.render(draft.answers, facts_cached()) != current.text:
+            if engine.render(draft.answers, facts_cached(), draft.kept) != current.text:
                 out.append("settings.yaml")
         except engine.AnswerError:
             out.append("settings.yaml")
@@ -387,8 +474,32 @@ def not_applied(clone: engine.Clone, draft: engine.Draft, current: engine.Settin
     return out
 
 
-def interactive() -> bool:
+def windows_console(stream) -> bool:
+    """On Windows, whether `stream` is a console indeed: GetConsoleMode on its handle. The NUL device says isatty()
+    and is none (install-8 review, L2). A console faked through a pseudo console (ConPTY) passes: the residual DR-270
+    records. The tests stand it in for their scripted terminal (conftest.py)."""
     try:
-        return sys.stdin is not None and sys.stdin.isatty()
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(stream.fileno())
+        mode = ctypes.c_ulong()
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        return bool(kernel32.GetConsoleMode(ctypes.c_void_p(handle), ctypes.byref(mode)))
+    except (ImportError, AttributeError, OSError, ValueError, io.UnsupportedOperation):
+        return False
+
+
+def console(stream) -> bool:
+    """A person's terminal: isatty(), and on Windows a console indeed (`windows_console`)."""
+    try:
+        if stream is None or not stream.isatty():
+            return False
     except (AttributeError, ValueError):
         return False
+    return os.name != "nt" or windows_console(stream)
+
+
+def interactive() -> bool:
+    """stdin is a person's terminal (`console`): the wizard, `change`, and `adopt` and `restore`'s yes."""
+    return console(sys.stdin)

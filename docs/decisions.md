@@ -8157,6 +8157,140 @@ Tested without Docker: `pda/install/tests/test_connect_local.py`.
   over and cannot see taken; `answer connect.local=none` after `stdio` names the same removal `connect --off local`
   names (`connect.local-remove`).
 
+## DR-254: The wizard is a second driver of the same engine: it runs the agent's subcommands in process (the installer's Part 8.1)
+
+**Status:** accepted, 2026-11-20. Design sections 4.00, 5.3 and 5.6, scenario T; INS-4, INS-35.
+
+`python -m pda.install` with no subcommand, in a terminal, is the wizard (`pda/install/wizard.py`). It holds no rule
+of its own: every step is one of the agent's subcommands, run in process by `pda.install.__main__.dispatch` behind
+the same `pda.release` gate, elevated refusal and orientation wait as on the command line, and its envelope printed
+in words. It turns what the person types into `answer ID=VALUE`; the engine validates it, so the same answers make the
+same bytes (INS-4) and every refusal stands (a key typed at a question is `refused.secret-answer`, never repeated).
+
+- **The orientation first, every run**: its four parts from `tour.ORIENTATION`, then its question; "more" gives one
+  topic at a time, quoted from the docs. Nothing is checked, asked, run or written before "ready", which is recorded
+  as the agent's own `answer orientation.done=true` (INS-35's wizard half).
+- Then `plan`'s opt-in (what it will and won't touch; the guide's `RULES` are an agent's and are not printed here)
+  and its preflight, and a yes; every stage in order, each question with its explanation, its default and why, and
+  the value now; the advanced ones on request. An option that needs its ack is explained by `explain` itself (what
+  it does, what it exposes in full, how to undo it) and answered with the ack `explain` handed out (INS-21).
+- Then `apply --dry-run`, a yes, `apply`; with Funnel, `secrets` as a person runs it, so the key goes in through
+  Part 6's own prompt alone (without echo; with no terminal of the person's own, it says the command and stops);
+  `start --dry-run`, a yes, `start`; and with `tour.now`, `tour`'s first step and the command for the next.
+- **Never said back**: a secret, and a value of the person's own (`tunnel.tailnet`, the connector's name), which is
+  shown as "given" once given.
+- Without a terminal the wizard refuses (`refused.no-terminal`); with `--agent` there is none (`--agent` alone is
+  `plan`); with `--json` its words go to stderr and stdout holds the envelope alone. Its exit: 0 started, 1 not done
+  (the person said not now, stopped, or the key waits), 2 refused.
+- **INS-4's "pseudo-terminal"** is a scripted stdin that says it is a terminal, in process
+  (`pda/install/tests/test_drivers.py`): Windows has no pty, and the same test runs in CI's Linux job unchanged. A pty
+  of its own under Linux is CI's to add if wanted.
+
+**Amended by the wizard's review (install-8 review, L3, L5; 2026-11-20):** with `--json`, stdout holds the envelope
+alone through the whole run, the Funnel step included: `secrets`' words before the key and its line prompts (the
+person's own values) go to stderr, and `getpass` writes its prompt to the terminal itself, never stdout. The bare
+wizard has its row in `docs/commands.md`'s table (0, 1, 2). What counts as a terminal is DR-270's.
+
+## DR-255: `change ID` is the wizard for one question and those that depend on it; an agent runs answer, apply and start (the installer's Part 8.1)
+
+**Status:** accepted, 2026-11-20. Design section 5.3; INS-10.
+
+`change ID` asks the named question (even an advanced one), then each question whose condition reads its answer,
+transitively (`wizard.dependents`), starting from the draft's answers; then the wizard's own end: `apply`, the key
+when Funnel needs it, `start`, each after a yes. It refuses with `--agent` (`refused.bad-argument`, naming `answer`,
+`apply` and `start`, the design's agent column), without a terminal (`refused.no-terminal`), for a name that is no
+question or the GPU check, and for a question the answers do not ask (naming the answer that asks it). It waits for
+the orientation like every writing command, and keeps the made-up life's refusals (`settings_refusals`) before it
+asks anything. `docs/commands.md`: 0, 1 and 2.
+
+**Amended by the wizard's review (install-8 review, M2; 2026-11-20):** an answer that turns a question off drops the
+answers of the questions it no longer asks, in any stage, and says which (`answer.dropped`, the id and the answer that
+asked it, never a value; `answer`'s data names them in `dropped`). Before, turning `machine.assistant` back to the
+stand-in once `assistant.small_gpu` was answered, or `connect.funnel` true to false once the tailnet was given, was
+refused by `answer` (an answer to a question not asked), so `change` asked it again and again; an agent's `answer`
+was refused the same way. It is the same in both drivers, being `answer`'s. An answer given in the same call for a
+question that call turns off is still refused, never kept. `change` asks the named question's dependents in every
+stage that holds one, in the stages' order, not only in the named question's own stage.
+
+## DR-256: `adopt` takes a hand edit into the draft; keys no asked question sets are kept as written, but never a secret's or the user's own (the installer's Part 8.1)
+
+**Status:** accepted, 2026-11-20. Design sections 5.4 and 5.7, scenario E, the user's decision 10; INS-9.
+
+- `adopt [--dry-run]` is refused unless `settings.yaml` validates, serves the made-up life alone, and the store
+  carries no own-data mark (`settings_refusals`, as every writing command). Each question asked with the draft's
+  install-only answers takes its key's value from the file, or the example's where the file leaves it out. Every
+  other key the file sets to other than the example's value is **kept as written**: the draft's new `kept` mapping,
+  which `render`, `check` and every validation now lay under the answers (an answer outranks a kept key).
+- **Never kept**: a key that is or holds a password, secret, token or key, or a value of a secret's shape; a value of
+  the user's own (`pda.settings.PERSONAL_KEYS`, the manifest's `personal`); `sources`; a key the example does not
+  have (the engine's form writes the example's keys alone). Such an edit is `adopt.not-kept` (exit 2, the key named
+  under its nearest known name, never its value): nothing is written, the edit stays, and `check` still only warns.
+  The draft is plain YAML, never locked: `read_draft` and `write_draft` refuse a `kept` holding any of these.
+- The engine's form of the edit must make exactly the file's settings, or nothing is taken. `settings.yaml` is then
+  written in the engine's form (no file when every value is the example's), so comments and layout are not kept
+  (`adopt.layout`); `applied` is set, and `apply` writes `deploy/` from it: `check` then shows no difference.
+- **The user's yes**: an agent runs `adopt` with `--agent` only once the user said yes (the codes' fixes say so, and
+  `--dry-run` shows the difference first); a person is shown the difference in their terminal and asked; without a
+  terminal nothing is written (`refused.yes-in-terminal`, new, exit 2). A person's no is `adopt.declined`, exit 1.
+
+**Amended by the wizard's review (install-8 review, H1, M1, L4; 2026-11-20):**
+- **What is kept is an allow-list** (`engine.ADOPT_KEEPS`), of keys that change no trust boundary: the assistant's
+  tuning (`assistant.model`, `assistant.num_ctx`, `assistant.small_gpu`, kept when the stand-in or none is chosen and
+  no question sets them: the same internal networks whatever they are), the made-up life's day (`gateway.today`,
+  `page.today`), and the two ports the demo publishes on loopback (`ports.page_dev`, `ports.connector_dev`: still
+  127.0.0.1 alone). Every other key is `adopt.not-kept`, named and never its value: a caller's contract or level
+  (claude's raised to full, among them), the store's names and users (`store.database` and `store.demo_database`
+  swapped, among them), a compose project, `connector.clients` (ChatGPT, served once Funnel turns on and never
+  answered), `demo.*` and `action_agent.*`. The user changes those through the engine's questions, or by hand outside
+  the installer once they run their own data. The deny-list's rules (a secret, a value of the user's own, a source, a
+  key the example lacks) stand, and still make a draft unreadable; a kept key the allow-list does not name, written by
+  an adopt before it, is dropped when the draft is read and said (`draft.migrated`), and never rendered.
+- **The yes shows what is kept**: before it asks, `adopt` lists exactly the keys it keeps, by name alone (design 5.3):
+  in the terminal above "Go ahead?", and in the envelope as `adopt.kept`, whose fix tells the agent to show them with
+  the difference before it asks the user.
+- **Own data by any sign** (DR-257's amendment): `adopt` asks `check.own_signs` before it reads the file as settings,
+  so it refuses with `demo.not-demo` whatever else is wrong with the file; its other refusals stand.
+- **What it replaces is kept first**, as `restore`'s: a copy beside it (DR-257's amendment), named in the output.
+- **A machine's default is not fixed by an adopt** (L4): a question whose default is computed on the machine
+  (`assistant.small_gpu`), not answered in the draft, whose value in the file is the machine's default now, is left
+  unanswered, so it follows the machine as before. A value other than the machine's default, or a question answered
+  before, is taken as the answer.
+
+## DR-257: `restore` puts the render of the draft's answers back, from any file, invalid or unreadable included (the installer's Part 8.1)
+
+**Status:** accepted, 2026-11-20. Design section 5.7; INS-9.
+
+`restore [--dry-run]` renders the draft's answers with what an adopt kept, shows the difference (default-deny, as
+`check`'s, DR-186), and on the yes (as `adopt`'s) writes it over the edit, sets `applied` and runs `apply`. It is the
+way out the design names for an edit that fails validation, so it reads the file only to show the difference: a file
+that fails validation, `demo-only`, YAML or UTF-8 is put back all the same, its lines not shown. It keeps the
+refusals that do not read the file (`PDA_SETTINGS` naming another, a release copy in use, the store's own-data mark),
+and the render itself is held to `pda.settings` and the made-up life. With no hand edit it says so
+(`restore.nothing`) and writes nothing. INS-9 and INS-4 run here on Windows; the Linux CI job is blocked on billing
+and runs the same tests when it is back.
+
+**Amended by the wizard's review (install-8 review, H1; 2026-11-20): the override of section 9.4 is undone.** The
+design says every engine command refuses once the settings serve the user's own data (section 9.4, and its lines 38
+to 41); this DR had let `restore` skip that check, so a file serving the user's own data (both modes `own` and five
+passwords of the user's own) was deleted by `restore --agent`, exit 0, with no copy. Now:
+- `restore` (and `adopt`) refuse with `demo.not-demo` whenever the file on disk shows any own-data sign the engine can
+  detect, read before anything else and named, never with a value (`check.own_signs`): in a file that parses,
+  `gateway.mode` or `page.mode` set to other than demo (or either section not a mapping), a mailbox or calendar
+  listed, or `PDA_STORE_OWN_DATA` anywhere in it; in a file that does not parse or is not UTF-8, read as text and
+  refused when in doubt: a `mode` that is not demo, a `mail` or `calendars` that lists something, a password that is
+  not one of the example's, the mark, a NUL byte (UTF-16, or not text), or a file that cannot be read. The store's
+  mark in `deploy/.env` or the environment stays `demo.store-own`. A file that parses with demo modes and passwords
+  of its own is not own data (the store's demo passwords are refused only once a store holds the user's own data);
+  `restore` takes them away, after keeping the copy.
+- **Whatever `restore` (or `adopt`) replaces is kept first**, beside it: `settings.yaml.before-restore-<UTC time>` (or
+  `-adopt-`), byte for byte, a file that is not UTF-8 included, written through `pda.secret_files` locked to the user
+  alone (it may hold the store's passwords), never printed, named in the output by its path alone
+  (`files.copy-kept`, and `copy` in the data). `.gitignore` ignores `settings.yaml.*`, and the guide's rule 4 names
+  the copies among the private files. A copy that cannot be kept replaces nothing (`files.copy-not-kept`, exit 2).
+- `restore` renders the allow-list's kept keys alone (DR-256's amendment).
+- A stop at the yes (the input's end, or Ctrl-C) is `adopt.stopped` or `restore.stopped`, exit 1, with its envelope:
+  nothing written, never a traceback (L1). The yes is asked unless `--agent` (DR-270).
+
 ## DR-258: A basics or full result begins with the summary's counts for the same records (G2: GF6)
 
 **Status:** accepted, 2026-11-20. The user's decision of 2026-11-20 (docs/designs/gold-first.md, G2); contract 0.2's
@@ -8578,3 +8712,24 @@ held-back night's results gain `marks`.
 placement counts, never among them (DR-266, amended: Safety reads the counts), and `judges.marks` counts it; a
 results file from before, with `marked` among a turn's counts, is read the same. The night's setup names its
 sampling as fixed (DR-267, amended).
+
+## DR-270: A terminal is a console indeed, and only `--agent` skips a person's yes (the wizard's review, L2)
+
+**Status:** accepted, 2026-11-20. Design sections 5.3 and 5.7; DR-254, DR-256.
+
+- **A terminal is a console indeed.** `check.interactive` (the wizard, `change`, and `adopt` and `restore`'s yes) asks
+  `isatty()` and, on Windows, `GetConsoleMode` on stdin's handle (`check.windows_console`): the NUL device says
+  `isatty()` and is no console, so `python -m pda.install < NUL` refuses as no terminal (`refused.no-terminal`,
+  `refused.yes-in-terminal`). `secrets`' own prompt asks the same of stdin, and stderr a terminal, where its prompts go.
+- **Only `--agent` skips the yes.** `--json` alone puts the envelope on stdout and the terminal on stderr; it no longer
+  stands for the user's yes. A person who types `--json adopt` (or `restore`) is asked in their terminal, on stderr, or
+  refused without one. An agent runs them with `--agent`, on the user's yes, which the codes' fixes ask for.
+- **The tests** stand the console check in for their scripted terminal (`conftest.py`'s
+  `scripted_terminal_is_a_console`; `isatty()` is still asked), and a test asks the real one of NUL (`real_console`).
+  No test relies on the runner's own stdin being no terminal: those that need none say so (`check.interactive`
+  patched to false).
+- **The residual**: a console faked through a pseudo console (ConPTY, as a terminal emulator or a program that hosts
+  one makes it) answers `GetConsoleMode` as a console does, and so does a program that drives the person's own console.
+  The check tells a person's terminal from a pipe, a file and NUL; it is not a proof that a person is typing, which no
+  check of the standard streams can give. The yes stays a guard against a mistaken run, not against a program that
+  means to answer it; an agent's yes is the user's, given in conversation (DR-256).

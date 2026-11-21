@@ -47,8 +47,22 @@ each in the envelope (DR-187). In agent mode the installer never reads stdin and
 `python -m pda.install [--agent] [--json] COMMAND`. A subcommand that a later part of the design builds is
 parsed and gated, and refuses with `refused.not-built`, naming its part, until it is built.
 
+`python -m pda.install` with no subcommand is the **wizard**, for a person in a terminal of their own (Part 8.1,
+DR-254): the orientation first, every run, and nothing checked, asked, run or written until they say ready; then
+`plan`'s opt-in and preflight, every stage's questions with their explanations, `apply`, the Funnel node's key in
+`secrets`' own prompt when Funnel is chosen, `start`, and the tour's first step with the command for the next. It
+runs these same subcommands in process, so it writes byte for byte what `--agent` writes for the same answers and
+keeps every refusal; it never says a secret or a value of the person's own back. Without a terminal it refuses
+(`refused.no-terminal`); with `--agent` there is no wizard (`--agent` alone is `plan`). `change ID` is the wizard for
+one question and those that depend on it, then `apply` and `start` (DR-255); an agent runs `answer`, `apply` and
+`start` instead (`change` with `--agent` is `refused.bad-argument`). An answer that turns a question off (the stand-in
+for the model, Funnel off) drops the answers of the questions it no longer asks and names them (`answer.dropped`).
+A terminal is a console indeed: on Windows, stdin from `NUL` is none (DR-270). With `--json` the words go to stderr,
+`secrets`' prompts among them, and stdout holds the envelope alone.
+
 | Command | Exit codes | Built in |
 |---|---|---|
+| `python -m pda.install` | 0, 1, 2 | Part 8.1 (the wizard: 0 started, 1 not done, 2 refused) |
 | `python -m pda.install plan` | 0, 2 | Part 2.1 |
 | `python -m pda.install prepare` | 0, 1, 2 | Part 2.1 |
 | `python -m pda.install questions` | 0, 2 | Part 2.1 |
@@ -60,9 +74,9 @@ parsed and gated, and refuses with `refused.not-built`, naming its part, until i
 | `python -m pda.install tour` | 0, 1, 2 | Part 4.1 |
 | `python -m pda.install secrets` | 0, 1, 2 | Part 6.1 |
 | `python -m pda.install connect` | 0, 1, 2 | Part 6.1 (`--off funnel`), Part 7.1 (`--off local`) |
-| `python -m pda.install change` | 2 | Part 8.1 |
-| `python -m pda.install adopt` | 2 | Part 8.1 |
-| `python -m pda.install restore` | 2 | Part 8.1 |
+| `python -m pda.install change` | 0, 1, 2 | Part 8.1 |
+| `python -m pda.install adopt` | 0, 1, 2 | Part 8.1 |
+| `python -m pda.install restore` | 0, 1, 2 | Part 8.1 |
 | `python -m pda.install doctor` | 2 | Part 9.1 |
 | `python -m pda.install stop` | 2 | Part 9.3 |
 | `python -m pda.install remove` | 2 | Part 9.3 |
@@ -125,11 +139,39 @@ the same creation time. `pda-test` is refused by name.
 `answer` keeps valid answers in `build/install/draft.yaml`; `apply` writes `settings.yaml` (in the engine's
 form), `deploy/.env` and `deploy/services.local.yaml`, each only when its bytes differ. A settings file that is
 not what the engine last wrote is a hand edit: it is left as it is, and `check` shows the difference with
-`adopt` and `restore` (Part 8.1) as its fixes. The difference is default-deny (DR-186): a key's value only when
+`adopt` and `restore` as its fixes. The difference is default-deny (DR-186): a key's value only when
 the example has the key with a single value that is neither secret nor personal (`pda.settings.PERSONAL_KEYS`,
 the manifest's `personal` questions) nor under `sources`, else `changed`; a key the example does not have under
 the nearest name it does; a line's text only when it is a plain one-line `key: value` of such a key, every other
 line `(a line not shown: it may hold a secret or a personal value)`. Only a file that fails validation blocks.
+
+## Adopt and restore
+
+A hand edit of `settings.yaml` is never overwritten without the user's choice, and never blocks unless it fails
+validation (section 5.7, the user's decision 10). Each fix shows the difference first (`--dry-run` writes nothing);
+an agent runs it with `--agent` once the user said yes, a person is asked in their own terminal (with `--json` too,
+on stderr: only `--agent` skips the yes, DR-270), and without one nothing is written (`refused.yes-in-terminal`); the
+input ending at the yes is `adopt.stopped` or `restore.stopped`. Both refuse a file that shows any sign of serving the
+user's own data, read before anything else and from a file that does not parse too (`demo.not-demo`; DR-257
+amended). Whatever either replaces is kept first, beside it: `settings.yaml.before-adopt-<time>` or
+`settings.yaml.before-restore-<time>`, byte for byte, locked to the user, never printed, named by its path alone
+(`files.copy-kept`; gitignored; a private file the guide never reads).
+
+- **`adopt`** (DR-256) takes the edit as the engine's answers: refused unless the file validates and serves the
+  made-up life. Each question asked with the install's answers takes its key from the file (a value this machine's
+  default gives, for a question not answered, is left unanswered); every other key the file sets is kept as written,
+  in the draft's `kept`, only when it is one of an allow-list that changes no trust boundary: `assistant.model`,
+  `assistant.num_ctx`, `assistant.small_gpu`, `gateway.today`, `page.today`, `ports.page_dev`, `ports.connector_dev`.
+  The keys kept are named before the yes (`adopt.kept`, and `kept` in the data). Any other key (a caller's contract
+  or level, a store's name or user, a compose project, `connector.clients`, `demo.*`, `action_agent.*`, and a
+  password, a secret, a token or a key, a value of the user's own, a source, or a key the example does not have) is
+  `adopt.not-kept`, naming the key alone, and nothing is written (the edit stays, and `check` still only warns).
+  `settings.yaml` is then written in the engine's form, so comments and layout are not kept (`adopt.layout`), and
+  `apply` writes `deploy/` from it; `check` then shows no difference.
+- **`restore`** (DR-257) puts the engine's version back: the draft's answers rendered (with the allow-list's keys an
+  adopt kept), written over the edit, then `apply`. It is the way out of an edit that fails validation or does not
+  parse, so the file on disk need not be readable, unless it shows a sign of the user's own data. The difference it
+  shows is default-deny, as `check`'s.
 
 ## Starting the demo
 
@@ -361,6 +403,7 @@ sign-in, no answer from the connector), 2 refused.
 | `refused.orientation` | fail | {command} waits for the orientation: nothing is checked, asked, run or written until the user says ready (orientation.done is not set in the draft) | agent |
 | `refused.test-project` | fail | {project} is the tests' compose project: the installer never touches it | - |
 | `refused.both-connectors` | fail | {first} and {second} both set the connector's one public address: never in one start line | - |
+| `refused.yes-in-terminal` | fail | {command} asks your yes in a terminal, and this is not one: nothing was written | user |
 | `preflight.passed` | pass | {check}: {said} | - |
 | `preflight.os` | info | {system}: {said} | - |
 | `preflight.git-missing` | fail | git was not found: the installer needs it | user |
@@ -380,6 +423,7 @@ sign-in, no answer from the connector), 2 refused.
 | `install.unknown` | fail | whether {project} is this install's cannot be told ({why}): refused (DR-129) | user |
 | `install.tied` | pass | {project}: {why} | - |
 | `answer.invalid` | fail | {id}: {error} | agent |
+| `answer.dropped` | info | {id}: its answer is dropped: {gate} no longer asks it | - |
 | `questions.unanswered` | info | {count} of the {stage} stage's questions are not answered yet: their defaults apply | agent |
 | `draft.newer` | fail | the draft was written by manifest {found}, newer than this engine's {mine} | user |
 | `draft.unreadable` | fail | build/install/draft.yaml cannot be used: {why} | user |
@@ -389,6 +433,19 @@ sign-in, no answer from the connector), 2 refused.
 | `files.not-applied` | info | {file} is not yet what the draft's answers make: apply writes it | agent |
 | `files.env-stale` | fail | {file} is not what env --write would write now | agent |
 | `files.cards-folder` | warn | {said} | - |
+| `adopt.nothing` | info | settings.yaml is what the engine wrote: there is no hand edit to adopt | - |
+| `adopt.not-kept` | fail | adopt takes no hand edit of this kind into the draft ({why}): nothing was written; the edit stays as it is, which check shows without blocking | user |
+| `adopt.layout` | info | settings.yaml is written in the engine's form: comments and layout of the edit are not kept | - |
+| `adopt.kept` | info | adopt keeps these keys as written, by name: {keys} | agent |
+| `adopt.declined` | info | nothing was adopted: the edit stays as it is | - |
+| `adopt.stopped` | info | nothing was adopted: the input ended before your answer; the edit stays as it is | - |
+| `adopt.done` | pass | the edit is the engine's now: {count} answers changed, {kept} keys kept as written | - |
+| `restore.nothing` | info | settings.yaml is what the engine wrote: there is nothing to restore | - |
+| `restore.declined` | info | nothing was restored: the edit stays as it is | - |
+| `restore.stopped` | info | nothing was restored: the input ended before your answer; the edit stays as it is | - |
+| `restore.done` | pass | settings.yaml is the engine's again | - |
+| `files.copy-kept` | info | {file} as it was is kept beside it, readable by you alone: {copy} | - |
+| `files.copy-not-kept` | fail | {file} was left as it is: a copy of it could not be kept beside it ({why}) | user |
 | `later.part` | info | {what}: {part} of docs/designs/install.md builds it | - |
 | `gpu.small` | warn | {said} | agent |
 | `gpu.said` | info | {said} | - |

@@ -10,6 +10,31 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 8.1: the wizard)
+
+- **`python -m pda.install`**, in a terminal of your own, is the wizard (DR-254): the orientation first, every run,
+  and nothing checked, asked, run or written until you say ready; then what it will and won't touch and the
+  preflight, every stage's questions with their explanations and defaults, `apply`, the Funnel node's key in the
+  Ark's own prompt (without echo), `start`, and the tour's first step with the command for the next. It runs the
+  agent's own subcommands in process, so it writes byte for byte what `--agent` writes for the same answers and keeps
+  every refusal; a secret or a value of your own is never said back. Without a terminal it refuses.
+- **`python -m pda.install change ID`** (DR-255): the wizard for one question and those that depend on it, then
+  `apply` and `start`; an agent runs `answer`, `apply` and `start` instead.
+- **`python -m pda.install adopt`** (DR-256) and **`restore`** (DR-257), the two fixes of a hand-edited
+  `settings.yaml`, each with `--dry-run`: `adopt` takes the edit as the engine's answers (keys no question sets kept
+  as written, never a password, a secret or a value of your own: `adopt.not-kept`; comments not kept), `restore` puts
+  the engine's version back, from a file that does not validate too. A person is asked in their terminal; an agent
+  runs them on your yes (`adopt.*`, `restore.*`, `refused.yes-in-terminal`, new).
+- **The wizard's review** (DR-254 to DR-257 amended, DR-270): `restore` and `adopt` refuse a `settings.yaml` that shows
+  any sign of serving your own data, from a file that does not parse too (`demo.not-demo`), and keep what they replace
+  in a copy beside it, locked to you (`settings.yaml.before-*`, gitignored; `files.copy-kept`, `files.copy-not-kept`);
+  `adopt` keeps an allow-list of keys alone (the assistant's tuning, the made-up life's day, the two loopback ports:
+  anything else is `adopt.not-kept`), names them before your yes (`adopt.kept`), and leaves a machine's default
+  unanswered; an answer that turns a question off drops the answers it no longer asks and says so
+  (`answer.dropped`), so `change` can turn the model or Funnel back off; the input ending at the yes is
+  `adopt.stopped` or `restore.stopped`, never a traceback; NUL is no terminal on Windows, and `--json` alone no longer
+  skips your yes; `secrets`' prompts go to stderr, so `--json`'s stdout holds the envelope alone.
+
 ### Gold first, G3: numbers the AI can't change
 
 - **The figures block** (DR-264): an `ask` answer ends with code's figures, after its answer markers: the summary's

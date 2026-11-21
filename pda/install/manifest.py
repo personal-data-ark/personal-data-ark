@@ -365,8 +365,8 @@ WHOLE = ("callers.", "gateway.named_organisations")
 # --- the guide's hard lines (section 9.1) ---------------------------------------------------------------------
 
 # The display names' theme file is named by pda.names alone (pda/tests/test_names.py).
-PRIVATE_FILES = ("settings.yaml", "deploy/.env", "deploy/services.local.yaml", _names.THEME_FILE.name, "secrets/",
-                 "build/install/mock-ai/")
+PRIVATE_FILES = ("settings.yaml", "settings.yaml.before-*", "deploy/.env", "deploy/services.local.yaml",
+                 _names.THEME_FILE.name, "secrets/", "build/install/mock-ai/")
 
 RULES = (
     "Asks before it starts: it prints the plan's \"will touch\" and \"will not touch\" and waits for the user's "

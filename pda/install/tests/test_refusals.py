@@ -164,6 +164,12 @@ def test_a_settings_file_serving_own_data_is_refused_by_every_writing_command(cl
         env = agent(capsys, *argv)
         assert env["exit"] == 2, argv
         assert codes_of(env)[-1] in ("demo.not-demo", "settings.invalid"), (argv, env["findings"])
+    # adopt and restore read a file that need not validate: they refuse own data by any sign (install-8 review, H1)
+    for argv in (["adopt"], ["adopt", "--dry-run"], ["restore"], ["restore", "--dry-run"]):
+        env = agent(capsys, *argv)
+        assert env["exit"] == 2 and codes_of(env) == ["demo.not-demo"], (argv, env["findings"])
+        assert (clone / "settings.yaml").read_text(encoding="utf-8") == OWN, argv
+    assert sorted(p.name for p in clone.iterdir() if p.name.startswith("settings")) == ["settings.yaml"]
     assert agent(capsys, "check")["exit"] == 1
     for later in (["connect", "--off", "funnel"], ["tour"]):
         assert agent(capsys, *later)["exit"] == 2

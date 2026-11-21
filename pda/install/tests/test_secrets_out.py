@@ -169,10 +169,18 @@ def test_ins5_with_the_key_typed_into_its_prompt(clone, docker, capsys, monkeypa
              (["explain", "connect.funnel"], 0), (["apply"], 0), (["check"], 0), (["start", "--dry-run"], 0),
              (["start"], 0), (["check", "--containers"], 0), (["tour"], 0), (["tour", "--end"], 0),
              (["secrets", "--replace", "connector_ts_authkey"], 1)]
-    expected = {"change": 2, "adopt": 2, "restore": 2, "doctor": 2, "stop": 2, "remove": 2, "reset": 2}
+    # change is the wizard's (an agent is refused); adopt and restore find no hand edit (Part 8.1)
+    expected = {"change": 2, "doctor": 2, "stop": 2, "remove": 2, "reset": 2}
     steps += [(_argv(n), expected.get(n, 0)) for n in sorted(_subcommands()) if n != "connect"]
     steps += [(["start"], 0), (["check", "--containers"], 0)]                    # Funnel on again, and running
+    # and with a hand edit: shown, adopted, edited again and restored (Part 8.1)
+    steps += [("edit", 0), (["check"], 0), (["adopt", "--dry-run"], 0), (["adopt"], 0), ("edit", 0),
+              (["restore", "--dry-run"], 0), (["restore"], 0)]
     for argv, code in steps:
+        if argv == "edit":
+            path = clone / "settings.yaml"
+            path.write_text(path.read_text(encoding="utf-8") + "# a note of mine\n", encoding="utf-8")
+            continue
         env = agent(capsys, *argv)
         assert env["exit"] == code, (argv, env["findings"])
         seen.append(json.dumps(env))

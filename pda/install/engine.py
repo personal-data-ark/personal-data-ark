@@ -16,9 +16,11 @@
 
 from __future__ import annotations
 
+import copy
 import difflib
 import os
 import re
+import time
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
@@ -75,12 +77,18 @@ def values(answers: dict, facts: Facts = Facts()) -> dict:
     return out
 
 
-def would_be(answers: dict, facts: Facts = Facts()) -> dict:
-    """The settings mapping the answers make: each asked question's keys, set to its value."""
+def would_be(answers: dict, facts: Facts = Facts(), kept: dict | None = None) -> dict:
+    """The settings mapping the answers make: each asked question's keys, set to its value, over the keys an
+    `adopt` kept as written (`kept`, DR-256), which an answer outranks (a question's default does not: a key kept
+    while its question was not asked stays as written once it is)."""
     raw: dict = {}
+    kept = {k: v for k, v in (kept or {}).items() if k in ADOPT_KEEPS}     # never a key adopt does not keep
+    for key, value in kept.items():
+        _put(raw, key, copy.deepcopy(value))
     for qid, value in values(answers, facts).items():
         for key in manifest.BY_ID[qid].keys:
-            _put(raw, key, value)
+            if qid in answers or key not in kept:
+                _put(raw, key, value)
     return raw
 
 
@@ -109,7 +117,7 @@ def _question_of_error(message: str) -> str | None:
     return found.id if found else None
 
 
-def check(answers: dict, facts: Facts = Facts()) -> settings.Settings:
+def check(answers: dict, facts: Facts = Facts(), kept: dict | None = None) -> settings.Settings:
     """The settings the answers make, validated by `pda.settings` (section 5.2) and held to the made-up life
     alone; AnswerError names the question (or `settings` for a key no question sets). Every answer given is
     checked, asked or not, and one to a question the other answers do not ask is refused (install-1 review,
@@ -131,7 +139,7 @@ def check(answers: dict, facts: Facts = Facts()) -> settings.Settings:
             shown = str(wanted).lower() if isinstance(wanted, bool) else wanted
             raise AnswerError(qid, f"is not asked with these answers: it is asked only when {gate} is {shown}")
     try:
-        made = settings.validate(would_be(answers, facts), "the installer's answers")
+        made = settings.validate(would_be(answers, facts, kept), "the installer's answers")
     except settings.SettingsError as exc:
         raise AnswerError(_question_of_error(str(exc)) or "settings", str(exc)) from None
     own = settings.own_data(made)
@@ -172,10 +180,11 @@ def leaf_keys() -> list[str]:
     return _leaf_keys(_example())
 
 
-def render(answers: dict, facts: Facts = Facts()) -> str | None:
-    """`settings.yaml` in the engine's form, or None when every value is the example's (no file)."""
-    check(answers, facts)                 # nothing is rendered that pda.settings would refuse
-    changed = _differs(_example(), would_be(answers, facts))
+def render(answers: dict, facts: Facts = Facts(), kept: dict | None = None) -> str | None:
+    """`settings.yaml` in the engine's form, or None when every value is the example's (no file); with the keys an
+    `adopt` kept as written (DR-256)."""
+    check(answers, facts, kept)           # nothing is rendered that pda.settings would refuse
+    changed = _differs(_example(), would_be(answers, facts, kept))
     if not changed:
         return None
     body = yaml.safe_dump(changed, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
@@ -270,6 +279,9 @@ class Draft:
     # with} (INS-21, DR-232); `answer --ack` holds the digest to it
     explained: dict = dataclass_field(default_factory=dict)
     funnel_off_asked: bool = False    # `connect --off funnel` began and has not finished (DR-227)
+    # the settings keys an `adopt` took as written, that no question asked with these answers sets: {key: value}
+    # (DR-256); never a password, secret, token or key, a value of the user's own, or a source (kept_problem)
+    kept: dict = dataclass_field(default_factory=dict)
 
 
 _NONCE = re.compile(r"[0-9a-f]{32}")
@@ -306,6 +318,19 @@ def read_draft(clone: Clone) -> Draft:
         raise Refusal("draft.unreadable", why="its explained part is not the engine's")
     out.explained = dict(explained)
     out.funnel_off_asked = data.get("funnel_off_asked") is True
+    kept = data.get("kept") or {}
+    if not isinstance(kept, dict):
+        raise Refusal("draft.unreadable", why="its kept part is not the engine's")
+    for key, value in kept.items():
+        problem = _kept_never(key, value)
+        if problem:
+            raise Refusal("draft.unreadable", why=f"its kept part holds a key it may not: {problem}")
+        if key not in ADOPT_KEEPS:
+            # an adopt before the allow-list kept it (install-8 review, M1): dropped and said, never rendered
+            out.said.append((f"the kept key {_key_name(key, _known()[1])}",
+                             "dropped: adopt keeps no key that may change who sees what or what is served"))
+            continue
+        out.kept[key] = value
     for name, target in (("answers", out.answers), ("applied", out.applied)):
         for key, value in (data.get(name) or {}).items():
             problem = _draft_key_problem(key)
@@ -332,12 +357,17 @@ def write_draft(clone: Clone, draft: Draft) -> None:
     for key, value in [*draft.answers.items(), *(draft.applied or {}).items()]:
         if _draft_key_problem(key) or looks_secret(value) or key not in manifest.BY_ID:
             raise Refusal("draft.unreadable", why=f"{key} would be written into it, and may not be")
+    for key, value in draft.kept.items():
+        if kept_problem(key, value):
+            raise Refusal("draft.unreadable", why="a kept key would be written into it, and may not be")
     data = {"format": DRAFT_FORMAT, "manifest": manifest.MANIFEST_VERSION,
             "orientation": {"done": draft.orientation_done}, "answers": draft.answers, "applied": draft.applied}
     if draft.explained:
         data["explained"] = dict(draft.explained)
     if draft.funnel_off_asked:
         data["funnel_off_asked"] = True
+    if draft.kept:
+        data["kept"] = dict(draft.kept)
     text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
     clone.install.mkdir(parents=True, exist_ok=True)
     new = clone.draft.with_name(clone.draft.name + ".new")
@@ -498,7 +528,7 @@ def settings_file(clone: Clone, draft: Draft) -> SettingsFile:
     text = clone.text(clone.settings)
     if draft.applied is not None:
         try:
-            expected = render(draft.applied)
+            expected = render(draft.applied, kept=draft.kept)
         except (AnswerError, settings.SettingsError):
             expected = None
         hand = text != expected
@@ -506,7 +536,7 @@ def settings_file(clone: Clone, draft: Draft) -> SettingsFile:
         expected, hand = text, False
         if text is not None:
             try:
-                expected = render(read_back(text)[1])
+                expected = render(read_back(text)[1], kept=draft.kept)
                 hand = expected != text
             except (AnswerError, settings.SettingsError, yaml.YAMLError):
                 hand = True
@@ -579,7 +609,7 @@ def apply(clone: Clone, draft: Draft, facts: Facts = Facts(), dry_run: bool = Fa
     if current.own:
         raise Refusal("demo.not-demo", keys=", ".join(current.own))
     try:
-        target = render(draft.answers, facts)
+        target = render(draft.answers, facts, draft.kept)
         full = values(draft.answers, facts)
     except AnswerError as exc:
         raise Refusal("answer.invalid", id=exc.qid, error=exc.message) from None
@@ -643,3 +673,167 @@ def apply(clone: Clone, draft: Draft, facts: Facts = Facts(), dry_run: bool = Fa
             from pda.install import secrets as install_secrets
             findings += install_secrets.secure(clone)
     return {"files": files, "keys": keys, "env": changed_env, "findings": findings}
+
+
+# --- adopt and restore: a hand edit taken as the answers, or the engine's version put back (section 5.7; Part 8.1,
+# DR-256, DR-257) --------------------------------------------------------------------------------------------------
+
+def _holds_secret(value) -> bool:
+    """A value of a secret's shape anywhere in it, or a mapping inside it with a key that is a secret's."""
+    if isinstance(value, dict):
+        return any(hidden_key(str(k)) or _holds_secret(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_holds_secret(v) for v in value)
+    return looks_secret(value)
+
+
+# The keys `adopt` keeps as written when no question asked with the answers sets them: an allow-list, of keys that
+# change no trust boundary (install-8 review, M1; DR-256, amended). The assistant's tuning (a model, its window, the
+# smaller card's model: the same internal networks whatever they are), the made-up life's day for the gateway and the
+# page, and the two ports the demo publishes on 127.0.0.1 (still loopback alone). Never a caller's contract or level,
+# a store's name or user, a compose project, `connector.clients`, `demo.*` or `action_agent.*`: those the user
+# changes through the engine's questions, or by hand outside the installer once they run their own data.
+ADOPT_KEEPS = ("assistant.model", "assistant.num_ctx", "assistant.small_gpu", "gateway.today", "page.today",
+               "ports.page_dev", "ports.connector_dev")
+
+
+def _kept_never(key, value) -> str | None:
+    """Why a key may never be in the draft at all, or None: the draft is plain YAML, never locked, and holds nothing
+    secret or of the user's own; nor a key the example does not have (the engine's form writes the example's keys
+    alone)."""
+    if not isinstance(key, str):
+        return "a key that is not a setting's name"
+    shown = _key_name(key, _known()[1])
+    if key in SECRET_NAMES or key.split(".")[-1] in SECRET_NAMES or hidden_key(key) or _holds_secret(value):
+        return f"{shown} holds a password, a secret, a token or a key"
+    if personal_key(key):
+        return f"{shown} holds a value of your own"
+    if key == "sources" or key.startswith("sources."):
+        return f"{shown} names sources of your own"
+    if key not in leaf_keys():
+        return f"{shown}: a key the engine's form does not write"
+    return None
+
+
+def kept_problem(key, value) -> str | None:
+    """Why a key may not be kept as written in the draft (DR-256, amended), or None: never a password, secret, token
+    or key, a value of the user's own, a source of theirs, or a key the example does not have; and only a key of
+    ADOPT_KEEPS. Said under the key's nearest known name, never with its value."""
+    problem = _kept_never(key, value)
+    if problem:
+        return problem
+    if key not in ADOPT_KEEPS:
+        return (f"{_key_name(key, _known()[1])}: adopt keeps no key that may change who sees what or what is served; "
+                "change it through the engine's questions, or leave the edit as it is")
+    return None
+
+
+@dataclass
+class Adoption:
+    """What `adopt` would take: the answers, the keys kept as written, and what changed (names alone)."""
+    answers: dict
+    kept: dict
+    changed: list          # the questions whose answer the edit changes, by id
+    target: str | None     # settings.yaml in the engine's form, with the edit
+
+
+def adoption(text: str | None, draft: Draft, facts: Facts = Facts()) -> Adoption:
+    """A hand edit read into answers (DR-256): each question asked with the draft's install-only answers takes its
+    keys' values from the file (the example's where the file leaves a key out); every other key the file sets to
+    other than the example's value is kept as written. Refusal when a key may not be kept (`adopt.not-kept`, its
+    name alone) or the result is not exactly the file's settings."""
+    try:
+        raw = yaml.safe_load(text) if text else {}
+    except yaml.YAMLError:
+        raise Refusal("settings.invalid", error="settings: settings.yaml is not valid YAML") from None
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise Refusal("settings.invalid", error="settings: settings.yaml must be a mapping of keys")
+    example = _example()
+    answers = {qid: v for qid, v in draft.answers.items() if not manifest.BY_ID[qid].keys}
+    chosen = values(answers, facts)
+    taken: set = set()
+    for q in manifest.QUESTIONS:
+        if q.kind == "check" or not q.keys or not manifest.asked(q, chosen):
+            continue
+        for key in q.keys:
+            try:
+                answers[q.id] = copy.deepcopy(_get(raw, key))
+            except (KeyError, TypeError):
+                answers[q.id] = copy.deepcopy(_get(example, key))
+            taken.add(key)
+        if isinstance(q.default, manifest.Default) and q.id not in draft.answers \
+                and answers[q.id] == manifest.default_of(q, facts)[0]:
+            # a value this machine's default gives, for a question not answered: left unanswered, so it follows the
+            # machine (`assistant.small_gpu`), never fixed by an adopt (install-8 review, L4)
+            del answers[q.id]
+    kept: dict = {}
+    for key in _leaf_keys(raw):
+        if key in taken:
+            continue
+        try:
+            same = _get(example, key) == _get(raw, key)
+        except (KeyError, TypeError):
+            same = False
+        if not same:
+            kept[key] = copy.deepcopy(_get(raw, key))
+    for key, value in kept.items():
+        problem = kept_problem(key, value)
+        if problem:
+            raise Refusal("adopt.not-kept", why=problem)
+    try:
+        target = render(answers, facts, kept)
+    except AnswerError as exc:
+        raise Refusal("answer.invalid", id=exc.qid, error=exc.message) from None
+    # the engine's form of the edit must make exactly the file's settings, or nothing is taken
+    try:
+        mine = settings.validate(yaml.safe_load(target) or {} if target else {}, "settings.yaml").data
+        theirs = settings.validate(raw, "settings.yaml").data
+    except settings.SettingsError as exc:
+        raise Refusal("settings.invalid", error=str(exc)) from None
+    if mine != theirs:
+        raise Refusal("adopt.not-kept", why="the engine's form of the edit would not make the same settings")
+    before = values(draft.answers, facts)
+    after = values(answers, facts)
+    changed = [qid for qid in after if before.get(qid, _MISSING) != after[qid]]
+    return Adoption(answers, kept, changed, target)
+
+
+COPY_PREFIX = "settings.yaml.before-"     # the copies adopt and restore keep beside settings.yaml (gitignored)
+
+
+def keep_copy(clone: Clone, why: str) -> str | None:
+    """settings.yaml as it is, kept beside it before `adopt` or `restore` replaces it (DR-257, amended): byte for
+    byte, written through `secret_files` locked to the user (it may hold the store's passwords), never printed. Its
+    name alone is returned (None: there is no file). Refusal when it cannot be kept: then nothing is replaced."""
+    from pda import secret_files
+
+    try:
+        data = clone.settings.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise Refusal("files.copy-not-kept", file="settings.yaml", why=type(exc).__name__) from None
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    name, n = f"{COPY_PREFIX}{why}-{stamp}", 2
+    while (clone.root / name).exists() or (clone.root / name).is_symlink():
+        name, n = f"{COPY_PREFIX}{why}-{stamp}-{n}", n + 1
+    try:
+        # latin-1 carries every byte through unchanged: a file that is not UTF-8 is kept as it is
+        secret_files.write(clone.root / name, data.decode("latin-1"), own_folder=False, encoding="latin-1",
+                           shared=False)
+    except (OSError, secret_files.Unsafe) as exc:
+        raise Refusal("files.copy-not-kept", file="settings.yaml", why=type(exc).__name__) from None
+    return name
+
+
+def put(clone: Clone, text: str | None) -> None:
+    """settings.yaml written in the engine's form (locked to the user, as apply writes it), or removed when every
+    value is the example's."""
+    from pda import secret_files
+
+    if text is None:
+        if clone.settings.exists() or clone.settings.is_symlink():
+            clone.settings.unlink()
+        return
+    secret_files.write(clone.settings, text, own_folder=False, encoding="utf-8")

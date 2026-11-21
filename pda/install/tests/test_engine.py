@@ -119,8 +119,8 @@ def test_an_answer_of_the_wrong_kind_or_a_secret_is_refused(answers, qid, words)
 
 def test_answers_that_would_serve_own_data_are_refused(monkeypatch):
     real = engine.would_be
-    monkeypatch.setattr(engine, "would_be", lambda answers, facts=Facts(): {**real(answers, facts),
-                                                                             "gateway": {"mode": "own"}})
+    monkeypatch.setattr(engine, "would_be", lambda answers, facts=Facts(), kept=None: {
+        **real(answers, facts, kept), "gateway": {"mode": "own"}})
     with pytest.raises(AnswerError) as caught:
         engine.check({})
     assert caught.value.qid == "settings" and "runs the demo alone" in caught.value.message

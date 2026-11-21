@@ -81,6 +81,20 @@ def no_real_scan_nor_docker(tmp_path, monkeypatch):
     monkeypatch.setattr(leakscan, "docker_command", guarded(leakscan.docker_command))
 
 
+@pytest.fixture(autouse=True)
+def scripted_terminal_is_a_console(request, monkeypatch):
+    """On Windows a terminal must be a console indeed (`check.windows_console`, install-8 review L2); a test's scripted
+    terminal (test_drivers.Tty) says isatty() and has no console handle, so the console check is stood in for, unless
+    the test asks for `real_console`. isatty() is still asked: a stdin that says it is no terminal is none."""
+    if "real_console" not in request.fixturenames:
+        monkeypatch.setattr(check, "windows_console", lambda stream: True)
+
+
+@pytest.fixture
+def real_console():
+    """The real console check (`check.windows_console`), not the scripted terminal's stand-in."""
+
+
 @pytest.fixture
 def docker(tmp_path, monkeypatch):
     d = Docker(tmp_path)
