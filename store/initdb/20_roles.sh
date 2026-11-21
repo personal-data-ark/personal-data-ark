@@ -6,12 +6,15 @@
 # It never drops a role, a table or a row. The superuser (POSTGRES_USER) makes and migrates the
 # store; no service connects as it.
 #
-#   sources   writes the mail and calendar tables (bronze, silver, gold) and reads nothing else
+#   sources   writes the mail and calendar tables (bronze, silver, gold, and gold.source_runs) and
+#             reads nothing else
 #   page      writes errands.errands alone; nothing of the gateway's (cards, levels and the log
 #             it reaches through the gateway's page listener)
-#   gateway   reads the domain tables (mail, calendar, errands) and writes its own (gateway.*;
-#             gateway.log by insert alone, and its full-level text wiped after the hour through
-#             gateway.wipe_log_text, DR-77)
+#   gateway   reads gold alone (every table and view of it, gold.errands the page's errands) and writes
+#             its own (gateway.*; gateway.log by insert alone, and its full-level text wiped after the
+#             hour through gateway.wipe_log_text, DR-77). No privilege on bronze, silver or errands: the
+#             wall between the layers is this grant (G1, GF4, DR-243), and store/tests/test_roles.py fails
+#             if one comes back. store/catalog's `read_by` says the same, object by object (GF5).
 #   page_dev  the development page's (deploy/compose.page-dev.yaml): errands.errands in the
 #             made-up life's database alone; it cannot even connect to the user's own
 #
@@ -110,15 +113,17 @@ revoke all on schema bronze, silver, gold, errands, gateway from :"sources", :"p
 
 grant usage on schema bronze, silver, gold to :"sources";
 grant select, insert, update, delete, truncate on bronze.mail_messages, bronze.calendar_events, silver.mail,
-    gold.mail_patterns, gold.calendar_days to :"sources";
+    gold.mail_messages, gold.calendar_occurrences, gold.calendar_window, gold.people, gold.source_runs
+    to :"sources";
 
 grant usage on schema errands to :"page";
 grant select, insert, update, delete on errands.errands to :"page";
 grant usage, select on all sequences in schema errands to :"page";
 
-grant usage on schema bronze, silver, gold, errands, gateway to :"gateway";
-grant select on bronze.mail_messages, bronze.calendar_events, silver.mail, gold.mail_patterns,
-    gold.calendar_days, errands.errands to :"gateway";
+-- Gold alone (G1, GF4, DR-243): no usage on bronze, silver or errands, so nothing there can be selected,
+-- however a grant on one of their objects came about.
+grant usage on schema gold, gateway to :"gateway";
+grant select on all tables in schema gold to :"gateway";
 grant select, insert, update, delete on all tables in schema gateway to :"gateway";
 revoke update, delete on gateway.log from :"gateway";
 -- The one change to the log it may ask for: full-level text wiped after the hour (DR-77).

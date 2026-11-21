@@ -169,20 +169,6 @@ def named_organisations(settings, mode: str) -> dict:
     return named
 
 
-def own_of(settings, mode: str):
-    """What the settings say is the user's own (DR-86, DR-87): the mailboxes' own addresses and the
-    calendars marked `own_events`. The demo's store holds the made-up life alone, whose one calendar
-    its generator wrote as its user's own events."""
-    from gateway.scrub import Own
-
-    if mode == "demo":
-        return Own(every_calendar=True)
-    return Own(addresses=frozenset(a.strip().lower() for box in settings.get("sources.mail") or []
-                                   for a in box.get("addresses") or []),
-               calendars=frozenset(c["calendar"] for c in settings.get("sources.calendars") or []
-                                   if c.get("own_events") is True))
-
-
 def _sweeper(gateway, stop: threading.Event) -> None:
     while not stop.wait(SWEEP_EVERY):
         try:
@@ -246,7 +232,6 @@ def serve(args) -> int:
                             name="chat")
     gateway = core.Gateway(core.Config(connect=connect, today=today, zone=zone,
                                        named_organisations=named_organisations(settings, mode),
-                                       own=own_of(settings, mode),
                                        assistant=assistant, chat=chat))
     if fixture_file:
         import json

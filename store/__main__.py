@@ -21,7 +21,7 @@ start or migrate whose settings say your own data (an existing live store: its n
 release copy); on a marked store the init script refuses, before any schema file or password, every
 password that is one of the example's (handed as PDA_STORE_DEMO_PASSWORDS), whatever the settings say.
 Without --test, migrate is refused in a development checkout while a release copy is in use (DR-118):
-the live project's store is the copy's.
+the live project's store is the copy's. Once applied, it names the calendar's window in use (DR-246).
 """
 
 from __future__ import annotations
@@ -80,6 +80,8 @@ def migrate(args) -> int:
         sys.stderr.write(result.stderr)
         print("store: migrate failed; is the store running (docker compose ... up -d store)?", file=sys.stderr)
         return 1
+    # the calendar's window in use (DR-246): a settings file copied from before G1 keeps no narrower one unseen
+    print(settings_module.calendar_window_line(settings))
     return 0
 
 

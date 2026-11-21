@@ -20,7 +20,7 @@ from demo import files, life
 from gateway import core, rules
 from gateway.scrub import Own
 from pda import names
-from sources.calendar_ics import pipeline as calendar_pipeline
+from sources import gold
 from sources.mail_imap import patterns
 from store import db, testing
 
@@ -81,7 +81,7 @@ def life_store(test_store, made):
         conn.autocommit = False
         with conn.transaction():
             patterns.rebuild(conn, {"demo": {"Sent"}}, {"demo": {made.me.email}}, "Etc/GMT+7")
-            calendar_pipeline.rebuild_days(conn, "Etc/GMT+7", ANCHOR, 70, 35)
+            gold.rebuild(conn, DEMO_OWN, "Etc/GMT+7", ANCHOR)
     return test_store
 
 
@@ -108,6 +108,10 @@ def caller(connect):
                                  levels={d: {"level": lv, "beyond": bd} for d, (lv, bd) in levels.items()})
         return name
     return make
+
+
+# How the gateway's tests build gold over what they plant (sources.testing): as the demo's run builds it (G1).
+GOLD = {"own": DEMO_OWN, "timezone": "Etc/GMT+7", "reference": ANCHOR}
 
 
 def details(gateway, caller: str, session: str = "s-default", **arguments):

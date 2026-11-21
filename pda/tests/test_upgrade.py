@@ -48,7 +48,12 @@ elif "build" in args and os.environ.get("FAKE_BUILD_FAIL") == "1":
 FAKE_STORE = '''import json, os, sys
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as out:
     out.write(json.dumps(["migrate", os.getcwd(), open("VERSION").read().strip()]) + "\\n")
-sys.exit(int(os.environ.get("FAKE_MIGRATE_FAIL", "0")))
+code = int(os.environ.get("FAKE_MIGRATE_FAIL", "0"))
+if code == 0:
+    print("data store: schemas applied to store")
+    print("settings: the calendar's window: gold holds the calendar from 400 days before the reference date to 400 "
+          "days after it (sources.calendar_days_back / _ahead)")
+sys.exit(code)
 '''
 # Writes what it was asked; `run build -- --outDir DIR` makes DIR/index.html with the tag's VERSION in it.
 FAKE_NPM = '''import json, os, sys
@@ -510,6 +515,16 @@ def test_prepare_stops_after_the_checkout_and_records_the_copy(world):
     assert world.run("v0.1.0") == 0 and _steps(world.entries())[3] == "migrate"
 
 
+def test_the_upgrade_names_the_calendars_window_its_migrate_gives(world):
+    """G1's review, M2 (DR-246): the window in use, as the copy's own migrate names it, is said by the upgrade;
+    migrate's other lines are not repeated."""
+    assert world.first() == 0
+    said = [line for line in world.said if "calendar's window" in line]
+    assert said == ["upgrade: settings: the calendar's window: gold holds the calendar from 400 days before the "
+                    "reference date to 400 days after it (sources.calendar_days_back / _ahead)"]
+    assert not any("schemas applied" in line for line in world.said)
+
+
 def test_the_wrappers_run_the_one_command_and_show_the_first_move():
     scripts = Path(upgrade.REPO) / "scripts"
     for name in ("upgrade-live.sh", "upgrade-live.ps1"):
@@ -635,6 +650,9 @@ def test_a_copy_that_would_inherit_a_loose_access_list_is_locked_first(world, mo
 KNOWN_REMOVALS = {
     # thread_proven (DR-101) went with DR-104, before any tag: no released code reads it
     ("20_silver.sql", "alter table silver.mail drop column if exists thread_proven;"),
+    # gold's two aggregate tables, read by nothing (G1, GF3; DR-242), before any tag: no released code reads them
+    ("30_gold.sql", "drop table if exists gold.mail_patterns;"),
+    ("30_gold.sql", "drop table if exists gold.calendar_days;"),
 }
 
 

@@ -41,11 +41,11 @@ async def _read(params: StdioServerParameters) -> dict:
         async with ClientSession(read, write) as session:
             await session.initialize()
             tools = await session.list_tools()
-            errands = await session.call_tool("get_details", {"domain": "errands", "purpose": "the week's errands"})
+            errand_list = await session.call_tool("get_details", {"domain": "errands", "purpose": "the week's errands"})
             mail = await session.call_tool("get_details", {"domain": "mail", "purpose": "who wrote",
                                                            "level": "full", "period": "week"})
             return {"tools": sorted(t.name for t in tools.tools),
-                    "errands": "\n".join(c.text for c in errands.content), "mail": "\n".join(c.text for c in mail.content)}
+                    "errands": "\n".join(c.text for c in errand_list.content), "mail": "\n".join(c.text for c in mail.content)}
 
 
 def test_a_local_client_reads_made_up_records_through_the_entry_in_the_container(gateway_up, made):

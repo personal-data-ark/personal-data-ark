@@ -3,7 +3,8 @@ gateway read it as that instant against the period's instants in the user's zone
 all-day event also showed on the day before (the quality life's birthday on the 30th read on the 29th)
 and east of UTC on the day after its last. Now it shows on its own dates alone, at every level and in
 every period, in zones east and west of UTC and across a DST change, a multi-day one to the day before
-its DTEND (exclusive, RFC 5545). No store: a fake connection hands back the parsed rows. Made-up data."""
+its DTEND (exclusive, RFC 5545). No store: a fake connection hands back gold's occurrences, built from the
+parsed rows by the sources' own code for a window around them (G1). Made-up data."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from gateway.layouts import calendar_summary, lay
 from gateway.periods import Period
 from gateway.placeholders import Session
 from gateway.scrub import Directory, Own, Scrubber
+from sources import gold, people
 from sources.calendar_ics import ics
 
 UTC = dt.timezone.utc
@@ -43,7 +45,7 @@ ZONES = ["Etc/GMT-13", "Etc/GMT+10", "UTC", "America/Los_Angeles", "Pacific/Kiri
 
 class _Cur:
     def __init__(self, rows):
-        self.description = [type("D", (), {"name": n}) for n in rows[0]]
+        self.description = [type("D", (), {"name": n}) for n in (rows[0] if rows else gold.OCCURRENCES)]
         self._rows = [tuple(r.values()) for r in rows]
 
     def fetchall(self):
@@ -53,10 +55,14 @@ class _Cur:
 class _Conn:
     def __init__(self):
         rows = ics.parse(ICS.encode(), "home", "UTC", dt.datetime(2026, 10, 1, tzinfo=UTC)).rows
-        self.rows = [{k: (list(v) if k == "exdates" else v) for k, v in r.items()} for r in rows]
+        events = [{k: (list(v) if k == "exdates" else v) for k, v in r.items()} for r in rows]
+        side = people.side_of([], events, people.Own(calendars=frozenset({"home"})))
+        _first, _last, start, end = gold.window("UTC", dt.date(2026, 11, 15))
+        self.rows = list(gold.occurrence_rows(events, side, "UTC", start, end, [], set()))
 
     def execute(self, sql, params=()):
-        return _Cur(self.rows)
+        assert "from gold.calendar_occurrences" in sql
+        return _Cur([r for r in self.rows if r["starts_at"] < params[0] and (r["ends_at"] or r["starts_at"]) >= params[1]])
 
 
 def _read(first: dt.date, last: dt.date, zone) -> list[dict]:

@@ -159,6 +159,39 @@ GOOD_BOX = ("sources:\n  mail:\n    - account: home\n      host: imap.example.or
             "      password_secret: home_mail\n      folders: [INBOX, Sent]\n      sent_folders: [Sent]\n")
 
 
+def test_the_calendars_old_defaults_are_read_as_the_new_ones(tmp_path, monkeypatch, capsys):
+    """G1's review, M2 (DR-246): a settings file copied from the example before G1 (70 and 35, both) gets the new
+    window (400 and 400), and says so; any other value, or one of the two alone, is kept as given. Migrate names the
+    window in use."""
+    old = settings.load(user_file(tmp_path, "sources:\n  calendar_days_back: 70\n  calendar_days_ahead: 35\n"))
+    assert (old.get("sources.calendar_days_back"), old.get("sources.calendar_days_ahead")) == (400, 400)
+    assert old.old_calendar_window and "70 and 35" in settings.calendar_window_line(old)
+    assert "from 400 days before" in settings.calendar_window_line(old)
+    for text, expected in (("  calendar_days_back: 70\n", (70, 400)), ("  calendar_days_ahead: 35\n", (400, 35)),
+                           ("  calendar_days_back: 70\n  calendar_days_ahead: 36\n", (70, 36)),
+                           ("  calendar_days_back: 10\n  calendar_days_ahead: 5\n", (10, 5))):
+        s = settings.load(user_file(tmp_path, "sources:\n" + text))
+        assert (s.get("sources.calendar_days_back"), s.get("sources.calendar_days_ahead")) == expected, text
+        assert not s.old_calendar_window and "old defaults" not in settings.calendar_window_line(s)
+    assert settings.validate({"sources": {"calendar_days_back": 70, "calendar_days_ahead": 35}}).old_calendar_window
+    assert settings.validate({"sources": {"calendar_days_back": 70, "calendar_days_ahead": 35}}).get(
+        "sources.calendar_days_back") == 400
+    # migrate (the store's command, and so the upgrade's step 5) names the window in use once it has applied
+    import subprocess
+
+    from store import __main__ as store_main
+
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(user_file(tmp_path, "sources:\n  calendar_days_back: 70\n"
+                                                                       "  calendar_days_ahead: 35\n")))
+    monkeypatch.setattr(store_main.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "applied\n", ""))
+    from pda import release
+
+    monkeypatch.setattr(release, "gate", lambda *a, **k: None)
+    assert store_main.main(["migrate", "--test"]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[-1] == settings.calendar_window_line(old) and "70 and 35" in out
+
+
 def test_sources_take_mailboxes_and_calendars_by_secret_name(tmp_path):
     s = settings.load(user_file(tmp_path, GOOD_BOX + "  calendars:\n    - calendar: work\n      url_secret: work_cal\n"
                                 "  reference_date: 2026-10-05\n  timezone: Europe/Paris\n"))

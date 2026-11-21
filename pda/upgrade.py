@@ -56,6 +56,7 @@ REPO = Path(__file__).resolve().parent.parent
 MARK = release_module.MARK      # git config of a release copy this command made (never a checkout's)
 TEST_PROJECTS = frozenset({"pda-test"})
 STEPS = ("fetch", "check", "build", "switch", "migrate", "up", "changes")
+WINDOW_LINE = "settings: the calendar's window: "     # `python -m store migrate`'s line naming it (DR-246)
 # The live stack's settings: a copy without them would run the example's (DR-125). The others it holds
 # (deploy/services.local.yaml, secrets/, a names file) are said by --prepare when the checkout still has them.
 PRIVATE = ("settings.yaml", "deploy/.env")
@@ -685,6 +686,9 @@ def _move(tag: str, sha: str, release: Path, project: str, compose: list[Path], 
         if done.returncode != 0:
             raise Refused(f"python -m store migrate failed ({scrub((done.stderr or done.stdout).strip())[-400:]})")
         say("upgrade: step 5: migrated the store")
+        for line in (done.stdout or "").splitlines():
+            if line.startswith(WINDOW_LINE):     # the calendar's window in use, as the copy's migrate names it
+                say(f"upgrade: {line}")
         # 6. up: the images built in step 3 under the live tag, then the live project from the copy's compose
         # files, called restarted only once its services are healthy
         state["started"] = True

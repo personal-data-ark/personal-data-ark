@@ -1,0 +1,70 @@
+# The people the store's records give, and the sources' runs: built by the sources for every reader (G1).
+# Examples are from the made-up life (demo/), never from anyone's own records.
+# Roles (DR-32, store/initdb/20_roles.sh): written by the sources' role alone; `read_by` as in mail.yaml.
+
+datasets:
+  - id: gold.people
+    kind: table
+    lifecycle: rebuilt
+    read_by: [gateway, sources]
+    from: [silver.mail, bronze.mail_messages, bronze.calendar_events]
+    grain: One address the mail or the calendar gives (and each address the user wrote to or invited).
+    description: >
+      The gateway's people directory, built once by the sources (sources/people.py) where the gateway built it
+      on every call before (DR-75): the people of the records the user's side wrote (the user's sent mail, mail
+      from the people the user wrote to or invited that no list sent, the events the user made), with the names
+      their headers give; and for every address, the names an outsider's record gives for it, which are no
+      one's (shown as `[a name]`). Who the user is comes from the settings' own addresses and the sent folders'
+      own copies, never from a header kept anywhere else (DR-86). The raw headers stay in bronze: what reaches
+      the gateway is this directory alone.
+    refresh: Rebuilt with gold.mail_messages by the pipeline runner (python -m sources run), sources/gold.py.
+    fields:
+      - name: address
+        description: The address, lower case; empty for names an outsider's record gives with no address.
+        personal: true
+      - name: ordinal
+        description: The order the build met it in (the user's own addresses, then the mail, the headers, the events).
+      - name: names
+        description: >
+          The names the user's side gives for it (display names, and a name read from a `first.last@` local
+          part); a name the user's own addresses carry is the user's alone.
+        personal: true
+      - name: is_self
+        description: Whether it is one of the user's own addresses.
+      - name: is_org
+        description: Whether it is an organisation's (a role's local part, `billing@`, `noreply@`...), not the user's.
+      - name: in_directory
+        description: Whether the user's side gives it (a person the gateway's directory holds).
+      - name: correspondent
+        description: >
+          Whether the user wrote to it (To or Cc of a sent message) or invited it (an attendee of an event the
+          user made), and it is no role nor a list's own address (DR-88).
+      - name: outsider_names
+        description: The names an outsider's record gives for it, no one's (DR-75).
+        personal: true
+
+  - id: gold.source_runs
+    kind: table
+    lifecycle: rebuilt
+    read_by: [gateway, sources]
+    from: []                # the runner's own record of each source, built from no table
+    grain: One configured source (a mailbox or a calendar).
+    description: >
+      Each source's last try and last good run, written by the runner at each run, failures included (DR-20):
+      how fresh what gold holds of each source is (GF8, which G2 gives in every footer). A source no longer
+      configured is deleted.
+    refresh: Written by the pipeline runner (python -m sources run) after each source's step.
+    fields:
+      - name: kind
+        description: Whether it is a mailbox or a calendar.
+        values: [mail, calendar]
+      - name: source
+        description: The mailbox's or the calendar's short name, from the settings file.
+        example: demo
+      - name: last_try
+        description: When the runner last read it.
+      - name: last_good
+        description: When the runner last read it without a failure.
+        null_means: It has never been read without one.
+      - name: failed
+        description: Whether its last try failed (the run's report says why, in the Ark's own words).

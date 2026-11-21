@@ -1,5 +1,6 @@
-"""From bronze's headers to `silver.mail` (one row per message) and `gold.mail_patterns` (one row
-per correspondent per week): who wrote, how often, and how many still wait on a reply.
+"""From bronze's headers to `silver.mail` (one row per message): who wrote to whom, when, in which thread, and
+whether it was answered. Gold's messages are built from these rows by `sources.gold`, with the user's own side
+(`sources.people`).
 
 Rules, in one place (the catalog says the same column by column):
 
@@ -35,14 +36,8 @@ Rules, in one place (the catalog says the same column by column):
   message arrived (the server's arrival time, never the sender's Date). It serves `full` alone.
 - **The server's flag** (`answered_flag`, received messages only): the \\Answered flag the user's
   own mail client sets on the server, on any copy kept as this message. Below full "replied" and
-  every "no reply yet" count come from it alone (DR-104, the user's decision of 2026-11-18), and
-  so does gold's `awaiting_reply`: no Message-ID, References or In-Reply-To a sender writes moves
-  them.
-- **Weeks** start on Monday in the configured time zone (`sources.timezone`; the demo's
-  `demo.timezone`), counted from each message's `sent_at`, so no clock is read.
-- **Correspondents**: for a received message, its sender; for a sent one, each To and Cc
-  address that is not the user's own. A message with no address on that side, and a received one
-  from one of the user's own addresses, is counted nowhere.
+  every "no reply yet" count come from it alone (DR-104, the user's decision of 2026-11-18): no
+  Message-ID, References or In-Reply-To a sender writes moves them.
 """
 
 from __future__ import annotations
@@ -50,7 +45,6 @@ from __future__ import annotations
 import datetime as dt
 import re
 from email.utils import getaddresses, parsedate_to_datetime
-from zoneinfo import ZoneInfo
 
 from sources.mail_imap.bronze import read_sender
 
@@ -58,8 +52,6 @@ UTC = dt.timezone.utc
 SILVER = ("message_key", "account", "folder", "direction", "from_address", "from_name", "to_addresses",
           "cc_addresses", "subject", "sent_at", "thread_key", "in_reply_to", "answered", "sha256", "list_mail",
           "answered_flag")
-GOLD = ("account", "correspondent", "week_start", "messages_in", "messages_out", "awaiting_reply",
-        "last_in_at", "last_out_at")
 _ID = re.compile(r"<[^<>\s]+>")
 
 
@@ -229,42 +221,9 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
     return sorted(rows, key=lambda r: r["message_key"])
 
 
-def week_start(when: dt.datetime, zone: ZoneInfo) -> dt.date:
-    day = when.astimezone(zone).date()
-    return day - dt.timedelta(days=day.weekday())
-
-
-def gold_rows(silver: list[dict], own: dict[str, set[str]], zone: ZoneInfo) -> list[dict]:
-    groups: dict[tuple, dict] = {}
-
-    def group(account, who, week):
-        return groups.setdefault((account, who, week), {
-            "account": account, "correspondent": who, "week_start": week, "messages_in": 0, "messages_out": 0,
-            "awaiting_reply": 0, "last_in_at": None, "last_out_at": None})
-
-    for r in silver:
-        week = week_start(r["sent_at"], zone)
-        mine = own.get(r["account"], set())
-        if r["direction"] == "in":
-            if not r["from_address"] or r["from_address"] in mine:
-                continue
-            g = group(r["account"], r["from_address"], week)
-            g["messages_in"] += 1
-            # the server's flag alone, as summary counts (DR-104): no header a sender writes moves it
-            g["awaiting_reply"] += 0 if r["answered_flag"] else 1
-            g["last_in_at"] = max(filter(None, (g["last_in_at"], r["sent_at"])))
-        else:
-            for who in dict.fromkeys(r["to_addresses"] + r["cc_addresses"]):
-                if who in mine:
-                    continue
-                g = group(r["account"], who, week)
-                g["messages_out"] += 1
-                g["last_out_at"] = max(filter(None, (g["last_out_at"], r["sent_at"])))
-    return [groups[k] for k in sorted(groups)]
-
-
-def rebuild(conn, sent_folders: dict[str, set[str]], own: dict[str, set[str]], timezone: str) -> dict:
-    """Replace silver.mail and gold.mail_patterns from bronze, inside the caller's transaction."""
+def rebuild(conn, sent_folders: dict[str, set[str]], own: dict[str, set[str]], timezone: str | None = None) -> dict:
+    """Replace silver.mail from bronze, inside the caller's transaction (gold is built from it after:
+    `sources.gold`). `timezone` is no longer read (G1: no week is counted here); kept for its callers."""
     cur = conn.cursor()
     cur.execute("select account, folder, uid, message_id, in_reply_to, refs, header_from, header_to, header_cc, "
                 "header_date, subject, received_at, flags, sha256, list_mail from bronze.mail_messages "
@@ -273,12 +232,8 @@ def rebuild(conn, sent_folders: dict[str, set[str]], own: dict[str, set[str]], t
     bronze = [dict(zip(names, rec)) for rec in cur.fetchall()]
     own = {k: set(v) for k, v in own.items()}
     silver = silver_rows(bronze, sent_folders, own)
-    gold = gold_rows(silver, own, ZoneInfo(timezone))
-    cur.execute("truncate silver.mail, gold.mail_patterns")
+    cur.execute("truncate silver.mail")
     if silver:
         cur.executemany(f"insert into silver.mail ({', '.join(SILVER)}) values ({', '.join('%s' for _ in SILVER)})",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
                         [[r[c] for c in SILVER] for r in silver])
-    if gold:
-        cur.executemany(f"insert into gold.mail_patterns ({', '.join(GOLD)}) values ({', '.join('%s' for _ in GOLD)})",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
-                        [[r[c] for c in GOLD] for r in gold])
-    return {"silver.mail": len(silver), "gold.mail_patterns": len(gold)}
+    return {"silver.mail": len(silver)}

@@ -1,13 +1,16 @@
-# The mail domain's tables: from the mailbox to the shapes the gateway reads.
+# The mail domain's tables: from the mailbox to the records every reader reads (gold).
 # Every table and view in the data store has an entry in store/catalog/*.yaml, and every entry
 # names an object that exists, column for column (store/tests/test_catalog.py).
 # Examples here are from the made-up life (demo/), never from anyone's mail.
-# Roles (DR-32, store/initdb/20_roles.sh): written by the sources' role alone; read by the gateway's.
+# Roles (DR-32, store/initdb/20_roles.sh): written by the sources' role alone. `read_by` names the roles
+# that may select each (the catalog test holds it to the store's grants, GF5): bronze and silver the
+# sources' alone, gold the gateway's too (G1: every reader reads gold, DR-240, DR-243).
 
 datasets:
   - id: bronze.mail_messages
     kind: table
     lifecycle: rebuilt
+    read_by: [sources]
     grain: One message in one mailbox folder, as the mailbox gave its headers.
     description: >
       The headers of every message the mail source read (IMAP, read-only), exactly as given.
@@ -77,6 +80,8 @@ datasets:
   - id: silver.mail
     kind: table
     lifecycle: rebuilt
+    read_by: [sources]
+    from: [bronze.mail_messages]
     grain: One message (the same message in two folders is one row).
     description: >
       Each message parsed from bronze by code: addresses split out, the thread found, and
@@ -150,37 +155,71 @@ datasets:
           come from it alone, never from a header a sender writes (DR-104). Always false for a sent
           message.
 
-  - id: gold.mail_patterns
+  - id: gold.mail_messages
     kind: table
     lifecycle: rebuilt
-    grain: One correspondent of one mailbox in one week (weeks start on Monday).
+    read_by: [gateway, sources]
+    from: [silver.mail, bronze.calendar_events]
+    grain: One message (silver's rows).
     description: >
-      Who wrote and how often, and how many of their messages still wait on the user's reply (by
-      the server's flag alone, as a summary counts it, DR-104). A week starts on Monday in the
-      configured time zone (sources.timezone; the demo's demo.timezone), from each message's
-      sent_at, so no clock is read. Replies owed now are the sum of awaiting_reply over the weeks.
-    refresh: Rebuilt from silver.mail by the pipeline runner (python -m sources run).
+      Every message as the gateway's levels read it: silver's fields, the thread's size in the store, and whether
+      the message is the user's own side, decided here once by the sources (sources/people.py: DR-75, DR-86,
+      DR-88) so the gateway works none of it out. Below full the gateway reads the server's flag alone
+      (answered_flag) and no thread (DR-104).
+    refresh: >
+      Rebuilt from silver.mail (and the calendar's events: whom the user invited counts as whom the user wrote
+      to, DR-88) by the pipeline runner (python -m sources run), after silver: sources/gold.py.
     fields:
+      - name: message_key
+        description: The message's key, as silver.mail keeps it (DR-101, DR-103). Read at full alone.
       - name: account
         description: The mailbox's short name.
-      - name: correspondent
-        description: >
-          The other party's address, lower case: a received message's sender, or each To and Cc
-          address of a sent one that is not the user's own.
+      - name: folder
+        description: The folder its kept copy was read from (silver.mail.folder, DR-86).
+      - name: direction
+        description: Whether the user received it or sent it (silver.mail.direction, DR-86).
+        values: [in, out]
+      - name: from_address
+        description: The sender's address, lower case.
+        null_means: The From header held no address, or bronze kept none (DR-97).
         personal: true
-      - name: week_start
-        description: The Monday the week starts on.
-      - name: messages_in
-        description: Messages from them that week.
-      - name: messages_out
-        description: Messages from the user to them that week (a message to three people counts for each).
-      - name: awaiting_reply
+      - name: from_name
+        description: The sender's display name.
+        null_means: The From header held no name.
+        personal: true
+      - name: to_addresses
+        description: The To addresses, lower case.
+        personal: true
+      - name: cc_addresses
+        description: The Cc addresses, lower case.
+        personal: true
+      - name: subject
+        description: The subject, decoded.
+        personal: true
+      - name: sent_at
+        description: When it was sent (silver.mail.sent_at).
+      - name: thread_key
+        description: The thread it belongs to (silver.mail.thread_key, DR-98), read at full alone (DR-104).
+      - name: thread_size
+        description: How many messages the store holds in its thread, itself included; shown at full alone (DR-98).
+      - name: in_reply_to
+        description: The message key it answers (silver.mail.in_reply_to).
+        null_means: It answers none that is known.
+      - name: answered
         description: >
-          Their messages that week whose server's flag says the user has not answered them
-          (silver.mail.answered_flag false, DR-104), whenever they came.
-      - name: last_in_at
-        description: When their last message that week came.
-        null_means: None came.
-      - name: last_out_at
-        description: When the user last wrote to them that week.
-        null_means: The user did not write.
+          "Replied" as the thread proves it (silver.mail.answered, DR-98), read at full alone (DR-104).
+      - name: answered_flag
+        description: >
+          The server's \Answered flag on a received message (silver.mail.answered_flag): below full "replied"
+          and every "no reply yet" count come from it alone (DR-104).
+      - name: list_mail
+        description: Whether its kept copy came through a list or from a bulk sender (silver.mail.list_mail, DR-88).
+      - name: sha256
+        description: The SHA-256 of its header block (silver.mail.sha256), the gateway's keyed order (DR-103).
+      - name: own_side
+        description: >
+          Whether its words are the user's side's (DR-75): a message the user sent (the sent folder's own copy,
+          never one kept elsewhere, DR-86), or one from an address the user wrote to or invited that no list or
+          bulk sender sent (DR-88). Decided at build from the settings' own addresses (sources.mail[].addresses)
+          and the sent folders; below full it decides how a message's people are shown (an outsider's sender is
+          placed without the store).

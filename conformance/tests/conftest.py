@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from demo import files, fixture, life
-from sources.calendar_ics import pipeline as calendar_pipeline
+from sources import gold
 from sources.mail_imap import patterns
 from store import db, testing
 
@@ -39,7 +39,7 @@ def load_into(test_store, made, me_email: str, anchor: dt.date) -> None:
         conn.autocommit = False
         with conn.transaction():
             patterns.rebuild(conn, {"demo": {"Sent"}}, {"demo": {me_email}}, life.TZ_NAME)
-            calendar_pipeline.rebuild_days(conn, life.TZ_NAME, anchor, 70, 35)
+            gold.rebuild(conn, gold.Own(every_calendar=True), life.TZ_NAME, anchor)
 
 
 @pytest.fixture(scope="module")

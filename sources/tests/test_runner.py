@@ -18,7 +18,9 @@ from sources.mail_imap.fake_server import FakeImapServer
 from sources.tests.conftest import ANCHOR, LOADED_AT, ZONE, demo_plan
 from store import USER_DATABASE_MARK
 
-REBUILT = ("bronze.mail_messages", "bronze.calendar_events", "silver.mail", "gold.mail_patterns", "gold.calendar_days")
+REBUILT = runner.TABLES          # bronze, silver, and gold's tables the sources write (G1)
+# What a run builds from bronze, row for row the same whenever bronze is (gold.source_runs records each try)
+BUILT = tuple(t for t in REBUILT if t != "gold.source_runs")
 UTC = dt.timezone.utc
 
 
@@ -54,8 +56,26 @@ def test_the_made_up_life_loads_end_to_end(demo_db, fake, life_dir, made, render
     assert got == {"INBOX": counts["inbox"], "Sent": counts["sent"]}
     assert demo_db.execute("select count(*) from bronze.calendar_events").fetchone()[0] == counts["events"]
     assert demo_db.execute("select count(*) from silver.mail").fetchone()[0] == counts["messages"]
-    assert demo_db.execute("select sum(messages_in), sum(awaiting_reply) from gold.mail_patterns").fetchone() == (
+    assert demo_db.execute("select count(*) filter (where direction = 'in'), count(*) filter (where direction = 'in' "
+                           "and not answered_flag) from gold.mail_messages").fetchone() == (
         counts["inbox"], sum(m.folder == "INBOX" and not m.answered for m in made.messages))
+    assert demo_db.execute("select count(*) from gold.mail_messages").fetchone()[0] == counts["messages"]
+    # every sent message is the user's own side; the user is in the directory gold.people holds (G1)
+    assert demo_db.execute("select bool_and(own_side) from gold.mail_messages where direction = 'out'").fetchone()[0]
+    assert demo_db.execute("select is_self, in_directory from gold.people where address = %s",
+                           (made.me.email,)).fetchone() == (True, True)
+    # each source's run, and the window gold's occurrences were worked out for (GF8, GF12)
+    assert rows(demo_db, "gold.source_runs", "kind, source") == [
+        {"kind": "calendar", "source": "demo", "last_try": LOADED_AT, "last_good": LOADED_AT, "failed": False},
+        {"kind": "mail", "source": "demo", "last_try": LOADED_AT, "last_good": LOADED_AT, "failed": False}]
+    assert demo_db.execute("select first_day, last_day, events from gold.calendar_window").fetchone() == (
+        ANCHOR - dt.timedelta(days=70), ANCHOR + dt.timedelta(days=35), counts["events"])
+    # DR-87 as main's gateway applied it before G1 (`_made_by`): the demo's one calendar is its user's own events,
+    # but an invite organised by someone else (the dentist's, a colleague's) is not the user's, there as here. Each
+    # occurrence is own exactly when it has no organiser or the made-up user's own; both kinds are in the life.
+    assert demo_db.execute(
+        "select bool_and(own_event = (coalesce(organizer, '') in ('', %s))), bool_or(own_event), bool_or(not own_event) "
+        "from gold.calendar_occurrences", (made.me.email.lower(),)).fetchone() == (True, True, True)
     # The bronze rows read over IMAP are the generator's own, column for column.
     direct = sorted(files.mail_rows(made, rendered, LOADED_AT), key=lambda r: (r["folder"], r["uid"]))
     assert rows(demo_db, "bronze.mail_messages", "folder, uid") == direct
@@ -63,13 +83,15 @@ def test_the_made_up_life_loads_end_to_end(demo_db, fake, life_dir, made, render
     events = {(r["uid"], r["recurrence_id"]): r for r in files.event_rows(made, raw, LOADED_AT)}
     for r in rows(demo_db, "bronze.calendar_events", "uid, recurrence_id"):
         assert {k: r[k] for k in events[(r["uid"], r["recurrence_id"])]} == events[(r["uid"], r["recurrence_id"])]
-    # A day worked by hand (Thursday after the anchor: five events, 285 minutes; test_calendar.py).
-    assert demo_db.execute("select events, all_day_events, busy_minutes from gold.calendar_days "
-                           "where day = '2026-10-08'").fetchone() == (5, 0, 285)
+    # A day worked by hand (Thursday after the anchor: five events, none all day; test_calendar.py), its
+    # midnights in the life's zone (UTC-7: 07:00 UTC).
+    assert demo_db.execute("select count(*), count(*) filter (where all_day) from gold.calendar_occurrences "
+                           "where starts_at < '2026-10-09T07:00Z' and ends_at > '2026-10-08T07:00Z'").fetchone() == (5, 0)
     # The planted friend: three messages that week, three replies owed (test_patterns.py).
     friend = next(m for m in made.messages if m.planted == "three-unanswered").sender.email
-    assert demo_db.execute("select awaiting_reply from gold.mail_patterns where correspondent = %s "
-                           "and week_start = '2026-09-28'", (friend,)).fetchone()[0] == 3
+    assert demo_db.execute("select count(*) from gold.mail_messages where from_address = %s and not answered_flag "
+                           "and sent_at >= '2026-09-28T07:00Z' and sent_at < '2026-10-05T07:00Z'",
+                           (friend,)).fetchone()[0] == 3
     # Only reading was asked of the server.
     assert fake.refused == []
     assert {c.split()[0] if not c.startswith("UID") else " ".join(c.split()[:2]) for c in fake.commands} <= {
@@ -120,14 +142,17 @@ def test_changes_in_the_mailbox_are_followed(demo_db, life_dir, tmp_path):
 def test_a_failing_source_keeps_its_rows_and_the_rest_goes_on(demo_db, fake, life_dir):
     check(demo_db)
     runner.run(demo_db, demo_plan(life_dir, fake.port))
-    before = runner.checksums(demo_db, REBUILT)
+    before = runner.checksums(demo_db, BUILT)
     fake.stop()
     report = runner.run(demo_db, demo_plan(life_dir, fake.port))
     assert set(report.failed) == {"mail demo"} and "calendar demo" in report.sources
     assert report.failed["mail demo"].startswith("mail demo: could not reach the server")
     # Bronze keeps what it held, and silver and gold, rebuilt from it, come out row for row the same.
-    assert runner.checksums(demo_db, REBUILT) == before
-    assert before["silver.mail"][0] == 302 and before["gold.mail_patterns"][0] > 0
+    assert runner.checksums(demo_db, BUILT) == before
+    assert before["silver.mail"][0] == 302 and before["gold.mail_messages"][0] == 302
+    # the failed try is recorded, its last good run kept (GF8)
+    assert demo_db.execute("select failed, last_good from gold.source_runs where kind = 'mail'").fetchone() == (
+        True, LOADED_AT)
 
 
 def test_sources_no_longer_configured_leave_bronze(demo_db, fake, life_dir):
@@ -135,18 +160,52 @@ def test_sources_no_longer_configured_leave_bronze(demo_db, fake, life_dir):
     plan = demo_plan(life_dir, fake.port)
     runner.run(demo_db, plan)
     runner.run(demo_db, dataclasses.replace(plan, mail=(), calendars=()))
-    for table in REBUILT[:4]:
-        assert demo_db.execute(f"select count(*) from {table}").fetchone()[0] == 0, table
+    for table in REBUILT:
+        if table != "gold.calendar_window":   # the window is still the window: it holds no record
+            assert demo_db.execute(f"select count(*) from {table}").fetchone()[0] == 0, table
 
 
-def test_the_reference_date_is_the_newest_messages_day_unless_given(demo_db, fake, life_dir, made):
+def test_the_reference_date_is_the_runs_own_day_unless_given(demo_db, fake, life_dir, made):
+    """M1, L3 (DR-245): with no reference date set, the window is centred on the run's own day in the zone (the
+    day of `loaded_at`), never on a message's; the window gold names is that day less and plus the settings' days."""
     check(demo_db)
     report = runner.run(demo_db, demo_plan(life_dir, fake.port, reference_date=None, demo=False))
-    newest = max(m.sent for m in made.messages)
-    assert report.reference_date == newest.astimezone(runner.ZoneInfo(ZONE)).date()
+    assert report.reference_date == LOADED_AT.astimezone(runner.ZoneInfo(ZONE)).date() == dt.date(2026, 10, 4)
+    assert demo_db.execute("select first_day, last_day from gold.calendar_window").fetchone() == (
+        dt.date(2026, 10, 4) - dt.timedelta(days=70), dt.date(2026, 10, 4) + dt.timedelta(days=35))
     assert runner.run(demo_db, demo_plan(life_dir, fake.port), reference_date=dt.date(2026, 9, 1)).reference_date \
         == dt.date(2026, 9, 1)
-    assert demo_db.execute("select max(day) from gold.calendar_days").fetchone()[0] <= dt.date(2026, 10, 6)
+    assert demo_db.execute("select last_day from gold.calendar_window").fetchone()[0] == dt.date(2026, 10, 6)
+    assert demo_db.execute("select max(starts_at) from gold.calendar_occurrences").fetchone()[0] < \
+        dt.datetime(2026, 10, 7, 7, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("mailbox", ["none", "failing"])
+def test_the_calendar_is_built_and_answered_with_no_mail_ever_read(demo_db, fake, life_dir, made, mailbox):
+    """G1's review, M1: a calendar-only setup, or a first run whose mailbox fails, with `reference_date: null`: no
+    message is in bronze, yet gold's occurrences are built (around the run's day) and the gateway's read answers the
+    calendar; the calendar's record says good, the mailbox's (when there is one) failed."""
+    from gateway import records
+    from gateway.periods import Period
+
+    check(demo_db)
+    plan = demo_plan(life_dir, fake.port, reference_date=None, demo=False)
+    if mailbox == "none":
+        plan = dataclasses.replace(plan, mail=())
+    else:
+        fake.stop()
+    report = runner.run(demo_db, plan)
+    assert set(report.failed) == (set() if mailbox == "none" else {"mail demo"})
+    assert demo_db.execute("select count(*) from bronze.mail_messages").fetchone()[0] == 0
+    assert demo_db.execute("select count(*) from gold.calendar_occurrences").fetchone()[0] > 0
+    week = Period(dt.date(2026, 10, 5), dt.date(2026, 10, 11), "the week after the anchor")
+    answered = records.calendar(demo_db, week, runner.ZoneInfo(ZONE), bytes(32))
+    assert answered and all(r["calendar"] == "demo" for r in answered)
+    runs = dict(((k, s), (f, g)) for k, s, f, g in demo_db.execute(
+        "select kind, source, failed, last_good from gold.source_runs").fetchall())
+    assert runs[("calendar", "demo")] == (False, LOADED_AT)
+    if mailbox == "failing":
+        assert runs[("mail", "demo")] == (True, None)
 
 
 def test_the_demo_never_writes_the_users_database_and_the_user_never_the_demos(test_store):

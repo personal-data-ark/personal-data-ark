@@ -79,9 +79,9 @@ flowchart TB
 
 | Component | Holds | Reaches | Built in ([stage](roadmap.md)) |
 |---|---|---|---|
-| **Data store** (Postgres) | the personal data: mail headers and patterns, calendar events, errands; the gateway's own tables | nothing | B |
-| **Sources** | nothing of their own; read mail (IMAP, read-only) and calendar (ICS) into bronze, then silver and gold (errands, the local domain, are kept by the web page's server in their durable table) | the data store; real mail and calendar hosts only when you configure real accounts | C |
-| **Gateway** | callers, contracts, levels, placeholders (per session), tickets, approval cards, the log | the data store (by code), the assistant; the action agent's VM through the host-side door | E, F, G |
+| **Data store** (Postgres) | the personal data: mail headers, calendar events, errands, in bronze, silver and gold (what every reader reads); the gateway's own tables | nothing | B |
+| **Sources** | nothing of their own; read mail (IMAP, read-only) and calendar (ICS) into bronze, then silver and gold, deciding once, at build, which records are the user's own and who the people are (errands, the local domain, are kept by the web page's server in their durable table) | the data store; real mail and calendar hosts only when you configure real accounts | C, G1 |
+| **Gateway** | callers, contracts, levels, placeholders (per session), tickets, approval cards, the log | gold alone in the data store (by code; its role has no privilege below gold), the assistant; the action agent's VM through the host-side door | E, F, G, G1 |
 | **Connector** | registered clients and hashed tokens, on its own volume; no personal data at rest and no database credential; the shared secret; callers' live tokens and every answer in transit | the gateway's internal port alone | H, I |
 | **Funnel sidecar** | its Tailscale node key and certificate, on its own volume (its auth key read once from a gitignored file) | the internet (Tailscale), the connector | I |
 | **Assistant** (Hermes Agent, two profiles: the user's chat and a caller's `ask`) | its profiles; no memory, no tool of its own; the chat reads as the caller `assistant`, `ask` as the caller who asked | the gateway's two doors (its read tool; the chat's errand proposal), Ollama | G |
@@ -90,6 +90,29 @@ flowchart TB
 | **Page sidecar** | its Tailscale node key | your tailnet, the page server | D |
 | **Push sender** | the push keys; is handed a card's id and nothing else | the push services alone | F |
 | **Action agent** (VM) | its own browser and files; what one approved card carries, for one task | its own proxy, to the web; nothing inside: the gateway's side drives the host-side door into the VM, handing over an approved card's action and taking back the report | J, K |
+
+## Who reads which layer
+
+The store has three layers (G1, [docs/designs/gold-first.md](designs/gold-first.md); DR-240):
+**bronze** keeps what a source gave, **silver** cleans it, and **gold** holds the curated records
+**every reader reads**: one row per message, per calendar occurrence in a window around the run, per
+person, per errand (a view of the page's table), with the rules decided once, by the sources, when
+gold is built (which records are the user's own side, who the user wrote to, the people the records
+give, an event's recurrences).
+
+| Layer | Written by | Read by |
+|---|---|---|
+| bronze, silver | the sources | the sources alone (a writer reads what it writes) |
+| gold | the sources (the errands view: the page's table, as it is) | the gateway, for every reader: callers, `ask`, the chat, the conformance mode |
+| errands | the page's server (DR-21) | the page's server; the gateway through gold's view |
+| gateway | the gateway | the gateway |
+
+**The wall is a grant** (GF4, DR-243): the gateway's role may select gold and keep its own tables,
+and has no privilege on bronze, silver or the errands schema, so the headers a sender writes, which
+bronze keeps as given, never reach the gateway; its people directory is the sources' `gold.people`.
+A database test fails if a grant comes back, a static test finds no `bronze.` or `silver.` in
+`gateway/`, and the catalog's `read_by` is held to the grants. A path that reads below gold must be
+named by a decision (none in v0.1: no body is kept).
 
 ## Two kinds of answer
 

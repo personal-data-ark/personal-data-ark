@@ -10,6 +10,7 @@ import pytest
 
 from demo import files
 from sources.calendar_ics import ics, pipeline, recur
+from sources.tests import days as days_module
 from sources.tests.conftest import LOADED_AT, ZONE
 
 UTC = dt.timezone.utc
@@ -26,7 +27,7 @@ def days(parsed):
     warnings: list[str] = []
     occ = pipeline.occurrences([dict(r) for r in parsed.rows], dt.datetime(2026, 11, 10, 7, tzinfo=UTC), warnings)
     assert warnings == []
-    return {d["day"]: d for d in pipeline.day_rows(occ, LOCAL, dt.date(2026, 7, 27), dt.date(2026, 11, 9))}
+    return {d["day"]: d for d in days_module.day_rows(occ, LOCAL, dt.date(2026, 7, 27), dt.date(2026, 11, 9))}
 
 
 def test_the_rows_are_the_generators_own(parsed, made, manifest):
@@ -131,13 +132,6 @@ def test_a_rule_not_served_counts_once_and_says_so():
     warnings: list[str] = []
     assert len(pipeline.occurrences([event], dt.datetime(2027, 1, 1, tzinfo=UTC), warnings)) == 1
     assert warnings
-
-
-def test_an_event_across_midnight_counts_on_both_days():
-    occ = [(local(dt.date(2026, 10, 9), 23), local(dt.date(2026, 10, 10), 1), False)]
-    rows = pipeline.day_rows(occ, LOCAL, dt.date(2026, 10, 1), dt.date(2026, 10, 31))
-    assert [(r["day"].day, r["busy_minutes"]) for r in rows] == [(9, 60), (10, 60)]
-    assert rows[1]["first_start"] == local(dt.date(2026, 10, 10), 0)
 
 
 def test_a_calendar_address_must_be_https():

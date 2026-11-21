@@ -163,12 +163,12 @@ def test_round_2_probe_msgid_through_the_importer_reads_alike():
         bronze = [row("Sent", 1, "Me <me@home.example>", "stranger@evil.example", "Re: who are you?", mid),
                   row("INBOX", 7, "Stranger <stranger@evil.example>", f"{address}, me@home.example", GUESS, mid),
                   row("INBOX", 8, f"{name} <{address}>", "me@home.example", "Weekend plans", "<m8@else.example>")]
-        silver = silver_rows(bronze, {"home": {"Sent"}}, {"home": {"me@home.example"}})
-        for r in silver:
+        messages = silver_rows(bronze, {"home": {"Sent"}}, {"home": {"me@home.example"}})
+        for r in messages:
             r["thread_size"] = 1
-        silver.sort(key=lambda r: (r["sent_at"], r["message_key"]), reverse=True)
-        directory = Directory.from_rows(mail=silver, headers=bronze, events=[], own=Own(addresses=frozenset({ME})))
-        pages.append(lay("mail", "basics", silver, 1, period=None, zone=UTC, today=NOW.date(), directory=directory,
+        messages.sort(key=lambda r: (r["sent_at"], r["message_key"]), reverse=True)
+        directory = Directory.from_rows(mail=messages, headers=bronze, events=[], own=Own(addresses=frozenset({ME})))
+        pages.append(lay("mail", "basics", messages, 1, period=None, zone=UTC, today=NOW.date(), directory=directory,
                          scrubber=Scrubber(directory, Session())).lines)
     assert pages[0] == pages[1]
 

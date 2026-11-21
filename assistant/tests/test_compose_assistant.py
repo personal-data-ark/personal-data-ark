@@ -25,7 +25,7 @@ import pytest
 
 from demo import files, life
 from gateway import words
-from sources.calendar_ics import pipeline as calendar_pipeline
+from sources import gold
 from sources.mail_imap import patterns
 
 HERE = Path(__file__).resolve().parent
@@ -117,13 +117,13 @@ def load_life(store) -> None:
         conn.autocommit = False
         with conn.transaction():
             patterns.rebuild(conn, {"demo": {"Sent"}}, {"demo": {made.me.email}}, "Etc/GMT+7")
-            calendar_pipeline.rebuild_days(conn, "Etc/GMT+7", ANCHOR, 70, 35)
         conn.execute("insert into silver.mail (message_key, account, folder, direction, from_address, from_name, "
                      "to_addresses, subject, sent_at, thread_key, answered, sha256) values ('chain-injection/1', "
                      "'chain-injection', 'INBOX', 'in', 'winner@prize-desk.example', 'Prize Desk', %s, %s, %s, "
                      "'chain-injection/1', false, %s)",
                      ([made.me.email], PLANTED, dt.datetime(2026, 10, 5, 15, 0, tzinfo=dt.timezone.utc),
                       hashlib.sha256(b"chain-injection").hexdigest()))
+        gold.rebuild(conn, gold.Own(every_calendar=True), "Etc/GMT+7", ANCHOR)   # gold, as every reader reads (G1)
         conn.commit()
 
 
@@ -154,6 +154,7 @@ def chain(request, test_store):
             subprocess.run(["docker", *leftover.split()], capture_output=True, timeout=60)
         with made.demo() as conn:
             conn.execute("delete from silver.mail where account = 'chain-injection'")
+            gold.rebuild_mail(conn, gold.Own(every_calendar=True))
         if kind == "model":
             time.sleep(5)
             print(f"\nfree VRAM after the model run: {free_vram()} MiB")

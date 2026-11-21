@@ -1023,6 +1023,7 @@ class Settings:
     data: dict
     source: str  # which file was read over the example: its name, or "the example values"
     path_read: Path | None = None  # that file, or None for the example values alone
+    old_calendar_window: bool = False  # the file gave the calendar's old defaults, read as the new (DR-246)
 
     def get(self, key: str) -> Any:
         """A value by its dotted key: `ports.store_dev`."""
@@ -1167,9 +1168,35 @@ def validate(raw: dict, source: str = "the given values") -> Settings:
     installer checks each answer with it before anything is written (docs/designs/install.md, section 5.2)."""
     if not isinstance(raw, dict):
         raise SettingsError("settings: the settings must be a mapping of keys")
-    merged = _merge(_read(EXAMPLE_FILE), copy.deepcopy(raw))
+    given = copy.deepcopy(raw)
+    # The calendar's old defaults (70 and 35, before G1), both as copied from the old example, are read as the new
+    # ones (400 and 400): treated as unset, and said by `calendar_window_line` (DR-246).
+    src = given.get("sources")
+    old = isinstance(src, dict) and _old_calendar_window(src)
+    if old:
+        given["sources"] = {k: v for k, v in src.items() if k not in ("calendar_days_back", "calendar_days_ahead")}
+    merged = _merge(_read(EXAMPLE_FILE), given)
     _validate(merged)
-    return Settings(merged, source, None)
+    return Settings(merged, source, None, old_calendar_window=old)
+
+
+OLD_CALENDAR_WINDOW = (70, 35)   # sources.calendar_days_back / _ahead in the example before G1 (DR-245, DR-246)
+
+
+def _old_calendar_window(src: dict) -> bool:
+    back, ahead = src.get("calendar_days_back"), src.get("calendar_days_ahead")
+    return (not isinstance(back, bool) and not isinstance(ahead, bool)
+            and (back, ahead) == OLD_CALENDAR_WINDOW)
+
+
+def calendar_window_line(settings: Settings) -> str:
+    """The calendar's window in use, in one line (said by `python -m store migrate`, and so by the upgrade's
+    migrate step, DR-246): gold holds the calendar's occurrences this many days around the reference date."""
+    back, ahead = settings.get("sources.calendar_days_back"), settings.get("sources.calendar_days_ahead")
+    note = (f" (your settings file gives the old defaults, {OLD_CALENDAR_WINDOW[0]} and {OLD_CALENDAR_WINDOW[1]}, "
+            "which are read as the new ones)" if settings.old_calendar_window else "")
+    return (f"settings: the calendar's window: gold holds the calendar from {back} days before the reference date "
+            f"to {ahead} days after it (sources.calendar_days_back / _ahead){note}")
 
 
 def with_connector_clients(settings: Settings, value: str | None) -> Settings:
@@ -1184,7 +1211,7 @@ def with_connector_clients(settings: Settings, value: str | None) -> Settings:
     data = copy.deepcopy(settings.data)
     data["connector"]["clients"] = [x.strip() for x in value.split(",") if x.strip()]
     _validate(data)
-    return Settings(data, settings.source, settings.path_read)
+    return Settings(data, settings.source, settings.path_read, settings.old_calendar_window)
 
 
 def load(path: str | os.PathLike | None = None) -> Settings:
@@ -1208,7 +1235,7 @@ def load(path: str | os.PathLike | None = None) -> Settings:
         checked = validate(raw, chosen.name)
     read = None if chosen is None else (Path(chosen).resolve() if Path(chosen).resolve().parent != REPO
                                         else Path(Path(chosen).name))
-    return Settings(checked.data, checked.source, read)
+    return Settings(checked.data, checked.source, read, checked.old_calendar_window)
 
 
 def cards_folder_made(settings: Settings) -> str | None:

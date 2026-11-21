@@ -214,12 +214,13 @@ callers:
 sources:
   interval_minutes: 30          # the sources service reads every source again this often
   timezone: UTC                 # an IANA zone name (Europe/Paris...): which day and week a time falls in
-  # The day the calendar's window is counted from. null: the day of the newest message read (the
-  # data's own "now", so a re-run gives the same rows); a date (YYYY-MM-DD); or `today`, which
-  # you may choose for your own accounts, and which the demo and the tests never use.
+  # The day the calendar's window is counted from. null (or `today`): the day of each run, in the
+  # zone above, so the calendar never waits on mail; a date (YYYY-MM-DD) holds it there (the demo's
+  # made-up life is counted from its own anchor).
   reference_date: null
-  calendar_days_back: 70        # the calendar's days are worked out from this many days before
-  calendar_days_ahead: 35       # ... to this many days after the reference date
+  calendar_days_back: 400       # gold holds the calendar's occurrences from this many days before (G1)
+  calendar_days_ahead: 400      # ... to this many days after the reference date; a period past them says so
+  # (70 and 35 together, the defaults before G1, are read as 400 and 400; `python -m store migrate` names the window)
   secrets_file: null            # a YAML file of name: value (keep it out of git: secrets.yaml is ignored)
   secrets_dir: /run/secrets     # where Docker puts the secrets the compose file names (each by name, 8 at most)
   mail: []

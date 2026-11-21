@@ -114,9 +114,11 @@ def _first_levels(conn, caller: str) -> dict:
 
 
 def ready(conn, data: dict) -> bool:
-    """Whether the store holds the fixture's records yet (the sources read them on their schedule)."""
-    mail = conn.execute("select count(*) from silver.mail").fetchone()[0]
-    events = conn.execute("select count(*) from bronze.calendar_events").fetchone()[0]
+    """Whether the store holds the fixture's records yet (the sources read them on their schedule and build gold:
+    its messages, and the events its window was worked out from, G1)."""
+    mail = conn.execute("select count(*) from gold.mail_messages").fetchone()[0]
+    window = conn.execute("select events from gold.calendar_window").fetchone()
+    events = window[0] if window else 0
     errands = len(records.errands(conn, None))       # the errands are read in records.py alone
     return (mail, events, errands) == (len(data["messages"]), len(data["events"]), len(data["errands"]))
 

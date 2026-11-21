@@ -144,6 +144,12 @@ Each caller and domain has a level and a beyond setting.
   beyond (§8). The answer never waits on the user.
 - **PDA-19** (operator) A change of level takes effect on the caller's next call.
 
+A calendar result covers the days the data store keeps the calendar's occurrences for (a window around
+the sources' last run, `sources.calendar_days_back` and `_ahead`). A period that reaches past those
+days is answered for its days inside them, and after the records one fixed line names them: "The
+calendar is kept from YYYY-MM-DD to YYYY-MM-DD: this period is answered for its days inside those dates
+alone."
+
 ## 6. Purpose per question
 
 - **PDA-20** (outside) Every `ask` and `get_details` carries a non-empty `purpose`.

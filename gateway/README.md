@@ -50,15 +50,19 @@ after a start and refuses anything but `demo` (docs/designs/install.md, section 
 applies from the next call, PDA-19); a caller unknown or switched off is refused (`caller-off`);
 over its budget, `over-budget` (`get_answer` counts against none); no purpose, `no-purpose`,
 before any data is read; an unknown domain or an argument that cannot be read, `unknown-domain`
-or `bad-request`. Then the records are read by code (`records.py`, no model) and laid out
+or `bad-request`. Then the records are read by code from gold alone (`records.py`, no model; G1: the gateway's role may
+read nothing below gold, DR-243) and laid out
 (`layouts.py`) at the lower of the level asked and the level allowed, on a fork of the session's
 placeholders (`placeholders.py`, `scrub.py`). Below full, no record's free text is read against
 the store, whoever wrote it (DR-96, the user's decision of 2026-11-17: `Scrubber.words`, DR-75's
 outsider rule for every record): a capitalised word that is no common word is `[a person]`, a contact
 detail a placeholder of no one; people appear as placeholders only through structured fields (sender,
 recipients, an event's people). What is the user's own comes from the settings and the sent folder,
-never from a header (DR-86 to DR-88: `scrub.Own`, from `sources.mail[].addresses` and
-`sources.calendars[].own_events`), and still decides how those structured fields show. The log entry, and any ticket, are written in one
+never from a header (DR-86 to DR-88), decided by the sources when they build gold (`sources/people.py`,
+from `sources.mail[].addresses` and `sources.calendars[].own_events`; carried on each record as
+`own_side` and `own_event`, DR-241), and still decides how those structured fields show. A calendar
+period reaching past gold's window (`gold.calendar_window`) is answered for the part inside, with one
+fixed line after the records naming the window (GF12). The log entry, and any ticket, are written in one
 transaction and committed **before** the answer is returned; if that fails, the caller gets
 `status: unavailable` in fixed words and nothing else, and the session keeps none of the new
 placeholders (P8). The entry's placeholder map keeps each placeholder with a keyed hash of its key,
@@ -297,9 +301,9 @@ agent's listener in the VM, which the VM's port ACLs open to this machine alone.
 |---|---|
 | `rules.py` | callers, contracts (one in force, past versions kept) and levels in the store; `seed` from the settings, `contract` (read at every call), and `change` / `switch` for the user's own interface (stage F) |
 | `placeholders.py` | a session's placeholders (per caller and session, in order of first appearance, never derived from the value) |
-| `scrub.py` | the people directory read from the store, contact details, places and credentials in record text |
+| `scrub.py` | the people directory read from `gold.people` (built by the sources), contact details, places and credentials in record text |
 | `periods.py` | `today`, `week`, `month`, `YYYY-MM-DD/YYYY-MM-DD`, from the reference date |
-| `records.py` | the read path: `silver.mail`, the calendar's occurrences, `errands.errands` |
+| `records.py` | the read path, gold alone: `gold.mail_messages`, `gold.calendar_occurrences` (and its window), `gold.errands`, the directory |
 | `layouts.py` | summary, basics and full, per domain |
 | `words.py` | the fixed words and the footer |
 | `core.py` | the tools, budgets, tickets and `get_answer`, the lapse sweep, the log |

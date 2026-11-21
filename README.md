@@ -86,7 +86,7 @@ version, is in [docs/architecture.md](docs/architecture.md).
 
 | Part | What it does | Folder |
 |---|---|---|
-| **Data store** | Postgres in three layers: bronze (what a source gave), silver (clean records), gold (the shapes the gateway reads); a catalog entry for every table | [`store/`](store/README.md) |
+| **Data store** | Postgres in three layers: bronze (what a source gave), silver (clean records), gold: what every reader reads (the gateway's role may read nothing below it); a catalog entry for every table, saying who reads it and where it comes from | [`store/`](store/README.md) |
 | **Sources** | Read your mail (IMAP, read-only) and your calendar (ICS) into the data store; your errands (the local to-do list the Ark owns) are kept there by the web page | [`sources/`](sources/README.md) |
 | **Gateway** | Holds the rules in code: callers, contracts, levels per domain, placeholders, tickets, approval cards and the log; offers the caller's tools | [`gateway/`](gateway/README.md) |
 | **Connector** | The internet-facing door: remote MCP with OAuth sign-in, guards and a kill switch, reaching only the gateway's internal port; stores no personal data (answers pass through it), and is treated as a trusted position in the threat model (T4) | [`connector/`](connector/README.md), [docs](docs/connector.md) |

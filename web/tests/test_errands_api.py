@@ -132,15 +132,18 @@ def test_the_data_layer_is_the_only_writer_of_errands():
                     and re.search(r"errands\s*\.\s*errands", (REPO / f).read_text(encoding="utf-8", errors="replace")))
     assert naming == [
         "demo/files.py",                # the made-up life's loader: the demo database alone
-        "gateway/records.py",           # the gateway's read path (stage E): it reads, never writes
         "sources/runner.py",            # its checksums read the durable tables, to prove it never writes them
+        "sources/testing.py",           # the tests' planting helper: an errand as the page would write it, tests alone
         "store/initdb/20_roles.sh",     # the services' roles: grants the page's role this table alone (DR-32)
         "store/schema/40_errands.sql",  # the table itself
+        "store/schema/45_gold_errands.sql",  # gold.errands, the view of it the gateway reads (G1): a select alone
         "web/errands.py",               # the one writer
     ], naming
+    view = (REPO / "store" / "schema" / "45_gold_errands.sql").read_text(encoding="utf-8")
+    assert not re.search(r"(insert\s+into|update|delete\s+from|truncate)\s+[^;\n]*errands\.errands", view, re.I)
     runner = (REPO / "sources" / "runner.py").read_text(encoding="utf-8")
     assert not re.search(r"(insert\s+into|update|delete\s+from|truncate)\s+[^;\n]*errands\.errands", runner, re.I)
     reader = (REPO / "gateway" / "records.py").read_text(encoding="utf-8")
-    assert "errands.errands" in reader
-    assert not re.search(r"(insert\s+into|update|delete\s+from|truncate)\s+[^;\n]*errands\.errands", reader, re.I)
+    assert "from gold.errands" in reader, "the gateway reads the page's errands through gold's view (G1)"
+    assert not re.search(r"(insert\s+into|update|delete\s+from|truncate)\s+[^;\n]*errands", reader, re.I)
     assert not re.search(r"^\s*(from|import)\s+web\b", reader, re.M), "the gateway never imports the page's layer"

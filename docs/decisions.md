@@ -200,6 +200,10 @@ rebuilt; errands and gateway durable). v0.1 does not load the catalog into the d
 nothing reads it there yet. A later stage that needs it inside (the assistant, say) adds
 its tables, with their own entries.
 
+**Amended by DR-244 (G1, 2026-11-20):** each entry also says who reads it (`read_by`, held to the
+store's grants) and, for silver and gold, what it is built from (`from`); the catalog is still not
+loaded into the database, and the gateway reads the YAML it ships with.
+
 ## DR-14: The check trusts no suffix, no first 8 KB, no first 5 MB and no template
 
 Amends DR-8 after Part B's review. **Commit messages**: git's `# Author:`/`# Committer:`
@@ -7833,6 +7837,248 @@ refusal of a bad value at the start, the compose file passing it to both, and bo
 
 Tested without Docker: `connector/tests/test_iss.py`, `connector/tests/test_untested.py`; the Docker half written,
 run in `pda-test`.
+
+## DR-240: Every reader reads gold, and gold holds records (G1: GF1, GF2)
+
+**Status:** accepted, 2026-11-20. The user's decision of 2026-11-20 (docs/designs/gold-first.md, G1); amends DR-13
+(by DR-244) and the README's "gold: the shapes the gateway reads".
+
+The gateway read `silver.mail`, `bronze.calendar_events` (working recurrences out on every call), the raw headers of
+`bronze.mail_messages` and `errands.errands`, while gold's two aggregate tables were read by nothing. Now every
+reader of the user's data reads gold, and gold holds one curated row per record, built by the sources:
+
+- `gold.mail_messages`: silver's rows, with the thread's size in the store and `own_side` (DR-241).
+- `gold.calendar_occurrences`: one row per occurrence overlapping the window (DR-245), with the event's id pieces
+  for DR-115's keyed order (calendar, `event_sha256`, RECURRENCE-ID, start), `moved`, `recurring` and `own_event`.
+- `gold.calendar_window` (a name the design left to the build): one row, the window those occurrences were worked
+  out for and how many of bronze's events the build read (the conformance mode's `ready` counts that, as it
+  counted bronze's rows). Written in the same transaction as the occurrences.
+- `gold.people`: one row per address the records give (and per correspondent), with an `ordinal` (the order the
+  build met it: the directory's `locals` keep the last of two people sharing a local part, so the order is kept),
+  `names`, `is_self`, `is_org`, `in_directory`, `correspondent` and `outsider_names`; an outsider's name given with
+  no address sits under the address ''.
+- `gold.errands`: a view of `errands.errands` (in `store/schema/45_gold_errands.sql`, after the errands schema
+  exists), so the page's changes show at once; the page keeps writing the table (DR-21).
+- `gold.source_runs`: one row per configured source, keyed by kind and name (the demo's mailbox and calendar share
+  the name `demo`), written by the runner after each source's step, failures included; G2 reads it.
+
+`records.py`, `scrub.py` (`Directory.load` reads `gold.people`, the errands' words come from `gold.errands`) and
+`conformance.py` read gold alone. What stays in the gateway: the levels, the layouts, placing a record's words
+without the store (DR-96), placeholders, tickets, the log. The runner's steps (DR-20): each source; silver.mail;
+gold's messages and people; gold's calendar occurrences, each in its own transaction behind the one guard.
+
+Tested without Docker: `gateway/tests/test_gold.py` (the calendar read from gold equals the occurrences the
+sources' rules give for each day and week of three made-up lives straight from bronze; the directory read back
+from `gold.people` equals the one built from the rows: people, names, order, tokens, local parts, outsiders' names,
+correspondents, streets); the stand-in store of the quality checks now serves gold built by `sources.gold`, and
+10,549 of the gateway's outputs over it (pages laid at every level, tickets' contents, person selections,
+the directory; three lives) were compared before and after the change: none moved. With Docker (to run): `sources/tests/test_runner.py`
+(a real run fills gold and `gold.source_runs`; a failed source keeps its last good run), the gateway's suite on a
+store built by `sources.gold`.
+
+**Amended (G1's review, L8, and the first Docker run, 2026-11-20).** The directory test ran the shared rules on both
+sides; it now also holds `gold.people` read back to a fixed expectation, the directory main's gateway built before G1
+(38eea94) for each of the three lives, and `own_event` on gold's occurrences, event by event, to main's pre-G1 rule
+(`gateway/tests/test_gold.py`, the digests worked out from that commit's code). `sources/tests/test_runner.py`
+asserted that every occurrence of the demo is own; under DR-87 (before G1 as now) an invite organised by someone else
+(the made-up dentist's, a colleague's) is not the user's, so it now asserts each occurrence is own exactly when it has
+no organiser or the made-up user's. No behaviour changed. `gold.mail_messages`'s catalog `from` no longer names
+`bronze.mail_messages` (`mail_rows` reads silver and the side, which reads the calendar's events). `sources/tests/days.py`
+and `weeks.py` stay as the tests' measures for the tests that still prove the occurrences and silver through them;
+the three tests that exercised only them are gone.
+
+## DR-241: The user's own side and the people are decided by the sources, once, at build (G1: GF2)
+
+**Status:** accepted, 2026-11-20. Design section 4; moves the rules of DR-75, DR-86, DR-87, DR-88 and DR-97 out of
+the gateway, unchanged.
+
+The rules that say which message is the user's own side (DR-75, DR-86, DR-88), which event the user made (DR-87),
+who the user is, whom the user wrote to or invited, and the people the records give (with the names their headers
+give, outsiders' names kept apart) move from `gateway/scrub.py` to `sources/people.py`, word for word. The sources
+apply them when gold is built and keep the result on each record (`own_side`, `own_event`) and in `gold.people`;
+the gateway reads them. `gateway/scrub.py` imports the shared helpers (`normalise`, the role words, the name
+readers) from `sources.people`, so each exists once (the sources' container mounts no gateway code; the gateway's
+already mounted the sources'). What the user's own is comes from the plan: each mailbox's `addresses`, the
+calendars marked `own_events` (`CalendarSource.own_events`, new), every calendar of the demo's store; the
+gateway's `own_of` is gone, and the served gateway passes no `own`.
+
+Choices the design left: `Directory.own_mail` and `own_event` read the record's flag; a record made by hand without
+it (the tests' and the red team's stand-ins) is decided by the sources' same rule, so the tests of the rules
+themselves still run in the gateway's suite. `own_side` is kept below full (`records.MAIL_BELOW_FULL`): it is
+decided from the folder, the direction, the sender and `list_mail`, never a thread or a Message-ID (DR-104 holds).
+The streets the directory knows come from the user's side's words as gold holds them: the subjects of messages on
+the user's own side, and the words of the occurrences in gold's window of events the user made. **The one
+difference**: an own event with no occurrence within the window (400 days each side) no longer names a street to
+the directory; the bare street rule still takes every capitalised street (DR-62), and that event's words are read
+by no one.
+
+Tested without Docker: `gateway/tests/test_gold.py`, `gateway/tests/test_outsider.py` (the plan's own side; the
+gateway has no `own_of`), the gateway's whole non-Docker suite unchanged in what it expects.
+
+## DR-242: A derived gold table no reader reads is dropped, before any tag (G1: GF3)
+
+**Status:** accepted, 2026-11-20. Design sections 3 (GF3) and 4; amends DR-20's and the store README's "migrate
+never drops a table", for derived gold alone; within DR-126's schema rule.
+
+`gold.mail_patterns` and `gold.calendar_days` were built on every run and read by nothing; a summary is code's
+count over gold's records for the period (a count of distinct correspondents cannot be summed over days). Gold is
+derived: everything in it is built again from silver and bronze at the sources' next run. So
+`store/schema/30_gold.sql` drops the two with `drop table if exists`, and `python -m store migrate` adds the new gold
+tables and drops these two; a table of bronze, silver, errands or the gateway is still never dropped. DR-126's rule
+(a release's schema keeps the previous release's code working) holds: no tag has shipped either table, and the
+test's list of removals names both with why. The CHANGELOG says to run migrate, then let the sources run (or run
+`python -m sources run --once`) to fill gold.
+
+Tested without Docker: `pda/tests/test_upgrade.py` (the removals listed); with Docker (to run):
+`store/tests/test_catalog.py` (a fresh store and the schema files applied again), `store/tests/test_migrate.py`.
+
+## DR-243: The wall between the layers is a grant (G1: GF4)
+
+**Status:** accepted, 2026-11-20. Design section 3 (GF4); amends DR-32's grants.
+
+The gateway's role was granted select on bronze, silver, gold and the errands table. Now it has usage on `gold` and
+`gateway` alone, select on every table and view of gold (`grant select on all tables in schema gold`), and its own
+tables as before; no usage on bronze, silver or errands, so nothing there can be selected however a grant on one of
+their objects came about. The headers a sender writes, which bronze keeps as given, never reach the gateway; its
+directory is the sources' `gold.people`. The sources' role writes the new gold tables; the page's is unchanged.
+Bronze or silver is read by a reader only on a path a decision names (none in v0.1).
+
+The gateway's tests that plant a message or an event now plant it through `sources/testing.py` (into silver and
+bronze, then gold built again), so nothing in `gateway/` names a layer below gold, its tests included.
+
+Tested without Docker: `gateway/tests/test_gold.py::test_nothing_in_the_gateway_names_bronze_or_silver` (every file
+of `gateway/`, code, tests and README). With Docker (to run): `store/tests/test_roles.py` (the gateway's role cannot
+select any table or view of bronze, silver or errands, read from the store's own catalog so a later one is covered,
+and has no usage on those schemas; it may select every gold object; the sources may write the new ones),
+`store/tests/test_catalog.py` (`read_by` against the grants, and a planted grant on silver caught).
+
+**Amended (G1's review, L8, 2026-11-20).** The static test's pattern also catches `errands.` (the page's schema, which
+the gateway reads as `gold.errands`) and quoted names (`"silver"."mail"`), with blanks around the dot; the gateway's
+tests plant and remove errands through `sources.testing.plant_errand` / `unplant_errands`. Two of its Docker test
+files (`test_adversarial.py`, `test_ask.py`) named `planting` and `GOLD` without importing them (36 errors on a real
+store): the imports are added. With Docker (to run): `store/tests/test_roles.py::test_the_gateway_cannot_write_through_gold_errands`
+(an update, insert, delete or truncate through the view is refused to the gateway's role) and
+`store/tests/test_migrate.py::test_migrate_brings_a_pre_g1_store_to_gold_first` (a store with the two old tables and
+the old grants: the tables dropped, gold's new ones made, the grants below gold taken back).
+
+## DR-244: The catalog says who reads each object and what it is built from (G1: GF5; amends DR-13)
+
+**Status:** accepted, 2026-11-20. Design section 3 (GF5); amends DR-13.
+
+Each catalog entry gains `read_by` (required: the services' roles that may select it, of `sources`, `page`,
+`gateway`) and, on every silver and gold entry, `from` (the objects it is built from; `gold.source_runs`, the
+runner's own record, says `[]`). `check_structure` holds the wall in the files (the gateway names gold and its own
+tables alone), the roles' names, lineage on silver and gold alone, and each `from` described; `check_store` holds
+`read_by` to the store's grants exactly (`selectable`: usage on the schema and the select privilege, per role, read
+from the store) and each `from` to an object that exists. The development page's role is left out of `read_by`: it
+reads `errands.errands` in the made-up life's database alone, which `store/tests/test_roles.py` holds. A writer
+reads what it writes, so the sources name bronze, silver and gold, the page its errands table.
+
+DR-13 amended: the catalog still is not loaded into the database (nothing reads it there); it says who reads each
+object and where it comes from, and the gateway reads the YAML it ships with, never a copy in the store (G2's
+`terms.yaml` is read so, from the mounted code).
+
+Tested without Docker: `store/tests/test_catalog.py` (the files: every entry's readers, the wall, the lineage; the
+checks catch a reader the grants do not give, a grant the catalog does not say, an object with no entry, a lineage
+naming nothing). With Docker (to run): the same file against both databases.
+
+## DR-245: The calendar's window is gold's window, and a period past it says so (G1: GF12)
+
+**Status:** accepted, 2026-11-20. Design section 3 (GF12); the one contract output G1 moves.
+
+The sources work occurrences out once, for a window around the run's reference date: `sources.calendar_days_back`
+before it to `sources.calendar_days_ahead` after it, the defaults widened from 70 and 35 to **400 and 400** (a
+settings file that sets its own keeps them). The window's days are counted in the sources' zone; the gateway reads
+a period from gold with the sources' one overlap rule (`pipeline.overlaps`: a timed occurrence by its instants, an
+all-day one by its dates against the period's days in the gateway's zone, DR-119), after a select with two days'
+margin. A calendar period that reaches past the window is answered for its days inside, and one fixed line after
+the end-of-records line (before a beyond note) names the window:
+
+> The calendar is kept from 2025-08-31 to 2027-11-09: this period is answered for its days inside those dates alone.
+
+No window yet (before the sources' first build): no line. The line names dates of the window, never a record's,
+and is the same for every caller and level. One more thing moves with the window, as a fix: an occurrence of a
+recurring event that began more than two days before a period and lasts into it was missed when occurrences were
+stepped from the period's start; stepped from the window's, it is listed. No test's expected output moved: the
+tests' and the conformance fixture's stores are built with the default window, which holds their whole periods.
+
+Tested without Docker: `gateway/tests/test_gold.py` (the line, inside and past either end, none without a window;
+a period half past the window gives the window's part alone). With Docker (to run):
+`gateway/tests/test_details.py` (the line at each level past the window, none inside).
+
+**Amended (G1's review, M1 and L3, 2026-11-20): the window's centre never needs mail.** It was, with
+`sources.reference_date: null` (the example's), the day of the newest message in bronze, read before the rebuilds
+and outside any guarded step: with no message ever read (a calendar alone, or a first run whose mailbox failed)
+the run stopped before silver and gold, and gold held no calendar, where before G1 the gateway still answered it
+from bronze. And the window's dates, which the fixed line names to every caller at every level, were that
+message's day plus and less 400: when mail last synced. Now the centre is, in order: `--reference-date`; a date in
+`sources.reference_date` (the demo's anchor, its made-up life); else, for null and `today` alike, **the run's own
+day** in `sources.timezone` (the day of its `loaded_at` stamp: the one clock read). `runner.resolve_reference`
+reads no table, and is worked out before any source is read; the calendar's gold step needs nothing of the mail
+(it reads silver as it is, empty or not), and neither does `rebuild_mail`. The line now carries the run's day and
+the settings' days, never a record's date. A user's run on a new day moves the window with it (the re-run on the
+same day is unchanged, and the demo's and the tests' are counted from a fixed date). Tested without Docker:
+`sources/tests/test_robust.py` (no mailbox, and a failing one: the calendar's gold is built around the run's day;
+the order of the centre's sources). With Docker (to run): `sources/tests/test_runner.py` (the same two cases end to
+end, the gateway's `records.calendar` answering the calendar with no message in bronze; the window around the run's
+day).
+
+## DR-246: The calendar's old defaults are read as the new ones, and a settings change is the next run's (G1's review, M2, L6)
+
+**Status:** accepted, 2026-11-20. G1's review; amends DR-245's "a settings file that sets its own keeps them".
+
+A settings file copied from the example before G1 holds `calendar_days_back: 70` and `calendar_days_ahead: 35`; with
+DR-245 those narrowed what the gateway answered (before G1, any period was answered). So `pda.settings.validate` (and
+so `load`) treats the two, when both are exactly the old defaults, as unset: the example's 400 and 400 apply, and
+`Settings.old_calendar_window` records it. Any other value, or one of the two alone, is kept as given (a choice of
+the user's). `python -m store migrate` ends with one line naming the window in use (`calendar_window_line`), saying
+when the old defaults were read as the new; the upgrade's migrate step repeats that line from the copy's own migrate.
+Treating them as unset was workable, so the fallback (a warning in migrate, the upgrade and `pda.release`'s check)
+was not needed.
+
+**A settings change is the next run's (L6).** The scheduled sources service loaded its settings once per process, so
+a changed address or `own_events` calendar (the user's own side, DR-241) needed a restart. It now reads them again at
+the start of each run (cheap: one small file); a file that has turned unreadable is that run's refusal, and the
+schedule goes on. The service reads the copy `python -m pda.settings env --write` makes (`deploy/services.local.yaml`),
+so a change is: that command, then the next run (sources/README.md). A mailbox or calendar added still needs its
+secret mounted (a restart).
+
+Tested without Docker: `pda/tests/test_settings.py` (70 and 35 read as 400 and 400, other values kept, migrate's
+line), `pda/tests/test_upgrade.py` (the upgrade says the window its migrate names).
+
+## DR-247: A source's last good run moves only when its bronze, silver and gold steps all succeeded (G1's review, L5)
+
+**Status:** accepted, 2026-11-20. G1's review; amends DR-240's `gold.source_runs`.
+
+`gold.source_runs` was written right after each source's read, so a calendar whose occurrences failed in part, or
+whose gold step failed, still showed `failed = false` and a new `last_good`, which G2 reads as `data_as_of`. The
+runner now records each source after the rebuilds: a mailbox's last good run moves only when its read, silver's
+rebuild and gold's messages succeeded; a calendar's only when its read and its occurrences succeeded, every one of
+them (an event left out, or past the run's cap, DR-249, is a partial failure, recorded as `failed`). Its last try
+moves on every run. Tested without Docker: `sources/tests/test_robust.py` (each step's failure on each source).
+
+## DR-248: Gold's rebuilds take their locks in the order the gateway reads (G1's review, L4)
+
+**Status:** accepted, 2026-11-20. G1's review.
+
+`rebuild_mail` truncated `gold.mail_messages` and then `gold.people`, while a gateway call reads `gold.people` and then
+`gold.mail_messages` in one transaction: each could hold the lock the other waited on. Every rebuild now empties its
+tables in one `TRUNCATE`, in `sources.gold.LOCK_ORDER`, the order the gateway first reads them (`gold.people`,
+`gold.mail_messages`, `gold.calendar_occurrences` in `Directory.load`; `gold.calendar_window` after the occurrences in
+`gateway.records`), so a rebuild and a call wait on each other, never deadlock. Tested without Docker:
+`sources/tests/test_gold_build.py` (the statements, and the gateway's read order read from its own code).
+
+## DR-249: Gold's occurrences go in batches, and a run keeps at most 200,000 (G1's review, L7)
+
+**Status:** accepted, 2026-11-20. G1's review.
+
+Over DR-245's 801-day window, the occurrences were built as one list of full row dicts (200 daily series: a 125 MB
+peak, against the sources' 512 MB limit), with no bound but the feed's size. Now the rows are made one at a time
+and inserted `BATCH` (2,000) at a time, and a run keeps at most `MOST_OCCURRENCES` (200,000: 250 daily series over the
+default window); past it, the rest are left out, counted in one warning ("N occurrences past the run's cap ... were
+left out"), and their calendars marked failed (DR-247). Within the window an event gives at most one occurrence a
+day for the rules served (DR-127's recurrence bounds hold), so the run's cap is the bound that matters. Tested without
+Docker: `sources/tests/test_gold_build.py` (batches, the cap and its warning, a feed of many series).
 
 ## DR-250: The local entry's line is given only for a clone whose path is within one safe set (local-entry review, M1)
 

@@ -13,13 +13,12 @@ import http.client
 import ipaddress
 import time
 import urllib.request
-from zoneinfo import ZoneInfo
 
 import pytest
 
 from pda import addresses as addresses_module
 from pda import settings
-from sources import config, runner
+from sources import config, gold, people, runner
 from sources.__main__ import main
 from sources.calendar_ics import ics, pipeline, recur
 from sources.mail_imap import client
@@ -105,28 +104,15 @@ def test_a_decades_long_daily_event_costs_only_the_windows_days():
     window's days, not every day since they began."""
     rows = parse(event("RRULE:FREQ=DAILY", "DTEND:19500101T100000Z", uid="daily", start="DTSTART:19500101T090000Z")
                  + event("DTEND:20300101T000000Z", uid="long", start="DTSTART:20210101T000000Z")).rows
-    zone, first, last = ZoneInfo("UTC"), dt.date(2026, 7, 27), dt.date(2026, 11, 9)
+    first, last = dt.date(2026, 7, 27), dt.date(2026, 11, 9)
+    events = [dict(r, exdates=list(r["exdates"] or []), attendees=list(r["attendees"] or [])) for r in rows]
     began = time.monotonic()
-    occ = pipeline.occurrences(rows, dt.datetime(2026, 11, 10, tzinfo=UTC), [],
-                               dt.datetime(2026, 7, 27, tzinfo=UTC), set())
-    days = pipeline.day_rows(occ, zone, first, last)
+    occ = list(gold.occurrence_rows(events, people.side_of([], events), "UTC", dt.datetime(2026, 7, 27, tzinfo=UTC),
+                                    dt.datetime(2026, 11, 10, tzinfo=UTC), [], set()))
     assert time.monotonic() - began < 2
-    assert len(days) == (last - first).days + 1
-    assert all(d["events"] == 2 and d["busy_minutes"] == 24 * 60 for d in days)
-    assert len(occ) < 200, "occurrences long before the window are not even listed"
-
-
-def test_the_window_clipping_keeps_the_day_counts_of_the_edges():
-    zone = ZoneInfo("UTC")
-    first, last = dt.date(2026, 10, 5), dt.date(2026, 10, 6)
-    at = lambda d, h: dt.datetime(2026, 10, d, h, tzinfo=UTC)  # noqa: E731
-    occ = [(at(4, 22), at(5, 0), False),   # ends as the window opens: not in it
-           (at(4, 23), at(5, 1), False),   # across its first midnight: one hour in it
-           (at(5, 0), at(5, 0), False),    # no length, at its first moment: counts
-           (at(6, 23), at(7, 2), False)]   # across its last midnight: one hour in it
-    days = {d["day"].day: d for d in pipeline.day_rows(occ, zone, first, last)}
-    assert (days[5]["events"], days[5]["busy_minutes"]) == (2, 60)
-    assert (days[6]["events"], days[6]["busy_minutes"]) == (1, 60)
+    daily = sorted(o["starts_at"].date() for o in occ if o["uid"] == "daily")
+    assert daily == [first + dt.timedelta(days=n) for n in range((last - first).days + 1)]
+    assert [o["uid"] for o in occ if o["uid"] == "long"] == ["long"], "the nine-year occurrence is one row"
 
 
 # --- a failure of any kind is that source's alone ------------------------------------------------
@@ -171,19 +157,118 @@ def test_the_runner_goes_on_past_a_failing_calendar_and_a_failing_rebuild(monkey
         def execute(self, *a):
             pass
 
+    recorded = []
+
     class Conn(_Conn):
         autocommit = True
 
         def cursor(self):
             return Cur()
 
+        def execute(self, sql, params=()):
+            recorded.append(params)
+
     monkeypatch.setattr(pipeline, "load_calendar", load)
-    monkeypatch.setattr(runner.patterns, "rebuild", lambda *a: {"silver.mail": 0, "gold.mail_patterns": 0})
-    monkeypatch.setattr(pipeline, "rebuild_days", lambda *a: {"gold.calendar_days": 3, "failed": ["two"]})
+    monkeypatch.setattr(runner.patterns, "rebuild", lambda *a: {"silver.mail": 0})
+    monkeypatch.setattr(runner.gold, "rebuild_mail", lambda *a: {"gold.mail_messages": 0, "gold.people": 0})
+    monkeypatch.setattr(runner.gold, "rebuild_calendar", lambda *a: {"gold.calendar_occurrences": 3, "failed": ["two"]})
     report = runner.run(Conn(), plan)
     assert calls == ["one", "two"] and report.sources == {"calendar two": {"new": 1}}
     assert set(report.failed) == {"calendar one", "calendar two"}
-    assert report.rebuilt == {"silver.mail": 0, "gold.mail_patterns": 0, "gold.calendar_days": 3}
+    assert report.rebuilt == {"silver.mail": 0, "gold.mail_messages": 0, "gold.people": 0, "gold.calendar_occurrences": 3}
+    # each source's try in gold.source_runs (GF8): the failed one keeps its last good run, and so does the one whose
+    # occurrences failed in part (G1's review, L5; DR-247): its bronze step alone succeeded
+    assert recorded == [("calendar", "one", LOADED_AT, None, True), ("calendar", "two", LOADED_AT, None, True)]
+
+
+class _Recording(_Conn):
+    """A connection whose every statement is a no-op and whose `execute` keeps its parameters."""
+    autocommit = True
+
+    def __init__(self):
+        self.recorded = []
+
+    def cursor(self):
+        return type("Cur", (), {"execute": lambda *a: None})()
+
+    def execute(self, sql, params=()):
+        self.recorded.append(params)
+
+
+def _two_sources_plan(**changes) -> config.Plan:
+    box = config.MailAccount(account="box", host="imap.example.org", port=993, username="me", password="made-up")
+    values = dict(mail=(box,), calendars=(config.CalendarSource("cal"),), timezone="Etc/GMT+7", days_back=1,
+                  days_ahead=1, reference_date=None, loaded_at=LOADED_AT, demo=False)
+    return config.Plan(**{**values, **changes})
+
+
+@pytest.mark.parametrize("broken,mail_good,calendar_good", [
+    (None, True, True),
+    ("rebuild of the mail", False, True),
+    ("rebuild of gold's mail and people", False, True),
+    ("rebuild of the calendar's occurrences", True, False),
+])
+def test_a_sources_last_good_run_moves_only_when_its_bronze_silver_and_gold_steps_all_did(monkeypatch, broken,
+                                                                                           mail_good, calendar_good):
+    """G1's review, L5 (DR-247): `gold.source_runs.last_good` (G2's `data_as_of`) moves for a mailbox only when its
+    read, silver and gold's messages all succeeded, for a calendar only when its read and its occurrences did."""
+    def step(name, result):
+        def run(*a, **k):
+            if name == broken:
+                raise ValueError("made-up")
+            return result
+        return run
+
+    monkeypatch.setattr(runner.mail_bronze, "sync_account", lambda *a, **k: {"new": 0})
+    monkeypatch.setattr(pipeline, "load_calendar", lambda *a: {"new": 0})
+    monkeypatch.setattr(runner.patterns, "rebuild", step("rebuild of the mail", {"silver.mail": 0}))
+    monkeypatch.setattr(runner.gold, "rebuild_mail", step("rebuild of gold's mail and people", {"gold.people": 0}))
+    monkeypatch.setattr(runner.gold, "rebuild_calendar", step("rebuild of the calendar's occurrences",
+                                                              {"gold.calendar_occurrences": 0, "failed": []}))
+    conn = _Recording()
+    report = runner.run(conn, _two_sources_plan())
+    assert set(report.failed) == ({broken} if broken else set())
+    assert conn.recorded == [("mail", "box", LOADED_AT, LOADED_AT if mail_good else None, not mail_good),
+                             ("calendar", "cal", LOADED_AT, LOADED_AT if calendar_good else None, not calendar_good)]
+
+
+@pytest.mark.parametrize("mailbox", ["none", "failing"])
+def test_the_calendars_gold_never_waits_on_mail(monkeypatch, mailbox):
+    """G1's review, M1 (DR-245): with `reference_date: null` and no message ever read (no mailbox, or one that
+    fails on the first run), the calendar's occurrences are still built, around the run's own day in the settings'
+    zone (here 2026-10-04 at UTC-7), and its record says good; nothing reads the store for the window's centre."""
+    def failing(*a, **k):
+        raise config.SourceError("mail box: could not reach the server")
+
+    built = []
+    monkeypatch.setattr(runner.mail_bronze, "sync_account", failing)
+    monkeypatch.setattr(pipeline, "load_calendar", lambda *a: {"new": 3})
+    monkeypatch.setattr(runner.patterns, "rebuild", lambda *a: {"silver.mail": 0})
+    monkeypatch.setattr(runner.gold, "rebuild_mail", lambda *a: {"gold.people": 0})
+    monkeypatch.setattr(runner.gold, "rebuild_calendar", lambda conn, own, zone, reference, back, ahead: built.append(
+        (zone, reference, back, ahead)) or {"gold.calendar_occurrences": 9, "failed": []})
+    conn = _Recording()
+    plan = _two_sources_plan(**({"mail": ()} if mailbox == "none" else {}))
+    report = runner.run(conn, plan)
+    assert built == [("Etc/GMT+7", dt.date(2026, 10, 4), 1, 1)] and report.reference_date == dt.date(2026, 10, 4)
+    assert set(report.failed) == (set() if mailbox == "none" else {"mail box"})
+    assert report.rebuilt["gold.calendar_occurrences"] == 9
+    assert ("calendar", "cal", LOADED_AT, LOADED_AT, False) in conn.recorded
+
+
+def test_the_reference_date_is_given_or_set_else_the_runs_own_day():
+    """M1 (DR-245): `--reference-date`, then a date in the settings (the demo's anchor), else the run's day in the
+    settings' zone, for null and `today` alike; the newest message's day is no longer read (L3: so the window the
+    gateway names past it carries no record's date)."""
+    plan = _two_sources_plan()
+    late = dt.datetime(2026, 10, 5, 6, 59, tzinfo=UTC)          # 23:59 on the 4th at UTC-7
+    assert runner.resolve_reference(plan, None, late) == dt.date(2026, 10, 4)
+    assert runner.resolve_reference(plan, None, late + dt.timedelta(minutes=1)) == dt.date(2026, 10, 5)
+    today = dataclasses.replace(plan, reference_date="today")
+    assert runner.resolve_reference(today, None, late) == dt.date(2026, 10, 4)
+    fixed = dataclasses.replace(plan, reference_date=dt.date(2026, 3, 30))
+    assert runner.resolve_reference(fixed, None, late) == dt.date(2026, 3, 30)
+    assert runner.resolve_reference(fixed, dt.date(2026, 9, 1), late) == dt.date(2026, 9, 1)
 
 
 # --- the calendar fetcher ------------------------------------------------------------------------

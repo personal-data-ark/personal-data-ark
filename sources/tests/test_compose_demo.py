@@ -30,10 +30,14 @@ def count(store, table):
 
 def test_the_sources_service_fills_silver_and_gold_on_its_schedule(demo_up):
     deadline = time.monotonic() + 120
-    while count(demo_up, "gold.calendar_days") == 0 and time.monotonic() < deadline:
+    while count(demo_up, "gold.calendar_window") == 0 and time.monotonic() < deadline:
         time.sleep(2)
-    assert count(demo_up, "silver.mail") == 302 and count(demo_up, "gold.mail_patterns") > 0
-    assert count(demo_up, "gold.calendar_days") == 82
+    assert count(demo_up, "silver.mail") == 302 and count(demo_up, "gold.mail_messages") == 302
+    assert count(demo_up, "gold.people") > 0 and count(demo_up, "gold.calendar_occurrences") > 0
+    assert count(demo_up, "gold.source_runs") == 2
+    with demo_up.connect(demo_up.settings.get("store.demo_database")) as conn:
+        # the settings' default window (G1, GF12): 400 days each side of the anchor
+        assert conn.execute("select last_day - first_day from gold.calendar_window").fetchone()[0] == 800
     logs = demo_up.compose("--profile", "demo", "logs", "sources").stdout
     assert "FAILED" not in logs and "reference date 2026-10-05" in logs
     with demo_up.connect(demo_up.settings.get("store.database")) as conn:
@@ -42,8 +46,8 @@ def test_the_sources_service_fills_silver_and_gold_on_its_schedule(demo_up):
 
 def test_a_run_through_the_containers_loads_bronze_from_nothing_over_tls(demo_up):
     with demo_up.connect(demo_up.settings.get("store.demo_database"), autocommit=True) as conn:
-        conn.execute("truncate bronze.mail_messages, bronze.calendar_events, silver.mail, gold.mail_patterns, "
-                     "gold.calendar_days")
+        conn.execute("truncate bronze.mail_messages, bronze.calendar_events, silver.mail, gold.mail_messages, "
+                     "gold.calendar_occurrences, gold.calendar_window, gold.people, gold.source_runs")
     out = demo_up.compose("--profile", "demo", "run", "--rm", "--no-deps", "sources", "python", "-m", "sources",
                           "run", *ARGS, timeout=180).stdout
     assert "mail demo: new 302" in out and "calendar demo: new 32" in out

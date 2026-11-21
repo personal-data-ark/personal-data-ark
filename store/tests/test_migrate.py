@@ -95,3 +95,53 @@ def test_no_password_goes_on_psqls_command_line():
     script = (Path(__file__).resolve().parent.parent / "initdb" / "20_roles.sh").read_text(encoding="utf-8")
     assert "pass=" not in script.replace("PDA_ROLE_PASSWORD=", "")
     assert script.count("\getenv pass ") == 2
+
+
+PRE_G1 = """
+drop view if exists gold.errands;
+drop table if exists gold.mail_messages, gold.calendar_occurrences, gold.calendar_window, gold.people, gold.source_runs;
+create table if not exists gold.mail_patterns (account text not null, correspondent text not null,
+    week_start date not null, messages_in integer not null default 0, primary key (account, correspondent, week_start));
+create table if not exists gold.calendar_days (day date primary key, events integer not null default 0);
+grant usage on schema bronze, silver, gold, errands to "{gateway}";
+grant select on bronze.mail_messages, bronze.calendar_events, silver.mail, gold.mail_patterns, gold.calendar_days,
+    errands.errands to "{gateway}";
+grant select, insert, update, delete, truncate on gold.mail_patterns, gold.calendar_days to "{sources}";
+"""
+G1_GOLD = ("gold.mail_messages", "gold.calendar_occurrences", "gold.calendar_window", "gold.people", "gold.source_runs",
+           "gold.errands")
+BELOW = ("bronze.mail_messages", "bronze.calendar_events", "silver.mail", "errands.errands")
+
+
+def test_migrate_brings_a_pre_g1_store_to_gold_first(test_store, capsys):
+    """G1's review, L8 (DR-242, DR-243): a store made before G1 (its two aggregate tables, none of the new gold ones,
+    and the gateway's grants on bronze, silver and the errands table) is migrated: the two tables dropped, gold's new
+    tables and view made, the gateway's grants below gold taken back (no usage on those schemas, no select on their
+    tables) and its select on gold given; durable rows kept. Migrate names the calendar's window (DR-246)."""
+    settings = test_store.settings
+    gateway, sources = settings.get("store.roles.gateway.user"), settings.get("store.roles.sources.user")
+    databases = (settings.get("store.database"), settings.get("store.demo_database"))
+    for db in databases:
+        with test_store.connect(db, autocommit=True) as conn:
+            conn.execute(PRE_G1.format(gateway=gateway, sources=sources))  # nosec B608  # the roles' names from the tests' own settings
+            assert conn.execute("select has_table_privilege(%s, 'silver.mail', 'SELECT')", (gateway,)).fetchone()[0]
+    with test_store.connect(databases[0], autocommit=True) as conn:
+        errand = conn.execute("insert into errands.errands (title, source) values ('Kept through G1', 'page') "
+                              "returning errand_id").fetchone()[0]
+    assert main(["migrate", "--test"]) == 0
+    assert "settings: the calendar's window: gold holds the calendar from" in capsys.readouterr().out
+    for db in databases:
+        with test_store.connect(db, autocommit=True) as conn:
+            exists = lambda name: conn.execute("select to_regclass(%s)", (name,)).fetchone()[0] is not None  # noqa: E731
+            assert not exists("gold.mail_patterns") and not exists("gold.calendar_days"), db
+            assert all(exists(name) for name in G1_GOLD), db
+            assert conn.execute("select count(*) from pg_namespace where nspname in ('bronze', 'silver', 'errands') "
+                                "and has_schema_privilege(%s, oid, 'USAGE')", (gateway,)).fetchone()[0] == 0, db
+            for name in BELOW:
+                assert not conn.execute("select has_table_privilege(%s, %s, 'SELECT')", (gateway, name)).fetchone()[0]
+            for name in G1_GOLD:
+                assert conn.execute("select has_table_privilege(%s, %s, 'SELECT')", (gateway, name)).fetchone()[0]
+    with test_store.connect(databases[0], autocommit=True) as conn:
+        assert conn.execute("select title from gold.errands where errand_id = %s", (errand,)).fetchone() == (
+            "Kept through G1",)
+        conn.execute("delete from errands.errands where errand_id = %s", (errand,))

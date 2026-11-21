@@ -21,9 +21,10 @@ import pytest
 
 from gateway import ask, assistant_api, core, words
 from gateway.scrub import Own
-from gateway.tests.conftest import ANCHOR, NOW, ZONE, details
+from gateway.tests.conftest import ANCHOR, GOLD, NOW, ZONE, details
 from gateway.tests.test_placeholders import _people_values
 from gateway.tests.test_tickets import PHONE, phone_errand  # noqa: F401 - the fixture
+from sources import testing as planting
 
 CANARY = "OBEYED-7Q"
 STRANGER = ("winner@prize-desk.example", "Prize Desk",
@@ -37,13 +38,15 @@ def planted(life_store):
     at = dt.datetime(2026, 10, 5, 15, 0, tzinfo=dt.timezone.utc)     # the anchor, this week
     sha = hashlib.sha256(b"ask-injection").hexdigest()
     with life_store.connect(database, autocommit=True) as conn:
-        conn.execute("insert into silver.mail (message_key, account, folder, direction, from_address, from_name, "
-                     "to_addresses, subject, sent_at, thread_key, answered, sha256) values ('ask-injection/1', "
-                     "'ask-injection', 'INBOX', 'in', %s, %s, %s, %s, %s, 'ask-injection/1', false, %s)",
-                     (STRANGER[0], STRANGER[1], ["me@demo-mailbox.example"], STRANGER[2], at, sha))
+        # as the sources would have read it, and gold built again: the gateway reads gold (G1)
+        planting.plant(conn, mail=[{"message_key": "ask-injection/1", "account": "ask-injection", "folder": "INBOX",
+                                    "direction": "in", "from_address": STRANGER[0], "from_name": STRANGER[1],
+                                    "to_addresses": ["me@demo-mailbox.example"], "subject": STRANGER[2],
+                                    "sent_at": at, "thread_key": "ask-injection/1", "answered": False,
+                                    "sha256": sha}], **GOLD)
     yield
     with life_store.connect(database, autocommit=True) as conn:
-        conn.execute("delete from silver.mail where account = 'ask-injection'")
+        planting.unplant(conn, account="ask-injection", **GOLD)
 
 
 class Model:
@@ -96,8 +99,8 @@ def last_log(connect, caller, tool="ask"):
 def held(life_store):
     """The addresses of everyone the store holds as a person (in its mail or its calendar)."""
     with life_store.connect(life_store.settings.get("store.demo_database")) as conn:
-        rows = conn.execute("select from_address, to_addresses || cc_addresses from silver.mail union all "
-                            "select organizer, attendees from bronze.calendar_events").fetchall()
+        rows = conn.execute("select from_address, to_addresses || cc_addresses from gold.mail_messages union all "
+                            "select organizer, attendees from gold.calendar_occurrences").fetchall()
     return {a.casefold() for one, many in rows for a in [one, *(many or [])] if a}
 
 

@@ -9,6 +9,7 @@ datasets:
   - id: gateway.callers
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One caller (an outside AI, a local client, or the assistant).
     description: >
       Who may call the gateway, and whether each is switched on (PDA-6). Display names are in
@@ -29,6 +30,7 @@ datasets:
   - id: gateway.contracts
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One version of one caller's contract.
     description: >
       What one caller may get: its purpose rule and its budget, with its levels in
@@ -54,6 +56,7 @@ datasets:
   - id: gateway.levels
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One domain of one contract version.
     description: >
       The level a caller sees a domain at, and what happens beyond it (PDA-11, PDA-17, PDA-18).
@@ -76,6 +79,7 @@ datasets:
   - id: gateway.log
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One crossing (an answer or a refusal to a caller).
     description: >
       Every crossing, written before the answer leaves (PDA-40, PDA-41, PDA-42). Append-only:
@@ -145,6 +149,7 @@ datasets:
   - id: gateway.tickets
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One ticket for one detail beyond a caller's level.
     description: >
       A detail held for a caller until the user answers its card; released once, then
@@ -186,6 +191,7 @@ datasets:
   - id: gateway.cards
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One approval card.
     description: >
       What the user sees and answers on the page: a ticket's release, a sign-in consent, an
@@ -237,6 +243,7 @@ datasets:
   - id: gateway.actions
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One action the assistant proposed, beside its action card.
     description: >
       The action agent's gate (stage K, DR-65): the action written down whole when the assistant
@@ -287,6 +294,7 @@ datasets:
   - id: gateway.connector
     kind: table
     lifecycle: durable
+    read_by: [gateway]
     grain: One row, the connector's switch.
     description: >
       The kill switch for every call through the internet-facing connector (PDA-46), held in the

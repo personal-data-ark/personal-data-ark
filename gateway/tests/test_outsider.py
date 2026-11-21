@@ -311,18 +311,21 @@ def test_the_users_own_addresses_come_from_the_settings_and_the_sent_folder_alon
     assert "x@else.example" in Directory.from_rows(mail=mails, headers=[planted], events=[]).people
 
 
-def test_the_gateway_takes_the_users_own_from_the_settings():
-    from gateway.__main__ import own_of
+def test_the_users_own_comes_from_the_settings_through_the_sources_and_not_the_gateway():
+    """The user's own side is the sources' decision (G1, DR-241), made when gold is built: the mailboxes' own
+    addresses and the calendars marked `own_events` (every calendar of the demo's store). The gateway no longer
+    reads them from the settings."""
+    import gateway.__main__ as gateway_main
+    from sources import config, runner
 
-    class Settings:
-        def get(self, key):
-            return {"sources.mail": [{"account": "home", "addresses": ["Me@Home.example"]}],
-                    "sources.calendars": [{"calendar": "mine", "file": "a.ics", "own_events": True},
-                                          {"calendar": "main", "url_secret": "main_cal"},
-                                          {"calendar": "feed", "url_secret": "feed_cal", "own_events": False}]}[key]
-
-    assert own_of(Settings(), "own") == Own(addresses=frozenset({ME}), calendars=frozenset({MINE}))
-    assert own_of(Settings(), "demo") == Own(every_calendar=True)
+    assert not hasattr(gateway_main, "own_of")
+    box = config.MailAccount("home", "imap.home.example", 993, "me", "made-up", addresses=("me@home.example",))
+    calendars = (config.CalendarSource("mine", own_events=True), config.CalendarSource("main"),
+                 config.CalendarSource("feed", own_events=False))
+    plan = config.Plan((box,), calendars, "UTC", 400, 400, None, None, demo=False)
+    assert runner.own_of(plan) == Own(addresses=frozenset({ME}), calendars=frozenset({MINE}))
+    demo = config.Plan((), (config.CalendarSource("demo"),), "UTC", 400, 400, None, None, demo=True)
+    assert runner.own_of(demo) == Own(every_calendar=True)
 
 
 def test_a_caseless_scripts_words_may_be_a_name_in_an_outsiders_words():

@@ -1,8 +1,11 @@
 """The read path of `get_details`: the records of one domain in a period, read by code from the
-store (no model on this path, PDA-51), in a fixed order. Mail from `silver.mail`, the calendar's
-occurrences worked out from `bronze.calendar_events` (the sources' own recurrence rules), errands
-from `errands.errands`, read here and nowhere else in the gateway (it never imports the page's
-data layer). The gateway only reads these tables."""
+store (no model on this path, PDA-51), in a fixed order. Every record comes from gold (G1, GF1,
+DR-240): mail from `gold.mail_messages`, the calendar's occurrences from `gold.calendar_occurrences`
+(worked out by the sources at build, for the window `gold.calendar_window` names, GF12), errands
+from `gold.errands` (a view of the page's table: the gateway never imports the page's data layer),
+and the people directory from `gold.people`. The user's own side of each record (DR-75, DR-86 to
+DR-88) is the sources' decision, carried on the record (`own_side`, `own_event`). The gateway only
+reads these, and its role may read nothing below gold (DR-243)."""
 
 from __future__ import annotations
 
@@ -77,15 +80,15 @@ def in_mail_order(rows: list[dict], key: bytes | None = None) -> list[dict]:
 
 def mail(conn, period: Period, zone, order_key: bytes | None = None) -> list[dict]:
     """Messages sent in the period, newest first (`in_mail_order`), each with its thread's size in the
-    store and "replied" as the importer worked them out (for `full`), and the server's \\Answered flag
-    alone (`answered_flag`, for below full: `at_level`)."""
+    store and "replied" as the importer worked them out (for `full`), the server's \\Answered flag
+    alone (`answered_flag`, for below full: `at_level`), and whether it is the user's own side
+    (`own_side`, the sources' decision)."""
     start, end = period.bounds(zone)
     return in_mail_order(_rows(conn, """
-        select m.message_key, m.direction, m.folder, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
-               m.subject, m.sent_at, m.answered, m.answered_flag, m.thread_key, m.list_mail, m.sha256,
-               (select count(*) from silver.mail t where t.thread_key = m.thread_key) as thread_size
-          from silver.mail m
-         where m.sent_at >= %s and m.sent_at < %s""", (start, end)), order_key)
+        select message_key, direction, folder, from_address, from_name, to_addresses, cc_addresses,
+               subject, sent_at, answered, answered_flag, thread_key, list_mail, sha256, thread_size, own_side
+          from gold.mail_messages
+         where sent_at >= %s and sent_at < %s""", (start, end)), order_key)
 
 
 # What a message is below full (DR-104, the user's decision of 2026-11-18): its own fields and the
@@ -93,7 +96,7 @@ def mail(conn, period: Period, zone, order_key: bytes | None = None) -> list[dic
 # In-Reply-To) decides: no key, no thread, no thread size, and "replied" is the flag alone. (The
 # order, newest first with a keyed tie-break, is made before: `in_mail_order`, DR-103.)
 MAIL_BELOW_FULL = ("direction", "folder", "from_address", "from_name", "to_addresses",
-                   "cc_addresses", "subject", "sent_at", "list_mail", "account")
+                   "cc_addresses", "subject", "sent_at", "list_mail", "account", "own_side")
 
 
 def at_level(domain: str, level: str, rows: list[dict]) -> list[dict]:
@@ -108,26 +111,42 @@ def at_level(domain: str, level: str, rows: list[dict]) -> list[dict]:
             for r in rows]
 
 
+# Gold's occurrences a period may overlap, before the exact rule (`calendar_pipeline.overlaps`): two days'
+# margin each side, for an all-day occurrence's dates read in the zone's days (DR-119).
+_MARGIN = dt.timedelta(days=2)
+
+
 def calendar(conn, period: Period, zone, order_key: bytes | None = None) -> list[dict]:
-    """Every occurrence that overlaps the period (a cancelled one has none): by start, then end, then
-    a keyed hash of the occurrence's own id (its calendar, its VEVENT's hash, RECURRENCE-ID and start),
-    never by its summary or any other word (`in_order`, DR-115)."""
+    """Every occurrence in gold that overlaps the period (a cancelled one has none; the sources worked them
+    out at build, for gold's window, GF12): a timed one by its instants, an all-day one by its dates against
+    the period's days in `zone` (the sources' one rule, `overlaps`, DR-119). By start, then end, then a keyed
+    hash of the occurrence's own id (its calendar, its VEVENT's hash, RECURRENCE-ID and start), never by its
+    summary or any other word (`in_order`, DR-115)."""
     start, end = period.bounds(zone)
-    events = _rows(conn, "select calendar, uid, recurrence_id, summary, location, description, organizer, "
-                         "attendees, starts_at, ends_at, all_day, rrule, status, start_tzid, exdates, sha256 "
-                         "from bronze.calendar_events")
-    for e in events:
-        e["exdates"] = list(e["exdates"] or [])
-    warnings: list[str] = []
+    found = _rows(conn, "select calendar, uid, recurrence_id, event_sha256, summary, location, description, "
+                        "organizer, attendees, starts_at, ends_at, all_day, moved, recurring, own_event "
+                        "from gold.calendar_occurrences where starts_at < %s and coalesce(ends_at, starts_at) >= %s",
+                  (end + _MARGIN, start - _MARGIN))
     out, ids = [], {}
-    for e, begins, ends, all_day in calendar_pipeline.event_occurrences(events, start, end, warnings, zone):
+    for e in found:
+        begins, ends, all_day = e["starts_at"], e["ends_at"], e["all_day"]
+        if not calendar_pipeline.overlaps(begins, ends, all_day, start, end, zone):
+            continue
         out.append({"calendar": e["calendar"], "summary": e["summary"], "location": e["location"], "description": e["description"],
                     "organizer": e["organizer"], "attendees": list(e["attendees"] or []), "start": begins,
-                    "end": ends, "all_day": all_day, "moved": bool(e["recurrence_id"]),
-                    "recurring": bool(e["rrule"]), "key": f"{e['calendar']}/{e['uid']}/{begins.isoformat()}"})
+                    "end": ends, "all_day": all_day, "moved": bool(e["moved"]),
+                    "recurring": bool(e["recurring"]), "key": f"{e['calendar']}/{e['uid']}/{begins.isoformat()}",
+                    "own_event": bool(e["own_event"])})
         # the VEVENT's own bytes (their hash: one row per distinct VEVENT, DR-116), then the occurrence
-        ids[id(out[-1])] = f"{e['calendar']}\0{e.get('sha256') or e['uid']}\0{e['recurrence_id']}\0{begins.isoformat()}"
+        ids[id(out[-1])] = f"{e['calendar']}\0{e['event_sha256'] or e['uid']}\0{e['recurrence_id']}\0{begins.isoformat()}"
     return in_order(out, when="start", end="end", ident=lambda r: ids[id(r)], key=order_key, zone=zone)
+
+
+def calendar_window(conn) -> tuple[dt.date, dt.date] | None:
+    """The window gold's occurrences were worked out for (its first and last days), or None before the sources'
+    first build: a period reaching past it is answered for the part inside, and says so (GF12)."""
+    row = _rows(conn, "select first_day, last_day from gold.calendar_window")
+    return (row[0]["first_day"], row[0]["last_day"]) if row else None
 
 
 def in_day_order(rows: list[dict], zone) -> list[dict]:
@@ -147,14 +166,15 @@ def errands(conn, period: Period | None, order_key: bytes | None = None) -> list
     where, params = ("where due_on between %s and %s", (period.first, period.last)) if period else ("", ())
     return in_order(_rows(conn, f"""
         select errand_id, title, notes, due_on, state, done_at
-          from errands.errands {where}""", params),
+          from gold.errands {where}""", params),
         when="due_on", ident=lambda r: r["errand_id"], first=lambda r: _STATES.get(r["state"], 2), key=order_key)
 
 
 def directory(conn, named_organisations=frozenset(), own: Own = Own()) -> Directory:
-    """The people directory, with the errands' words for the streets they name, and what the
-    settings say is the user's own (`own`: DR-86, DR-87)."""
-    words = [w for r in _rows(conn, "select title, notes from errands.errands") for w in (r["title"], r["notes"])]
+    """The people directory from gold (`gold.people`, built by the sources: G1), with the errands' words for
+    the streets they name. (`own` serves only a record made by hand without the sources' flags, the tests':
+    every record gold gives carries them.)"""
+    words = [w for r in _rows(conn, "select title, notes from gold.errands") for w in (r["title"], r["notes"])]
     return Directory.load(conn, named_organisations, texts=words, own=own)
 
 

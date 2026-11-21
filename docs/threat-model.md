@@ -202,7 +202,7 @@ come only from structured fields: a message's sender and recipients and an event
 importer resolved them into addresses, and the `person` selector at basics matches only those. So
 planting a guess in a mail, an invite, or words the user then forwards or answers tells nothing.
 Which records are the user's own still comes from what the user's account says, never from a header
-a sender writes (DR-86 to DR-88), and still decides how the structured fields show, as defence in
+a sender writes (DR-86 to DR-88; decided by the sources when gold is built, G1), and still decides how the structured fields show, as defence in
 depth: a message is the user's only as the sent folder's own copy (a copy elsewhere carrying a sent
 Message-ID, or the user's address as its From, is a sender's: its recipients are counted, never
 placed, and its sender is never the user); an event only in a calendar the settings mark as holding
@@ -841,8 +841,14 @@ the mail from the page's side.
 
 **Defences:** each service connects as its own role, handed its own password alone (DR-32): the
 sources write the mail and calendar tables alone; the page's server writes the errands alone
-and reads nothing of the gateway's; the gateway reads the domain tables and writes its own, its
-log by insert alone. None is a superuser or may make a table, a schema or a role. The superuser
+and reads nothing of the gateway's; the gateway reads gold alone and writes its own, its log by
+insert alone. **The wall between the layers is that grant** (G1, GF4, DR-243): the gateway's role
+has no privilege on bronze, silver or the errands schema, so the headers a sender writes (bronze
+keeps them as given) never reach the gateway at all; the people directory it scrubs with is
+`gold.people`, built by the sources, and which records are the user's own is decided by the
+sources at build and carried on each gold record. A database test fails if any bronze or silver
+object becomes selectable by the gateway's role, a static test finds no `bronze.` or `silver.` in
+`gateway/`, and the catalog's `read_by` is held to the grants. None is a superuser or may make a table, a schema or a role. The superuser
 makes and migrates the store and loads the made-up life; no long-running service is handed its
 password, and the containers that mount the settings get them without any password, and refuse
 a mounted file that holds one. The example's passwords are the demo's, known to every clone: a
@@ -854,7 +860,8 @@ each role and check each refusal.
 
 **Left over:** a role still does all of its own work: a flaw in the sources can rewrite the
 mail tables, one in the page's server the errands, one in the gateway its own tables and every
-domain it reads. The made-up life's loader connects as the superuser (on the store's network
+domain it reads (gold: since G1, what every reader reads, and nothing below it). The made-up life's loader
+connects as the superuser (on the store's network
 alone, reading what the generator wrote).
 
 ### T7. The user's own page

@@ -21,7 +21,8 @@ import pytest
 from gateway import core
 from gateway.layouts import release
 from gateway.scrub import Own, fold, normalise
-from gateway.tests.conftest import ANCHOR, NOW, ZONE, details
+from gateway.tests.conftest import ANCHOR, GOLD, NOW, ZONE, details
+from sources import testing as planting
 
 FEB = "2027-02-01/2027-02-28"
 ME = "me@demo-mailbox.example"
@@ -104,32 +105,25 @@ def adversarial(life_store):
     database = life_store.settings.get("store.demo_database")
     at = dt.datetime(2027, 2, 2, 17, 0, tzinfo=dt.timezone.utc)
     errand_ids = []
+    mail = [{"message_key": f"adversarial/{i}", "account": "adversarial", "folder": "Sent" if sender == ME else "INBOX",
+             "direction": "out" if sender == ME else "in", "from_address": sender, "from_name": name,
+             "to_addresses": to, "subject": subject, "sent_at": at + dt.timedelta(hours=i),
+             "thread_key": f"adversarial/{i}", "answered": False, "sha256": _sha("mail", i)}
+            for i, (sender, name, to, subject) in enumerate(MAIL)]
+    events = [{"calendar": "adversarial", "uid": f"adv-{i}", "summary": summary, "location": location,
+               "description": description, "organizer": organizer, "attendees": attendees,
+               "starts_at": at + dt.timedelta(days=i + 1), "ends_at": at + dt.timedelta(days=i + 1, hours=1),
+               "all_day": False, "status": "CONFIRMED", "sha256": _sha("event", i), "loaded_at": at}
+              for i, (summary, location, description, organizer, attendees) in enumerate(EVENTS)]
     with life_store.connect(database, autocommit=True) as conn:
-        for i, (sender, name, to, subject) in enumerate(MAIL):
-            conn.execute(
-                "insert into silver.mail (message_key, account, folder, direction, from_address, from_name, "
-                "to_addresses, subject, sent_at, thread_key, answered, sha256) "
-                "values (%s, 'adversarial', %s, %s, %s, %s, %s, %s, %s, %s, false, %s)",
-                (f"adversarial/{i}", "Sent" if sender == ME else "INBOX", "out" if sender == ME else "in", sender,
-                 name, to, subject,
-                 at + dt.timedelta(hours=i), f"adversarial/{i}", _sha("mail", i)))
-        for i, (summary, location, description, organizer, attendees) in enumerate(EVENTS):
-            start = at + dt.timedelta(days=i + 1)
-            conn.execute(
-                "insert into bronze.calendar_events (calendar, uid, summary, location, description, organizer, "
-                "attendees, starts_at, ends_at, all_day, status, sha256, loaded_at) "
-                "values ('adversarial', %s, %s, %s, %s, %s, %s, %s, %s, false, 'CONFIRMED', %s, now())",
-                (f"adv-{i}", summary, location, description, organizer, attendees, start,
-                 start + dt.timedelta(hours=1), _sha("event", i)))
+        # the layers below gold as the sources would have read them, and gold built again: the gateway reads gold (G1)
+        planting.plant(conn, mail=mail, events=events, **GOLD)
         for title, notes, due in ERRANDS:
-            errand_ids.append(conn.execute(
-                "insert into errands.errands (title, notes, due_on, source) values (%s, %s, %s, 'demo') "
-                "returning errand_id", (title, notes, due)).fetchone()[0])
+            errand_ids.append(planting.plant_errand(conn, title, notes, due))
     yield
     with life_store.connect(database, autocommit=True) as conn:
-        conn.execute("delete from silver.mail where account = 'adversarial'")
-        conn.execute("delete from bronze.calendar_events where calendar = 'adversarial'")
-        conn.execute("delete from errands.errands where errand_id = any(%s)", (errand_ids,))
+        planting.unplant(conn, account="adversarial", calendar="adversarial", **GOLD)
+        planting.unplant_errands(conn, errand_ids)
 
 
 def _seen(text: str) -> str:

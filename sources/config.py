@@ -50,6 +50,7 @@ class CalendarSource:
     calendar: str
     file: Path | None = None
     url: str | None = field(default=None, repr=False)  # may carry a private token: never printed
+    own_events: bool = False   # sources.calendars[].own_events: it holds only events the user made (DR-87)
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,7 @@ class Plan:
     timezone: str
     days_back: int
     days_ahead: int
-    reference_date: dt.date | str | None  # a date, "today", or None (the newest message's day)
+    reference_date: dt.date | str | None  # a date, "today", or None (both: the run's own day, DR-245)
     loaded_at: dt.datetime | None         # the stamp for rows written; None: the time of the run
     demo: bool
 
@@ -131,10 +132,11 @@ def configured(settings: Settings) -> tuple[tuple[MailAccount, ...], tuple[Calen
                 check_url(url)
             except SourceError as exc:  # the words never repeat the address: it may carry a token
                 raise SourceError(f"sources: the calendar {c['calendar']!r} (secret {c['url_secret']!r}): {exc}") from None
-            calendars.append(CalendarSource(c["calendar"], url=url))
+            calendars.append(CalendarSource(c["calendar"], url=url, own_events=c.get("own_events") is True))
         else:
             path = Path(c["file"])
-            calendars.append(CalendarSource(c["calendar"], file=path if path.is_absolute() else REPO / path))
+            calendars.append(CalendarSource(c["calendar"], file=path if path.is_absolute() else REPO / path,
+                                            own_events=c.get("own_events") is True))
     return mail, tuple(calendars)
 
 
@@ -145,4 +147,4 @@ def demo_sources(account: str, *, imap_host: str = DEMO_IMAP_HOST, imap_port: in
     box = MailAccount(account=account, host=imap_host, port=imap_port, username=DEMO_IMAP_USER,
                       password=DEMO_IMAP_PASSWORD, folders=DEMO_FOLDERS, sent_folders=("Sent",),
                       ca_file=ca_file, insecure_for_tests=insecure_for_tests)
-    return (box,), (CalendarSource(account, file=Path(ics_file)),)
+    return (box,), (CalendarSource(account, file=Path(ics_file), own_events=True),)

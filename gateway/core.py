@@ -169,7 +169,9 @@ class Config:
     clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc)
     log: Callable = write_log                 # tests replace it with one that fails (P8)
     named_organisations: dict = field(default_factory=dict)  # domain -> the label the user gave it
-    own: Own = field(default_factory=Own)     # what the settings say is the user's own (DR-86, DR-87)
+    # The user's own side is the sources' decision, carried by every record gold gives (G1, DR-241); this serves
+    # only records made by hand without it (the tests' stand-ins). The served gateway leaves it empty.
+    own: Own = field(default_factory=Own)
     lapse: dt.timedelta = LAPSE               # a card unanswered this long lapses (short in conformance mode)
     assistant: object | None = None           # the assistant's ask profile (assistant/client.py); None: ask unavailable
     chat: object | None = None                # its chat profile, for the user's page; None: no chat
@@ -194,6 +196,14 @@ def _short(value, most: int = 200):
         return value
     text = value if isinstance(value, str) else repr(value)
     return text[:most]
+
+
+def window_line(window: tuple[dt.date, dt.date] | None, period) -> str | None:
+    """The fixed line for a calendar period that reaches past gold's window (GF12), naming the window's dates;
+    None when the period lies inside it, or before the sources' first build (no window yet)."""
+    if window is None or period is None or (window[0] <= period.first and period.last <= window[1]):
+        return None
+    return words.CALENDAR_WINDOW.format(first=window[0].isoformat(), last=window[1].isoformat())
 
 
 class Gateway:
@@ -401,6 +411,9 @@ class Gateway:
         scrubber = Scrubber(directory, fork) if directory else None
         laid = lay(domain, given, found, page, period=period, zone=zone, today=self.config.today,
                    directory=directory, scrubber=scrubber)
+        # gold holds the calendar for its window alone (GF12): a period reaching past it is answered for the part
+        # inside, and says so in fixed words naming the window (the window's dates, never a record's)
+        past = window_line(records.calendar_window(conn), period) if domain == "calendar" else None
 
         status, reason, ticket, detail = "ok", None, None, None
         beyond_level = rank(asked) > rank(given)
@@ -427,7 +440,7 @@ class Gateway:
             note = words.BEYOND_NEVER.format(domain=domain)
         elif reason == "beyond-ask":
             note = words.BEYOND_ASK.format(domain=domain)
-        text = self._text(domain, given, period, laid.lines, note)
+        text = self._text(domain, given, period, laid.lines, note, past)
         used = sorted(set(PLACEHOLDER.findall(text)))
         entry.update(status=status, reason=reason, ticket_id=ticket)
         entry["crossed"].update(records=laid.records, total=laid.total, page=page, removed=laid.removed,
@@ -499,10 +512,13 @@ class Gateway:
                                 placeholders=self.logged_placeholders(fork, used))
         return self._finish(conn, entry, session, fork, text, "released", contract, now, level=level)
 
-    def _text(self, domain: str, level: str, period, lines: list[str], note: str | None) -> str:
+    def _text(self, domain: str, level: str, period, lines: list[str], note: str | None,
+              window: str | None = None) -> str:
         label = period.label if period else "every errand"
         out = [f"{DOMAIN_TITLE[domain]}, {label}, at {level}. {words.QUOTED}", words.BEGIN,
                *(lines or ["No records."]), words.END]
+        if window:
+            out.append(window)
         if note:
             out.append(note)
         return "\n".join(out)

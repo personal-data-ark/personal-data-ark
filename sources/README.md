@@ -1,8 +1,9 @@
 # The sources
 
 Mail over IMAP (read-only) and calendars from ICS, read into the data store's bronze layer,
-and the pipeline runner that turns bronze into clean records (silver) and the shapes the
-gateway reads (gold). Built in stage C of the [roadmap](../docs/roadmap.md); errands, the one
+and the pipeline runner that turns bronze into clean records (silver) and the curated records
+every reader reads (gold: G1, DR-240), deciding there, once, which records are the user's own
+side and who the people are, so no reader works it out again. Built in stage C of the [roadmap](../docs/roadmap.md); errands, the one
 domain the Ark owns, come in stage D. The design is in the [README](../README.md) and the
 [architecture](../docs/architecture.md); every table and column is in the
 [catalog](../store/catalog/).
@@ -11,12 +12,15 @@ domain the Ark owns, come in stage D. The design is in the [README](../README.md
 |---|---|
 | `mail_imap/client.py` | the only code that talks to a mail server: read-only, headers only, TLS checked |
 | `mail_imap/bronze.py` | a mailbox into `bronze.mail_messages`, incrementally |
-| `mail_imap/patterns.py` | `silver.mail` and `gold.mail_patterns` from bronze: threads, replies owed |
+| `mail_imap/patterns.py` | `silver.mail` from bronze: message keys, direction, threads, replies |
+| `people.py` | the user's own side (who the user is, whom the user wrote to or invited, which message and event are the user's) and the people the records give, decided once (DR-75, DR-86 to DR-88, DR-241) |
+| `gold.py` | gold from silver and bronze: `gold.mail_messages`, `gold.people`, `gold.calendar_occurrences` for the window, `gold.calendar_window` |
 | `mail_imap/fake_server.py` | a fake IMAP server over a Maildir, read-only: the demo's mailbox and the tests' |
 | `calendar_ics/ics.py`, `recur.py` | an ICS file into `bronze.calendar_events`; recurrence rules worked out |
-| `calendar_ics/pipeline.py` | a calendar into bronze; every calendar's days into `gold.calendar_days` |
+| `calendar_ics/pipeline.py` | a calendar into bronze; every calendar's occurrences in a window, and the one overlap rule the gateway reads a period with |
 | `config.py` | the configured mailboxes and calendars, secrets looked up by name |
-| `runner.py`, `__main__.py` | the pipeline runner and its commands |
+| `runner.py`, `__main__.py` | the pipeline runner and its commands; each source's try recorded in `gold.source_runs` |
+| `testing.py` | for the gateway's tests: made-up rows planted in silver and bronze, and gold built again over them |
 
 ## Run it
 
@@ -99,23 +103,29 @@ run. Odd data cannot stall or break a run either: control characters (NUL includ
 out of text; a UID or SEARCH answer that is not a 32-bit number fails that mailbox; an event with
 a time outside the years 1900 to 2200, a duration over ten years, or a recurrence rule with
 values out of bounds (INTERVAL 1 to 1,000, COUNT 1 to 10,000, UNTIL a real date) is skipped and
-counted; an event whose days cannot be worked out is left out and its calendar marked failed;
-occurrences are stepped from close to the window and clipped to it before their days are walked.
+counted; an event whose occurrences cannot be worked out is left out and its calendar marked failed;
+occurrences are stepped from close to the window and clipped to it.
 A user name or secret holding a line break or NUL is refused, and the user name is quoted in
 LOGIN. A header's 8-bit bytes are read as UTF-8 (U+FFFD for what is not), a header field longer
 than 16 KB is kept as unknown and never parsed (CPython's address parser is slow on crafted ones),
 and a message whose row Postgres would still refuse is skipped and counted `unreadable`, never the
 folder's batch (DR-161, DR-162).
 
-**Silver and gold** are rebuilt from bronze in one transaction on every run, the same rows for
-the same bronze. The mail rules (message key, direction, thread, answered, correspondents) are
-written once in `mail_imap/patterns.py` and in the catalog. A message is `out` only as the copy in
+**Silver and gold** are rebuilt on every run, the same rows for the same bronze: silver.mail
+from bronze in one transaction, gold's messages and people in another, gold's calendar occurrences
+in a third (`gold.py`; G1). The mail rules (message key, direction, thread, answered) are written
+once in `mail_imap/patterns.py`, the rules of the user's own side and the people once in
+`people.py`, and all of them in the catalog. Which message is the user's own side
+(`gold.mail_messages.own_side`), which event the user made (`gold.calendar_occurrences.own_event`)
+and the people directory (`gold.people`) are decided there from your settings' own addresses
+(`sources.mail[].addresses`), the sent folders and the calendars marked `own_events`, never from a
+header a sender writes; the gateway reads them from gold. Each source's try is recorded in
+`gold.source_runs`: its last try, its last good run, and whether this one failed. A message is `out` only as the copy in
 a folder the settings name in `sent_folders`, and that copy's headers are kept whatever another
 copy under the same Message-ID says (DR-86); whether a message came through a list or a bulk sender
 is kept as `list_mail` (DR-88). Mark a calendar `own_events: true` only when it holds events you
 made yourself, which invitations never reach: below full, only such a calendar's events are read
-as yours (DR-87). A week starts on Monday and a day
-is counted in **the configured time zone**: `sources.timezone` for your own data, `demo.timezone`
+as yours (DR-87). The window's days are counted in **the configured time zone**: `sources.timezone` for your own data, `demo.timezone`
 (`Etc/GMT+7`, the made-up life's fixed offset) for the demo.
 
 **Time zones are explicit**: an ICS time ending in `Z` is UTC; one with a TZID is read in that
@@ -126,14 +136,30 @@ zone and reported. Recurrence: DAILY, WEEKLY (with plain BYDAY), MONTHLY and YEA
 INTERVAL, COUNT, UNTIL and WKST; RECURRENCE-ID overrides and EXDATE are applied. A rule beyond
 that counts once, at its start, and the run reports it.
 
-**The reference date** is what the calendar's window is counted from (`gold.calendar_days`
-holds the days from `sources.calendar_days_back` before it to `sources.calendar_days_ahead`
-after it). It is, in order: `--reference-date`; in the demo, the made-up life's anchor
-(`demo.anchor`); `sources.reference_date` when it is a date, or today's date in the configured
-zone when you set it to `today` (your choice for your own accounts; never the demo's or the
-tests'); else the day of the newest message read, the data's own "now". So no result depends on
-the clock unless you ask for `today`; a user's run stamps `loaded_at` with the time it ran, the
-demo with the anchor's midnight UTC (as the made-up life's own rows do).
+**The reference date** is what the calendar's window is counted from (`gold.calendar_occurrences`
+holds the occurrences from `sources.calendar_days_back` days before it to `sources.calendar_days_ahead`
+days after it, 400 and 400 by default, and `gold.calendar_window` names those days: a period the
+gateway is asked for that reaches past them is answered for the part inside, with one fixed line
+naming them, GF12). It is, in order: `--reference-date`; in the demo, the made-up life's anchor
+(`demo.anchor`); `sources.reference_date` when it is a date; else (null, the example's, or
+`today`) the run's own day in the configured zone (the day of its `loaded_at` stamp). It never
+waits on mail: a calendar alone, or a first run whose mailbox fails, still gets its occurrences,
+and the window's dates, which the gateway names past them, are the run's day and your settings',
+never a record's (DR-245). A user's run stamps `loaded_at` with the time it ran, the demo with the
+anchor's midnight UTC (as the made-up life's own rows do). The defaults before G1, 70 and 35
+together, are read as 400 and 400 (DR-246); `python -m store migrate` names the window in use.
+
+**A settings change is the next run's** (DR-246): the scheduled service reads its settings file again
+at the start of each run. Its file is the copy `python -m pda.settings env --write` makes of yours
+(`deploy/services.local.yaml`), so after a changed address, `own_events` calendar or window, run that,
+and the next run (or `python -m sources run --once`) takes it, with no restart; until then, gold keeps
+the user's own side as the last run decided it. A mailbox or calendar added or removed also needs its
+secret mounted: after `env --write`, `docker compose up -d` recreates the service.
+
+**A source's record** (`gold.source_runs`, GF8): each run records each source's try; its last good run
+moves only when its read and the rebuilds it feeds all succeeded (a calendar: its occurrences, every
+one of them; a mailbox: silver and gold's messages). A calendar with an event left out, or past the
+run's cap of occurrences, is that run's failure (DR-247).
 
 **Where it writes**: the demo writes the demo database only, by name (never the user's) and only
 when the database carries the mark the store's first start puts on the demo database alone.

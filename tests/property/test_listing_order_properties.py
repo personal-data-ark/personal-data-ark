@@ -4,7 +4,8 @@ never follows a word anyone wrote. Records that differ only in what a sender wro
 summary, a place, a description, a name, an errand's words) fall in exactly the same order, and
 changing one record's words never moves any other record. Round 3e's probe_cal_order (a stranger's
 invites at the user's start, "Lunch with A" to "Lunch with Z", bracketing the user's hidden name)
-recovers nothing. No store: a fake connection hands back the rows. Made-up values only."""
+recovers nothing. No store: a fake connection hands back the rows (the calendar's as gold's occurrences, built
+from them by the sources' own code, G1). Made-up values only."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from gateway.layouts import lay
 from gateway.periods import Period
 from gateway.placeholders import Session
 from gateway.scrub import Directory, Own, Scrubber
+from sources import gold, people
 
 UTC = dt.timezone.utc
 DAY = dt.date(2026, 11, 20)
@@ -46,6 +48,10 @@ class _Conn:
         self.rows = rows
 
     def execute(self, sql, params=()):
+        if "from gold.calendar_occurrences" in sql:     # the events as gold holds them (G1): built, never re-ordered
+            side = people.side_of([], self.rows, Own(calendars=frozenset({"home"})))
+            _first, _last, start, end = gold.window("UTC", DAY)
+            return _Cur(list(gold.occurrence_rows([dict(r) for r in self.rows], side, "UTC", start, end, [], set())))
         return _Cur([dict(r) for r in self.rows])
 
 

@@ -17,6 +17,7 @@ import pytest
 
 from gateway import cards, core, words
 from gateway.tests.conftest import ALL, ANCHOR, NOW, ZONE, details
+from sources import testing as planting
 
 PHONE = "555-0" + "188"
 
@@ -25,11 +26,10 @@ PHONE = "555-0" + "188"
 def phone_errand(life_store):
     database = life_store.settings.get("store.demo_database")
     with life_store.connect(database, autocommit=True) as conn:
-        errand_id = conn.execute("insert into errands.errands (title, due_on, source) values (%s, '2026-10-07', "
-                                 "'demo') returning errand_id", ("Book the piano tuner, ring " + PHONE,)).fetchone()[0]
+        errand_id = planting.plant_errand(conn, "Book the piano tuner, ring " + PHONE, due_on="2026-10-07")
     yield errand_id
     with life_store.connect(database, autocommit=True) as conn:
-        conn.execute("delete from errands.errands where errand_id = %s", (errand_id,))
+        planting.unplant_errands(conn, [errand_id])
 
 
 def body(result) -> str:
@@ -188,8 +188,7 @@ def test_a_contact_ticket_collected_in_another_session_is_labelled_in_that_sessi
     address = next((k for k in people if asked.by_key.get(("person", k)) not in (None, "Person A")), people[-1])
     database = life_store.settings.get("store.demo_database")
     with life_store.connect(database, autocommit=True) as conn:
-        errand = conn.execute("insert into errands.errands (title, due_on, source) values (%s, '2026-10-07', 'demo') "
-                              "returning errand_id", (f"Send the lamp plan to {address}",)).fetchone()[0]
+        errand = planting.plant_errand(conn, f"Send the lamp plan to {address}", due_on="2026-10-07")
     try:
         result = details(gateway, name, "s-asked", domain="errands", level="basics", purpose="the lamp plan")
         ticket = result.fields["ticket"]
@@ -202,7 +201,7 @@ def test_a_contact_ticket_collected_in_another_session_is_labelled_in_that_sessi
         assert gateway.sessions.get(name, "s-other").lookup("Person A") is None, "no letter given for it"
     finally:
         with life_store.connect(database, autocommit=True) as conn:
-            conn.execute("delete from errands.errands where errand_id = %s", (errand,))
+            planting.unplant_errands(conn, [errand])
 
 
 # --- the log, the notice, a failed log write -------------------------------------------------------------

@@ -58,6 +58,9 @@ TICKET = {
     "unknown": "There is no such ticket for this caller; nothing was given.",
 }
 RELEASED = "The user released this ticket's detail once; it is not given again."
+# A calendar period reaching past gold's window (GF12, DR-245): the part inside is answered, and this says so.
+CALENDAR_WINDOW = ("The calendar is kept from {first} to {last}: this period is answered for its days inside those "
+                   "dates alone.")
 BEYOND_NEVER = "More than this is beyond this caller's level for {domain}, and the user's rule says never."
 BEYOND_ASK = ("More than this is beyond this caller's level for {domain}: the ticket below holds it for the "
               "user's approval. Carry on with what is here; collect it later with get_answer.")

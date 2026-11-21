@@ -89,11 +89,13 @@ def run(args) -> int:
     from pda import settings as settings_module
     from sources.config import SourceError
 
-    settings = settings_module.load()
+    settings_module.load()            # a settings file that cannot be read stops the schedule before its first run
     while True:
         try:
-            code = _once(args, settings)
-        except (SourceError, DatabaseRefused) as exc:
+            # read again at each run (cheap), so a change of an address or of `own_events` is the next run's,
+            # with no restart (DR-246); a file that turned unreadable is that run's refusal, the schedule goes on
+            code = _once(args, settings_module.load())
+        except (SourceError, DatabaseRefused, settings_module.SettingsError) as exc:
             print(f"sources: refused: {exc}", file=sys.stderr, flush=True)
             code = 2
         except Exception as exc:  # noqa: BLE001 - the schedule keeps going; the next run may succeed

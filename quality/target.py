@@ -48,7 +48,7 @@ class Target(Day):
         from demo import files, fixture, life as demo_life
         from gateway import api, conformance, core, rules
         from gateway.scrub import Own
-        from sources.calendar_ics import pipeline as calendar_pipeline
+        from sources import gold
         from sources.mail_imap import patterns
         from store import db
 
@@ -60,7 +60,7 @@ class Target(Day):
             conn.autocommit = False
             with conn.transaction():
                 patterns.rebuild(conn, {"demo": {"Sent"}}, {"demo": {made.me.email}}, demo_life.TZ_NAME)
-                calendar_pipeline.rebuild_days(conn, demo_life.TZ_NAME, made.anchor, 70, 35)
+                gold.rebuild(conn, gold.Own(every_calendar=True), demo_life.TZ_NAME, made.anchor)
         self.connect = partial(db.connect_service, self.store.settings, database, test=True)
         callers = fixture.callers(self.data)
         with self.connect() as conn:

@@ -4,6 +4,13 @@ The contract is versioned apart from the code. A version changes when the meanin
 of a requirement changes; wording fixes that change no meaning are noted as such
 and keep the version. Requirement numbers are never reused.
 
+## 0.1, amended before release (the user's decision of 2026-11-20, "gold first", DR-245)
+
+§5: a calendar result covers the days the data store keeps the calendar's occurrences for; a period
+reaching past them is answered for its days inside, with one fixed line after the records naming those
+days. Nothing a result may show widens; no requirement's meaning changes, so the version stays 0.1
+(draft) and the conformance checks need no change.
+
 ## 0.1, amended before release (the user's decision of 2026-11-18, DR-104)
 
 Below `full`, mail shows no thread, and a message is "replied" (and leaves a summary's count of mail

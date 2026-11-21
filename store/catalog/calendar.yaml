@@ -1,11 +1,12 @@
-# The calendar domain's tables: from the calendar file (ICS) to days.
+# The calendar domain's tables: from the calendar file (ICS) to the occurrences every reader reads (gold).
 # Examples are from the made-up life (demo/).
-# Roles (DR-32, store/initdb/20_roles.sh): written by the sources' role alone; read by the gateway's.
+# Roles (DR-32, store/initdb/20_roles.sh): written by the sources' role alone; `read_by` as in mail.yaml.
 
 datasets:
   - id: bronze.calendar_events
     kind: table
     lifecycle: rebuilt
+    read_by: [sources]
     grain: One event (a VEVENT) of one calendar; an overridden occurrence of a recurring event is its own row.
     description: >
       Every event the calendar source read from an ICS file or address, as given. A recurring
@@ -72,33 +73,93 @@ datasets:
       - name: loaded_at
         description: When this row was written.
 
-  - id: gold.calendar_days
+  - id: gold.calendar_occurrences
     kind: table
     lifecycle: rebuilt
-    grain: >
-      One day of the window around the reference date that has at least one event, every
-      calendar together, recurring occurrences worked out.
+    read_by: [gateway, sources]
+    from: [bronze.calendar_events, silver.mail]
+    grain: One occurrence of an event that overlaps the window around the reference date (GF12).
     description: >
-      How full each day is: what a summary answer about the calendar is drawn from. Days are
-      counted in the configured time zone (sources.timezone; the demo's demo.timezone). The window
-      runs from sources.calendar_days_back days before the reference date to
-      sources.calendar_days_ahead days after it (sources/README.md says how the reference date is
-      chosen; never from the clock unless the user asks for "today"). An event cancelled as a
-      whole has no days; a moved or cancelled occurrence replaces the one it names; an event
-      counts on every day it touches.
-    refresh: Rebuilt from bronze.calendar_events by the pipeline runner (python -m sources run).
+      Every occurrence the gateway reads, recurrences worked out once, at build, on each event's own clock: an
+      event cancelled as a whole has none; a moved or cancelled occurrence replaces the one it names; EXDATE
+      removes one. The window runs from sources.calendar_days_back days before the reference date to
+      sources.calendar_days_ahead days after it (400 and 400 by default; gold.calendar_window). A timed
+      occurrence is in the window by its instants, an all-day one by its dates against the window's days in the
+      configured zone (DR-119). Whether it is an event the user made is decided here (DR-87), with who the user
+      is from silver's sent mail.
+    refresh: Rebuilt from bronze.calendar_events by the pipeline runner (python -m sources run), sources/gold.py.
     fields:
-      - name: day
-        description: The day, in the configured time zone.
+      - name: calendar
+        description: The calendar's short name.
+        example: demo
+      - name: uid
+        description: Its event's UID.
+      - name: recurrence_id
+        description: The RECURRENCE-ID of a moved occurrence's own row (bronze's); empty otherwise.
+      - name: event_sha256
+        description: >
+          The SHA-256 of its event's lines (bronze.calendar_events.sha256): with the calendar, the RECURRENCE-ID
+          and its start, the occurrence's own id in the gateway's keyed order (DR-115, DR-116).
+      - name: starts_at
+        description: When it starts, UTC (an all-day one at midnight UTC of its first date).
+      - name: ends_at
+        description: When it ends, UTC (an all-day one at midnight UTC of the date after its last).
+        null_means: A moved occurrence whose own row gives no end.
+      - name: all_day
+        description: Whether it is all day (a date, not a time).
+      - name: moved
+        description: Whether it is a moved occurrence (its own row, with a RECURRENCE-ID).
+      - name: recurring
+        description: Whether its event repeats (has a rule).
+      - name: status
+        description: Its event's STATUS (a cancelled event has no occurrence).
+        values: [CONFIRMED, TENTATIVE, CANCELLED]
+        null_means: None given.
+      - name: summary
+        description: Its event's title.
+        null_means: It has none.
+        personal: true
+      - name: location
+        description: Where it is.
+        null_means: No place is given.
+        personal: true
+      - name: description
+        description: Its event's notes.
+        null_means: None given.
+        personal: true
+      - name: organizer
+        description: The organiser's address.
+        null_means: No organiser is named.
+        personal: true
+      - name: attendees
+        description: The attendees' addresses.
+        personal: true
+      - name: own_event
+        description: >
+          Whether the user made it (DR-87): its calendar is one the settings mark as the user's own events
+          (sources.calendars[].own_events; every calendar of the demo's store), with no organiser or one of the
+          user's own addresses. Below full it decides how its words and people are shown (an invite's people
+          counted, never placed).
+
+  - id: gold.calendar_window
+    kind: table
+    lifecycle: rebuilt
+    read_by: [gateway, sources]
+    from: [bronze.calendar_events]
+    grain: One row, the window gold.calendar_occurrences was worked out for.
+    description: >
+      The calendar's window in gold (GF12): a period that reaches past it is answered for the part inside, with
+      a fixed line naming these dates. Written with the occurrences, in the same transaction.
+    refresh: Rebuilt with gold.calendar_occurrences by the pipeline runner (python -m sources run).
+    fields:
+      - name: one
+        description: Always true, the table holds one row.
+      - name: first_day
+        description: The window's first day (the reference date less sources.calendar_days_back).
+      - name: last_day
+        description: The window's last day (the reference date plus sources.calendar_days_ahead).
+      - name: timezone
+        description: The zone the window's days were counted in (sources.timezone; the demo's demo.timezone).
+        example: Etc/GMT+7
       - name: events
-        description: Events that day, all-day events included.
-      - name: all_day_events
-        description: All-day events that day.
-      - name: first_start
-        description: When the day's first timed event starts (an event begun the day before counts from midnight).
-        null_means: The day has only all-day events.
-      - name: last_end
-        description: When the day's last timed event ends (one running past midnight counts to midnight).
-        null_means: The day has only all-day events.
-      - name: busy_minutes
-        description: Minutes of the day covered by timed events, overlaps counted once.
+        description: How many of bronze's events (VEVENT rows) the build read.

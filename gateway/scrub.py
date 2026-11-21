@@ -64,11 +64,13 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from email.utils import getaddresses, parseaddr
 from urllib.parse import unquote
 
 from gateway.placeholders import Session
-from sources.mail_imap.bronze import read_sender
+# The people rules and the user's own side are the sources' (G1, DR-241): decided once, at build, into gold. The
+# scrubber reads their result (gold.people, and each record's own flags) and imports the shared helpers from there.
+from sources import people as _people
+from sources.people import NAME_PART, ROLE_WORDS, Own, normalise  # noqa: F401 - re-exported: gateway.scrub's names
 
 REMOVED = "[removed]"
 NUMBER = "[number]"
@@ -136,11 +138,6 @@ def _unshape(text: str) -> str:
 
 # --- normalising and folding --------------------------------------------------------------------------
 
-# Invisible letters that are not format characters (Unicode Cf) but show nothing: fillers, the
-# braille blank, the combining grapheme joiner.
-_INVISIBLE = frozenset("\u115f\u1160\u3164\uffa0\u2800\u034f")
-
-
 # Every character str.splitlines() breaks a line at, "\r\n" first: a reader may split on any of them.
 _LINE_BREAKS = re.compile("\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
 
@@ -169,12 +166,6 @@ def without_private(text: str | None, keep_marks: bool = False) -> str:
     return "".join(ch for ch in text
                    if (unicodedata.category(ch) not in _PRIVATE_CATEGORIES and ch not in _SELECTORS)
                    or (keep_marks and "\U00100000" <= ch <= "\U0010fffd"))
-
-
-def normalise(text: str | None) -> str:
-    """NFKC, without format characters (zero-width, bidi marks, soft hyphens) or invisible fillers."""
-    text = unicodedata.normalize("NFKC", text or "")
-    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf" and ch not in _INVISIBLE)
 
 
 # Letters drawn like Latin ones, and Latin letters whose stroke is no combining mark, read as the
@@ -695,12 +686,6 @@ COMMON = KEEP | frozenset(
 
 # --- the people directory --------------------------------------------------------------------------------
 
-ROLE_WORDS = frozenset({
-    "accounts", "admin", "alerts", "appointments", "bills", "billing", "bookings", "contact", "customercare",
-    "donotreply", "do-not-reply", "enquiries", "events", "hello", "help", "info", "invoices", "mail",
-    "mailer-daemon", "marketing", "news", "newsletter", "no-reply", "noreply", "notices", "notifications",
-    "office", "offers", "orders", "postmaster", "receipts", "reception", "reservations", "sales", "service",
-    "shop", "statements", "support", "team", "tickets", "updates"})
 # Words that join or title a name rather than being one.
 _NOT_NAMES = frozenset("""
     at of the and for from via by on in to with van von der den de la le du da di del dos das y mr mrs ms mx
@@ -714,7 +699,6 @@ _COMPANY_WORDS = ROLE_WORDS | frozenset("""
     transit rail railway bus airline airlines taxi post parcel delivery express mobile telecom broadband
     internet insurance finance credit mortgage homes property estates agents garage motors gym club hotel
     restaurant cafe cinema theatre museum""".split())
-NAME_PART = re.compile(r"^[A-Za-z][A-Za-z'-]+$")
 _NAME_WORD = re.compile(r"[^\W\d_]+(?:['’`´][^\W\d_]+)*")
 _APOSTROPHE = r"[\s'’`´]?"
 _BEFORE, _AFTER = r"(?<![^\W\d_])", r"(?![^\W\d_])"     # not inside a word of letters
@@ -726,28 +710,11 @@ _LEET = str.maketrans("0134578@$", "oieastbas")
 _OUTSIDER_WORD = re.compile(r"[^\W\d_]+(?:['’`´][^\W\d_]+)*")
 
 
-def _name_from_local(address: str) -> str | None:
-    """`briony.ashdown@...` -> "Briony Ashdown"; a local part that is not two or more name-like
-    parts gives nothing."""
-    local = address.split("@", 1)[0]
-    parts = [p for p in re.split(r"[._-]+", local) if p]
-    if len(parts) < 2 or not all(NAME_PART.match(p) and len(p) > 1 for p in parts):
-        return None
-    return " ".join(p[:1].upper() + p[1:] for p in parts)
-
-
-def _plain_name(name: str | None) -> str | None:
-    if not name:
-        return None
-    name = " ".join(normalise(name).replace('"', " ").split())
-    if not name or "@" in name or not any(c.isalpha() for c in name):
-        return None
-    return name
-
-
-def is_role(address: str) -> bool:
-    local = address.split("@", 1)[0].strip().lower()
-    return local in ROLE_WORDS or local.startswith(("noreply", "no-reply"))
+_name_from_local = _people.name_from_local
+_plain_name = _people.plain_name
+is_role = _people.is_role
+correspondent_address = _people.correspondent_address
+_settle = _people.settle
 
 
 def name_parts(name: str) -> list[str]:
@@ -771,16 +738,6 @@ def _named(named) -> dict[str, str | None]:
     return {str(d).strip().lower().rstrip("."): (str(label).strip() or None) if label else None for d, label in items}
 
 
-def _settle(people: dict) -> None:
-    """Organisations by their address; a name the user's own addresses carry is the user's, whoever
-    else it was read for."""
-    selves = {k for k, p in people.items() if p.is_self}
-    for key, person in people.items():
-        person.is_org = not person.is_self and is_role(key)
-        if not person.is_self and any(person.names & people[s].names for s in selves):
-            person.names -= set().union(*(people[s].names for s in selves))
-
-
 def _streets(texts) -> set[str]:
     """The streets some texts name (a number and a street of a capital's word)."""
     streets = set()
@@ -790,62 +747,6 @@ def _streets(texts) -> set[str]:
                 if m.group("street") and m.group("street")[0].isupper():
                     streets.add(" ".join(m.group("street").split()))
     return streets
-
-
-def _address(value: str | None) -> str:
-    """An address as the directory keys it: lower case, no `mailto:`."""
-    value = (value or "").strip().lower()
-    return value[7:] if value.startswith("mailto:") else value
-
-
-@dataclass(frozen=True)
-class Own:
-    """What the user's own account says is the user's (DR-86, DR-87), from the settings, never from
-    a header: the user's addresses (`sources.mail[].addresses`), and the calendars marked as holding
-    only events the user made (`sources.calendars[].own_events`; `every_calendar` for the demo's
-    store, whose one calendar the generator wrote as its made-up user's)."""
-    addresses: frozenset = frozenset()
-    calendars: frozenset = frozenset()
-    every_calendar: bool = False
-
-
-def _sent(m: dict) -> bool:
-    """A message the user sent: the importer's `out`, which it gives only to the copy in a folder the
-    settings name as sent (DR-86), and never a copy kept in the inbox (an outsider can write the
-    user's own address as the sender, or a Message-ID the user sent)."""
-    return m["direction"] == "out" and (m.get("folder") or "").upper() != "INBOX"
-
-
-# The local parts of a list's own addresses (its owner, its requests, its bounces): never a correspondent.
-_LIST_LOCAL = re.compile(r"^(?:owner-.+|.+-(?:owner|request|bounces?|admin))$")
-
-
-def correspondent_address(address: str) -> bool:
-    """Whether an address the user wrote to can be a correspondent (DR-88): not a role (`noreply@`,
-    `info@`, `support@`, `notifications@`, `mailer-daemon@`...) nor a list's own address."""
-    local = address.split("@", 1)[0]
-    return "@" in address and not is_role(address) and not _LIST_LOCAL.match(local)
-
-
-def _own_mail(m: dict, correspondents) -> bool:
-    if m["direction"] == "out":
-        return _sent(m)
-    # A list's or a bulk sender's message is an outsider's, whatever its From (DR-88): those headers
-    # can only make it less trusted.
-    return not m.get("list_mail") and _address(m["from_address"]) in correspondents
-
-
-def _made_by(e: dict, selves, own: Own) -> bool:
-    """An event the user made (DR-87): one of a calendar the settings mark as the user's own events,
-    with no organiser or one of the user's own addresses. ORGANIZER is the sender's to write: it
-    can only make an event an invite, never the user's."""
-    if not (own.every_calendar or e.get("calendar") in own.calendars):
-        return False
-    organizer = e.get("organizer")
-    if not organizer:
-        return True
-    name, address = parseaddr(organizer)
-    return _address(address or organizer) in selves
 
 
 @dataclass
@@ -945,104 +846,77 @@ class Directory:
             rf"{_AFTER}{_TOWN}?") if self.streets else None)
 
     @classmethod
-    def from_rows(cls, *, mail: list[dict], headers: list[dict], events: list[dict], texts: list[str] = (),
-                  named_organisations=frozenset(), own: Own = Own()) -> "Directory":
-        """The directory from the store's rows (DR-75): the people and names of the records the user's
-        side wrote (`own_mail`, `own_event`), the names of the others as no one's (`shadow`), and the
-        streets that the user's side's words and `texts` (the errands') name. Who the user is comes
-        from the settings' addresses (`own`) and the senders of the sent folder's own copies alone,
-        never from a header of a copy kept anywhere else (DR-86)."""
+    def from_people(cls, rows: list[dict], *, texts: list[str] = (), named_organisations=frozenset(),
+                    own: Own = Own()) -> "Directory":
+        """The directory from `gold.people`'s rows (in their `ordinal` order), as the sources built them (G1,
+        DR-241): the people the user's side gives (`in_directory`, with their names, `is_self`, `is_org`), the
+        names an outsider's record gives as no one's (`outsider_names`: `shadow`), the addresses the user wrote to
+        or invited (`correspondent`), and the streets `texts` name (the user's side's words and the errands')."""
         people: dict[str, Person] = {}
         shadow: set[str] = set()
-        sent = [m for m in mail if _sent(m)]
-        selves = ({_address(m["from_address"]) for m in sent} | {_address(a) for a in own.addresses}) - {""}
-        sent_folders = {(m.get("account"), m.get("folder")) for m in sent}
-        made = [e for e in events if _made_by(e, selves, own)]
-        correspondents = {_address(a) for m in sent for a in (m["to_addresses"] or []) + (m["cc_addresses"] or [])}
-        correspondents |= {_address(a) for e in made for a in e.get("attendees") or []}
-        correspondents = {a for a in correspondents - selves if correspondent_address(a)}
-
-        def add(address: str | None, name: str | None = None, *, is_self: bool = False) -> None:
-            if not address or "@" not in address:
-                return
-            key = address.strip().lower()
-            person = people.setdefault(key, Person(key))
-            person.is_self = person.is_self or is_self
-            for each in (_plain_name(name), _name_from_local(key)):
-                if each and each.lower() != key:
-                    person.names.add(each)
-
-        def outsider(address: str | None, name: str | None = None) -> None:
-            for each in (_plain_name(name), _name_from_local((address or "").strip().lower())):
-                if each:
-                    shadow.add(each)
-
-        own_texts = list(texts)
-        for address in sorted(selves):
-            add(address, is_self=True)
-        for m in mail:
-            if _own_mail(m, correspondents):
-                add(m["from_address"], m["from_name"], is_self=_sent(m))
-                for a in (m["to_addresses"] or []) + (m["cc_addresses"] or []):
-                    add(a)
-                own_texts.append(m.get("subject"))
-            else:
-                outsider(m["from_address"], m["from_name"])
-        for h in headers:
-            pairs = [pair for header in ("header_from", "header_to", "header_cc")
-                     for pair in getaddresses([h.get(header) or ""])]
-            # the one address of a well-formed From, else no one (DR-97: the same parser the importer reads it with)
-            sender = read_sender(h.get("header_from"))[1] or ""
-            # the user's own headers only in a sent folder; a correspondent's only where no list sent them
-            if sender in selves:
-                mine = ((h.get("account"), h.get("folder")) in sent_folders
-                        and (h.get("folder") or "").upper() != "INBOX")
-            else:
-                # unknown (null: a row read before the column was kept) is list mail, as silver counts it
-                mine = sender in correspondents and h.get("list_mail") is False
-            for name, address in pairs:
-                (add if mine else outsider)(address, name)
-        for e in events:
-            mine = _made_by(e, selves, own)
-            for a in [e.get("organizer"), *(e.get("attendees") or [])]:
-                name, address = parseaddr(a or "")
-                (add if mine else outsider)(address or a, name)
-            if mine:
-                own_texts += [e.get(f) for f in ("summary", "location", "description")]
-        _settle(people)
-        return cls(people, streets=_streets(own_texts), named_organisations=named_organisations, shadow=shadow,
+        correspondents: set[str] = set()
+        for r in sorted(rows, key=lambda r: r["ordinal"]):
+            if r["in_directory"]:
+                people[r["address"]] = Person(r["address"], set(r["names"] or ()), bool(r["is_self"]),
+                                              bool(r["is_org"]))
+            shadow.update(r["outsider_names"] or ())
+            if r["correspondent"]:
+                correspondents.add(r["address"])
+        return cls(people, streets=_streets(texts), named_organisations=named_organisations, shadow=shadow,
                    correspondents=correspondents, own=own)
 
     @classmethod
+    def from_rows(cls, *, mail: list[dict], headers: list[dict], events: list[dict], texts: list[str] = (),
+                  named_organisations=frozenset(), own: Own = Own()) -> "Directory":
+        """The directory from silver-like and bronze-like rows, as the sources build gold.people from them (DR-75;
+        `sources.people`, which decides the user's own side): for the tests and the stand-ins, which hold rows and
+        no store. The streets are those the user's side's words and `texts` (the errands') name. Who the user is
+        comes from the settings' addresses (`own`) and the senders of the sent folder's own copies alone, never
+        from a header of a copy kept anywhere else (DR-86)."""
+        side = _people.side_of(mail, events, own)
+        rows = _people.people_rows(mail, headers, events, own, side)
+        own_texts = list(texts) + [m.get("subject") for m in mail if side.mail(m)]
+        own_texts += [e.get(f) for e in events if side.event(e) for f in ("summary", "location", "description")]
+        return cls.from_people(rows, texts=own_texts, named_organisations=named_organisations, own=own)
+
+    @classmethod
     def load(cls, conn, named_organisations=frozenset(), texts: list[str] = (), own: Own = Own()) -> "Directory":
-        """The directory from the store's mail and calendar, with other words that may name
-        streets (`texts`: the errands' words, which gateway.records reads), and what the settings
-        say is the user's own (`own`)."""
+        """The directory from gold (G1): `gold.people`, built by the sources, and the streets that the user's
+        side's words name (the subjects of `gold.mail_messages` on the user's own side, the words of the
+        occurrences in `gold.calendar_occurrences` of events the user made) with other words that may name streets
+        (`texts`: the errands' words, which gateway.records reads from `gold.errands`). Nothing here reads a layer
+        below gold, nor a header a sender wrote."""
         def rows(sql: str) -> list[dict]:
             cur = conn.execute(sql)
             names = [d.name for d in cur.description]
             return [dict(zip(names, r)) for r in cur.fetchall()]
-        mail = rows("select account, direction, folder, from_address, from_name, to_addresses, cc_addresses, "
-                    "subject, list_mail from silver.mail")
-        events = rows("select calendar, organizer, attendees, summary, location, description "
-                      "from bronze.calendar_events")
-        return cls.from_rows(
-            mail=mail, headers=rows("select account, folder, header_from, header_to, header_cc, list_mail "
-                                    "from bronze.mail_messages"),
-            events=events, texts=list(texts), named_organisations=named_organisations, own=own)
+        found = rows("select address, ordinal, names, is_self, is_org, in_directory, correspondent, outsider_names "
+                     "from gold.people order by ordinal")
+        own_texts = list(texts) + [r["subject"] for r in rows("select subject from gold.mail_messages where own_side")]
+        own_texts += [r[f] for r in rows("select distinct summary, location, description from gold.calendar_occurrences "
+                                         "where own_event") for f in ("summary", "location", "description")]
+        return cls.from_people(found, texts=own_texts, named_organisations=named_organisations, own=own)
 
     def own_mail(self, r: dict) -> bool:
         """Whether a message's words are the user's side's (DR-75): one the user sent (the sent
         folder's own copy, never one kept elsewhere, whatever its From or Message-ID says, DR-86),
         or one from an address the user wrote to or invited that no list or bulk sender sent (DR-88).
-        Below full, any other message's subject is an outsider's (`Scrubber.outsider`)."""
-        return _own_mail(r, self.correspondents)
+        Below full, any other message's subject is an outsider's (`Scrubber.outsider`). Decided by the
+        sources at build (`own_side`, every row gold gives carries it, G1); a row made by hand without it
+        (the tests') is decided by the sources' same rule."""
+        if "own_side" in r:
+            return bool(r["own_side"])
+        return _people.own_mail(r, self.correspondents)
 
     def own_event(self, r: dict) -> bool:
         """Whether an event's words are the user's (DR-87): one of a calendar the settings mark as the
         user's own events, with no organiser or organised from the user's own address. Below full,
-        any other event's summary and place are an outsider's, and its people are counted."""
-        return _made_by(r, self.selves, self.own)
+        any other event's summary and place are an outsider's, and its people are counted. Decided by the
+        sources at build (`own_event`, every occurrence gold gives carries it, G1); a row made by hand without
+        it (the tests') is decided by the sources' same rule."""
+        if "own_event" in r:
+            return bool(r["own_event"])
+        return _people.made_by(r, self.selves, self.own)
 
     @classmethod
     def of_shown(cls, shown, texts: list[str] = (), named_organisations=frozenset()) -> "Directory":

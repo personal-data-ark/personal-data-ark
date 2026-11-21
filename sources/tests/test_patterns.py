@@ -1,5 +1,6 @@
-"""silver.mail and gold.mail_patterns from the made-up mailbox's headers, checked against what the
-generator knows (who wrote, who was answered) and a few cases worked by hand."""
+"""silver.mail from the made-up mailbox's headers, checked against what the generator knows (who wrote, who was
+answered) and a few cases worked by hand; by message and by correspondent and week (`weeks`, the tests' own measure
+since G1 dropped gold.mail_patterns)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import pytest
 
 from demo import files
 from sources.mail_imap import patterns
+from sources.tests import weeks
 from sources.tests.conftest import LOADED_AT, ZONE
 from sources.tests.shown import counts, shown
 
@@ -27,7 +29,7 @@ def bronze(made, rendered):
 def built(bronze):
     own: dict[str, set[str]] = {}
     silver = patterns.silver_rows([dict(r) for r in bronze], SENT, own)
-    return silver, patterns.gold_rows(silver, own, ZoneInfo(ZONE)), own
+    return silver, weeks.gold_rows(silver, own, ZoneInfo(ZONE)), own
 
 
 def test_one_silver_row_per_message_with_the_right_direction(built, made, manifest):
@@ -110,14 +112,6 @@ def row(key, folder, sender, to, date, flags=(), refs=None, parent=None):
             "sha256": "0" * 64}
 
 
-def test_weeks_are_counted_in_the_configured_zone():
-    # Sunday 21:00 at UTC-7 is Monday 04:00 UTC: last week there, this week in UTC.
-    rows = [row("<1@x>", "INBOX", "Ann <ann@example.org>", "me@example.net", "Sun, 04 Oct 2026 21:00:00 -0700")]
-    silver = patterns.silver_rows(rows, {"a": set()}, {"a": {"me@example.net"}})
-    assert patterns.gold_rows(silver, {}, ZoneInfo(ZONE))[0]["week_start"] == dt.date(2026, 9, 28)
-    assert patterns.gold_rows(silver, {}, ZoneInfo("UTC"))[0]["week_start"] == dt.date(2026, 10, 5)
-
-
 def test_a_copy_in_two_folders_is_one_message_and_a_later_reply_answers_it():
     rows = [
         row("<1@x>", "INBOX", "Ann <ANN@example.org>", "me@example.net", "Mon, 05 Oct 2026 09:00:00 +0000"),
@@ -136,7 +130,7 @@ def test_a_copy_in_two_folders_is_one_message_and_a_later_reply_answers_it():
     # thread of its own and not replied (DR-98).
     assert by_key["<3@x>"]["sent_at"] == dt.datetime(2026, 1, 1, tzinfo=UTC) and not by_key["<3@x>"]["answered"]
     assert by_key["<3@x>"]["thread_key"] == "<3@x>" and by_key["<1@x>"]["thread_key"] == "<1@x>"
-    gold = {g["correspondent"]: g for g in patterns.gold_rows(silver, own, ZoneInfo("UTC"))}
+    gold = {g["correspondent"]: g for g in weeks.gold_rows(silver, own, ZoneInfo("UTC"))}
     assert gold["ann@example.org"]["messages_out"] == 1 and gold["bo@example.org"]["messages_out"] == 1
     assert "me@example.net" not in gold
 
@@ -168,7 +162,7 @@ def test_out_only_for_the_sent_folders_own_copy_never_by_from():
     own = {"a": {"me@example.net"}}
     silver = patterns.silver_rows(rows, {"a": {"Sent"}}, own)
     assert [r["direction"] for r in silver] == ["in", "in"]
-    gold = patterns.gold_rows(silver, own, ZoneInfo("UTC"))
+    gold = weeks.gold_rows(silver, own, ZoneInfo("UTC"))
     assert gold == [], "mail from the user's own address outside a sent folder makes no correspondent"
 
 
@@ -322,7 +316,7 @@ def _gold(rows):
     own: dict[str, set[str]] = {}
     silver = patterns.silver_rows([dict(r) for r in rows], {"a": {"Sent"}}, own)
     return silver, {(g["correspondent"], g["messages_in"], g["awaiting_reply"])
-                    for g in patterns.gold_rows(silver, own, ZoneInfo("UTC"))}
+                    for g in weeks.gold_rows(silver, own, ZoneInfo("UTC"))}
 
 
 def test_round_3b_probe_msgid_recv_a_strangers_reused_id_never_merges_with_a_received_message():

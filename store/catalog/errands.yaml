@@ -1,11 +1,13 @@
 # The errands domain: the user's own to-do list, kept by the Ark itself.
 # Examples are from the made-up life (demo/).
-# Roles (DR-32, store/initdb/20_roles.sh): written by the page's role alone; read by the gateway's.
+# Roles (DR-32, store/initdb/20_roles.sh): written and read by the page's role alone (and, in the made-up
+# life's database alone, the development page's); the gateway reads gold.errands, a view of it (G1).
 
 datasets:
   - id: errands.errands
     kind: table
     lifecycle: durable
+    read_by: [page]
     grain: One errand the user keeps.
     description: >
       The user's own to-do list: the one domain whose data the Ark itself holds and no source
@@ -14,7 +16,7 @@ datasets:
       Written by the web page's server through web/errands.py, the table's one writer (stage D),
       as the user adds, edits, ticks off and unticks errands; the demo's rows by the made-up
       life's loader, in the demo database alone. The assistant and callers read it through the
-      gateway, under the levels (stage E). An errand the assistant proposes in the chat is added
+      gateway, under the levels (stage E), through gold.errands (G1). An errand the assistant proposes in the chat is added
       by the user on the page, so its source is page (stage G, DR-37); `assistant` is not written
       in v0.1.
     fields:
@@ -44,3 +46,35 @@ datasets:
         description: When it was added.
       - name: updated_at
         description: When it last changed.
+
+  - id: gold.errands
+    kind: view
+    lifecycle: rebuilt
+    read_by: [gateway]
+    from: [errands.errands]
+    grain: One errand the user keeps.
+    description: >
+      The user's errands as every reader reads them (G1, GF1): a view of errands.errands, so the page's changes
+      show at once. The page keeps writing the table; the gateway reads this view alone, and has no privilege on
+      the errands schema (DR-243). Nothing is stored here.
+    refresh: A view; nothing to rebuild.
+    fields:
+      - name: errand_id
+        description: The errand's number.
+      - name: title
+        description: What to do.
+        personal: true
+        example: Return the library books
+      - name: notes
+        description: More about it.
+        null_means: None given.
+        personal: true
+      - name: due_on
+        description: The day it is due.
+        null_means: It has no day.
+      - name: state
+        description: Whether it is open, done, or dropped without being done.
+        values: [open, done, dropped]
+      - name: done_at
+        description: When it was ticked off.
+        null_means: It is not done.

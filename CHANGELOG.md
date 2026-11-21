@@ -10,6 +10,34 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Gold first, G1: gold is what's read (run `python -m store migrate`)
+
+- **Run `python -m store migrate`, then let the sources run** (or `python -m sources run --once`): migrate adds gold's
+  new tables and drops the two nothing read (`gold.mail_patterns`, `gold.calendar_days`: derived, built again by the
+  sources, DR-242), and narrows the gateway's grant; the next sources run fills gold. Until it has, the gateway's
+  answers hold no mail or calendar records. The upgrade command runs migrate for you (deploy/README.md).
+- **Every reader reads gold** (docs/designs/gold-first.md; DR-240): `gold.mail_messages`, `gold.calendar_occurrences`
+  (with `gold.calendar_window`), `gold.people` and `gold.errands` (a view of the page's table) hold one curated row per
+  record, built by the sources; the gateway's records path, its people directory and its conformance mode read gold
+  alone. `gold.source_runs` records each source's last try and last good run.
+- **The user's own side is decided once, by the sources** (DR-241): which message and event are yours, whom you wrote
+  to or invited, and the people the records give (`sources/people.py`, the rules of DR-75 and DR-86 to DR-88 moved
+  unchanged), from your settings' own addresses, sent folders and `own_events` calendars.
+- **The wall is a grant** (DR-243): the gateway's role may select gold and its own tables, and has no privilege on
+  bronze, silver or the errands schema; a database test and a static test hold it.
+- **The catalog says who reads and where from** (DR-244): `read_by` on every entry, `from` on silver and gold, checked
+  against the store's grants and objects. DR-13 amended.
+- **The calendar's window is gold's window** (DR-245): occurrences are worked out at build for
+  `sources.calendar_days_back` / `_ahead` days around the reference date, the example's defaults widened to 400 and
+  400 (your settings file keeps its own values; widen them there to match). A calendar period reaching past the
+  window is answered for its days inside, with one fixed line naming the window: the only output that changes.
+- **G1's review** (DR-245 amended, DR-246 to DR-249): with `reference_date: null` the window is centred on the run's
+  own day, so the calendar is built with no mail read (a calendar alone, or a failing first mailbox) and the window's
+  line names no record's date; a settings file with the old 70 and 35 gets 400 and 400, and `python -m store migrate`
+  (and the upgrade) names the window in use; the sources read their settings again at each run; a source's last good
+  run moves only when its bronze, silver and gold steps all succeeded; gold's rebuilds lock in the gateway's read
+  order; the occurrences are inserted in batches, at most 200,000 a run (the rest counted and said).
+
 ### The installer (Part 7.1: Claude Code on this computer)
 
 - **`connect.local: stdio`** (DR-234, DR-235): answered after its explanation, the engine gives the one line for your

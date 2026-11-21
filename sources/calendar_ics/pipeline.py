@@ -1,16 +1,17 @@
-"""A calendar into `bronze.calendar_events`, and every calendar's occurrences into `gold.calendar_days`.
+"""A calendar into `bronze.calendar_events`; every calendar's occurrences in a window, for gold.
 
 Bronze is brought in step row by row: an event no longer in the file is deleted, a new one
 inserted, and one whose columns changed rewritten; an unchanged row is left alone, `loaded_at`
 included, so reading an unchanged file again writes nothing.
 
-Gold covers the days of a window around a reference date (`sources.calendar_days_back` before
-it to `sources.calendar_days_ahead` after it, both included): recurring events have no end, so
-a window is what makes their days finite. Days are counted in the configured time zone. An
-event cancelled as a whole (STATUS:CANCELLED on the event itself) has no days; a cancelled or
-moved occurrence (a RECURRENCE-ID row) replaces the occurrence it names; EXDATE removes one.
-An event counts on every day it touches; `busy_minutes` counts timed events only, overlaps
-once, clipped to the day.
+Gold holds the occurrences of a window around a reference date (`sources.calendar_days_back` days
+before it to `sources.calendar_days_ahead` days after it, both included; 400 and 400 by default):
+recurring events have no end, so a window is what makes their occurrences finite (GF12). The window's
+days are counted in the configured time zone. An event cancelled as a whole (STATUS:CANCELLED on the
+event itself) has no occurrences; a cancelled or moved occurrence (a RECURRENCE-ID row) replaces the
+occurrence it names; EXDATE removes one. `sources.gold` writes them, with the rules of the user's own
+side (`sources.people`), into `gold.calendar_occurrences`; the gateway reads a period from there with
+the same overlap rule (`overlaps`).
 """
 
 from __future__ import annotations
@@ -34,7 +35,6 @@ MAX_BYTES = 20_000_000
 TIMEOUT = 30            # seconds for each connect and read
 DEADLINE = 120          # seconds for the whole download, redirects included
 CHUNK = 65_536
-DAYS = ("day", "events", "all_day_events", "first_start", "last_end", "busy_minutes")
 # Names that reach this machine from a container, whatever they resolve to.
 HOST_NAMES = frozenset({"localhost", "host.docker.internal", "gateway.docker.internal", "host-gateway",
                         "kubernetes.docker.internal", "docker.for.win.localhost", "docker.for.mac.localhost"})
@@ -263,7 +263,7 @@ def load_calendar(conn, source: CalendarSource, timezone: str, loaded_at: dt.dat
     return {"new": len(new), "changed": len(changed), "gone": len(gone), "warnings": parsed.warnings}
 
 
-# --- the days -------------------------------------------------------------------------------------
+# --- the occurrences ------------------------------------------------------------------------------
 
 def _event_occurrences(e: dict, overrides: dict, window_end: dt.datetime, window_start, warnings: list[str]):
     if e["recurrence_id"]:  # a moved or cancelled occurrence stands for itself
@@ -317,121 +317,62 @@ def all_day_dates(start: dt.datetime, end: dt.datetime | None) -> tuple[dt.date,
     return first, max(end.astimezone(UTC).date(), first + dt.timedelta(days=1)) if end else first + dt.timedelta(days=1)
 
 
-def event_occurrences(events: list[dict], window_start: dt.datetime, window_end: dt.datetime,
-                      warnings: list[str], zone: dt.tzinfo | None = None):
-    """(event, start UTC, end UTC, all_day) of every occurrence that overlaps the window, for code
-    that lists events (the gateway's records): the same rules as `occurrences`, with the event each
-    occurrence belongs to (a moved occurrence is its own row). An event that fails is left out.
-    A timed occurrence overlaps by its instants; an all-day one by its dates against the window's
-    days in `zone` (the window's days in UTC without one): a date is no moment (DR-119)."""
+def window_days(window_start: dt.datetime, window_end: dt.datetime, zone: dt.tzinfo | None = None) -> tuple[dt.date, dt.date]:
+    """The window's days in `zone` (UTC without one), [first, end) with the end exclusive: what an all-day
+    occurrence's dates are read against (DR-119)."""
     zone = zone or UTC
     first_day = window_start.astimezone(zone).date()
     end_day = window_end.astimezone(zone).date()
     if dt.datetime.combine(end_day, dt.time(), zone) < window_end:
         end_day += dt.timedelta(days=1)     # a window that does not end at the zone's midnight
+    return first_day, end_day
+
+
+def overlaps(start: dt.datetime, end: dt.datetime | None, all_day: bool, window_start: dt.datetime,
+             window_end: dt.datetime, zone: dt.tzinfo | None = None) -> bool:
+    """Whether an occurrence overlaps a window: a timed one by its instants; an all-day one by its dates against
+    the window's days in `zone` (`window_days`): a date is no moment (DR-119). One rule for the build of gold's
+    occurrences (`event_occurrences`) and for the gateway's read of a period from them (`gateway.records`)."""
+    if all_day:
+        first_day, end_day = window_days(window_start, window_end, zone)
+        d0, d1 = all_day_dates(start, end)
+        return d0 < end_day and d1 > first_day
+    return start < window_end and (start >= window_start or (end or start) > window_start)
+
+
+def event_occurrences(events: list[dict], window_start: dt.datetime, window_end: dt.datetime,
+                      warnings: list[str], zone: dt.tzinfo | None = None, failed: set[str] | None = None,
+                      most: int | None = None):
+    """(event, start UTC, end UTC, all_day) of every occurrence that overlaps the window (`overlaps`), with the
+    event each occurrence belongs to (a moved occurrence is its own row): what gold's occurrences are built from
+    (`sources.gold`). An event whose occurrences cannot be worked out, for whatever reason, is left out, and its
+    calendar's name added to `failed`: one bad event never stops the others. With `most`, at most that many are
+    kept (in bronze's order of events), the rest counted in one warning and their calendars added to `failed`
+    (DR-249)."""
     overrides: dict[tuple[str, str], set[str]] = {}
     for e in events:
         if e["recurrence_id"]:
             overrides.setdefault((e["calendar"], ics.series_of(e["uid"])), set()).add(e["recurrence_id"])
-    out = []
+    out, skipped = [], 0
     for e in events:
         try:
             spans = _event_occurrences(e, overrides, window_end, window_start, warnings)
         except Exception as exc:  # noqa: BLE001 - by kind, never by its words
             warnings.append(f"an event's occurrences could not be worked out ({type(exc).__name__}): left out")
+            if failed is not None:
+                failed.add(e["calendar"])
             continue
-        for start, end, all_day in spans:
-            if all_day:
-                d0, d1 = all_day_dates(start, end)
-                if d0 < end_day and d1 > first_day:
-                    out.append((e, start, end, all_day))
-            elif start < window_end and (start >= window_start or (end or start) > window_start):
-                out.append((e, start, end, all_day))
+        kept = [(e, start, end, all_day) for start, end, all_day in spans
+                if overlaps(start, end, all_day, window_start, window_end, zone)]
+        if most is not None and len(out) + len(kept) > most:
+            room = max(most - len(out), 0)
+            skipped += len(kept) - room
+            kept = kept[:room]
+            if failed is not None:
+                failed.add(e["calendar"])
+        out += kept
+    if skipped:
+        warnings.append(f"{skipped} occurrences past the run's cap of {most} were left out")
     # by time alone: never by a summary or a UID, words a sender writes (DR-115); a listing puts
     # occurrences at one time in its own keyed order (`gateway.records.in_order`)
     return sorted(out, key=lambda o: (o[1], o[2] or o[1]))
-
-
-def _union_minutes(spans: list[tuple[dt.datetime, dt.datetime]]) -> int:
-    total, end = dt.timedelta(), None
-    for a, b in sorted(spans):
-        if end is None or a > end:
-            total += b - a
-            end = b
-        elif b > end:
-            total += b - end
-            end = b
-    return int(total.total_seconds() // 60)
-
-
-def day_rows(occ, zone: ZoneInfo, first: dt.date, last: dt.date) -> list[dict]:
-    """gold.calendar_days for the days from `first` to `last` (both included) that have an event.
-    Each occurrence is clipped to the window before its days are walked, so a long event costs
-    no more than the window's days."""
-    days: dict[dt.date, dict] = {}
-    window_lo = dt.datetime.combine(first, dt.time(), zone)
-    window_hi = dt.datetime.combine(last + dt.timedelta(days=1), dt.time(), zone)
-
-    def day(d):
-        return days.setdefault(d, {"day": d, "events": 0, "all_day_events": 0, "first_start": None,
-                                   "last_end": None, "spans": []})
-
-    for start, end, all_day in occ:
-        if all_day:
-            d0, d1 = all_day_dates(start, end)  # an all-day event's dates are midnight UTC (bronze's rule)
-            d, d1 = max(d0, first), min(d1, last + dt.timedelta(days=1))
-            while d < d1:
-                row = day(d)
-                row["events"] += 1
-                row["all_day_events"] += 1
-                d += dt.timedelta(days=1)
-            continue
-        end = end if end and end > start else start
-        lasting = end > start  # an event of no length counts on the day it is at
-        if start >= window_hi or end < window_lo or (lasting and end == window_lo):
-            continue
-        start, end = max(start, window_lo), min(end, window_hi)
-        d = start.astimezone(zone).date()
-        while True:
-            lo = dt.datetime.combine(d, dt.time(), zone)
-            hi = dt.datetime.combine(d + dt.timedelta(days=1), dt.time(), zone)
-            if lo > end or (lo == end and lasting):
-                break
-            if first <= d <= last:
-                a, b = max(start, lo).astimezone(UTC), min(end, hi).astimezone(UTC)
-                row = day(d)
-                row["events"] += 1
-                row["first_start"] = a if row["first_start"] is None else min(row["first_start"], a)
-                row["last_end"] = b if row["last_end"] is None else max(row["last_end"], b)
-                row["spans"].append((a, b))
-            if d > last:
-                break
-            d += dt.timedelta(days=1)
-    for row in days.values():
-        row["busy_minutes"] = _union_minutes(row.pop("spans"))
-    return [days[d] for d in sorted(days)]
-
-
-def rebuild_days(conn, timezone: str, reference: dt.date, days_back: int, days_ahead: int) -> dict:
-    """Replace gold.calendar_days from bronze, inside the caller's transaction. `failed` lists
-    the calendars with an event whose days could not be worked out (the rest are in)."""
-    zone = ZoneInfo(timezone)
-    first, last = reference - dt.timedelta(days=days_back), reference + dt.timedelta(days=days_ahead)
-    window_start = dt.datetime.combine(first, dt.time(), zone).astimezone(UTC)
-    window_end = dt.datetime.combine(last + dt.timedelta(days=1), dt.time(), zone).astimezone(UTC)
-    cur = conn.cursor()
-    cur.execute("select calendar, uid, recurrence_id, starts_at, ends_at, all_day, rrule, status, start_tzid, "
-                "exdates from bronze.calendar_events order by calendar, uid, recurrence_id")
-    names = [d.name for d in cur.description]
-    events = [dict(zip(names, rec)) for rec in cur.fetchall()]
-    for e in events:
-        e["exdates"] = list(e["exdates"] or [])
-    warnings: list[str] = []
-    failed: set[str] = set()
-    rows = day_rows(occurrences(events, window_end, warnings, window_start, failed), zone, first, last)
-    cur.execute("truncate gold.calendar_days")
-    if rows:
-        cur.executemany(f"insert into gold.calendar_days ({', '.join(DAYS)}) values ({', '.join('%s' for _ in DAYS)})",  # nosec B608  # the column list is the module's own constant; every value is a bound parameter
-                        [[r[c] for c in DAYS] for r in rows])
-    return {"gold.calendar_days": len(rows), "window": (first.isoformat(), last.isoformat()),
-            "warnings": sorted(set(warnings)), "failed": sorted(failed)}
