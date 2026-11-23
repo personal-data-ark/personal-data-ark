@@ -259,6 +259,11 @@ catch:
 - A change that touches the connector, the gateway or the action agent's gate says
   in the pull request which threats in the threat model it affects.
 - Larger design choices go in [docs/decisions.md](docs/decisions.md).
+- The installer's manifests (`pda/install/manifest.py` for the questions, `pda/install/tour.py` for the tour) are
+  the install's and the tour's source of truth: a change of a setting, a page or a documented heading changes its
+  question or step, with a test. AGENTS.md, `GEMINI.md` and the skill (`.claude/skills/install-ark/`) restate
+  neither and carry the manifest's `RULES` word for word (`pda/install/tests/test_guides.py`); a new document
+  under `docs/` gets a line in [llms.txt](llms.txt) (`tests/test_llms_txt.py`).
 
 ## Licensing of contributions
 

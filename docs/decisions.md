@@ -9026,3 +9026,235 @@ user's own pull, even of another image. Now:
 - **The stand-in Docker** (`fake_docker.py`) answers `inspect`, `compose logs`, `network ls` and `inspect`, `system
   df`, `image inspect`, `ps --filter ancestor=`, and makes `image rm`, `volume rm` and a whole project's `compose stop`
   change its world; `test_docker_reads.py` (Docker, `pda-test`, reads alone) holds those answers to Docker's own.
+
+## DR-282: AGENTS.md, GEMINI.md and the skill: thin guides over the engine (the installer's Part 10.1)
+
+**Status:** accepted, 2026-11-22. Design sections 7.1 to 7.3 and 9.2 (the user's decisions 9 and 14); INS-1, INS-31.
+
+- **`AGENTS.md`** (the root, the agents.md convention) has two parts: the demo, for anyone's agent, and working on
+  the code, pointing to CONTRIBUTING.md. The demo part runs the engine (`python -m pda.install --agent plan`), shows
+  the orientation and then the plan's lists and rules and waits for the user's yes, asks each question with its
+  explanation, offers the tour one step at a time and the connect options at its end (explained first, Funnel on
+  until the user turns it off, "untested" in the engine's words), sends the guide to `tour --end` whenever the user is
+  done or leaving (INS-31's last clause), answers "what is this?" from `explain` naming the file and heading, and says
+  what to do without a shell; then when something breaks (`doctor` first, the bundle second), reading output and
+  undoing; and one line for a user who asks for their own data (`deploy/README.md`).
+- **The engine's words, never the guide's**: each guide says that whatever it tells the user about a question, a
+  check, a step or a fix comes from the engine's output or the documents it names, read at the time. A refusal is
+  passed on with its fix, run by whoever its `by` names, and the guide stops there until that fix is done. The
+  checkout's origin is the plan's (`data.origin`, `preflight.origin-other`), not a `git` command of the guide's; the
+  mock AI's commands are the tour step's (`window`, `verdicts`); the Funnel leak scan is a fix `start` gives.
+- **The skill** (`.claude/skills/install-ark/SKILL.md`) is the same guide, richer on how to converse and tour, with a
+  paragraph in Claude Code's terms: each command through the Bash tool and the user's own permission prompts, the
+  deny list a second line (DR-284), no `sudo` or administrator window. Its front matter is `name` and `description`
+  alone: no `allowed-tools`, so it grants itself nothing (`test_guides.py`).
+- **`GEMINI.md`** is three lines: the title, "Untested: ...", and `@./AGENTS.md`, Gemini CLI's import; nothing else,
+  so it cannot drift (`test_guides.py` holds the three lines and reads AGENTS.md through the import). Grok Build and
+  Codex read AGENTS.md itself. All three are untested, said in AGENTS.md, `GEMINI.md`, the README and
+  docs/commands.md "The agents"; Claude Code is the tested one (Part 11's scenarios).
+- **No question or step restated** (section 7.5): neither guide names a settings key a question sets, nor eight words
+  in a row of a question's, a stage's, a tour step's, the tour's own words or the orientation's text
+  (`test_guides.py`); the one sentence shared on purpose is the README's "Only the demo is supported in this release".
+
+**Amended (install-10 review, M2, L7)**: the skill's Claude Code paragraph says each command runs under the user's own
+permission settings, that Claude Code runs read-only commands without a prompt, and which shell commands the deny list
+reaches (DR-284 as amended); it no longer says the permission prompts protect the user. The project's address both
+guides check the origin against is held to `check.PROJECT_ADDRESS`, the one `preflight.origin-other` compares with
+(`test_guides.py`).
+
+## DR-283: The rules are one list, carried word for word, and rule 5 is DR-214's (the installer's Part 10.1)
+
+**Status:** accepted, 2026-11-22. Design sections 7.5 and 9.1; INS-12; amends DR-174's `RULES`.
+
+- `manifest.RULES` appear in AGENTS.md and the skill (and in `GEMINI.md` through its import) numbered as `plan` prints
+  them, each rule word for word on its own line (`test_manifest.py`, `test_guides.py`).
+- **No other rule**: once the rules' own text is taken out, neither guide holds a line with "never", "do not",
+  "don't", "must not" or "not allowed". Every hard line is the list's, so a guide cannot add, soften or widen one
+  in its own words; the guides' other sentences say what to do, and the draft's "Never" section became the list.
+- **Rule 5 corrected**: the list said the guide "runs the mock AI with `--json`", which DR-214 replaced (two mock AIs
+  on one step break the sign-in and the tickets). It now says what section 9.1 says: the guide never runs the mock AI
+  itself, leaves the narration to the user's window and reads that window's verdicts alone with
+  `python -m demo.narrate --last --json`, which runs nothing. The guides name that command and no other mock AI
+  command (`test_guides.py`).
+
+**Amended (install-10 review, L6)**: the check also finds a rule said without the hard words: "must", "may not",
+"should not", "only when", "only if", "only on" and the like, "stop there", "you stop", "unless", "forbid". The guides'
+own procedure phrases it finds are each listed in `test_guides.py`'s `CARRIES` with what they carry out (a refusal's
+fix first; the advanced questions and the connect options offered; rules 1, 3 and 9's yes), and a line passes only
+when every find in it is one of them; an entry no guide holds fails, so the list cannot outlive its lines. AGENTS.md's
+"unless the user says otherwise" (the tests' marker, under "Working on the code") became "by default". The rules' own
+text is taken out first, so `RULES` is never flagged.
+
+## DR-284: The committed deny list (the installer's Part 10.1)
+
+**Status:** accepted, 2026-11-22. Design section 7.2 (the user's decision 9), 9.3; INS-32.
+
+- `.claude/settings.json` is committed with `permissions.deny` alone: `Read(./PATH)` for each file of rule 4 and
+  `Read(./FOLDER/**)` for each folder (`settings.yaml`, `settings.yaml.before-*`, `deploy/.env`,
+  `deploy/services.local.yaml`, `names.yaml`, `secrets/**`, `build/install/mock-ai/**`), taken from
+  `manifest.PRIVATE_FILES`, the list rule 4 prints. The draft's six entries lacked `settings.yaml.before-*`, the
+  copies `adopt` and `restore` keep (DR-270); it is in.
+- No `allow`, `ask`, hook, server, environment variable or other setting: the file changes nothing for anyone who
+  clones the repository but Claude Code's own reads of those files. `tests/test_claude_settings.py` holds it to rule
+  4's list exactly, both ways.
+- **A second line, not a boundary**: it stops the Read tool, not a shell command that prints a file (section 9.3,
+  DR-285); the rules and the user's permission prompts are the first line.
+
+**Amended (install-10 review, M2)**: the last point said too little and too much. Claude Code's permissions
+documentation says its Read deny rules also apply to the file commands it recognises in a shell command it can analyse
+(`cat`, `head`, `tail`, `sed`), so the list stops more than the Read tool; and that they do not apply to a command that
+reaches a file another way (`grep -r` over a folder, a script). It also says read-only commands such as `cat`, `head`,
+`grep` and `find` run without a prompt, in every mode, so the user's permission prompts are no line against such a
+read. The rules are the first line, the deny list the second, and the gap stays owned, as section 9.3 says: an agent
+that reads a private file another way has what is in it. Claude Code's sandbox, which runs its shell commands under
+operating-system limits the user sets, is named in the threat model as the option for a user who wants a limit
+enforced: information, not a step of the installer's. The threat model's item, the skill's paragraph, docs/commands.md
+"The agents" and section 9.3 say so.
+
+**Amended (install-10 review, L5)**: each path of rule 4 has two entries: the anchored one (`Read(./settings.yaml)`,
+the folder Claude Code started in) and one under any folder (`Read(**/settings.yaml)`, Claude Code's documented
+gitignore-style pattern), so the private files are covered at any depth below the folder Claude Code started in
+(a main-checkout session reading `.claude/worktrees/*/settings.yaml`, say). Claude Code's documentation says a rule
+matches only files under its anchor, so neither form reaches a file above that folder: a session opened in a
+subfolder of the clone is not covered for the clone's own private files, and whether such a session loads the
+clone's `.claude/settings.json` at all is left to Part 11's live check with the rest. `tests/test_claude_settings.py` requires both forms for each path,
+fails on a list missing any one entry (each taken out in turn), and checks that no file git tracks matches an entry,
+so nothing the guides send the agent to read is denied. Whether Claude Code folds case when it matches on Windows
+(`Settings.yaml`) is left to Part 11's live check (DR-289).
+
+## DR-285: The threat model's items for an installing agent and the bundle (the installer's Part 10.1)
+
+**Status:** accepted, 2026-11-22. Design sections 9.3 and 12; docs/threat-model.md §4.
+
+- §4 gains **"An agent with your shell"**: an installing agent has the user's rights; the engine keeps the key out of
+  what it says, not out of the agent's reach; the rules and the deny list do not stop a shell command; the engine's
+  refusals, `check` and the made-up life hold whatever the agent does; the user's protection beyond them is an agent
+  they trust, its permission prompts on, and the plan read before the yes. **Amended (install-10 review, M2)**: the item
+  says which shell commands Claude Code's deny list reaches and which it does not, that read-only commands run without
+  a prompt (so "its permission prompts on" is gone), and names Claude Code's sandbox as the operating-system option for
+  a user who wants a limit enforced (DR-284 as amended).
+- §4 gains **"The support bundle, once you share it"**: what it may and may not hold (DR-274, DR-275), and that once
+  attached it is under that place's terms, so the user reads it first.
+- T7's demo page, T6's development-only exceptions and T4's untested clients were written by Parts 3 and 7.2
+  (DR-191 to DR-197, DR-223, DR-224, DR-238) and stand as they are.
+
+## DR-286: `llms.txt`, held to the repository (the installer's Part 10.2)
+
+**Status:** accepted, 2026-11-22. Design section 8.1; INS-28.
+
+- `llms.txt` at the root, in the llmstxt.org convention, by hand: the title, a one-paragraph summary ending with its
+  one instruction ("should follow AGENTS.md"), and the sections Start here, How it works, The parts, Commands and
+  Optional, each entry `- [title](path): one line` with a relative path. Its first entry is AGENTS.md's line from
+  section 8.1. The skill and `GEMINI.md` are listed under Start here.
+- `tests/test_llms_txt.py` holds: the shape and the sections' order; every link a file that exists, and a heading
+  when it has `#`, each listed once; every `*.md` under `docs/` (found on disk, so a new file is seen before it is
+  committed), every top-level folder's README.md and every root document listed, or named in `NOT_LISTED` with its
+  reason (`conformance/fixture/README.md`, a fixture's: *amended (install-10 review, L6)*, each README.md in a part is
+  now found at any depth, so that entry is what keeps the fixture's from failing, and a test holds every entry to a
+  document the check finds); no line over 160 characters; and no instruction beyond
+  "follow AGENTS.md" (no "run", "ignore", "must", "should", "never", command line and the like). A test copies the
+  map and its documents into a temporary folder and adds `docs/a-new-guide.md` and a new part's README: both are
+  found missing. The build also showed the real check failing with a new `docs/` file in the clone (a temporary
+  test, removed).
+
+## DR-287: The README's lines and the pointers (the installer's Part 10.1)
+
+**Status:** accepted, 2026-11-22. Design sections 7.4 and 12.
+
+- **README.md** *(amended, install-10 review, L2: "It never sees a key of yours" said more than the threat model; the
+  first paragraph now says, as "Install" does, that the user types any key into the Ark's own prompt, never to the
+  agent)*: under the notice, section 7.4's paragraph (an agent following AGENTS.md drives
+  `python -m pda.install --agent`; without one, `python -m pda.install`; tested with Claude Code, other agents
+  untested; only the demo is supported in this release, switching to your own data is not supported yet); the same
+  lines at the top of "Install", the demo scripts' commands unchanged; "Documents" gains docs/commands.md, AGENTS.md
+  and `llms.txt`.
+- **deploy/README.md**: a first line: the installer is for the demo and an Ark it installed holds the made-up life in
+  `pda`; switching it to your own data is not supported yet, and whoever does it anyway runs
+  `python -m pda.install remove --everything` first (section 9.4). `explain own-data` quotes it (its opening).
+- **demo/README.md** gains "With the installer" under "Start it, and the walk-through as a script" (so `explain
+  mock-ai` quotes it): the tour, the mock AI in the user's window with the guide reading its verdicts alone, the
+  connect options.
+- **CONTRIBUTING.md** gains the line section 12 names: the manifests are the install's and the tour's source of truth,
+  the guides restate neither and carry `RULES` word for word, and a new `docs/` file gets a line in `llms.txt`.
+- **docs/commands.md** "The agents": a table of each agent, what it reads, and tested or untested.
+- `test_guides.py` holds the README's, AGENTS.md's and the skill's "only the demo" and "not supported yet", and the
+  README's and AGENTS.md's tested and untested words.
+
+## DR-288: INS-1 over the guides: every command parses, and an agent's run is in agent mode (the installer's Part 10.1)
+
+**Status:** accepted, 2026-11-22. Design sections 5.3 and 7.5; INS-1, INS-27.
+
+- `pda/install/tests/test_guides.py` parses every `python -m pda.install ...` and `python -m demo.narrate ...` in
+  AGENTS.md, `GEMINI.md` (through its import), the skill, README.md, deploy/README.md and demo/README.md with that
+  command's own parser; placeholders are written as words the parser takes (`TOPIC`, `ID=VALUE`, `STEP`), never
+  in angle brackets, which fail. The tour manifest's commands stay `test_tour.py`'s.
+- **Short forms**: in the guides, a code span that starts with a subcommand's name and says more (`apply --dry-run`,
+  `tour --skip STEP`, `connect --off funnel`) parses as `--agent` gives it; a bare name (`explain`) names a command.
+- **Agent mode**: every full engine command a guide has the agent run carries `--agent` (the envelope, INS-27); the two
+  without are the user's own: the wizard (`python -m pda.install`) and `python -m pda.install doctor --bundle`, which
+  the user runs and reads first. The one mock AI command a guide names is `--last --json`.
+- The skill's description is one plain YAML scalar (no colon and space inside it).
+
+**Amended (install-10 review, L1, L4)**: the check finds a command whatever Python runs it (`python3 -m`, `py -m`,
+`.venv\Scripts\python.exe -m`, `.venv/bin/python -m`) and any module under the two (`python -m pda.install.tour` fails,
+never read as the wizard); a code span a hard wrap broke onto two lines is joined first; a command in prose is found
+and its words end at a clause's mark or a word of the sentence around it; and a span that starts with an option
+(`--agent tour`) parses as written. Each form is planted in a test and found. INS-1 now also parses every command in
+every code's fix: an agent's fix runs the engine with `--agent` (but `--help`, and the commands it hands the user for
+their own window: the wizard, `doctor --bundle`, `secrets`), and a removal's `--yes` comes after its `--dry-run` list
+in the same fix. Two fixes broke the guides' own steps and are corrected: `connector.both` runs `stop --dry-run` and
+shows its list before `stop --yes` (rule 9), and `files.hand-edit` names `adopt` and `restore` with `--agent`, each
+`--dry-run` first.
+
+## DR-289: Part 10.3's review joins the final whole-system round (the installer's Part 10)
+
+**Status:** accepted, 2026-11-22. Design section 11, Part 10; the user's decision on the security gate.
+
+- The user decided that each installer part's own review stands in for the whole-system rounds until one final round
+  before v0.1.0. Part 10.3, the two-reviewer review of the engine, the demo page, the mock AI's provider, the
+  untested clients and the Funnel option, is folded into that final round: it is not run on its own, and its scope
+  (section 11) is that round's installer part. Parts 10.1 and 10.2 were built treating the guides as
+  security-relevant: what an agent reads before it runs the installer holds no instruction that widens the hard
+  lines, names only commands that exist, carries `RULES` word for word, and sends the agent to the engine's own
+  outputs.
+- **Left to later**: Part 11's scenarios with Claude Code (the user's steps), and a run of the guides by Codex, Gemini
+  CLI or Grok Build (welcome, never required). Whether Claude Code honours the `Read(./...)` entries as written (a
+  Read of `settings.yaml` refused in a session opened at the clone's root) is checked in Part 11's run, not here.
+
+**Amended (install-10 review, L3)**: the guides, the README, the CHANGELOG and docs/commands.md say "tested with Claude
+Code" in the design's words (section 7.4) before Part 11's live run. That run is a condition of the release: **v0.1.0
+is not tagged until Part 11's run with Claude Code has passed**, the deny list's live check among it (a Read of each
+private file refused, in both the anchored and the any-folder form, in a session opened at the clone's root and in a
+subfolder, and whether a differently cased name is matched on Windows: DR-284 as amended). Until then the CHANGELOG
+says the Claude Code run is pending Part 11.
+
+## DR-290: The user's own values are kept out of the draft (the installer's Part 10, install-10 review)
+
+**Status:** accepted, 2026-11-22. Design sections 5.4, 6.3 and 9.1; the install-10 review's M1; amends DR-177's draft.
+
+- **The gap**: section 6.3 offers the Ark's own prompt for the tailnet's name and the connector's machine name so the
+  agent's AI provider never sees them, but the engine kept both in plain YAML in `build/install/draft.yaml`, under
+  `answers` and `applied`. The draft is not one of rule 4's private files, and `build/install/` is on rule 1's "will
+  touch" list, so an agent obeying every rule could read it while diagnosing and send the name to its provider.
+- **Now**: no value of the user's own is written to the draft. Those are the answers of every question the manifest
+  marks `personal` or that sets a key `pda.settings.PERSONAL_KEYS` names (`engine.personal_ids()`; today
+  `tunnel.tailnet` and `tunnel.connector_hostname`, every id `secrets.ASK_PERSONAL` asks among them, held by a test).
+  The draft says `personal: {ID: given}` for each; the values, both the answers and the applied ones, are in
+  `secrets/install-personal.yaml`, written through `pda.secret_files.write` (locked from the start, in the locked
+  secrets folder, `.new` then replaced), in a folder rule 4 lists and the deny list covers. The file is written first,
+  then the draft; `read_draft` reads the values back from it, so the engine renders `settings.yaml` with them as
+  before. A draft that says a value is given while the file is missing, could be changed by another account, or does
+  not hold it is refused (`draft.unreadable`, naming the file, never a value). When no such value is given the file
+  is removed.
+- **The host side's own**: the name is in `secret_files.HOST_ONLY` (0600 on POSIX, never given the containers' group)
+  and in `settings.OTHER_SECRETS`, so a source may not name it to have it mounted.
+- **Undo**: `reset` and `remove --everything` list and remove it with the draft; `remove` and `stop` keep it, as they
+  keep the draft.
+- **A draft from before** (Part 10.1's, holding the values in plain text) is read as it is, and its next write moves
+  them: the draft is put in place whole, so the plain copy is gone.
+- **Nothing says the value**: the envelopes already said `given` (`data.personal`, `questions`, `check`); a test types a
+  tailnet's name and a machine name into the prompt, runs `plan`, `questions`, `explain`, `secrets`, `apply`, `check`,
+  `start --dry-run`, `doctor`, `doctor --bundle`, every removal's `--dry-run`, `tour --list` and `answer`, and finds
+  neither in any output nor in any file under the test's folder but rule 4's private ones (`settings.yaml` and
+  `deploy/.env` hold them, as the render must).
+

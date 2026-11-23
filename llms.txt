@@ -1,0 +1,55 @@
+# Personal Data Ark
+
+> A reference implementation of a personal data agent: a system on your own computer that holds your mail,
+> calendar and errands and decides, by rules you set per AI and per domain, what outside AIs may see of it,
+> with placeholders, approval cards and a log. This release supports its demo alone, on a made-up life. An AI
+> agent installing or touring the demo should follow AGENTS.md.
+
+## Start here
+
+- [AGENTS.md](AGENTS.md): how an agent installs and tours the demo, diagnoses and removes it, and its rules
+- [README.md](README.md): what the Ark is, the three rules at the line, levels, the demo and how to install it
+- [demo/README.md](demo/README.md): the made-up life, what the demo shows (S1 to S6), the walk-through and the installer
+- [deploy/README.md](deploy/README.md): the compose files and an Ark of your own; not for the demo, which the installer sets up
+- [The Claude Code skill](.claude/skills/install-ark/SKILL.md): AGENTS.md's guide in Claude Code's terms, over the same engine
+- [GEMINI.md](GEMINI.md): Gemini CLI's entry, which brings in AGENTS.md; untested
+
+## How it works
+
+- [Architecture](docs/architecture.md): the components, the networks, what code holds and what the model does
+- [Threat model](docs/threat-model.md): what is protected, the trust boundaries, each threat's defences, what is not defended
+- [The connector](docs/connector.md): the MCP tools a caller sees, sign-in, levels and tickets, guards, the kill switch
+- [Scenarios](docs/scenarios.md): S1 to S6, the demo's walk-through written as tests
+- [Display names](docs/names.md): the three layers of names and the one file that renames what you see
+- [The contract](docs/contract/CONTRACT.md): the numbered requirements (PDA-n) of any build of the Ark, and their versions
+
+## The parts
+
+- [The gateway](gateway/README.md): where the rules are held: callers, levels, placeholders, tickets, cards, the log
+- [The data store](store/README.md): Postgres, its five schemas, and who may read or write each
+- [The sources](sources/README.md): mail over IMAP and calendars from ICS, read-only, and the pipeline runner
+- [The web page](web/README.md): the owner's page: errands, approval cards, domains, the log, the chat
+- [The connector's code](connector/README.md): the internet-facing door, its OAuth sign-in and its guards
+- [The assistant](assistant/README.md): the local model and agent that answers in words, and its stand-in
+- [The action agent](action_agent/README.md): the part that acts, in its own VM, only on a card you approved
+- [The conformance suite](conformance/README.md): tests any build's connector against the contract
+
+## Commands
+
+- [Commands an agent runs](docs/commands.md): the installer's commands, the JSON envelope, exit codes, every finding code
+
+## Optional
+
+- [Decision record](docs/decisions.md): every choice made while building, numbered DR-n
+- [Roadmap](docs/roadmap.md): the stages v0.1 is built in, and what each left
+- [The installer's design](docs/designs/install.md): the installer, the tour, the mock AI, the hard lines and their tests
+- [The installer's spikes](docs/designs/install-spikes.md): the notes the installer's design rests on (Part 0)
+- [Gold first](docs/designs/gold-first.md): every reader reads gold, and the numbers are code's (design)
+- [Model quality's design](docs/designs/model-quality.md): how the Ark counts how well its assistant answers (design)
+- [Model quality](docs/model-quality.md): the four grades, the report card and how to read one
+- [Security testing](docs/security-testing.md): the red team, property tests, the attack suite, CI's scanners
+- [CHANGELOG.md](CHANGELOG.md): the repository's changes, under Unreleased until v0.1
+- [The contract's changelog](docs/contract/CHANGELOG.md): the contract's own versions
+- [CONTRIBUTING.md](CONTRIBUTING.md): set up, the hooks, the privacy check, the rules for content
+- [SECURITY.md](SECURITY.md): how to report a vulnerability, privately
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): how contributors treat each other

@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./settings.yaml)",
+      "Read(./settings.yaml.before-*)",
+      "Read(./deploy/.env)",
+      "Read(./deploy/services.local.yaml)",
+      "Read(./names.yaml)",
+      "Read(./secrets/**)",
+      "Read(./build/install/mock-ai/**)",
+      "Read(**/settings.yaml)",
+      "Read(**/settings.yaml.before-*)",
+      "Read(**/deploy/.env)",
+      "Read(**/deploy/services.local.yaml)",
+      "Read(**/names.yaml)",
+      "Read(**/secrets/**)",
+      "Read(**/build/install/mock-ai/**)"
+    ]
+  }
+}

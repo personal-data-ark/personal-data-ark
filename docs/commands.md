@@ -137,7 +137,10 @@ the same creation time. `pda-test` is refused by name.
 
 ## Settings and files
 
-`answer` keeps valid answers in `build/install/draft.yaml`; `apply` writes `settings.yaml` (in the engine's
+`answer` keeps valid answers in `build/install/draft.yaml`, but for the values of the user's own (the tailnet's
+name and the connector's machine name): the draft says `given` for each, and the values are kept owner-only in
+`secrets/install-personal.yaml`, a private file of rule 4's that `reset` and `remove --everything` remove with the
+draft (DR-290; a draft from before has them moved there at its next write). `apply` writes `settings.yaml` (in the engine's
 form), `deploy/.env` and `deploy/services.local.yaml`, each only when its bytes differ. A settings file that is
 not what the engine last wrote is a hand edit: it is left as it is, and `check` shows the difference with
 `adopt` and `restore` as its fixes. The difference is default-deny (DR-186): a key's value only when
@@ -343,7 +346,7 @@ prompt reads it without echo (`getpass`), strips one trailing line end, checks i
 holds letters, digits, `-` and `_` alone), writes it to `secrets/connector_ts_authkey` locked from the start, in a
 locked folder, and runs `secure-secrets` over the secrets folder, `settings.yaml` and `deploy/.env`. The same prompt
 takes the user's tailnet's name (`tunnel.tailnet`, theirs, not a secret) when they would rather not give it in the
-chat.
+chat; it is kept in `secrets/install-personal.yaml`, never in the draft (DR-290).
 
 In agent mode (and with `--json`) it never prompts and never reads stdin: `data.secrets` gives each secret's name,
 `state` (`set` or `missing`), `locked`, `shape` (true when it begins `tskey-`) and `readable` (on Linux's Docker
@@ -665,5 +668,19 @@ A released code keeps its meaning; a retired one is never reused (`codes.RETIRED
 ## The agents
 
 Tested with Claude Code (the design's decision 14). Codex and Grok Build (through `AGENTS.md`) and Gemini CLI
-(through `GEMINI.md`) are untested: a run with any of them is welcome and recorded, never required. Part 10.1
-writes `AGENTS.md`, `GEMINI.md` and the skill.
+(through `GEMINI.md`) are untested: a run with any of them is welcome and recorded, never required.
+
+| Agent | What it reads | Status |
+|---|---|---|
+| Claude Code | `AGENTS.md` and the skill `.claude/skills/install-ark/SKILL.md`; the committed deny list `.claude/settings.json` stops its own reads of the private files | tested (the user's scenarios, Part 11) |
+| Codex | `AGENTS.md` | untested |
+| Grok Build | `AGENTS.md` | untested |
+| Gemini CLI | `GEMINI.md`, which brings in `AGENTS.md` and says nothing else | untested |
+
+Each guide carries `manifest.RULES` word for word and restates no question or step; every command it names parses
+with the engine's own parser (`pda/install/tests/test_guides.py`, INS-1 and INS-12; DR-282, DR-283). The deny list
+is a second line, not a boundary: it stops Claude Code's Read tool and the file commands Claude Code recognises in a
+shell command it can analyse (`cat`, `head`, `tail`, `sed`), not a command that reaches a file another way (`grep -r`
+over a folder, a script); and Claude Code runs read-only commands such as `cat`, `grep` and `find` without a prompt,
+so its prompts are no stop either. Claude Code's sandbox is the operating-system option for a user who wants a limit
+enforced (docs/threat-model.md section 4; DR-284).

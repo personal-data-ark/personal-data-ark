@@ -22,8 +22,8 @@ verdict reads the file's first six bytes, compares them with `tskey-` and drops 
 said with this clone's folder shown as `<clone>`.
 
 The user's own values that are not secret (`tunnel.tailnet`, section 6.3) may be typed into the same prompt
-instead of the chat: written to the draft and the settings (through the engine's own answer check and `apply`),
-shown back to an agent as `given`.
+instead of the chat: checked as an answer is, kept in the owner-only `secrets/install-personal.yaml` (the draft
+says `given`: DR-290) and written to the settings by the engine's own `apply`, shown back to an agent as `given`.
 
 On Linux's Docker Engine the node reads its key as the group 10001 (DR-90). When this account cannot give the
 file that group, the file stays 0600 and the engine says the one-time group step as the user's (`secrets.group`),
@@ -292,7 +292,8 @@ def _prompt(clone: engine.Clone, draft: engine.Draft, paths: dict, replace: str 
 
 def _ask_personal(clone: engine.Clone, draft: engine.Draft, r) -> None:
     """The user's own values not given yet, typed here instead of the chat (section 6.3): checked as an answer is,
-    kept in the draft, and written to the settings by the engine's apply."""
+    kept in their owner-only file (never the draft's text: DR-290), and written to the settings by the engine's
+    apply."""
     from pda.install import check
 
     for item in personal(draft):

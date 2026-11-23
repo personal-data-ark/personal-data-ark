@@ -218,6 +218,15 @@ def test_ins12_the_check_finds_what_it_looks_for():
     assert not _COMMAND.search(_CODE.sub("", "with `python -m pda.install tour` later"))
 
 
+@pytest.mark.parametrize("guide", ("AGENTS.md", ".claude/skills/install-ark/SKILL.md"))
+def test_ins12_the_rules_appear_verbatim_in_the_guides(guide):
+    # INS-12's second half (Part 10.1, DR-283): each rule, numbered as plan prints it, word for word; the rest of
+    # the guides' check (no other rule, nothing restated) is pda/install/tests/test_guides.py
+    text = (docs.REPO / guide).read_text(encoding="utf-8")
+    for n, rule in enumerate(manifest.RULES, 1):
+        assert f"\n{n}. {rule}\n" in text, (guide, n)
+
+
 def test_the_rules_are_eleven_and_name_the_private_files():
     assert len(manifest.RULES) == 11
     for name in manifest.PRIVATE_FILES:

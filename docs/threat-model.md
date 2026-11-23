@@ -1033,6 +1033,28 @@ its signature; they see no content (the fixed words are encrypted to the device 
   it. They are kept up to the log's 30 MB, outside the gateway log's wipes (`docker compose logs
   model-door` shows them; removing the container removes them): the same kind of metadata as
   Hermes's own logs, which DR-76 leaves in its home.
+- **An agent with your shell.** An AI agent that installs the demo for you (AGENTS.md, the Claude Code
+  skill) runs commands with your rights. The installer keeps the one secret, the Funnel node's auth key,
+  out of everything it says (you type it into its own prompt; its output and files never carry it), not out
+  of the agent's reach: an agent that reads `secrets/` or `settings.yaml` with a shell command has what is
+  in them. The guides' rules forbid it. Claude Code's committed deny list (`.claude/settings.json`)
+  stops its Read tool on the private files, and Claude Code applies it as well to the file commands it
+  recognises in a shell command it can analyse (`cat`, `head`, `tail`, `sed`); it does not stop a command
+  that reaches a file another way, such as `grep -r` over the clone or a script. Claude Code's permission
+  prompts do not stop such a read either: its documentation says read-only commands such as `cat`,
+  `head`, `grep` and `find` run without a prompt, in every mode. The engine refuses what it can see (an
+  elevated run, a project it did not make, settings off the made-up life, an option without its
+  explanation), `check` shows a hand edit, and the demo holds the made-up life alone. What protects you
+  beyond that: an agent you trust, and reading the plan it prints before you say yes. If you want the
+  operating system to enforce a limit instead, Claude Code's sandbox runs its shell commands under
+  operating-system limits on the files and network they reach, set up by you; the installer neither
+  needs nor sets it up (the installer's design, section 9.3; DR-284, DR-285).
+- **The support bundle, once you share it.** `python -m pda.install doctor --bundle` writes one `.txt`
+  file for an issue or your AI: the engine's codes, counts and versions, settings' values from an
+  allow-list alone, your folders as `<clone>` and `<home>`, and no log line, record, address, name or
+  secret; it is never written when the privacy check finds anything in it (DR-274, DR-275). It still says
+  what runs on your computer and how it is set up. Once attached anywhere it is under that place's terms,
+  so read it before you attach it.
 - **A user who sets every level to full.** The Ark then does what it is told, and
   logs it.
 

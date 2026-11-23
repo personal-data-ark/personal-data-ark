@@ -14,7 +14,9 @@ design, "bringing your own data" (section 15). Nothing here is in the code yet; 
 decision, 2026-11-19: the tag waits for the install work): an installer writes the settings file,
 `deploy/.env` and a secret, starts containers and, with one option, puts the demo's connector on the
 internet, so it is security-relevant code. It gets a review of its own (section 11, Part 10), and the
-whole-system review rounds of stage M (the [roadmap](../roadmap.md)) cover it before the tag.
+whole-system review rounds of stage M (the [roadmap](../roadmap.md)) cover it before the tag. *(Amended
+2026-11-22, DR-289: each part's own review stands in for those rounds until one final round before v0.1.0, and
+Part 10.3's review is folded into that round.)*
 
 Most people who try a self-hosted project from GitHub now ask an AI agent to set it up (Claude Code,
 Codex, Cursor, Copilot's agent and the like) and never read the install guide. Today the Ark's demo is
@@ -592,7 +594,7 @@ then stay spikes. The rule, for each:
   id and callback are per connection. The connector adds `iss` (its own issuer, exactly) to every
   authorization response, success and error, and `authorization_response_iss_parameter_supported: true`
   to its metadata. That serves every client, claude.ai's included, and is a reviewed change to the
-  connector (Part 10.3 reviews it). **(spikes)** The SDK allows it without forking its handler, so it was
+  connector (Part 10.3 reviews it; DR-289 folds that review into the final whole-system round). **(spikes)** The SDK allows it without forking its handler, so it was
   built with Part 1 (DR-176; SP-4's note says how) rather than in Part 7.2, and ChatGPT's entry goes ahead
   in Part 7.2. **(review)** It goes on only when a client that needs it is on (`Provider.needs_iss`, set
   on ChatGPT's entry): with claude.ai alone the metadata and responses are byte for byte as before, and
@@ -793,7 +795,8 @@ stay as they are (the demo scripts read them), and `docs/commands.md` records th
 | `settings.yaml` | `apply` | rendered (below), written through `pda.secret_files.write(path, text, own_folder=False, encoding="utf-8")`, locked to the user, as `env --write` writes `deploy/.env` |
 | `deploy/.env`, `deploy/services.local.yaml` | `apply` | `pda.settings`'s own `env --write` path, called in process (`env_text`, `service_settings_text`, `secret_files.write`), never a second writer; then `cards_folder_made` (the page's mount, made as the user) |
 | `secrets/connector_ts_authkey` | `secrets` (the user's prompt), with `connect.funnel` alone | `pda.secret_files.write` (locked from the start, a locked folder, `.new` then replaced: DR-81) |
-| `build/install/draft.yaml` | `answer` | plain YAML of non-secret answers, the install-only ones among them, and the manifest version; the engine refuses to read or write one holding a key of a secret's kind |
+| `build/install/draft.yaml` | `answer` | plain YAML of non-secret answers, the install-only ones among them, and the manifest version; the engine refuses to read or write one holding a key of a secret's kind. *(Install-10 review, M1; DR-290: never a value of the user's own either: for `tunnel.tailnet` and `tunnel.connector_hostname` it says `given`, and the values are in the file below)* |
+| `secrets/install-personal.yaml` | `answer`, `secrets`'s prompt, `apply` (DR-290) | the values of the user's own the answers hold (section 6.3), owner-only through `pda.secret_files.write` in the secrets folder (rule 4's, and the deny list's); read back with the draft; removed with it by `reset` and `remove --everything`, and when no such value is given |
 | `build/install/tour.json` | `tour` | the steps done, skipped and the one current; nothing else |
 | `build/install/project.json` | `start` | the install record (section 5.5): the project, this clone's folder, an install id, the first and the last start's times, and each volume's name and creation time; no secret, no record of the made-up life |
 | `build/install/mock-ai/` | `demo.narrate` | the mock AI's sign-in (its access and refresh tokens for the demo's connector), written through `pda.secret_files.write` as the host's own (`shared=False`: 0600 on POSIX, never the containers' group, DR-216): a token of the made-up life's connector alone, but a token all the same; `--sign-out` deletes it. Beside it `running.lock` (one mock AI at a time), `running.json` (the step holding it) and `last.json` (the last step's verdicts, read by `--last`; DR-214) |
@@ -1167,12 +1170,14 @@ window, the user's controls honoured), how to answer "what is X?" (section 8.1),
 (explain, ack, the user's steps), how to diagnose (`doctor` first, the bundle second), how to undo, and
 the refusals in Claude Code's terms (no `sudo`, no "Run as administrator", no Read of the private
 files). It has no `allowed-tools` line: the skill grants itself nothing, so every command it runs still
-goes through the user's own permission prompts. Its full draft is Appendix A.
+goes through the user's own permission settings *(DR-284 as amended: Claude Code runs read-only commands
+without a prompt)*. Its full draft is Appendix A.
 
 **A deny list for the private files** (new; the user's decision 9): a committed `.claude/settings.json`
 with `permissions.deny` for `Read(./settings.yaml)`, `Read(./deploy/.env)`,
 `Read(./deploy/services.local.yaml)`, `Read(./secrets/**)`, `Read(./build/install/mock-ai/**)` and
-`Read(./names.yaml)`. It stops Claude Code's own file reads of
+`Read(./names.yaml)` *(Part 10.1, DR-284: and `Read(./settings.yaml.before-*)`, rule 4's copies, so the list is
+rule 4's whole)*. It stops Claude Code's own file reads of
 them in this repository (contributors' sessions too); it does not stop a shell command that prints
 them, so it is a second line, not a boundary (section 9). A test (INS-32) holds the list to rule 4's
 files.
@@ -1550,9 +1555,12 @@ one visible:
   Code's own reads of the private files;
   **doctor** reads what the user's shell could read, and prints less.
 - **What does not limit it**: the agent's shell has the user's rights. An agent that reads `secrets/`
-  with a shell command has the auth key. The user's protection there is to run an agent they trust, with
-  its permission prompts on, and to read the plan it prints. The threat model gains this as an item of
-  §4 (section 12).
+  with a shell command has the auth key: Claude Code's deny list covers the file commands it recognises in
+  a shell command (`cat`, `head`), not `grep -r` over a folder or a script, and Claude Code runs read-only
+  commands without a prompt (DR-284, as amended). The user's protection there is to run an agent they
+  trust and to read the plan it prints; Claude Code's sandbox is the operating-system option for a user
+  who wants a limit enforced, named in the threat model, not a step of the installer's. The threat model
+  gains this as an item of §4 (section 12).
 
 ### 9.4 What each option exposes, said plainly
 
@@ -1628,7 +1636,7 @@ AGENTS.md, the skill). What the engine does about it:
 
 | # | Promise | Proved by |
 |---|---|---|
-| INS-1 | Every command the skill, AGENTS.md, `GEMINI.md` (by its import), the README, `deploy/README.md` and the tour manifest name for the engine or the mock AI is that command's own | `pda/install/tests/test_guides.py`: each `python -m pda.install ...` and `python -m demo.narrate ...` line found in those files parses with its parser; an unknown subcommand or flag fails |
+| INS-1 | Every command the skill, AGENTS.md, `GEMINI.md` (by its import), the README, `deploy/README.md` and the tour manifest name for the engine or the mock AI is that command's own | `pda/install/tests/test_guides.py`: each `python -m pda.install ...` and `python -m demo.narrate ...` line found in those files parses with its parser; an unknown subcommand or flag fails *(Part 10.1, DR-288: `pda/install/tests/test_guides.py`, and `demo/README.md` too; in the guides a code span starting with a subcommand parses as `--agent` gives it, every engine command an agent runs carries `--agent`, the wizard and `doctor --bundle` being the user's, and the one mock AI command named is `--last --json`; the tour manifest's stay `test_tour.py`'s)* |
 | INS-2 | Every settings key the manifest names exists and validates | `test_manifest.py`: each question's keys are in `settings.example.yaml` (or added there by this design: `connector.clients`, `callers.chatgpt`); each default, applied alone over the example, passes `pda.settings.validate` |
 | INS-3 | Every setting is asked or kept on purpose | `test_manifest.py`: every leaf key of `settings.example.yaml` is a question's key or in `KEPT` with its reason, and none is both |
 | INS-4 | The wizard and `--agent` write byte-identical files for the same answers | `test_drivers.py`: a set of answers given through the wizard (stdin scripted under a pseudo-terminal), through `--agent answer`, and through `answer --json`, then `apply` into three temporary folders; `settings.yaml`, `deploy/.env` and `deploy/services.local.yaml` compared byte for byte |
@@ -1639,7 +1647,7 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-9 | `check` shows a hand edit without blocking it, and blocks only an invalid one | `test_check.py`: after `apply`, each of a value changed, a key added and a comment added gives `files.hand-edit` at `warn`, exit 0, naming the keys and lines, with `adopt` and `restore` as its fixes; a changed `store.password` is shown as `changed`, its value in no output; `adopt` then makes `check` show no difference and keeps the edit, `restore` puts the render back byte for byte; `apply` leaves the edited file as it is; an edit that fails `pda.settings` validation or `demo-only` fails `check`, and `apply` and `start` refuse, exit 2; `deploy/.env` edited and the secret unlocked fail, naming the file |
 | INS-10 | Apply is idempotent and a change touches only its key | `test_apply.py`: a second `apply` writes no file (contents and modification times unchanged); `change assistant.small_gpu` changes that line of `settings.yaml` and the assistant's lines of `deploy/.env` alone |
 | INS-11 | Every explanation and topic points somewhere real | `test_manifest.py`: every `docs` entry of both manifests and every `TOPICS` passage names a file and a heading that exist (Markdown headings slugged as GitHub does) |
-| INS-12 | The explanations and steps hold no instruction to an agent | `test_manifest.py`: no `explain` of a question or a step matches the imperative patterns of section 9.2 outside code spans; `RULES` appear verbatim in AGENTS.md and the skill |
+| INS-12 | The explanations and steps hold no instruction to an agent | `test_manifest.py`: no `explain` of a question or a step matches the imperative patterns of section 9.2 outside code spans; `RULES` appear verbatim in AGENTS.md and the skill *(Part 10.1, DR-283: numbered as `plan` prints them, `test_manifest.py` and `test_guides.py`; neither guide holds another rule-like line, and neither restates a settings key, a question's, a step's or the orientation's words)* |
 | INS-13 | A newer manifest asks only what is new | `test_versions.py`: files written at manifest N read by a manifest N+1 with one added question, one renamed and one tour step added: `questions --new` lists the added one alone; the renamed one carries its answer; `tour` offers the new step as new |
 | INS-14 | The demo installer runs on the made-up life alone | `test_demo_only.py`: with a settings file serving own data, with a would-be answer that would, with a stand-in gateway health of `own` and of no answer, and with a store marked as holding own data: `plan`, `apply`, `start`, `connect`, `tour` and `demo.narrate` each refuse, exit 2; after a start whose health is not `demo`, the stand-in Docker records the project taken down. *(Amended 2026-11-20, DR-201, DR-204: `tour` refuses on the settings, the store's mark, a release copy in use, another clone's install record and a volume the record does not hold, as the tie does (`test_tour.py`); the gateway's health is `start`'s and the page's, never the tour's (INS-16).)* |
 | INS-15 | The tour manifest is true to the code | `test_tour.py`: every step's page is a key of `PAGES` in `web/app/src/lib/pages.js` (read from the file), its scenarios rows of `docs/scenarios.md`, its mock AI step one of `demo.narrate`'s, its topics in `TOPICS`, its commands parse (INS-1) and its docs resolve (INS-11); every scenario S1, S2, S3, S5 and S6 has a step |
@@ -1655,11 +1663,11 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-25 | The bundle holds nothing private, in one `.txt` with one JSON block, its errors counted since the last start up to 7 days back | `test_bundle.py`: marker values planted in every settings key, the tailnet, the hostname, `origin`, the home folder's path, the install record's id and folder, the mock AI's tokens and log lines (a made-up subject, an address); the bundle holds none of them, nor any part of 6 characters; the file is `.txt` with exactly one JSON block that parses; with stand-in logs and a last start two days ago the window starts at that start, with one ten days ago it starts seven days back, and the bundle names it *(Amended 2026-11-20, DR-274: "every settings key" is every key but those on `BUNDLE_SHOWN`, whose values the bundle shows by design and INS-26's privacy check guards; the test plants with and without the sources, and the findings carry `SAFE_VALUES` alone)* |
 | INS-26 | A bundle that fails the privacy check is never written | `test_bundle.py`: an allow-listed value made to carry a planted email address, and in a second run a private term from a `PDA_PRIVATE_NAMES` file: refused, exit 1, no file written, the output holding the findings' kinds and lines alone |
 | INS-27 | Every command an agent runs answers in the envelope, with its documented exit codes | `test_output.py`: each command of section 5.3's tables run with `--json` against stand-ins, in its passing, failing and refused cases: stdout is one JSON object that `pda.output.validate` accepts, `exit` equals the process's code, and the code is the one `docs/commands.md` gives |
-| INS-28 | `llms.txt` cannot drift from the documents | `tests/test_llms_txt.py`, section 8.1 |
+| INS-28 | `llms.txt` cannot drift from the documents | `tests/test_llms_txt.py`, section 8.1 *(Part 10.2, DR-286: built; a new `docs/` file or a new part's README without a line fails)* |
 | INS-29 | A removal touches only what the installer made, and says so first | `test_remove.py`: with a stand-in Docker: a `pda` with no install record, a `pda` listed from another folder, `pda-test`, a volume of a declared name with another project's label, a volume whose creation time differs from the record's, a gateway health of `own` and of no answer (`reset` and `--everything`), settings failing `demo-only`, and a store marked as holding own data: each refused or left and named; a pulled image that a container outside the project uses is kept, one that none uses is removed with `--everything`; `--dry-run`'s list equals the calls made with `--yes`, call for call; a link inside the clone leading out is refused; in agent mode without `--yes`, nothing is removed and the exit is 1 *(Amended 2026-11-20, DR-277, DR-280: a demo that is stopped refuses `reset` and `--everything` naming `start` (`remove.needs-start`); the declared volumes are read from the compose files themselves; a person's yes is typed in a console of their own, `--yes` being an agent's)* |
 | INS-30 | Each level keeps what it says it keeps | `test_remove.py`: after each level against stand-ins, every volume, file and folder in its "keeps" column is untouched; after `reset`, the two kept volumes are in `kept.json` and the next first start takes them without the preflight refusing; the Tailscale and AI-side steps are named, never run |
-| INS-31 | While Funnel is on, the guide is given the reminder to close it at each moment the user chose, and never while it is off | `test_tour.py`: with a stand-in Docker showing the Funnel override running, the `connect` step after Funnel is set up carries `FUNNEL_FOR_DEMO`, and the `end` step and `tour --end` (in the tour and with no tour started) carry a `reminders` entry with `FUNNEL_CLOSE` and `connect --off funnel`, which parses (INS-1); with Funnel off, no output carries either; `doctor` reports `connector.funnel-on` on every run while it is on; the skill and AGENTS.md hold the "done or leaving" line that sends the guide to `tour --end` *(Amended 2026-11-20, DR-222: and `start`'s output carries `FUNNEL_FOR_DEMO` the moment Funnel is set up (`test_connect.py`); every reminder names `connect --off funnel`; doctor's clause is Part 9.1's, the skill's and AGENTS.md's Part 10.1's.)* *(Amended 2026-11-20, DR-272: doctor's clause is built and tested, `test_doctor.py`.)* |
-| INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) |
+| INS-31 | While Funnel is on, the guide is given the reminder to close it at each moment the user chose, and never while it is off | `test_tour.py`: with a stand-in Docker showing the Funnel override running, the `connect` step after Funnel is set up carries `FUNNEL_FOR_DEMO`, and the `end` step and `tour --end` (in the tour and with no tour started) carry a `reminders` entry with `FUNNEL_CLOSE` and `connect --off funnel`, which parses (INS-1); with Funnel off, no output carries either; `doctor` reports `connector.funnel-on` on every run while it is on; the skill and AGENTS.md hold the "done or leaving" line that sends the guide to `tour --end` *(Amended 2026-11-20, DR-222: and `start`'s output carries `FUNNEL_FOR_DEMO` the moment Funnel is set up (`test_connect.py`); every reminder names `connect --off funnel`; doctor's clause is Part 9.1's, the skill's and AGENTS.md's Part 10.1's.)* *(Amended 2026-11-20, DR-272: doctor's clause is built and tested, `test_doctor.py`.)* *(Part 10.1, DR-282: the skill's and AGENTS.md's "done or leaving" line is built, `test_guides.py`.)* |
+| INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) *(Part 10.1, DR-284: built; the list equals rule 4's both ways, `settings.yaml.before-*` among it, and the file holds `permissions.deny` alone)* |
 | INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients. **(spikes)** The door's half is proved since Part 1 by `pda/tests/test_settings_validate.py` (the chosen clients' callers, `claude` alone by default; `CONNECTOR_CLIENTS` held to `PROVIDERS` with `chatgpt` pending until Part 7.2) |
 | INS-34 | **(spikes)** When a client that needs it is on, every authorization response the connector sends a client carries RFC 9207's `iss`, exactly its metadata's issuer, and nothing else does; with claude.ai alone, nothing changes | `connector/tests/test_iss.py`: with claude.ai alone, the metadata byte for byte as before and no `iss` in any response; with a client that needs it, the code and the refusal redirects, and the SDK's own error redirects, carry `iss` equal to the metadata's `issuer` and to the protected resource's `authorization_servers` entry; the metadata says `authorization_response_iss_parameter_supported`; the pairing form, the wait and the shut page carry none; an unknown client or callback gets no redirect at all; the MCP SDK's client reads the code and the state alone; every other connector test passes unchanged |
 | INS-35 | The orientation comes first, every time, and nothing runs before the user says ready | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its five parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
@@ -2098,7 +2106,18 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
   and the Funnel option (locked files, the refusals, the outputs, the bundle's redaction, the removals'
   ties to the install record, the `pda` the engine shares with a later Ark of the user's own, DR-33's
   first layer given up for the demo, RFC 9207's `iss`), two reviewers. **Done when** its findings are fixed or recorded with
-  reasons.
+  reasons. **(DR-289)** Folded into the final whole-system round before v0.1.0 (the user's decision: each part's own
+  review stands in for the rounds until then); not run on its own.
+- **(Part 10.1 and 10.2, as built: DR-282 to DR-289)** `AGENTS.md`, `GEMINI.md` (three lines, `@./AGENTS.md`), the
+  skill `.claude/skills/install-ark/SKILL.md` (no `allowed-tools`) and the deny list `.claude/settings.json`
+  (`permissions.deny` alone, rule 4's seven entries). The guides send the agent to the engine's outputs (the plan's
+  `origin`, the step's `window` and `verdicts`, the fixes with their `by`), carry `RULES` word for word and hold no
+  other rule-like line; rule 5 in `RULES` now says what section 9.1 says since DR-214 (DR-283). The README's lines
+  (under the notice and at the top of Install), deploy/README.md's first line, demo/README.md's "With the
+  installer", CONTRIBUTING.md's line, docs/commands.md's table of agents, the threat model's two §4 items (DR-285)
+  and `llms.txt` with its test. Tested without Docker: `pda/install/tests/test_guides.py`, `test_manifest.py`,
+  `tests/test_claude_settings.py`, `tests/test_llms_txt.py`. Appendices A to C are the drafts; the files are the
+  source now. Part 11 runs them with Claude Code (the user's steps), which also shows the deny list refusing a Read.
 
 **Part 11: the scenarios, run** (the user's steps)
 - 11.1 W, L, T, G, M, K, F (on a throwaway tailnet), R, B, E and X, **with Claude Code** (the user's
@@ -2114,7 +2133,7 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
 | Before the build | Nothing left to decide: section 14's questions were decided on 2026-11-19. The v0.1.0 tag waits until the install work is built and reviewed |
 | At Part 0 | A Claude Code install for SP-1 and SP-2; a throwaway tailnet and a claude.ai account for SP-3; for SP-4, whether to try with a throwaway ChatGPT account, or from public documents alone |
 | After Part 0 | Read the spikes' notes: which untested clients get an entry, and whether Claude Code's loopback path is dropped |
-| At Part 10.3 | Choose the reviewers |
+| At Part 10.3 | Choose the reviewers *(DR-289: folded into the final whole-system round before v0.1.0)* |
 | At Part 11 | Run W with Claude Code on a clean Windows 11 setup, and L on a Linux machine; type the auth key yourself; answer every card yourself; read a bundle from B before it is attached anywhere |
 
 ## 12. What changes where

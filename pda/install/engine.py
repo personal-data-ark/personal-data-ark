@@ -217,6 +217,12 @@ def read_back(text: str | None) -> tuple[int | None, dict]:
 # --- the clone's files, the draft and apply (sections 5.4 and 5.8; Part 2.1, DR-177) --------------------------
 
 DRAFT_FORMAT = "personal-data-ark/install-draft/1"
+# The user's own values (section 6.3) are never in the draft, which an agent may read while it diagnoses: they are
+# kept in this owner-only file of the secrets folder (rule 4's, and the deny list's), and the draft says `given`
+# (DR-290). A draft from before, holding them in plain text, has them moved here on its next write.
+PERSONAL_FILE = "install-personal.yaml"
+PERSONAL_FORMAT = "personal-data-ark/install-personal/1"
+GIVEN = "given"
 # The secrets' names: never a key of the draft, never an answer's id (section 6).
 SECRET_NAMES = frozenset(settings.OTHER_SECRETS) | frozenset(s for q in manifest.QUESTIONS for s in q.secrets)
 SECRET_SHAPES = ("tskey-",)        # a value of this shape is a secret's, whatever id it is given as
@@ -258,6 +264,7 @@ class Clone:
         self.install = self.root / "build" / "install"
         self.draft = self.install / "draft.yaml"
         self.secrets = self.root / "secrets"
+        self.personal = self.secrets / PERSONAL_FILE
 
     def text(self, path: Path) -> str | None:
         try:
@@ -318,6 +325,7 @@ def read_draft(clone: Clone) -> Draft:
         raise Refusal("draft.unreadable", why="its explained part is not the engine's")
     out.explained = dict(explained)
     out.funnel_off_asked = data.get("funnel_off_asked") is True
+    _merge_personal(clone, data)
     kept = data.get("kept") or {}
     if not isinstance(kept, dict):
         raise Refusal("draft.unreadable", why="its kept part is not the engine's")
@@ -352,16 +360,112 @@ def read_draft(clone: Clone) -> Draft:
     return out
 
 
+def personal_ids() -> frozenset[str]:
+    """The questions whose answer is the user's own (section 6.3): marked `personal`, or setting a key
+    `pda.settings.PERSONAL_KEYS` names. Their values are kept out of the draft (DR-290)."""
+    return frozenset(q.id for q in manifest.QUESTIONS if q.personal or any(personal_key(k) for k in q.keys))
+
+
+def _split_personal(values: dict | None) -> tuple[dict | None, dict]:
+    """(what the draft may hold, the user's own values given): a value of the user's own is never the draft's."""
+    if values is None:
+        return None, {}
+    ids = personal_ids()
+    own = {k: v for k, v in values.items() if k in ids and v is not None}
+    return {k: v for k, v in values.items() if k not in own}, own
+
+
+def _personal_problem(data) -> str | None:
+    if not (isinstance(data, dict) and data.get("format") == PERSONAL_FORMAT):
+        return "it is not the installer's"
+    for part in ("answers", "applied"):
+        held = data.get(part) or {}
+        if not isinstance(held, dict):
+            return f"its {part} part is not the installer's"
+        for key, value in held.items():
+            if not isinstance(key, str) or (key not in personal_ids() and key not in manifest.RENAMED
+                                            and key not in manifest.REMOVED):
+                return "it holds a key that is not a value of the user's own"
+            if not _scalar(value) or looks_secret(value):
+                return "it holds a value that is not the installer's"
+    return None
+
+
+def _merge_personal(clone: Clone, data: dict) -> None:
+    """The user's own values the draft says are given, read from their owner-only file into the draft's data
+    (DR-290); Refusal when the file is not there, could be changed by another account, or is not the engine's."""
+    from pda import secret_files
+
+    said = data.get("personal") or {}
+    where = f"secrets/{PERSONAL_FILE}"
+    if not (isinstance(said, dict) and all(isinstance(k, str) and v == GIVEN for k, v in said.items())):
+        raise Refusal("draft.unreadable", why="its personal part is not the engine's")
+    if not said:
+        return
+    try:
+        secret_files.check(clone.personal)
+        text = clone.personal.read_text(encoding="utf-8")
+    except secret_files.Unsafe:
+        raise Refusal("draft.unreadable", why=f"{where} could be changed by another account") from None
+    except FileNotFoundError:
+        raise Refusal("draft.unreadable", why=f"it says values of yours are given, and {where} is not there") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Refusal("draft.unreadable", why=f"{where} cannot be read ({type(exc).__name__})") from None
+    try:
+        held = yaml.safe_load(text)
+    except yaml.YAMLError:
+        raise Refusal("draft.unreadable", why=f"{where} is not YAML") from None
+    problem = _personal_problem(held)
+    if problem:
+        raise Refusal("draft.unreadable", why=f"{where}: {problem}")
+    found = set(held.get("answers") or {}) | set(held.get("applied") or {})
+    if not set(said) <= found:
+        raise Refusal("draft.unreadable", why=f"{where} does not hold the values the draft says are given")
+    for part in ("answers", "applied"):
+        # the ids the draft names alone: the file is written first, so a draft whose write stopped after it names
+        # fewer, and those it names are still there
+        own = {k: v for k, v in (held.get(part) or {}).items() if k in said}
+        if not own:
+            continue
+        if part == "applied" and data.get("applied") is None:
+            raise Refusal("draft.unreadable", why=f"{where} holds applied values, and the draft was never applied")
+        data[part] = {**(data.get(part) or {}), **own}
+
+
+def _write_personal(clone: Clone, answers: dict, applied: dict) -> None:
+    """The user's own values in their owner-only file of the secrets folder (pda.secret_files: locked from the
+    start, in a locked folder, `.new` then replaced), or the file removed when none is given (DR-290)."""
+    from pda import secret_files
+
+    if not answers and not applied:
+        if os.path.lexists(clone.personal):
+            clone.personal.unlink()
+        return
+    data = {"format": PERSONAL_FORMAT, "answers": answers, "applied": applied}
+    text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
+    try:
+        secret_files.write(clone.personal, text, encoding="utf-8", shared=False)
+    except secret_files.Unsafe:
+        raise Refusal("secrets.unsafe") from None
+
+
 def write_draft(clone: Clone, draft: Draft) -> None:
-    """Plain YAML of non-secret answers and the manifest version, put in place whole."""
+    """Plain YAML of non-secret answers and the manifest version, put in place whole; the user's own values in
+    their owner-only file first, the draft saying `given` for each (DR-290)."""
     for key, value in [*draft.answers.items(), *(draft.applied or {}).items()]:
         if _draft_key_problem(key) or looks_secret(value) or key not in manifest.BY_ID:
             raise Refusal("draft.unreadable", why=f"{key} would be written into it, and may not be")
     for key, value in draft.kept.items():
         if kept_problem(key, value):
             raise Refusal("draft.unreadable", why="a kept key would be written into it, and may not be")
+    answers, own_answers = _split_personal(draft.answers)
+    applied, own_applied = _split_personal(draft.applied)
+    _write_personal(clone, own_answers, own_applied)
     data = {"format": DRAFT_FORMAT, "manifest": manifest.MANIFEST_VERSION,
-            "orientation": {"done": draft.orientation_done}, "answers": draft.answers, "applied": draft.applied}
+            "orientation": {"done": draft.orientation_done}, "answers": answers, "applied": applied}
+    given = sorted(set(own_answers) | set(own_applied))
+    if given:
+        data["personal"] = {k: GIVEN for k in given}
     if draft.explained:
         data["explained"] = dict(draft.explained)
     if draft.funnel_off_asked:

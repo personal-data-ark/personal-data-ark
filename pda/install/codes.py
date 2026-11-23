@@ -139,9 +139,10 @@ REGISTRY: dict[str, Code] = {
                                              "pda.install restore"),
                              _D + "settings-and-files"),
     "files.hand-edit": Code("warn", "settings.yaml is not what the engine wrote ({keys}): it is left as it is",
-                            ("agent", "say", "on the user's yes: python -m pda.install adopt (the edit becomes the "
-                                             "engine's answer) or python -m pda.install restore (the engine's "
-                                             "version back); each shows the difference with --dry-run first"),
+                            ("agent", "say", "show the difference each gives: python -m pda.install --agent adopt "
+                                             "--dry-run (the edit becomes the engine's answer) and python -m "
+                                             "pda.install --agent restore --dry-run (the engine's version back); "
+                                             "on the user's choice and yes, run that one without --dry-run"),
                             _D + "settings-and-files"),
     # --- adopt and restore (section 5.7; Part 8.1, DR-256, DR-257) ---------------------------------------------
     "adopt.nothing": Code("info", "settings.yaml is what the engine wrote: there is no hand edit to adopt", None,
@@ -398,8 +399,9 @@ REGISTRY: dict[str, Code] = {
                                 ("agent", "run", f"{_I} connect --off funnel"), _D + "funnel"),
     "connector.both": Code("fail", "the running line holds both connector overrides ({first} and {second}), which "
                                    "set the connector's one public address",
-                           ("agent", "say", "on the user's yes: python -m pda.install --agent stop --yes, then python "
-                                            "-m pda.install --agent start"), _D + "doctor"),
+                           ("agent", "say", "run python -m pda.install --agent stop --dry-run and show the user its "
+                                            "list; on the user's typed yes, python -m pda.install --agent stop --yes, "
+                                            "then python -m pda.install --agent start"), _D + "doctor"),
     "connector.untested-client": Code("info", "the connector serves {client}, an untested client: its entry was "
                                               "written from public documentation alone and may not work", None,
                                       "docs/connector.md#untested-clients"),

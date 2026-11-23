@@ -10,6 +10,31 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (Part 10: the guides and `llms.txt`)
+
+- **`AGENTS.md`, `GEMINI.md` and the Claude Code skill** (`.claude/skills/install-ark/SKILL.md`; DR-282): tell your AI
+  agent "install the Personal Data Ark's demo by following AGENTS.md". The guides drive `python -m pda.install
+  --agent` and send the agent to the engine's own output for every question, step and fix; they carry the installer's
+  eleven rules word for word and no other (DR-283; rule 5 now says the guide reads the mock AI window's verdicts and
+  never runs it, as DR-214 made it). Tested with Claude Code (its live run pending Part 11, DR-289); Codex, Grok
+  Build and Gemini CLI are untested.
+- **The committed deny list** `.claude/settings.json` (DR-284): Claude Code's own reads of the private files are
+  refused in this repository; `permissions.deny` alone, a second line beside the rules, not a boundary.
+- **`llms.txt`** (DR-286): the map of the documents, each with a line saying what it answers, held to the repository
+  by `tests/test_llms_txt.py`.
+- **The README's lines** (DR-287): only the demo is supported in this release, tested with Claude Code; deploy/README.md
+  says the installer is for the demo; demo/README.md gains "With the installer"; the threat model's §4 gains an agent
+  with your shell and the support bundle (DR-285). Part 10.3's review joins the final whole-system round (DR-289).
+- **The install-10 review's fixes** (DR-290, DR-282 to DR-289 amended): the tailnet's name and the connector's machine
+  name are never in `build/install/draft.yaml` (it says `given`): they are kept owner-only in
+  `secrets/install-personal.yaml`, and an older draft has them moved there at its next write. The threat model, the
+  skill and docs/commands.md say what Claude Code's deny list reaches (the Read tool and the file commands it recognises
+  in a shell command, not `grep -r` or a script) and that read-only commands run without a prompt, naming its sandbox
+  for a user who wants a limit enforced; the deny list gains an any-folder entry for each private path. INS-1 finds
+  more forms of a command and parses every code's fix (`connector.both` now lists before `stop --yes`;
+  `files.hand-edit` names `adopt` and `restore` with `--agent`). The run with Claude Code is pending Part 11, and
+  v0.1.0 is not tagged before it has passed (DR-289).
+
 ### The installer (Part 9: doctor, the bundle and the undo)
 
 - **`python -m pda.install doctor [--containers] [--since HOURS]`** (DR-272, DR-273): what is wrong with the running

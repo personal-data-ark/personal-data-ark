@@ -378,6 +378,9 @@ def _files(clone: engine.Clone, p: Plan, current: engine.SettingsFile, level: st
         default = (clone.root / "build" / "model-quality")
         if Path(mount) == Path(os.path.abspath(default)):
             _file(clone, p, "build/model-quality", "build/model-quality, the page's mount (its default)", folder=True)
+    # the user's own values the draft says are given go with the draft (DR-290)
+    _file(clone, p, f"secrets/{engine.PERSONAL_FILE}", f"secrets/{engine.PERSONAL_FILE}, your own values the answers "
+                                                       "gave (the draft's)")
     if clone.install.is_dir():
         if leads_out(clone.root, clone.install):
             raise engine.Refusal("remove.link-out", path="build/install")

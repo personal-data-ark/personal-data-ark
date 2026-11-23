@@ -71,8 +71,9 @@ PINNED_NAME = "page-approval.pub"                     # moved aside by secure-se
 _ALLOW_TYPES = (0x0, 0x9)                             # ACCESS_ALLOWED_ACE, ACCESS_ALLOWED_CALLBACK_ACE
 WINDOWS = os.name == "nt"
 # The host side's own files, never a container's (0600 on POSIX): every other file of the secrets folder is a
-# container's secret, given the readers' group on POSIX (DR-90).
-HOST_ONLY = (PINNED_NAME, "door.token", "door-handed.txt")
+# container's secret, given the readers' group on POSIX (DR-90). The installer's file of the user's own values
+# (pda.install.engine.PERSONAL_FILE, DR-290) is the host side's too.
+HOST_ONLY = (PINNED_NAME, "door.token", "door-handed.txt", "install-personal.yaml")
 READER_GID = 10001          # the images' account (uid 10001); the services that mount a secret join this group
 # What secure-secrets locks beside the folder (crypto-auth L1): the files that hold the store's passwords.
 ALSO = (REPO / "settings.yaml", REPO / "deploy" / ".env")

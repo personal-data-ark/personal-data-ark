@@ -112,3 +112,13 @@ build with a scripted stand-in model, the caller over MCP and your side through 
 API, then S6 through the action agent's gate in-process (the VM is not in it), and says what each
 showed (DR-85); S4 is a stranger's bring-up from the README. It needs Docker and runs in the tests'
 project (`pda-test`).
+
+### With the installer
+
+`python -m pda.install` (or an AI agent following AGENTS.md) installs the same made-up life in the Ark's own
+project, `pda`, then tours it one step at a time: it names the page and what to do there, and leaves every action
+on the page to you. A narrated mock AI plays the outside caller in a window of your own (the tour gives its command,
+one step at a time; `demo/narrate.py`), over the connector on 127.0.0.1, with the gateway's answers shown as they come; an agent
+guiding you reads only that window's verdicts. At the tour's end it can connect your own AI: Claude Code on this
+computer through the gateway's local entry, or a remote AI through Funnel, on made-up data alone, each explained
+before it is set up (docs/commands.md).

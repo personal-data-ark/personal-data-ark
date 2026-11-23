@@ -6,11 +6,14 @@ for getpass: no key is read from anywhere real, no window is opened and no termi
 
 from __future__ import annotations
 
+from fnmatch import fnmatch
+
 import pytest
+import yaml
 
 from pda import secret_files
 from pda.install import __main__ as main
-from pda.install import engine, secrets
+from pda.install import engine, manifest, secrets
 from pda.install.tests.conftest import ALL, ack, agent, codes_of
 from pda.install.tests.test_secrets_out import KEY, _leaks
 
@@ -103,7 +106,9 @@ def test_a_person_outside_a_terminal_is_refused_and_nothing_is_read(clone, capsy
     monkeypatch.setattr(secrets, "getpass", Typed())
     assert main.main(["secrets"]) == 2
     said = capsys.readouterr()
-    assert "terminal window of your own" in said.err and not (clone / "secrets").exists()
+    assert "terminal window of your own" in said.err
+    # nothing was written there: the folder holds the answers' own values alone (DR-290)
+    assert sorted(p.name for p in (clone / "secrets").iterdir()) == [engine.PERSONAL_FILE]
 
 
 # --- the prompt, in the user's own terminal -------------------------------------------------------------------------
@@ -202,14 +207,14 @@ def test_a_write_that_fails_after_the_file_beside_it_was_made_leaves_no_key_ther
     assert code == 1 and "nothing was written" in said and _leaks(said) == []
     folder = clone / "secrets"
     assert not (folder / "connector_ts_authkey").exists() and not (folder / "connector_ts_authkey.new").exists()
-    assert [p.name for p in folder.iterdir()] == []
+    assert [p.name for p in folder.iterdir()] == [engine.PERSONAL_FILE]     # the answers' own values (DR-290)
     env = agent(capsys, "secrets")
     assert codes_of(env) == ["secrets.missing"]
 
 
 def test_a_half_written_key_is_its_own_state_and_never_shown(clone, capsys, monkeypatch):
     funnel_applied(capsys)
-    (clone / "secrets").mkdir()
+    (clone / "secrets").mkdir(exist_ok=True)
     (clone / "secrets" / "connector_ts_authkey.new").write_text(KEY + "\n", encoding="ascii")   # a crash's leftover
     env = agent(capsys, "secrets")
     assert env["exit"] == 1 and codes_of(env) == ["secrets.partial"], env["findings"]
@@ -245,7 +250,7 @@ def test_the_group_step_is_the_users_named_and_never_run(clone, capsys, monkeypa
 
 def test_a_key_not_locked_or_of_another_shape_is_said_never_shown(clone, capsys):
     funnel_applied(capsys)
-    (clone / "secrets").mkdir()
+    (clone / "secrets").mkdir(exist_ok=True)
     path = clone / "secrets" / "connector_ts_authkey"
     path.write_text("madeup-not-a-key-Zq8Wv3\n", encoding="ascii")        # by hand: unlocked, another shape
     env = agent(capsys, "secrets")
@@ -302,3 +307,117 @@ def test_the_window_gets_no_handle_of_the_agents(clone, monkeypatch):
     assert seen["argv"][1:] == ["-m", "pda.install", "secrets", "--in-window"]
     assert not {"stdin", "stdout", "stderr", "shell"} & set(seen) and seen["close_fds"] is True
     assert seen["creationflags"] == getattr(secrets.subprocess, "CREATE_NEW_CONSOLE", 0)
+
+
+# --- the user's own values are never the draft's (install-10 review, M1; DR-290) ---------------------------------------
+
+PRIVATE = tuple(p.rstrip("/") for p in manifest.PRIVATE_FILES)
+
+
+def _private(rel: str) -> bool:
+    """Whether a path of the clone is one of rule 4's private files (the guides never read them; the deny list covers
+    them)."""
+    return any(rel == p or rel.startswith(p + "/") or fnmatch(rel, p) for p in PRIVATE)
+
+
+def _files_holding(root, value: str) -> list[str]:
+    """Every file under the test's folder (the clone, the stand-in docker's log and world, a bundle) where `value` is,
+    but the clone's private files."""
+    out = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        if rel.startswith("clone/") and _private(rel[len("clone/"):]):
+            continue
+        if value in path.read_bytes().decode("utf-8", errors="replace"):
+            out.append(rel)
+    return out
+
+
+def test_a_tailnet_typed_into_the_prompt_is_in_no_file_but_the_private_ones_and_in_no_output(clone, capsys,
+                                                                                              monkeypatch, docker):
+    from pda.install import check
+
+    monkeypatch.setattr(check, "leakscan", lambda root, env: (0, check.LEAK_PASSED))     # never the real one
+    name = "quiet-node-k4"
+    funnel_applied(capsys, {**ALL, "connect.funnel": True})
+    code, said, _ = type_key(monkeypatch, capsys, KEY, personal=TAILNET, hostname=name)
+    assert code == 0 and TAILNET not in said and name not in said
+    # the render still writes them, through the engine: settings.yaml (and deploy/.env) are rule 4's
+    settings = (clone / "settings.yaml").read_text(encoding="utf-8")
+    assert TAILNET in settings and name in settings
+    private = clone / "secrets" / engine.PERSONAL_FILE
+    assert TAILNET in private.read_text(encoding="utf-8") and secret_files.problems(private) == []
+    draft = (clone / "build" / "install" / "draft.yaml").read_text(encoding="utf-8")
+    assert TAILNET not in draft and name not in draft
+    assert "tunnel.tailnet: given" in draft and "tunnel.connector_hostname: given" in draft
+    loaded = engine.read_draft(engine.Clone(clone))
+    assert loaded.answers["tunnel.tailnet"] == TAILNET and loaded.applied["tunnel.connector_hostname"] == name
+    docker.set(health="demo")
+    for argv in (["plan"], ["questions", "--stage", "connect"], ["explain", "tunnel.tailnet"],
+                 ["explain", "connect.funnel"], ["secrets"], ["apply", "--dry-run"], ["apply"], ["check"],
+                 ["check", "--containers"], ["start", "--dry-run"], ["doctor"], ["doctor", "--bundle"],
+                 ["stop", "--dry-run"], ["remove", "--dry-run"], ["reset", "--dry-run"],
+                 ["remove", "--everything", "--dry-run"], ["tour", "--list"], ["answer", "demo.page=true"]):
+        env = agent(capsys, *argv)
+        assert TAILNET not in str(env) and name not in str(env), argv
+    assert any(f.name.startswith("pda-support-") for f in (clone / "build" / "install").iterdir()), \
+        "the bundle was written, and is searched with the rest"
+    assert _files_holding(clone.parent, TAILNET) == [] and _files_holding(clone.parent, name) == []
+
+
+def test_an_old_draft_holding_the_values_in_plain_text_has_them_moved_on_its_next_write(clone, capsys):
+    funnel_applied(capsys)
+    path = clone / "build" / "install" / "draft.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    given = data.pop("personal")
+    assert set(given) == {"tunnel.tailnet", "tunnel.connector_hostname"}
+    data["answers"].update({"tunnel.tailnet": TAILNET, "tunnel.connector_hostname": "demo-mcp"})
+    data["applied"].update({"tunnel.tailnet": TAILNET, "tunnel.connector_hostname": "demo-mcp"})
+    (clone / "secrets" / engine.PERSONAL_FILE).unlink()
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")       # as Part 10.1 wrote it
+    before = engine.read_draft(engine.Clone(clone))
+    assert before.answers["tunnel.tailnet"] == TAILNET and before.applied["tunnel.tailnet"] == TAILNET
+    assert agent(capsys, "answer", "demo.page=false")["exit"] == 0                 # its next write
+    assert TAILNET not in path.read_text(encoding="utf-8")
+    assert not path.with_name("draft.yaml.new").exists()
+    assert TAILNET in (clone / "secrets" / engine.PERSONAL_FILE).read_text(encoding="utf-8")
+    after = engine.read_draft(engine.Clone(clone))
+    assert after.answers == {**before.answers, "demo.page": False} and after.applied == before.applied
+    assert "files.hand-edit" not in codes_of(agent(capsys, "check"))
+
+
+def test_a_draft_whose_private_file_is_gone_or_not_the_engines_is_refused(clone, capsys):
+    funnel_applied(capsys)
+    private = clone / "secrets" / engine.PERSONAL_FILE
+    held = private.read_text(encoding="utf-8")
+    private.unlink()
+    env = agent(capsys, "plan")
+    assert codes_of(env)[-1] == "draft.unreadable" and f"secrets/{engine.PERSONAL_FILE}" in str(env)
+    secret_files.write(private, held.replace("tunnel.tailnet:", "connect.funnel:"), encoding="utf-8", shared=False)
+    env = agent(capsys, "plan")
+    assert codes_of(env)[-1] == "draft.unreadable" and TAILNET not in str(env)
+
+
+def test_the_private_file_goes_when_no_value_of_the_users_is_given(clone, capsys):
+    funnel_applied(capsys)
+    private = clone / "secrets" / engine.PERSONAL_FILE
+    assert private.is_file()
+    draft = engine.read_draft(engine.Clone(clone))
+    draft.answers = {k: v for k, v in draft.answers.items() if k not in engine.personal_ids()}
+    draft.applied = {k: v for k, v in draft.applied.items() if k not in engine.personal_ids()}
+    engine.write_draft(engine.Clone(clone), draft)
+    assert not private.exists()
+    assert "\npersonal:" not in (clone / "build" / "install" / "draft.yaml").read_text(encoding="utf-8")
+
+
+def test_the_personal_ids_are_the_prompts_and_the_manifests():
+    """Every value the prompt asks for (ASK_PERSONAL) and every answer the manifest marks personal is kept out of the
+    draft; the file is the host side's own (0600 on POSIX, never a container's) and a source may not name it."""
+    from pda import settings
+
+    marked = {q.id for q in manifest.QUESTIONS if q.personal}
+    assert set(secrets.ASK_PERSONAL) <= engine.personal_ids() and marked <= engine.personal_ids()
+    assert engine.PERSONAL_FILE in secret_files.HOST_ONLY and engine.PERSONAL_FILE in settings.OTHER_SECRETS
+    assert not secret_files.for_a_container(engine.PERSONAL_FILE)

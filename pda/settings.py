@@ -107,9 +107,10 @@ SOURCE_SECRET_SLOTS = "ABCDEFGH"
 NO_SECRET_FILE = "./no-secret.txt"     # deploy/no-secret.txt: what a place not used mounts
 # The other services' secrets in the same folder (round 2 review, crypto-auth L2; DR-90): a source naming one
 # would have it mounted into sources-real, which parses outside mail and reaches the internet. A test holds
-# this list to every name the compose files mount for another service and the host side's own files.
+# this list to every name the compose files mount for another service and the host side's own files (the
+# installer's file of the user's own values among them: DR-290).
 OTHER_SECRETS = ("page_ts_authkey", "connector_ts_authkey", "vapid_private.pem", "vapid_public.txt",
-                 "door.token", "door-handed.txt", "page-approval.pub")
+                 "door.token", "door-handed.txt", "page-approval.pub", "install-personal.yaml")
 # The settings that are the user's own without being secret (docs/designs/install.md, section 6.3): who they are,
 # their tailnet and its machines' names, their addresses, the organisations they name, their folders and their
 # own accounts. An output that shows settings to an agent (the installer's `check`, DR-186) shows these as

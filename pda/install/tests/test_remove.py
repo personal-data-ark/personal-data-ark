@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pda.install import record, remove
+from pda.install import engine, record, remove
 from pda.install.tests.conftest import ALL, agent, codes_of
 
 VOLUMES = ["pda_store-data", "pda_demo-life", "pda_ollama-models", "pda_connector-tailscale"]
@@ -538,3 +538,18 @@ def test_l1_a_change_between_the_list_and_the_yes_runs_nothing(change, made, doc
     assert code == 2 and codes_of(env)[-1] == "remove.changed", env["findings"]
     assert _mutations(docker, at) == [] and _files(made) == files
     assert (made / "build" / "install" / "mock-ai" / "tokens.json").exists() and env["data"]["removed"] == []
+
+
+def test_reset_and_everything_remove_the_answers_own_values_with_the_draft_and_remove_does_not(made, docker, capsys):
+    """The user's own values the draft says are given (`secrets/install-personal.yaml`, DR-290) go with the draft:
+    listed and removed by `reset` and `remove --everything`, kept by `remove`, which keeps the draft."""
+    from pda import secret_files
+
+    private = made / "secrets" / engine.PERSONAL_FILE
+    secret_files.write(private, f"format: {engine.PERSONAL_FORMAT}\n", encoding="utf-8", shared=False)
+    rel = f"secrets/{engine.PERSONAL_FILE}"
+    assert rel not in str(agent(capsys, "remove", "--dry-run"))
+    for level in (["reset"], ["remove", "--everything"]):
+        assert rel in str(agent(capsys, *level, "--dry-run")), level
+    assert agent(capsys, "reset", "--yes")["exit"] == 0
+    assert not private.exists() and (made / "secrets" / "connector_ts_authkey").exists()
