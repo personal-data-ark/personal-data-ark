@@ -6,7 +6,9 @@ runs in, so it never assumes a `pda` is its own: it proves it. Before compose cr
 writes `build/install/project.json` (locked to the user): the project, this clone's folder, an install id and
 the time; after the start, each of the project's volumes with the creation time Docker reports, and the pulled images
 (by their digest reference) that were not on this computer before a start and were after it (`images`: what
-`remove --everything` may take, DR-279). `pda` is this install's only when all of these hold:
+`remove --everything` may take, DR-279), and the folders a start made that were not there before it (`made`: the
+page's default mount, `build/model-quality`, which `remove --everything` removes only then, DR-292). `pda` is this
+install's only when all of these hold:
 
 - the record exists and names `pda` and this clone's folder;
 - `docker compose ls --all` lists `pda` with every compose file under this clone's `deploy/` (or under
@@ -15,7 +17,7 @@ the time; after the start, each of the project's volumes with the creation time 
 
 After `reset` (Part 9.3, DR-278) the record is gone and the two volumes it keeps (the model's download and the Funnel
 node's identity) are named in `build/install/kept.json` in the record's place, with their creation times (and the
-record's pulled images, which the next first start takes back with them): a `pda`
+record's pulled images and the folders it made, which the next first start takes back with them): a `pda`
 that compose does not list and whose every labelled volume is in kept.json, for this clone, with the same creation
 time, is this install's, and the next first start takes those volumes into its new record (`taken_back`).
 
@@ -92,21 +94,23 @@ class Record:
     last_start: str
     volumes: dict[str, str] = field(default_factory=dict)
     images: list[str] = field(default_factory=list)      # the pulled images the install pulled, by digest reference
+    made: list[str] = field(default_factory=list)        # the folders a start made (relative, with /), DR-292
 
     def as_json(self) -> str:
         return json.dumps({"format": FORMAT, "project": self.project, "folder": self.folder,
                            "install_id": self.install_id, "first_start": self.first_start,
                            "last_start": self.last_start, "volumes": dict(sorted(self.volumes.items())),
-                           "images": sorted(set(self.images))}, indent=2) + "\n"
+                           "images": sorted(set(self.images)), "made": sorted(set(self.made))}, indent=2) + "\n"
 
 
 def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _images(data: dict) -> list[str]:
-    """The `images` list of a record or kept.json: absent in one written before it was kept (an empty list)."""
-    images = data.get("images") or []
+def _images(data: dict, key: str = "images") -> list[str]:
+    """The `images` (or `made`) list of a record or kept.json: absent in one written before it was kept (an empty
+    list)."""
+    images = data.get(key) or []
     if not (isinstance(images, list) and all(isinstance(i, str) for i in images)):
         raise ValueError
     return list(images)
@@ -130,7 +134,7 @@ def read(root: Path) -> Record | None:
                                                   for k, v in volumes.items())):
             raise ValueError
         return Record(str(data["project"]), str(data["folder"]), str(data["install_id"]), str(data["first_start"]),
-                      str(data["last_start"]), volumes, _images(data))
+                      str(data["last_start"]), volumes, _images(data), _images(data, "made"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Unknown("build/install/project.json cannot be read") from None
 
@@ -142,16 +146,18 @@ def kept_path(root: Path) -> Path:
 @dataclass
 class Kept:
     """The volumes a `reset` kept, in the record's place (DR-278): the project, this clone's folder, each volume's
-    creation time; and the record's pulled images (`Record.images`), which a reset keeps too."""
+    creation time; and the record's pulled images (`Record.images`) and the folders it made (`Record.made`), which a
+    reset keeps too."""
     project: str
     folder: str
     volumes: dict[str, str]
     images: list[str] = field(default_factory=list)
+    made: list[str] = field(default_factory=list)
 
     def as_json(self) -> str:
         return json.dumps({"format": KEPT_FORMAT, "project": self.project, "folder": self.folder,
-                           "volumes": dict(sorted(self.volumes.items())), "images": sorted(set(self.images))},
-                          indent=2) + "\n"
+                           "volumes": dict(sorted(self.volumes.items())), "images": sorted(set(self.images)),
+                           "made": sorted(set(self.made))}, indent=2) + "\n"
 
 
 def read_kept(root: Path) -> Kept | None:
@@ -165,7 +171,7 @@ def read_kept(root: Path) -> Kept | None:
         if data.get("format") != KEPT_FORMAT or not (isinstance(volumes, dict) and all(
                 isinstance(k, str) and isinstance(v, str) for k, v in volumes.items())):
             raise ValueError
-        return Kept(str(data["project"]), str(data["folder"]), volumes, _images(data))
+        return Kept(str(data["project"]), str(data["folder"]), volumes, _images(data), _images(data, "made"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Unknown("build/install/kept.json cannot be read") from None
 
@@ -203,6 +209,15 @@ def taken_back_images(root: Path, project: str = PROJECT) -> list[str]:
     if kept is None or kept.project != project or not _same(kept.folder, root):
         return []
     return list(kept.images)
+
+
+def taken_back_made(root: Path, project: str = PROJECT) -> list[str]:
+    """The folders kept.json says a start of this clone made: the next first start takes them into its new record
+    with the volumes (DR-292). Unknown when kept.json cannot be read."""
+    kept = read_kept(root)
+    if kept is None or kept.project != project or not _same(kept.folder, root):
+        return []
+    return list(kept.made)
 
 
 def write(root: Path, record: Record) -> None:

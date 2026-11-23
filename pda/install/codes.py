@@ -341,6 +341,10 @@ REGISTRY: dict[str, Code] = {
     "funnel.node-running": Code("fail", "the Funnel node is {state} while {why}: the demo's connector may still be "
                                         "on the internet", ("agent", "run", f"{_I} connect --off funnel"),
                                 _D + "funnel"),
+    "funnel.node-other": Code("warn", "a Funnel node is {state} in a {project} that is not this install's ({why}): "
+                                      "the installer never touches it",
+                              ("user", "say", "that pda was not made by this installer: turn its Funnel off where it "
+                                              "was set up (deploy/README.md, Going live)"), _D + "funnel"),
     "connect.sidecar-left": Code("fail", "the Funnel node is still there after it was stopped ({state}): not done",
                                  ("user", "say", "turn Funnel off for the machine in the Tailscale admin console (from "
                                                  "your phone too), then have the agent run connect --off funnel again"),
@@ -451,6 +455,11 @@ REGISTRY: dict[str, Code] = {
     "remove.needs-start": Code("fail", "{level} removes volumes only beside a gateway that says demo, read now, and "
                                        "the demo is not running ({why}): nothing was removed",
                                ("agent", "run", f"{_I} start"), _D + "removing-the-demo"),
+    "remove.mark-unread": Code("fail", "{level} removes the store's volume only when the store itself says it holds "
+                                       "no data of yours (its pda.own_data mark), and the mark could not be read "
+                                       "({why}): nothing was removed",
+                               ("user", "say", "make sure Docker answers (docker info) and the demo is running, then "
+                                               "have the agent run it again"), _D + "removing-the-demo"),
     "remove.link-out": Code("fail", "{path} is a link or a junction that leads out of this clone: nothing was removed",
                             ("user", "say", "remove that link yourself, then run it again"), _D + "removing-the-demo"),
     "remove.changed": Code("fail", "{level}: what is there changed after the list was made ({why}): nothing was "

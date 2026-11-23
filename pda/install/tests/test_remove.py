@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pda.install import engine, record, remove
+from pda.install import engine, record, remove, start
 from pda.install.tests.conftest import ALL, agent, codes_of
 
 VOLUMES = ["pda_store-data", "pda_demo-life", "pda_ollama-models", "pda_connector-tailscale"]
@@ -553,3 +553,189 @@ def test_reset_and_everything_remove_the_answers_own_values_with_the_draft_and_r
         assert rel in str(agent(capsys, *level, "--dry-run")), level
     assert agent(capsys, "reset", "--yes")["exit"] == 0
     assert not private.exists() and (made / "secrets" / "connector_ts_authkey").exists()
+
+
+# --- the final review's fixes (installer lens) -------------------------------------------------------------------
+
+def _running(docker) -> list[str]:
+    """The services the stand-in shows running in pda, whatever profile: what Docker itself would show (`docker ps`
+    by the project's label)."""
+    if not any(p["Name"] == "pda" for p in docker.world.get("projects", [])):
+        return []
+    gone, stopped = set(docker.world.get("removed", [])), set(docker.world.get("stopped", []))
+    return sorted(s for s in docker.world.get("last_up", {}).get("services", []) if s not in gone | stopped)
+
+
+def _profile_flags(call: list[str]) -> list[str]:
+    return [call[i + 1] for i, a in enumerate(call) if a == "--profile"]
+
+
+def _line_calls(docker, since: int = 0) -> list[list[str]]:
+    """Every compose call that names the line: all but `ls`, `version` and the model's one-off pull (`run`)."""
+    return [c for c in docker.calls()[since:] if c[0] == "compose" and c[1] not in ("ls", "version")
+            and "run" not in c]
+
+
+@pytest.mark.parametrize("level", list(ARGV))
+def test_final_m1_each_level_leaves_nothing_running_with_the_profiled_services(level, made, docker, capsys):
+    """`sources` is `profiles: [demo]` (deploy/compose.yaml) and the start's up enables it; a stop or down without
+    the profile would leave it running, and its volumes in use (final review, installer M1; DR-291)."""
+    assert "sources" in _running(docker)
+    env = agent(capsys, *ARGV[level], "--yes")
+    assert env["exit"] == 0, env["findings"]
+    assert _running(docker) == []
+    if level == "stop":
+        assert docker.world["projects"][0]["Status"].startswith("exited")
+    else:
+        assert not docker.world.get("projects"), "compose still lists pda after its down"
+
+
+@pytest.mark.parametrize("level", list(ARGV))
+def test_final_m1_every_compose_call_of_start_and_the_removals_carries_the_ups_profiles(level, made, docker,
+                                                                                         capsys):
+    ups = [c for c in docker.calls() if c[0] == "compose" and "up" in c]
+    assert ups and all(_profile_flags(c) == list(start.PROFILES) == ["demo"] for c in ups)
+    assert agent(capsys, *ARGV[level], "--yes")["exit"] == 0
+    calls = _line_calls(docker)
+    assert {c[c.index("--profile") + 2] for c in calls if "--profile" in c} >= {"up", "ps", "exec"}
+    assert any(set(c) & {"down", "stop"} for c in calls)
+    for call in calls:
+        assert _profile_flags(call) == _profile_flags(ups[0]), call
+
+
+def test_final_m1_a_failed_health_takes_the_profiled_services_down_too(clone, docker, capsys):
+    """INS-14's takedown (`demo_or_down`): the gateway answering own, the project is taken down whole."""
+    assert agent(capsys, "answer", *_pairs({**ALL, "machine.assistant": "standin"}))["exit"] == 0
+    assert agent(capsys, "apply")["exit"] == 0
+    docker.set(health="own", up_volumes=VOLUMES)
+    env = agent(capsys, "start")
+    assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health", env["findings"]
+    assert _running(docker) == [] and not docker.world.get("projects")
+    downs = [c for c in docker.calls() if c[0] == "compose" and "down" in c]
+    assert downs and all(_profile_flags(c) == ["demo"] for c in downs)
+
+
+def test_final_m1_the_switch_takes_the_running_line_down_whole(made, docker, capsys):
+    """`switch_down` (a start or `connect --off funnel` that changes the connector override): its down and its
+    `ps --all` check carry the profile, so nothing of the old line is left beside the new one."""
+    clone = engine.Clone(made)
+    seen = record.view()
+    running = start.listed_files(seen)
+    assert "sources" in _running(docker)
+    at = len(docker.calls())
+    start.switch_down(clone, running, [*running, start.FUNNEL], start.compose_env(), [])
+    assert _running(docker) == [] and not docker.world.get("projects")
+    calls = _line_calls(docker, at)
+    assert [c[c.index("--profile") + 2] for c in calls] == ["down", "ps"]
+    assert all(_profile_flags(c) == ["demo"] for c in calls)
+
+
+def test_final_m1_the_stand_in_leaves_a_disabled_profile_as_compose_does(made, docker, capsys, monkeypatch):
+    """The stand-in held to Compose v5.6.1 (the reviewer's run on pda-test): a stop or down without the profile
+    leaves the profiled service running, and compose still lists the project; the profile takes it all."""
+    monkeypatch.setattr(start, "PROFILES", ())          # the engine as it was before the fix
+    assert agent(capsys, "stop", "--yes")["exit"] == 0
+    assert _running(docker) == ["sources"]
+    assert docker.world["projects"][0]["Status"].startswith("running")
+    assert agent(capsys, "remove", "--yes")["exit"] == 0
+    assert _running(docker) == ["sources"] and docker.world.get("projects")
+    monkeypatch.setattr(start, "PROFILES", ("demo",))
+    assert agent(capsys, "remove", "--yes")["exit"] == 0
+    assert _running(docker) == [] and not docker.world.get("projects")
+
+
+def test_final_l1_a_mount_that_was_there_before_the_install_is_kept_by_everything(clone, docker, capsys):
+    """build/model-quality holds a developer's cards and reports before the installer's first start: no start made
+    it, so `remove --everything` keeps it and says why (final review, installer L1; DR-292)."""
+    cards = clone / "build" / "model-quality" / "card.json"
+    cards.parent.mkdir(parents=True)
+    cards.write_text("{}\n", encoding="utf-8")
+    _start(clone, docker, capsys)
+    assert record.read(clone).made == []
+    dry = agent(capsys, "remove", "--everything", "--dry-run")
+    assert not [s for s in dry["data"]["remove"] if "model-quality" in s["what"]]
+    env = agent(capsys, "remove", "--everything", "--yes")
+    assert env["exit"] == 0, env["findings"]
+    kept = [f["message"] for f in env["findings"] if f["code"] == "remove.kept"]
+    assert any("build/model-quality" in m and "before the installer" in m for m in kept)
+    assert cards.read_text(encoding="utf-8") == "{}\n"
+
+
+def test_final_l1_a_mount_a_start_made_is_recorded_and_carried_through_a_reset(made, docker, capsys):
+    assert record.read(made).made == ["build/model-quality"]
+    assert agent(capsys, "reset", "--yes")["exit"] == 0
+    kept = json.loads((made / "build" / "install" / "kept.json").read_text(encoding="utf-8"))
+    assert kept["made"] == ["build/model-quality"]
+    assert agent(capsys, "answer", "orientation.done=true")["exit"] == 0
+    _start(made, docker, capsys)
+    assert record.read(made).made == ["build/model-quality"]
+    assert agent(capsys, "remove", "--everything", "--yes")["exit"] == 0
+    assert not (made / "build" / "model-quality").exists()
+
+
+@pytest.mark.parametrize("level", ["reset", "everything"])
+@pytest.mark.parametrize("mark, code", [("t", "demo.store-own"), ("fails", "remove.mark-unread"),
+                                        ("garbled", "remove.mark-unread")], ids=["on", "fails", "garbled"])
+def test_final_l2_the_stores_own_mark_is_read_from_the_store_before_its_volume_goes(level, mark, code, made, docker,
+                                                                                    capsys):
+    """settings and deploy/.env say demo, and the store itself says it holds the user's data (`pda.own_data`, set by
+    a migrate and never unset): nothing is removed; a mark that cannot be read refuses too (DR-293)."""
+    docker.set(own_mark=mark)
+    files, world, at = _files(made), docker.world, len(docker.calls())
+    env = agent(capsys, *ARGV[level], "--yes")
+    _refused(env, code)
+    said = next(f["message"] for f in env["findings"] if f["code"] == code)
+    assert "pda.own_data" in said
+    _nothing_changed(made, docker, files, world, at)
+    reads = [c for c in docker.calls()[at:] if "exec" in c and "store" in c]
+    assert reads and all(c[c.index("store") + 1:c.index("store") + 3] == ["sh", "-c"] for c in reads)
+    assert all("pg_db_role_setting" in c[-1] and "unset PGOPTIONS" in c[-1] for c in reads)
+
+
+def test_final_l2_the_mark_read_off_lets_the_store_volume_go(made, docker, capsys):
+    docker.set(own_mark="f")
+    assert agent(capsys, "reset", "--yes")["exit"] == 0
+    assert "pda_store-data" not in docker.world["volumes"]
+
+
+def test_final_l2_remove_and_stop_never_read_the_mark(made, docker, capsys):
+    docker.set(own_mark="fails")
+    for level in ("stop", "remove"):
+        assert agent(capsys, *ARGV[level], "--yes")["exit"] == 0, level
+    assert not [c for c in docker.calls() if "exec" in c and "store" in c]
+
+
+def test_final_l3_everything_after_a_reset_removes_what_kept_json_names_without_a_start(made, docker, capsys):
+    """After `reset`, `remove --everything` takes the two kept volumes, the pulled images kept.json carries and
+    kept.json itself, last, without the orientation, the answers, apply or start (DR-294)."""
+    assert agent(capsys, "reset", "--yes")["exit"] == 0
+    assert sorted(docker.world["volumes"]) == KEPT
+    at = len(docker.calls())
+    dry = agent(capsys, "remove", "--everything", "--dry-run")
+    assert dry["exit"] == 0, dry["findings"]
+    whats = [s["what"] for s in dry["data"]["remove"]]
+    assert whats[-1].startswith("build/install/kept.json")
+    env = agent(capsys, "remove", "--everything", "--yes")
+    assert env["exit"] == 0 and "remove.done" in codes_of(env), env["findings"]
+    assert docker.world["volumes"] == {}
+    assert not set(remove.pulled_refs()) & set(docker.world["images"])
+    assert not (made / "build" / "install" / "kept.json").exists()
+    assert not (made / "secrets" / "connector_ts_authkey").exists()
+    assert not (made / "build" / "model-quality").exists()
+    assert not [c for c in docker.calls()[at:] if c[0] == "compose" and "up" in c], "it started nothing"
+
+
+def test_final_l3_kept_json_naming_another_volume_leaves_it(made, docker, capsys):
+    """kept.json may name only the two volumes a reset keeps: any other it names is left and said."""
+    assert agent(capsys, "reset", "--yes")["exit"] == 0
+    path = made / "build" / "install" / "kept.json"
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    volumes = docker.world["volumes"]
+    volumes["pda_store-data"] = {"CreatedAt": "2026-11-20T00:00:00Z", "project": "pda"}
+    docker.set(volumes=volumes)
+    kept["volumes"]["pda_store-data"] = "2026-11-20T00:00:00Z"
+    record.write_kept(made, record.Kept(kept["project"], kept["folder"], kept["volumes"], kept["images"]))
+    env = agent(capsys, "remove", "--everything", "--yes")
+    assert env["exit"] == 0, env["findings"]
+    assert "pda_store-data" in docker.world["volumes"]
+    assert any(f["code"] == "remove.left" and "pda_store-data" in f["message"] for f in env["findings"])

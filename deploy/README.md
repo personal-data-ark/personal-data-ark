@@ -2,8 +2,8 @@
 
 **The installer (`python -m pda.install`, AGENTS.md) is for the demo**: an Ark it installed holds the made-up
 life in `pda`. This guide is for an Ark of your own, and switching an installed demo to your own data is not
-supported yet; if you do it anyway, run `python -m pda.install remove --everything` first, while the Ark still
-holds the made-up life, so its store, its demo passwords and its made-up records do not carry over, then follow
+supported yet; if you do it anyway, run `python -m pda.install remove --everything` first (after a `reset` too: it
+then removes what the reset kept, without a start), while the Ark still holds the made-up life, so its store, its demo passwords and its made-up records do not carry over, then follow
 this guide from its start (the installer's design, section 9.4).
 
 The compose file and what it needs. Windows 11 with Docker Desktop is the tested platform.

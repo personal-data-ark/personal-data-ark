@@ -4,13 +4,17 @@
 path), after the preflight has tied `pda` to this install (record.py):
 
 1. the release copy, the made-up life and the settings, each refused as in the scripts (the preflight);
-2. the page's mount, made as the user (`pda.settings.page_mount_made`);
+2. the page's mount, made as the user (`pda.settings.page_mount_made`); when it is the default,
+   `build/model-quality`, and was not there before, the record says this start made it (`made`, DR-292): only then
+   may `remove --everything` remove it;
 3. the page's build when Node.js is here (`npm ci --no-audit --no-fund --ignore-scripts`, `npm run build`);
 4. on the first start, the install record, before compose creates anything;
 5. with the local model: the settings' model, window and cache into the environment, the GPU check's lines, the
    tie again, the one-off model pull, its volume into the record, and its network's removal;
 6. the tie again, then `docker compose -p pda <files> --profile demo up -d --build --wait --wait-timeout 600
-   <services>`, then the project's volumes that were not there at that tie into the record (DR-188);
+   <services>`, then the project's volumes that were not there at that tie into the record (DR-188); every other
+   compose call that names the line (its `stop`, `down`, `ps`, `exec`) passes the same `--profile demo`
+   (`compose_of`, DR-291);
 7. the gateway's health, read through `docker compose ... exec -T gateway python -m gateway health`: anything
    but `"mode": "demo"`, or no answer, and the engine asks the tie once more, takes the project down (`down
    --remove-orphans`, never a volume) only when it is still provably the install's, and refuses (INS-14). With
@@ -64,12 +68,20 @@ FUNNEL = "deploy/compose.funnel.yaml"
 SERVICES = ("gateway", "connector", "sources", "page")
 SIDECAR = "connector-sidecar"           # the Funnel node (deploy/compose.funnel.yaml)
 CONNECTOR_OVERRIDES = (CONNECTOR_DEV, FUNNEL)
-UP = ("--profile", "demo", "up", "-d", "--build", "--wait", "--wait-timeout", "600")
+# The compose profiles every start line comes up with: `sources`, `fake-imap` and the made-up life's one-offs are
+# `profiles: [demo]` in deploy/compose.yaml. Every compose call that names a line (up, stop, down, ps, exec, logs)
+# passes them, from here alone (`compose_of`), or a `stop` or `down` leaves those services running and their volumes
+# in use (final review, installer M1; DR-291).
+PROFILES = ("demo",)
+UP = ("up", "-d", "--build", "--wait", "--wait-timeout", "600")
 HEALTH = ("exec", "-T", "gateway", "python", "-m", "gateway", "health")
 PULL_TIMEOUT, UP_TIMEOUT = 3600, 1200     # seconds; the tests shorten them
 # The volume the model's one-off pull makes (deploy/compose.assistant.yaml's ollama-models): the only one taken
 # into the record after the pull (DR-188).
 PULL_VOLUMES = (f"{PROJECT}_ollama-models",)
+# The page's default mount (deploy/compose.yaml's `../build/model-quality`), relative to the clone: the one folder
+# outside build/install/ a start may make, recorded when it does (DR-292).
+MOUNT = "build/model-quality"
 # What compose is handed of this window's environment (DR-189): enough to run docker and reach its daemon, and
 # nothing compose interpolates, which is PDA_* alone; those come from deploy/.env and the engine. A name ending in
 # "_" stands for every name it begins (case ignored, as Windows does).
@@ -125,10 +137,7 @@ class Line:
                 for name in ("connector", "page")}
 
     def compose(self, project: str = PROJECT) -> list[str]:
-        out = ["compose", "-p", project]
-        for f in self.files:
-            out += ["-f", f]
-        return out
+        return compose_of(self.files, project)
 
     def up(self, project: str = PROJECT) -> list[str]:
         return [*self.compose(project), *UP, *self.services]
@@ -160,6 +169,13 @@ def line(chosen: dict, loaded: settings.Settings | None = None) -> Line:
     if len(both) > 1:                       # never: the answers cannot make it, and it is held here too
         raise engine.Refusal("refused.both-connectors", first=both[0], second=both[1])
     return out
+
+
+def default_mount(clone: engine.Clone) -> bool:
+    """Whether the page's mount, as compose reads it from deploy/.env (the engine hands compose no PDA_*, DR-189), is
+    its default under this clone, `build/model-quality`."""
+    mount = settings.page_mount(clone.env, {}, clone.root / "deploy")
+    return Path(mount) == Path(os.path.abspath(clone.root / MOUNT))
 
 
 def health(clone: engine.Clone, ln: Line, env: dict | None = None) -> str:
@@ -264,9 +280,13 @@ def override_of(files) -> str:
 
 
 def compose_of(files: list[str], project: str = PROJECT) -> list[str]:
+    """`compose -p PROJECT -f FILE ... --profile demo`: the start of every compose call that names a line, the line's
+    `up` and everything that stops, takes down or lists it, so they all see the same services (DR-291)."""
     out = ["compose", "-p", project]
     for f in files:
         out += ["-f", f]
+    for name in PROFILES:
+        out += ["--profile", name]
     return out
 
 
@@ -444,6 +464,8 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
                                           "alone")
     for what, part in ln.later:
         findings.append(("later.part", {"what": what, "part": part}))
+    # the page's default mount, made by this start alone when it was not there: the record says so below (DR-292)
+    makes_mount = default_mount(clone) and not os.path.lexists(clone.root / MOUNT)
     problem = settings.page_mount_made(clone.env, None, clone.root / "deploy")
     if problem:
         findings.append(("files.cards-folder", {"said": problem}))
@@ -465,8 +487,12 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
         for name, created in record.taken_back(clone.root, found).items():
             rec.volumes.setdefault(name, created)
         rec.images = sorted({*rec.images, *record.taken_back_images(clone.root)})
+        rec.made = sorted({*rec.made, *record.taken_back_made(clone.root)})
         record.write(clone.root, rec)
         record.kept_path(clone.root).unlink()          # the record holds them now: kept.json's part is done
+    if makes_mount and (clone.root / MOUNT).is_dir() and MOUNT not in rec.made:
+        rec.made = sorted({*rec.made, MOUNT})
+        record.write(clone.root, rec)
     absent = absent_images(clone, env)     # those this start pulls are the install's to remove (DR-279)
     model = chosen.get("machine.assistant") == "model"
     if model:

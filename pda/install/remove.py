@@ -5,19 +5,27 @@ before it does anything:
 
 | Level | Removes | Keeps |
 |---|---|---|
-| `stop` | nothing: every container of `pda` stopped (`compose ... stop`) | everything; `start` brings it back |
-| `remove` | the mock AI's sign-in (`demo.narrate`'s sign-out), the project's containers and networks (`down --remove-orphans`), the Ark's own built images at this clone's tag (`pda-*:<PDA_IMAGE_TAG>`) that no container outside the project uses | every volume, `settings.yaml`, the draft, the record, the secret, the pulled images |
+| `stop` | nothing: every container of `pda` stopped (`compose ... --profile demo stop`) | everything; `start` brings it back |
+| `remove` | the mock AI's sign-in (`demo.narrate`'s sign-out), the project's containers and networks (`down --remove-orphans`, with the line's `--profile demo`), the Ark's own built images at this clone's tag (`pda-*:<PDA_IMAGE_TAG>`) that no container outside the project uses | every volume, `settings.yaml`, the draft, the record, the secret, the pulled images |
 | `reset` | what `remove` removes; the configuration the engine wrote (`settings.yaml` in the engine's form, `deploy/.env`, `deploy/services.local.yaml`, `build/install/`, the install record last); every volume of `pda` but two | `pda_ollama-models` and `pda_connector-tailscale`, named in `build/install/kept.json` in the record's place (record.py), the secret, the pulled images, the clone |
-| `remove --everything` | what `reset` removes, every volume of `pda`, `secrets/connector_ts_authkey`, the page's mount when it is the default under `build/`, and the pulled images the install record shows the install pulled (by their digest reference) that no container outside the project uses | the clone's folder; a pulled image that was here before the install; every `repo:tag` reference; anything outside Docker and the engine's own files |
+| `remove --everything` | what `reset` removes, every volume of `pda`, `secrets/connector_ts_authkey`, the page's mount when it is the default under `build/` and the install record says a start made it, and the pulled images the install record shows the install pulled (by their digest reference) that no container outside the project uses; after a `reset`, exactly what `build/install/kept.json` names (its two volumes, its pulled images, the mount when it says a start made it), without a start | the clone's folder; a pulled image that was here before the install; every `repo:tag` reference; `build/model-quality` when no start made it; anything outside Docker and the engine's own files |
 
 **What it removes, and only that** (INS-29):
 - `pda` must be this install's (`start.tied`: the record, compose's files, every labelled volume); a `pda` it did not
   make is refused whole, `pda-test` by name, and the settings must serve the made-up life (`check.settings_refusals`).
 - Before a level removes a volume (`reset`, `--everything`) the gateway's health, read now, must say demo: a demo that
-  is stopped or gone is `remove.needs-start`, any other answer `demo.health`; nothing is removed.
+  is stopped or gone is `remove.needs-start`, any other answer `demo.health`; nothing is removed. After a `reset`
+  (no record, `kept.json` for this clone, nothing listed), `--everything` removes the volumes kept.json names, of the
+  two a reset keeps, without that health: neither holds the store (DR-294).
+- Before a level removes the store's volume (`pda_store-data`), the store's own-data mark (`pda.own_data`, DR-125) is
+  read from the store itself, through its running container, as its init script reads it: set, and the level is
+  refused (`demo.store-own`); not read, and it is refused too (`remove.mark-unread`): "cannot tell" is a refusal
+  (DR-293).
 - A volume is removed only when it is labelled for `pda`, the record holds it with its creation time (the tie), and
   its name is `pda_<volume>` for a volume the installer's compose files declare (read from the files themselves);
   any other is listed, left and named (`remove.left`).
+- Every compose call that names the line passes the profiles the line's `up` passed (`start.compose_of`): a `stop`
+  or `down` without `--profile demo` leaves `sources` and the made-up life's services running (DR-291).
 - An image is removed only when the install record exists and no container outside `pda` was made from it (`docker
   ps --all --filter ancestor=`); a pulled one only by its digest reference and only when the record shows the install
   pulled it (`Record.images`: absent before a start, present after it), never a `repo:tag` reference (DR-279).
@@ -106,11 +114,13 @@ class Plan:
     kept: list = field(default_factory=list)       # (what, why): the install's, kept on purpose
     kept_volumes: dict = field(default_factory=dict)
     kept_images: list = field(default_factory=list)  # the record's pulled images, carried into kept.json by reset
+    kept_made: list = field(default_factory=list)    # the folders the record says a start made, carried the same
 
     def same(self, other: Plan) -> bool:
         """Whether `other`, made again from the same reads, is this plan: the same steps, left, kept."""
-        return ([s.shown() for s in self.steps], self.left, self.kept, self.kept_volumes, self.kept_images) == (
-            [s.shown() for s in other.steps], other.left, other.kept, other.kept_volumes, other.kept_images)
+        return ([s.shown() for s in self.steps], self.left, self.kept, self.kept_volumes, self.kept_images,
+                self.kept_made) == ([s.shown() for s in other.steps], other.left, other.kept, other.kept_volumes,
+                                    other.kept_images, other.kept_made)
 
 
 # --- what the compose files declare ----------------------------------------------------------------------------------
@@ -242,6 +252,30 @@ def _unlink(path: Path) -> None:
 
 # --- the plan ------------------------------------------------------------------------------------------------------
 
+STORE_VOLUME = f"{record.PROJECT}_store-data"
+# The store's own-data mark, read as store/initdb/20_roles.sh reads it (the database's own setting, never a
+# session's; PGOPTIONS unset so a session cannot hide it): `t` or `f`, a read alone (DR-293).
+MARK_READ = ('unset PGOPTIONS; psql -v ON_ERROR_STOP=1 -qtA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select exists '
+             '(select from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = '
+             "current_database() and s.setrole = 0 and 'pda.own_data=on' = any(s.setconfig))\"")
+
+
+def store_mark(clone: engine.Clone, files: list[str], env: dict) -> str:
+    """The store's own-data mark (`pda.own_data`, DR-125) read from the store itself, through its running container
+    (`compose ... exec -T store`): "on", "off", or why it could not be read."""
+    try:
+        done = record.docker(*start.compose_of(files), "exec", "-T", "store", "sh", "-c", MARK_READ,
+                             cwd=clone.root, env=env, check=False, timeout=60)
+    except record.Unknown as exc:
+        return f"Docker did not answer ({exc})"
+    said = (done.stdout or "").strip().splitlines()
+    if done.returncode != 0:
+        return f"the store did not answer (exit {done.returncode})"
+    if not said or said[-1].strip() not in ("t", "f"):
+        return "the store's answer was not the mark's"
+    return "on" if said[-1].strip() == "t" else "off"
+
+
 def _demo_now(clone: engine.Clone, seen: record.View | None, files: list[str], env: dict, level: str) -> None:
     """Before any volume is removed: the gateway's health, read now, says demo (section 5.9)."""
     if seen is None or not seen.running:
@@ -305,7 +339,11 @@ def plan(level: str, clone: engine.Clone, draft: engine.Draft, current: engine.S
             p.steps.append(Step("docker", "every container of pda stopped", (*start.compose_of(files), "stop")))
         return p
     volumes = level in ("reset", "everything")
-    if volumes:
+    rec = record.read(clone.root)
+    kept = record.read_kept(clone.root) if rec is None else None
+    # after a reset: kept.json alone, nothing listed; --everything takes what it names without a start (DR-294)
+    after_reset = level == "everything" and rec is None and kept is not None and not listed
+    if volumes and not after_reset:
         _demo_now(clone, seen, files, env, level)
     if (clone.install / "mock-ai").is_dir():
         if leads_out(clone.root, clone.install / "mock-ai"):
@@ -315,11 +353,14 @@ def plan(level: str, clone: engine.Clone, draft: engine.Draft, current: engine.S
         p.steps.append(Step("docker", "the containers and networks of pda (its volumes kept by this step)",
                             (*start.compose_of(files), "down", "--remove-orphans")))
     if volumes:
-        _volumes(clone, p, seen, env, level)
-    rec = record.read(clone.root)
+        _volumes(clone, p, seen, files, env, level)
+    if after_reset:
+        # the pulled images the reset carried in kept.json for this clone: still the install's (DR-279, DR-294)
+        _images(clone, p, [(ref, None) for ref in sorted(record.taken_back_images(clone.root))], env)
     if rec is not None:
         # no install record, no image of the installer's: a clone that never started made none (install-9 review, L2)
         p.kept_images = list(rec.images)
+        p.kept_made = list(rec.made)
         tag_env = engine._env_values(clone.text(clone.env))
         built, pulled = images_of({"PDA_IMAGE_TAG": tag_env.get("PDA_IMAGE_TAG") or DEFAULT_TAG})
         wanted: list[tuple[str, str | None]] = [(b, None) for b in built]
@@ -334,7 +375,7 @@ def plan(level: str, clone: engine.Clone, draft: engine.Draft, current: engine.S
     return p
 
 
-def _volumes(clone: engine.Clone, p: Plan, seen: record.View, env: dict, level: str) -> None:
+def _volumes(clone: engine.Clone, p: Plan, seen: record.View, files: list[str], env: dict, level: str) -> None:
     rec = record.read(clone.root)
     kept = record.read_kept(clone.root) if rec is None else None
     held = rec.volumes if rec is not None else (kept.volumes if kept is not None else {})
@@ -345,6 +386,8 @@ def _volumes(clone: engine.Clone, p: Plan, seen: record.View, env: dict, level: 
             p.left.append((f"the volume {name}", "the demo's compose files declare no volume of that name"))
         elif held.get(name) != created:
             p.left.append((f"the volume {name}", "the install record does not hold it with its creation time"))
+        elif rec is None and name not in {f"{record.PROJECT}_{v}" for v in KEPT_AT_RESET}:
+            p.left.append((f"the volume {name}", "kept.json may name only the two volumes a reset keeps"))
         elif level == "reset" and name in {f"{record.PROJECT}_{v}" for v in KEPT_AT_RESET}:
             p.kept_volumes[name] = created
         else:
@@ -353,6 +396,13 @@ def _volumes(clone: engine.Clone, p: Plan, seen: record.View, env: dict, level: 
         done = record.docker("volume", "inspect", name, cwd=clone.root, env=env, check=False)
         if done.returncode == 0 and record._json_lines(done.stdout):
             p.left.append((f"the volume {name}", "it is not labelled for pda now: another project's, or made again"))
+    if STORE_VOLUME in gone:
+        # the store's volume only when the store itself says it holds no data of the user's (DR-293)
+        mark = store_mark(clone, files, env)
+        if mark == "on":
+            raise engine.Refusal("demo.store-own", where="pda.own_data, set in the store's own database")
+        if mark != "off":
+            raise engine.Refusal("remove.mark-unread", level=NAMES[level], why=mark)
     if gone:
         p.steps.append(Step("docker", f"the volumes {', '.join(gone)}", ("volume", "rm", *gone)))
 
@@ -374,10 +424,18 @@ def _files(clone: engine.Clone, p: Plan, current: engine.SettingsFile, level: st
     if level == "everything":
         for name in ("connector_ts_authkey", "connector_ts_authkey.new"):
             _file(clone, p, f"secrets/{name}", f"secrets/{name}, the Funnel node's auth key")
-        mount = settings.page_mount(clone.env, {}, clone.root / "deploy")
-        default = (clone.root / "build" / "model-quality")
-        if Path(mount) == Path(os.path.abspath(default)):
-            _file(clone, p, "build/model-quality", "build/model-quality, the page's mount (its default)", folder=True)
+        if start.default_mount(clone):
+            # only when a start of this install made it: a developer's clone keeps its cards and reports (DR-292)
+            rec = record.read(clone.root)
+            kept = record.read_kept(clone.root) if rec is None else None
+            made = rec.made if rec is not None else record.taken_back_made(clone.root) if kept is not None else []
+            if start.MOUNT in made:
+                _file(clone, p, start.MOUNT, f"{start.MOUNT}, the page's mount (its default), which a start made",
+                      folder=True)
+            elif os.path.lexists(clone.root / start.MOUNT):
+                p.kept.append((start.MOUNT, "the page's mount was here before the installer's first start (the "
+                                            "install record does not say a start made it): the Model quality "
+                                            "nights' cards and the red team's reports there are yours"))
     # the user's own values the draft says are given go with the draft (DR-290)
     _file(clone, p, f"secrets/{engine.PERSONAL_FILE}", f"secrets/{engine.PERSONAL_FILE}, your own values the answers "
                                                        "gave (the draft's)")
@@ -385,11 +443,14 @@ def _files(clone: engine.Clone, p: Plan, current: engine.SettingsFile, level: st
         if leads_out(clone.root, clone.install):
             raise engine.Refusal("remove.link-out", path="build/install")
         for each in sorted(clone.install.iterdir(), key=lambda q: q.name):
-            if each.name != "project.json":
+            if each.name not in ("project.json", "kept.json"):
                 _file(clone, p, f"build/install/{each.name}", f"build/install/{each.name}", folder=True)
     if p.kept_volumes:
         p.steps.append(Step("kept", "build/install/kept.json, naming the volumes kept for the next start",
                             path="build/install/kept.json"))
+    else:
+        # after a reset it is what ties pda to this clone: last, so a rerun still picks up (DR-294)
+        _file(clone, p, "build/install/kept.json", "build/install/kept.json, the volumes a reset kept (last)")
     _file(clone, p, "build/install/project.json", "the install record (last)")
 
 
@@ -430,7 +491,8 @@ def execute(p: Plan, clone: engine.Clone, env: dict, r) -> list[str]:
                     _remove_tree(path)
             elif step.kind == "kept":
                 record.write_kept(clone.root, record.Kept(record.PROJECT, str(Path(clone.root).resolve()),
-                                                          dict(p.kept_volumes), list(p.kept_images)))
+                                                          dict(p.kept_volumes), list(p.kept_images),
+                                                          list(p.kept_made)))
         except record.Unknown as exc:
             raise engine.Refusal("remove.failed", exit=1, step=step.what, why=str(exc), done=done_so_far) from None
         except narrate.Held as exc:

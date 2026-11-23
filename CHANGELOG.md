@@ -10,6 +10,17 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The installer (the final whole-system review, installer lens)
+
+- **The final review's installer fixes** (DR-291 to DR-295; DR-276 to DR-281 and DR-290 amended): `stop`, the
+  removals' `down`, INS-14's takedown and the Funnel switch pass the line's `--profile demo`, as its `up` does, so
+  `sources` and the made-up life's services no longer run on after them (and the stand-in Docker now acts on enabled
+  profiles alone, as Compose does); `remove --everything` removes `build/model-quality` only when a start made it;
+  before the store's volume goes, its own-data mark is read from the store itself (set or unread: refused,
+  `remove.mark-unread` new); after a `reset`, `remove --everything` removes what `kept.json` names without a start;
+  `secrets` asks the tie first and says another `pda`'s Funnel node as another's (`funnel.node-other` new); rule 1
+  and `plan`'s "will touch" name everything the installer and its removals touch.
+
 ### The installer (Part 10: the guides and `llms.txt`)
 
 - **`AGENTS.md`, `GEMINI.md` and the Claude Code skill** (`.claude/skills/install-ark/SKILL.md`; DR-282): tell your AI

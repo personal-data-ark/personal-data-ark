@@ -52,12 +52,22 @@ ROOT: Path | None = None   # the clone (None: this repository); the tests point 
 WIZARD = "start"   # the wizard ends in apply and start: it is gated as start is
 QUESTIONS_FORMAT = "personal-data-ark/install-questions/1"
 AGENT = "python -m pda.install --agent"
+# Everything the installer and its removals touch, as rule 1 says it (DR-292).
 WILL_TOUCH = ("this clone's .venv", "build/install/", "settings.yaml, deploy/.env and deploy/services.local.yaml, "
-              "through the engine", "the Ark in the compose project pda that the engine makes and records (the "
-              "made-up life)")
+              "through the engine, and the settings.yaml.before-* copies adopt and restore keep",
+              "secrets/: the Funnel node's key (connector_ts_authkey) and your own values the answers give "
+              "(install-personal.yaml)", "build/model-quality, the page's folder, when a start makes it (only then "
+              "does remove --everything remove it)", "the Ark in the compose project pda that the engine makes and "
+              "records (the made-up life), and the images its start builds and pulls, which the removals delete")
 WILL_NOT_TOUCH = ("any other folder, project or container (a pda the engine did not make, and pda-test, among "
                   "them)", "Tailscale", "the Tailscale admin console", "claude.ai or any AI's settings",
                   "your mail, calendars or files", "any system setting")
+
+
+def _after_reset(command: str | None) -> bool:
+    """`remove` after a `reset` of this clone (kept.json in the record's place): the user passed the orientation
+    for the install the reset undid, so `remove --everything` takes what kept.json names without it (DR-294)."""
+    return command == "remove" and record.kept_path(engine.Clone(ROOT).root).exists()
 
 
 def parser() -> argparse.ArgumentParser:
@@ -795,7 +805,7 @@ def _run(command: str | None, args, name: str) -> tuple[Result, engine.Refusal |
         if command not in ELEVATED_OK and upgrade.elevated():
             refusal = engine.Refusal("refused.elevated", command=name)
         elif command in AFTER_ORIENTATION and not engine.read_draft(engine.Clone(ROOT)).orientation_done \
-                and not (command == "answer" and _only_ready(args)):
+                and not (command == "answer" and _only_ready(args)) and not _after_reset(command):
             refusal = engine.Refusal("refused.orientation", command=name)
         elif command is None:
             from pda.install import check, wizard

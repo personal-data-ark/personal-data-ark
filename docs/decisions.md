@@ -8912,6 +8912,13 @@ untouched; after `reset`, the two volumes in `kept.json`, and the next `plan` an
 Tailscale and AI-side steps named, no `tailscale` or `claude` run). **Not claimed here**: "on a `pda` the engine made
 for it each level leaves what the table says" on real Docker is a by-hand step (section 11, Part 9 as built).
 
+**Amended (final review, installer M1 and L1; DR-291, DR-292)**: `stop` and `remove`'s `down` pass the line's
+`--profile demo`, as its `up` does, so `sources`, `fake-imap` and the made-up life's one-offs stop and go with the
+rest; before, they ran on after a `stop` said everything had stopped, and still mounted the made-up life's volumes, so
+`reset` and `--everything` ended in `remove.failed`. `--everything` removes `build/model-quality` only when the
+install record says a start made it; one that was there before (a developer's clone: the Model quality nights' cards,
+the red team's reports) is kept and named (`remove.kept`).
+
 ## DR-277: A removal is tied to the install record, and a volume to the compose files and a demo health (Part 9.3)
 
 **Status:** accepted, 2026-11-20. Design sections 5.5 and 5.9; INS-29.
@@ -8939,6 +8946,11 @@ for it each level leaves what the table says" on real Docker is a by-hand step (
   link (a junction back into the clone is not walked, and is removed itself). Tested with real junctions (`mklink
   /J`) and `os.path.isjunction` taken away, on Windows alone, and the same scenarios run under CPython 3.10.
 
+**Amended (final review, installer L2; DR-293)**: before the store's volume (`pda_store-data`) is removed, the
+store's own-data mark is read from the store itself, through its running container; the settings and `deploy/.env`
+saying demo are not enough. Set, or not read, nothing is removed. After a `reset`, `--everything` removes the kept
+volumes without the health (DR-294): neither is the store, and `kept.json` may name no other.
+
 ## DR-278: `kept.json`: the two volumes a reset keeps, in the record's place (Part 9.3)
 
 **Status:** accepted, 2026-11-20. Design section 5.9; INS-30.
@@ -8952,6 +8964,12 @@ same creation time, as this install's ("the volumes a reset kept for this clone"
 tie as before. `remove --everything` removes the volumes and `build/install/` whole, so no `kept.json` is left.
 **Amended (install-9 review, M1)**: `kept.json` also carries the record's pulled images (`images`, DR-279), which the
 next first start takes into its new record with the volumes.
+
+**Amended (final review, installer L1 and L3; DR-292, DR-294)**: `kept.json` also carries the folders the record
+says a start made (`made`), taken back by the next first start with the volumes and images. After a `reset`,
+`remove --everything` removes exactly what `kept.json` names (its volumes, with the tie's checks, and of the two a
+reset keeps alone; its pulled images; the page's mount when `made` names it) without the orientation or a start,
+and `kept.json` itself last.
 
 ## DR-279: The images: the Ark's own at this clone's tag, and the pulled ones with `--everything` (Part 9.3)
 
@@ -8982,6 +9000,9 @@ user's own pull, even of another image. Now:
   the install"). Docker that cannot be asked at that moment claims nothing. `reset` carries the list into `kept.json`
   (DR-278). `data.keep` names the `repo:tag` references and the images here before as kept.
 
+**Amended (final review, installer L3; DR-294)**: after a `reset`, `--everything` takes the pulled images
+`kept.json` carries, by the same rules (by digest reference, none a container outside `pda` was made from).
+
 ## DR-280: A removal's yes: the list first, `--agent --yes` for an agent, a typed yes for a person (Part 9.3)
 
 **Status:** accepted, 2026-11-20. Design sections 5.9 and 9.1 (rule 9); DR-256, DR-270; INS-29.
@@ -9007,6 +9028,9 @@ user's own pull, even of another image. Now:
   (DR-188). A refusal on the second reading, or a plan other than the one the yes was given to, runs nothing:
   `remove.changed` (exit 2), saying to run it again.
 
+**Amended (final review, installer M1; DR-291)**: the dry run's list carries the profile flags its `--yes` run
+passes (`docker compose -p pda -f ... --profile demo stop`), call for call.
+
 ## DR-281: What Part 9 changed beside it (the installer's Part 9)
 
 **Status:** accepted, 2026-11-20.
@@ -9026,6 +9050,11 @@ user's own pull, even of another image. Now:
 - **The stand-in Docker** (`fake_docker.py`) answers `inspect`, `compose logs`, `network ls` and `inspect`, `system
   df`, `image inspect`, `ps --filter ancestor=`, and makes `image rm`, `volume rm` and a whole project's `compose stop`
   change its world; `test_docker_reads.py` (Docker, `pda-test`, reads alone) holds those answers to Docker's own.
+
+**Amended (final review, installer M1; DR-291)**: the stand-in Docker gives each service the profiles the compose
+files a call names give it, and its `compose ps`, `stop` and `down` act on the services that call enables alone, as
+Compose does: before, its `down` removed the whole project whatever the call said, so no test could see a down that
+left a profiled service running.
 
 ## DR-282: AGENTS.md, GEMINI.md and the skill: thin guides over the engine (the installer's Part 10.1)
 
@@ -9258,3 +9287,91 @@ says the Claude Code run is pending Part 11.
   neither in any output nor in any file under the test's folder but rule 4's private ones (`settings.yaml` and
   `deploy/.env` hold them, as the render must).
 
+**Amended (final review, installer L1; DR-292)**: rule 1's "will touch" and `plan`'s `will_touch` name
+`secrets/` (the Funnel node's key and `install-personal.yaml`), as they name everything else the installer and its
+removals touch.
+
+## DR-291: Every compose call that names the line passes the line's profile (final review, installer M1)
+
+**Status:** accepted, 2026-11-23. Design sections 5.5 and 5.9; amends DR-178, DR-228, DR-276, DR-280, DR-281.
+
+- **The gap**: the start line comes up with `--profile demo` (`sources`, `fake-imap`, `demo-generate`, `demo-load`
+  and `demo-certs` are `profiles: [demo]` in deploy/compose.yaml), and none of the calls that take it down passed it:
+  `stop`, `remove`'s, `reset`'s and `--everything`'s `down --remove-orphans`, INS-14's takedown (`demo_or_down`), the
+  Funnel switch's down (`switch_down`, which `connect --off funnel` reaches) and its `ps --all` check. Compose acts on
+  a profiled service only when the call enables its profile: confirmed on Docker Compose v5.6.1 in `pda-test`, a
+  `stop` without it left the profiled container running, and a `down --remove-orphans` without it left it running and
+  its network in use. So `stop` said everything had stopped while `sources` ran, `reset` and `--everything` ended in
+  `remove.failed` on volumes still mounted, the switch could stop at `start.failed`, and the takedown's "the engine
+  took the project down" was untrue.
+- **Now**: `start.PROFILES` (`demo`) is the one place the profiles are named, and `start.compose_of` (which
+  `Line.compose` is) adds them to every compose call that names a line: `up`, `stop`, `down`, `ps`, `exec`, `logs`
+  (doctor's reads among them). The model's one-off pull (`--profile model-pull run`) names no line, and keeps its own.
+- **The stand-in made honest**: `fake_docker.py` reads each service's profiles from the compose files a call names,
+  and its `compose ps`, `stop` and `down` act on the services that call enables alone (a service a call names is
+  enabled, as Compose enables it); a `down` that leaves a disabled profile's service keeps the project listed and
+  says its network is in use, answering 0, as Compose does.
+- **Tested**: each level, `demo_or_down` and `switch_down` leave nothing running in the stand-in; every compose call
+  `start` and the removals make carries the `up`'s profile flags; with the profiles taken out (the engine as it was),
+  ten of those tests fail. `test_compose_profiles.py` (marked `docker`, in `pda-test`, two `alpine:3.20` services, one
+  in the profile, nothing pulled) holds the engine's calls and the stand-in's premise to Compose itself; it skips
+  while anything else is in `pda-test`, which its own `down --remove-orphans` would take.
+
+## DR-292: `build/model-quality` only when a start made it, and rule 1 names all the installer touches (final review, installer L1)
+
+**Status:** accepted, 2026-11-23. Design sections 5.9 and 9.1; INS-29; amends DR-276, DR-278, DR-283, DR-290.
+
+- **The gap**: `remove --everything` removed the whole of `build/model-quality` whenever it was the page's default
+  mount, though in a developer's clone it holds the Model quality nights' cards and the red team's reports, which the
+  installer never made (INS-29: only what the installer made).
+- **Now**: a start that finds the default mount missing and makes it (`settings.page_mount_made`) says so in the
+  install record (`made: ["build/model-quality"]`, as compose reads the mount from deploy/.env); `reset` carries it in
+  `kept.json`, and the next first start takes it back. `--everything` removes the folder only when the record (or,
+  after a reset, `kept.json`) names it; otherwise it is kept and named (`remove.kept`), with why.
+- **What the installer touches, said whole**: `plan`'s `will_touch` and rule 1 (`manifest.RULES`, word for word in
+  AGENTS.md and the skill, INS-12) now name the `settings.yaml.before-*` copies, `deploy/services.local.yaml` (which
+  `will_touch` named and rule 1 did not), `secrets/` (the Funnel node's key and `install-personal.yaml`),
+  `build/model-quality` when a start makes it, and the images its start builds and pulls, which the removals delete.
+
+## DR-293: The store's own-data mark is read from the store before its volume goes (final review, installer L2)
+
+**Status:** accepted, 2026-11-23. Design section 9.4; DR-125; amends DR-277.
+
+- **The gap**: the removals read `PDA_STORE_OWN_DATA` from the environment and deploy/.env alone. The real mark is
+  inside the store (`pda.own_data=on` on its database, set by `store migrate` with the user's own data and never
+  unset): a user who switched to their own data and then set the modes back to demo by hand could have `reset` remove
+  `pda_store-data` holding their own database. Section 9.4: a removal never removes a store that may hold the user's
+  data.
+- **Now**: before any level removes `pda_store-data`, the mark is read as store/initdb/20_roles.sh reads it (the
+  database's own setting in `pg_db_role_setting`, `PGOPTIONS` unset so a session cannot hide it), a `select` through
+  the running store container (`compose ... --profile demo exec -T store sh -c ...`), at the plan, and again before
+  the first step. `t` refuses (`demo.store-own`, naming `pda.own_data`, never a value); anything but `t` or `f` (the
+  store not answering, Docker not answering, an answer that is not the mark's) refuses too (`remove.mark-unread`,
+  new): "cannot tell" is a refusal. `stop` and `remove`, which remove no volume, never read it.
+- **Tested** with the stand-in answering the mark on, failing and garbled (both refusals, nothing changed) and off
+  (the volume goes).
+
+## DR-294: `remove --everything` after a `reset` takes what `kept.json` names, without a start (final review, installer L3)
+
+**Status:** accepted, 2026-11-23. Design section 5.9; amends DR-277, DR-278, DR-279.
+
+- **The gap**: after `reset`, `remove --everything` gave `remove.needs-start`, and a start needs the orientation, the
+  answers and `apply` first, though docs/commands.md and deploy/README.md said `--everything` would follow a reset.
+  One kept volume, `pda_connector-tailscale`, is a node identity signed in to the user's tailnet.
+- **Now**: with no record, `kept.json` for this clone (the tie's check, DR-278) and nothing listed by compose,
+  `--everything` skips the health (neither kept volume is the store; `kept.json` may name only the two a reset keeps,
+  any other is left and named) and removes exactly what it names: the volumes, with the tie's creation times; the
+  pulled images it carries (DR-279's rules); `build/model-quality` when its `made` says a start made it (DR-292); the
+  key's file and `install-personal.yaml` as before; and `kept.json` itself last, so a rerun still picks up. `remove`
+  waits for no orientation then (the user gave it for the install the reset undid); every other command still does.
+
+## DR-295: `secrets` asks the tie before it reads the Funnel node (final review, installer L4)
+
+**Status:** accepted, 2026-11-23. Amends DR-227.
+
+- **The gap**: `secrets` looked for a running Funnel node in any `pda`, so another install's Funnel gave this one a
+  `funnel.node-running` (its fix this install's `connect --off funnel`, which would be refused) and asked for a key
+  this install does not need.
+- **Now**: the tie is asked first; a node in a `pda` that is not this install's is another `pda`'s, said so
+  (`funnel.node-other`, new, warn, the user's: the installer never touches it), and the answers alone say which
+  secrets are needed. This install's own node keeps DR-227's `funnel.node-running`.

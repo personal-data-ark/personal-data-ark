@@ -268,19 +268,27 @@ remove and what it keeps before it does anything. They are an agent's safe undo,
 
 | Level | Removes | Keeps |
 |---|---|---|
-| `stop` | nothing: every container of `pda` stopped | everything; `start` brings it back |
-| `remove` | the mock AI's sign-in (signed out), the project's containers and networks (`down --remove-orphans`), the Ark's own built images at this clone's tag (`pda-*:<PDA_IMAGE_TAG>`) that no container outside the project was made from | every volume, `settings.yaml`, `deploy/.env`, the draft, the install record, the key's file, the images pulled from registries |
+| `stop` | nothing: every container of `pda` stopped (`sources` and the made-up life's services among them) | everything; `start` brings it back |
+| `remove` | the mock AI's sign-in (signed out), the project's containers and networks (`down --remove-orphans`, every service of the line's `--profile demo` among them), the Ark's own built images at this clone's tag (`pda-*:<PDA_IMAGE_TAG>`) that no container outside the project was made from | every volume, `settings.yaml`, `deploy/.env`, the draft, the install record, the key's file, the images pulled from registries |
 | `reset` | what `remove` removes; `settings.yaml` when it is the engine's form (a hand edit is left, and named), `deploy/.env`, `deploy/services.local.yaml`, `build/install/` with the install record last; every volume of `pda` but two | `pda_ollama-models` (the model's download) and `pda_connector-tailscale` (the Funnel node's identity), named in `build/install/kept.json` so the next first start takes them; the key's file; the pulled images; the clone |
-| `remove --everything` | what `reset` removes, every volume of `pda`, `secrets/connector_ts_authkey`, the page's mount when it is the default `build/model-quality`, and the pulled images (`postgres`, `python`, `ollama/ollama`, `tailscale/tailscale` at the pinned versions) that the install record shows the install pulled, by their digest reference, and no container outside the project was made from | the clone's folder (the engine runs from it; yours to delete, named), a pulled image that was here before the install (named), every `repo:tag` reference (`postgres:17.11-alpine` and the like: a pull of your own), anything outside Docker and the engine's own files |
+| `remove --everything` | what `reset` removes, every volume of `pda`, `secrets/connector_ts_authkey`, the page's mount when it is the default `build/model-quality` and the install record says a start made it, and the pulled images (`postgres`, `python`, `ollama/ollama`, `tailscale/tailscale` at the pinned versions) that the install record shows the install pulled, by their digest reference, and no container outside the project was made from | the clone's folder (the engine runs from it; yours to delete, named), a pulled image that was here before the install (named), every `repo:tag` reference (`postgres:17.11-alpine` and the like: a pull of your own), `build/model-quality` when it was there before the installer's first start (the Model quality nights' cards, the red team's reports: named, `remove.kept`), anything outside Docker and the engine's own files |
 
 The copies `adopt` and `restore` kept (`settings.yaml.before-*`) are kept by every level, and named: yours to delete.
-After `reset`, the installer begins again with the orientation.
+After `reset`, the installer begins again with the orientation; `remove --everything` alone needs neither it nor a
+start then: it removes exactly what `build/install/kept.json` names (its two volumes, with the tie's checks, the
+pulled images it carries, the page's mount when it says a start made it) and kept.json itself, last (DR-294).
+
+Every compose call that names the line passes the profile its `up` passed (`--profile demo`): a `stop` or `down`
+without it leaves `sources` and the made-up life's services running, their volumes in use (DR-291).
 
 **Only what the installer made.** `pda` must be this install's by its record, its compose files and its volumes, and
 the settings must serve the made-up life: a `pda` it did not make is refused whole (`install.not-ours`), `pda-test` by
 name. Before a level removes a volume (`reset`, `--everything`), the gateway's health, read now, must say demo: a demo
 that is stopped or gone is `remove.needs-start` (the agent runs `start` on your yes, then the level), any other answer
-`demo.health`. A volume is removed only when it is labelled for `pda`, the record holds it with its creation time, and
+`demo.health`. Before the store's volume goes, its own-data mark (`pda.own_data`, which a `store migrate` with your
+own data sets and nothing unsets) is read from the store itself, through its container: set, the level is refused
+(`demo.store-own`); not read, it is refused too (`remove.mark-unread`), whatever the settings say (DR-293). A volume
+is removed only when it is labelled for `pda`, the record holds it with its creation time, and
 its name is one the installer's compose files declare; any other is left and named as yours to remove by hand
 (`remove.left`). An image is removed only when the install record is there and no container outside `pda` was made
 from it (`remove.kept` otherwise): a clone that never started removes none. A pulled image is removed only by its
@@ -364,7 +372,9 @@ never run. A write that failed leaves no `.new` file beside the key's; one a cra
 (`secrets.partial`, exit 1, the user's: typing the key again replaces it; its contents never read; DR-233). Run by a
 person outside a terminal, it refuses (`secrets.no-terminal`, exit 2). With no option that needs a secret it says so
 (`secrets.not-needed`, exit 0), unless Docker shows the Funnel node running: then the key is still needed and
-`funnel.node-running` says so (DR-227). `apply`, with Funnel chosen and the key in place, runs
+`funnel.node-running` says so (DR-227); a node in a `pda` that is not this install's (the tie is asked first) is
+another `pda`'s, said so (`funnel.node-other`, the user's) and never this install's to keep a key for (DR-295).
+`apply`, with Funnel chosen and the key in place, runs
 `secure-secrets` too and says its lines (`secrets.secured`, this clone's folder shown as `<clone>`).
 
 ## Funnel
@@ -611,6 +621,7 @@ sign-in, no answer from the connector), 2 refused.
 | `connect.off-already` | info | Funnel is not on in this install: nothing was stopped or written | - |
 | `connect.user-side` | info | the demo's node, its tag and its policy in your tailnet, and the connector in your AI's settings, are yours to remove; the key's file and the node's identity (the connector-tailscale volume) stay here until remove --everything | user |
 | `funnel.node-running` | fail | the Funnel node is {state} while {why}: the demo's connector may still be on the internet | agent |
+| `funnel.node-other` | warn | a Funnel node is {state} in a {project} that is not this install's ({why}): the installer never touches it | user |
 | `connect.sidecar-left` | fail | the Funnel node is still there after it was stopped ({state}): not done | user |
 | `connect.local-line` | info | Claude Code on this computer: the line below is yours to run, in {shell}, in a terminal of your own in this clone's folder ({folder}){other}; it changes your client's settings, so the agent never runs it. Claude Code then asks the demo as the caller desktop through the gateway's local entry, and the entry refuses a gateway that is not on the made-up life | user |
 | `connect.local-path` | fail | this clone's folder has a character in its path beyond ASCII letters, digits, spaces and the marks _ . - : and slashes, which a terminal could read as more than a path, so no line for Claude Code is given: {done} | user |
@@ -646,6 +657,7 @@ sign-in, no answer from the connector), 2 refused.
 | `remove.left` | warn | {what} is left as it is: {why} | user |
 | `remove.kept` | info | {what} is kept: {why} | - |
 | `remove.needs-start` | fail | {level} removes volumes only beside a gateway that says demo, read now, and the demo is not running ({why}): nothing was removed | agent |
+| `remove.mark-unread` | fail | {level} removes the store's volume only when the store itself says it holds no data of yours (its pda.own_data mark), and the mark could not be read ({why}): nothing was removed | user |
 | `remove.link-out` | fail | {path} is a link or a junction that leads out of this clone: nothing was removed | user |
 | `remove.changed` | fail | {level}: what is there changed after the list was made ({why}): nothing was removed | user |
 | `remove.failed` | fail | {step} did not succeed ({why}): {done} | user |

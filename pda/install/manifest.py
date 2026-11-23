@@ -370,8 +370,12 @@ PRIVATE_FILES = ("settings.yaml", "settings.yaml.before-*", "deploy/.env", "depl
 
 RULES = (
     "Asks before it starts: it prints the plan's \"will touch\" and \"will not touch\" and waits for the user's "
-    "yes. Will touch: this clone's `.venv`, `build/install/`, `settings.yaml` and `deploy/.env` through the "
-    "engine, and the Ark in the project `pda` that the engine makes and records (the made-up life). Will not "
+    "yes. Will touch: this clone's `.venv`, `build/install/`, `settings.yaml` (and the `settings.yaml.before-*` "
+    "copies `adopt` and `restore` keep), `deploy/.env` and `deploy/services.local.yaml` through the engine; in "
+    "`secrets/`, the Funnel node's key and the user's own values the answers give (`install-personal.yaml`); "
+    "`build/model-quality`, the page's folder, when a start makes it; and the Ark in the project `pda` that the "
+    "engine makes and records (the made-up life), with the images its start builds and pulls, which the removals "
+    "delete. Will not "
     "touch: any other folder, project or container (a `pda` the engine did not make and `pda-test` among them); "
     "Tailscale; the Tailscale admin console; claude.ai or any AI's settings; the user's mail, calendars or files; "
     "any system setting.",

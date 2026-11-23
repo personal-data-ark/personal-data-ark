@@ -40,7 +40,7 @@ import sys
 from pathlib import Path
 
 from pda import secret_files
-from pda.install import engine, manifest
+from pda.install import engine, manifest, record
 
 NAME = "connector_ts_authkey"
 # The installer's secrets: each name, what it is for, and the settings key that names its file.
@@ -182,15 +182,19 @@ def personal(draft: engine.Draft) -> list[dict]:
             for q in manifest.QUESTIONS if q.personal and q.id in chosen]
 
 
-def _node_runs(clone: engine.Clone) -> bool:
-    """Whether Docker shows the Funnel node running in `pda` (start.running_nodes: compose's labels, a read); not
-    when Docker cannot be asked, where the answers alone say what is needed."""
-    from pda.install import record, start
+def _node_runs(clone: engine.Clone) -> tuple[bool, str]:
+    """Whether Docker shows the Funnel node running in `pda` (start.running_nodes: compose's labels, a read), and
+    when it does, why `pda` is not this install's ("" when it is). The tie is asked first, so another install's
+    `pda` is said as another's, never as this one's (final review, installer L4; DR-295). Not running when Docker
+    cannot be asked, where the answers alone say what is needed."""
+    from pda.install import start
 
+    ours, why, _ = record.tie(clone.root)
     try:
-        return bool(start.running_nodes(clone))
+        runs = bool(start.running_nodes(clone))
     except record.Unknown:
-        return False
+        return False, ""
+    return runs, "" if ours else why.removeprefix("cannot tell: ")
 
 
 def open_window(clone: engine.Clone, replace: str | None) -> None:
@@ -215,7 +219,11 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
         raise engine.Refusal("refused.bad-argument", command="secrets",
                              why=f"--replace takes the name of a secret the installer asks for: {', '.join(KNOWN)}")
     names = [replace] if replace else needed(draft)
-    if not names and _node_runs(clone):
+    runs, other = _node_runs(clone) if not names else (False, "")
+    if runs and other:
+        # another pda's node: not this install's to keep a key for, nor to take off (DR-295)
+        r.add("funnel.node-other", state="running", project=record.PROJECT, why=other)
+    elif runs:
         # the answers say Funnel is off, and Docker shows its node running: its key is still needed (DR-227)
         r.add("funnel.node-running", state="running", why="the answers say Funnel is off")
         names = list(KNOWN)

@@ -147,7 +147,8 @@ def test_the_install_record_is_locked_and_holds_no_secret(clone, docker, capsys)
     docker.set(health="demo", up_volumes=["pda_store-data"])
     assert agent(capsys, "start")["exit"] == 0
     data = json.loads((clone / "build" / "install" / "project.json").read_text(encoding="utf-8"))
-    assert set(data) == {"format", "project", "folder", "install_id", "first_start", "last_start", "volumes", "images"}
+    assert set(data) == {"format", "project", "folder", "install_id", "first_start", "last_start", "volumes", "images",
+                         "made"}
     assert data["project"] == "pda" and list(data["volumes"]) == ["pda_store-data"]
     from pda import secret_files
     assert secret_files.problems(clone / "build" / "install" / "project.json") == []

@@ -30,7 +30,7 @@ def test_every_line_start_makes_publishes_on_loopback_alone(chosen):
     assert len([f for f in ln.files if f in start.CONNECTOR_OVERRIDES]) <= 1
     # with Funnel the dev connector is never in the line: the mock AI's connector publishes nothing then
     chosen = {**chosen, "tour.mock_ai": chosen["tour.mock_ai"] and not chosen["connect.funnel"]}
-    command = ["docker", *ln.compose("pda-test"), "--profile", "demo", "config", "--format", "json"]
+    command = ["docker", *ln.compose("pda-test"), "config", "--format", "json"]   # with --profile demo
     found = subprocess.run(command, capture_output=True, text=True, timeout=120, cwd=REPO, env=testing.TestStore().env,
                            stdin=subprocess.DEVNULL)
     assert found.returncode == 0, found.stderr

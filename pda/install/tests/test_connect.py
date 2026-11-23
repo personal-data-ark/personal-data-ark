@@ -554,3 +554,19 @@ def test_set_up_reminder_is_the_tours_words():
     assert tour_run.set_up_reminder()["say"] == tour.FUNNEL_FOR_DEMO
     assert tour.FUNNEL_OFF_BUILT and tour_run.set_up_reminder()["run"] == tour.FUNNEL_OFF
     assert sys.modules["pda.install.connect"].OPTIONS == ("local", "funnel")
+
+
+def test_final_l4_secrets_says_another_pdas_funnel_node_as_another_s(clone, docker, capsys, tmp_path):
+    """`secrets` asks the tie before it reads the node: a Funnel node in a pda this install did not make is said as
+    another pda's (`funnel.node-other`), never as this install's `funnel.node-running` with its connect --off fix
+    (final review, installer L4; DR-295)."""
+    other = tmp_path / "another-clone" / "deploy"
+    docker.set(projects=[{"Name": "pda", "Status": "running(2)",
+                          "ConfigFiles": f"{other / 'compose.yaml'},{other / 'compose.funnel.yaml'}"}],
+               ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []}
+                   for s in ("gateway", "connector-sidecar")])
+    said = agent(capsys, "secrets")
+    assert "funnel.node-running" not in codes_of(said), said["findings"]
+    other_node = next(f for f in said["findings"] if f["code"] == "funnel.node-other")
+    assert "not this install's" in other_node["message"] and other_node["fix"]["by"] == "user"
+    assert "secrets.not-needed" in codes_of(said)
