@@ -10,6 +10,15 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The user's wording before v0.1.0
+
+- **One set of three rules** (DR-306): the orientation and the tour's `welcome` now say the README's three rules in
+  short words, so the two agree, and no longer claim that everything that crosses is logged or that what leaves is
+  the least the question needs. "Why someone would want one" is in the user's new words; the intro picture names
+  email and calendar alone and marks ChatGPT untested; the tour ends with the user's goodbye (the repository's
+  Discussions; apps and workflows of your own on top of your data, as Errands is; vibe coding on the demo; your own
+  data at your own risk, the threat model first).
+
 ### Cleanup before v0.1.0
 
 - **The final round's lows and the items held for this batch** (DR-296 to DR-305; DR-198, DR-265, DR-39, DR-136,

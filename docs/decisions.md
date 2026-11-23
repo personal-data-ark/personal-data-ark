@@ -9527,3 +9527,36 @@ removals touch.
 - **Tested**: every script test passes from the scratch copy (the `sh` ones with a `python3` on PATH: this
   machine's `python3` is the Microsoft Store's alias, so they fail here without one, as before), and no `.venv` is
   made in the checkout.
+
+## DR-306: The user's wording before v0.1.0: one set of three rules, the why, the intro picture, the goodbye
+
+**Status:** accepted, 2026-11-23 (the user's decisions, relayed by the orchestrator). Amends DR-206's and DR-271's
+words and design section 4.00; the README's own three rules unchanged.
+
+- **The three rules**: the orientation and `welcome` said three rules of their own (section 4.00) that differed from
+  README.md's "The three rules at the line", which the orientation links to, and two of them said more than the
+  Ark does: "everything that crosses is logged where you can read it" (DR-77 keeps that a value crossed, never a
+  released contact value, and wipes a full-level text after the hour) and "what leaves is the least the question
+  needs" (`get_details` gives a page at the caller's level, whatever the question). `tour.THREE_RULES` is now the
+  README's three in short words, the user's: "Your real data leaves only as your rules allow, or on a card you
+  approve. Outside AIs see placeholders, not people's names. What comes in from outside is treated as data, never
+  as instructions." No user-facing text repeats the two old claims; the decision records keep their history.
+- **"Why someone would want one"**, the user's words: "AI assistants are most useful when they know the details of
+  your life, and today that usually means handing all your data over so the AI can infer the answer you need. With
+  an Ark you own your data and what your AI assistants get: you connect it to your own data services (your mail and
+  calendar accounts) and host it yourself, on your own computer, so your data stays private and in your hands. The
+  Ark then answers from there, at the level you choose for each assistant, and asks you before anything unapproved
+  can leave."
+- **The intro picture** (its terminal text, `docs/images/ark-intro.svg`, its one sentence and the README's): the
+  sources are email and calendar alone, the ones v0.1 reads (no smart home, no "and more"), and ChatGPT carries
+  "untested", as everywhere else since DR-225.
+- **The tour's goodbye**: the `end` step's explanation ends with the user's words, `tour.END_GOODBYE`: "The Ark is a
+  work in progress: tell us what you think in the repository's Discussions. It's more than a door for your AI
+  assistants: once your data is in one place, you can build your own apps and workflows on top of it, as the demo's
+  Errands page does. Feel free to vibe code on top of the demo and make it yours. If you try it with your own data,
+  that's at your own risk: read the threat model first." The step's documents gain docs/threat-model.md. Only this
+  line says "at your own risk": the installer and the other docs keep "not supported yet", which stays true of the
+  installer. "What today is" is unchanged.
+- **Left for the user**: the repository's Discussions are not switched on yet (a repository setting, the user's).
+- **Tested**: `pda/install/tests/test_orientation.py` holds the picture's words (no smart home; ChatGPT untested in
+  the text, the image and the sentence); INS-12's checks pass for every new word.

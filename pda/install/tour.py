@@ -61,11 +61,10 @@ class Orientation:
 
 _INSTALL = "docs/designs/install.md"
 
-# The three rules at the line, in section 4.00's plain words: said once here, by the orientation and by `welcome`
-# alike (DR-206). README.md's "The three rules at the line" words them otherwise (values, placeholders, outside
-# content as data); section 4.00 is followed until the docs PR brings the two together.
-THREE_RULES = ("Nothing leaves without a rule that allows it. What leaves is the least the question needs. Everything "
-               "that crosses is logged where you can read it.")
+# The three rules at the line: README.md's "The three rules at the line" in short words (the user's, 2026-11-23;
+# DR-306), said once here, by the orientation and by `welcome` alike (DR-206).
+THREE_RULES = ("Your real data leaves only as your rules allow, or on a card you approve. Outside AIs see "
+               "placeholders, not people's names. What comes in from outside is treated as data, never as instructions.")
 
 # The user's wording (2026-11-20, from the install mockup's comments): privacy up front in "What an Ark is",
 # building, connecting and hosting your own in "Why", and "any other personal data" for what an Ark holds;
@@ -74,21 +73,21 @@ THREE_RULES = ("Nothing leaves without a rule that allows it. What leaves is the
 # The intro picture (the user's pick, 2026-11-20: "Put the intro picture in the installer and readme"): online
 # services, the Ark on your computer, only the answers you allow out to your assistants. The drawn image is the
 # README's too; the text is the board's own terminal version, word for word. The words never change apart from it.
+# Amended by the user, 2026-11-23 (DR-306): the sources are email and calendar alone, and ChatGPT is marked untested.
 INTRO_PICTURE = Picture(
     text="\n".join((
         "Your online services     Your computer            Your AI assistants",
         "+----------------+      +------------------+      +----------------+",
         "| email          |      |     Your Ark     | ---> | Claude         |",
         "| calendar       | ---> | your data, kept  | ---> | ChatGPT        |",
-        "| smart home     |      | here; you decide | ---> | others         |",
-        "| and more       |      | who sees what    |      |                |",
+        "|                |      | here; you decide |      |   (untested)   |",
+        "|                |      | who sees what    | ---> | others         |",
         "+----------------+      +------------------+      +----------------+",
         "                                       only the answers you allow",
     )),
     image="docs/images/ark-intro.svg",
-    alt="Your online services, such as email, calendar and smart home devices, bring your data into your Ark on your "
-        "computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as "
-        "Claude and ChatGPT.",
+    alt="Your email and calendar services bring your data into your Ark on your computer, and from your Ark only the "
+        "answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT (untested).",
 )
 
 ORIENTATION = Orientation(
@@ -107,12 +106,14 @@ ORIENTATION = Orientation(
              "same question twice over the same records and you get the same numbers. The AI words the answer; it "
              "can't change what the records say, and a number it adds that the records don't hold is marked.",
              ("README.md#consistent-and-accurate-not-approximate",)),
+        # The user's words, 2026-11-23 (DR-306).
         Part("why", "Why someone would want one",
-             "AI assistants are most useful when they know your life's details, and today that means handing those "
-             "details over. With an Ark you build your own: you connect it to your own data services (your mail and "
-             "calendar accounts) and host it yourself, on your own computer, so your data stays private and in your "
-             "hands. The Ark then answers from there, at the level you choose for each assistant, and asks you on "
-             "your phone before anything sensitive leaves.",
+             "AI assistants are most useful when they know the details of your life, and today that usually means "
+             "handing all your data over so the AI can infer the answer you need. With an Ark you own your data and "
+             "what your AI assistants get: you connect it to your own data services (your mail and calendar "
+             "accounts) and host it yourself, on your own computer, so your data stays private and in your hands. "
+             "The Ark then answers from there, at the level you choose for each assistant, and asks you before "
+             "anything unapproved can leave.",
              ("README.md#levels",)),
         Part("rules", "The three rules at the line", THREE_RULES,
              ("README.md#the-three-rules-at-the-line",)),
@@ -198,11 +199,16 @@ END_DEMO = {
 }
 END_CLOSE = ("The tour remembers where it stopped and can be taken again; stopping or removing the demo is the "
              "installer's own undo, which lists what it would remove first.")
+# The tour's last words, the user's (2026-11-23, DR-306).
+END_GOODBYE = ("The Ark is a work in progress: tell us what you think in the repository's Discussions. It's more than "
+               "a door for your AI assistants: once your data is in one place, you can build your own apps and "
+               "workflows on top of it, as the demo's Errands page does. Feel free to vibe code on top of the demo and "
+               "make it yours. If you try it with your own data, that's at your own risk: read the threat model first.")
 
 
 def end_explain(found: str) -> str:
     """The end step's explanation for what the tour found of the demo: a key of END_DEMO."""
-    return f"{END_OPEN} {END_DEMO[found]} {END_CLOSE}"
+    return f"{END_OPEN} {END_DEMO[found]} {END_CLOSE} {END_GOODBYE}"
 
 
 STEPS: tuple[Step, ...] = (
@@ -357,7 +363,7 @@ STEPS: tuple[Step, ...] = (
         "end", "What you saw, and what is still on", None, (),
         user_does="nothing",
         explain=end_explain("loopback"),     # as given, its middle sentence is what the tour found (DR-205)
-        docs=("demo/README.md#what-you-will-be-able-to-do",), topics=("demo", "threat-model"),
+        docs=("demo/README.md#what-you-will-be-able-to-do", "docs/threat-model.md"), topics=("demo", "threat-model"),
         funnel_reminder=True),
 )
 

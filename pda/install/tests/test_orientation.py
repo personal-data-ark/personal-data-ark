@@ -138,8 +138,8 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
     lines = picture["text"].split("\n")
     assert all(line.isascii() and line == line.rstrip() and len(line) <= 72 for line in lines), lines
     assert len({len(line) for line in lines[1:-1]}) == 1, "the boxes' lines are all one width"
-    for words in ("Your online services", "Your computer", "Your AI assistants", "email", "calendar", "smart home",
-                  "and more", "Your Ark", "Claude", "ChatGPT", "others", "only the answers you allow"):
+    for words in ("Your online services", "Your computer", "Your AI assistants", "email", "calendar", "Your Ark", "Claude", "ChatGPT", "(untested)", "others",
+                  "only the answers you allow"):
         assert words in picture["text"], words
     assert not any(r.search(picture["text"]) for r in (_CODE, _COMMAND, _IMPERATIVE)), "no instruction to an agent"
 
@@ -157,9 +157,11 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
     assert not re.search(r"https?:(?!//www\.w3\.org/2000/svg\")|@import|@font-face|url\(|href", raw)
     assert "prefers-color-scheme:dark" in raw.replace(" ", "")
     texts = [" ".join(el.text.split()) for el in svg.iter(f"{ns}text")]
-    assert texts == ["Your online services", "Email", "Calendar", "Smart home", "and more", "Your computer",
-                     "Your Ark", "your data, kept here", "you decide who sees what", "Your AI assistants", "Claude",
-                     "ChatGPT", "others you choose", "only the answers you allow"], "the board's words, word for word"
+    assert texts == ["Your online services", "Email", "Calendar", "Your computer", "Your Ark", "your data, kept here",
+                     "you decide who sees what", "Your AI assistants", "Claude", "ChatGPT", "untested",
+                     "others you choose", "only the answers you allow"], "the board's words, word for word"
+    # the sources v0.1 reads, and ChatGPT marked untested as everywhere else (the user, 2026-11-23; DR-306)
+    assert "smart home" not in (picture["text"] + alt + raw).lower() and "ChatGPT (untested)" in alt
 
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert f"![{alt}]({picture['image']})" in readme

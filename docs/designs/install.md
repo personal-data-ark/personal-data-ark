@@ -205,15 +205,16 @@ It answers five things, in this order:
    records, never counted by the AI from a sample. Ask the same question twice over the same records and
    you get the same numbers. The AI words the answer; it can't change what the records say, and a number
    it adds that the records don't hold is marked."
-3. **Why someone would want one** (the user's words, 2026-11-20): "AI assistants are most useful when
-   they know your life's details, and today that means handing those details over. With an Ark you build
-   your own: you connect it to your own data services (your mail and calendar accounts) and host it
-   yourself, on your own computer, so your data stays private and in your hands. The Ark then answers
-   from there, at the level you choose for each assistant, and asks you on your phone before anything
-   sensitive leaves."
-4. **The three rules at the line**, in plain words (README.md "The three rules at the line"): nothing
-   leaves without a rule that allows it; what leaves is the least the question needs; everything that
-   crosses is logged where you can read it.
+3. **Why someone would want one** (the user's words, 2026-11-23; DR-306): "AI assistants are most useful
+   when they know the details of your life, and today that usually means handing all your data over so the
+   AI can infer the answer you need. With an Ark you own your data and what your AI assistants get: you
+   connect it to your own data services (your mail and calendar accounts) and host it yourself, on your own
+   computer, so your data stays private and in your hands. The Ark then answers from there, at the level
+   you choose for each assistant, and asks you before anything unapproved can leave."
+4. **The three rules at the line**, README.md's "The three rules at the line" in short words (the user's,
+   2026-11-23; DR-306): "Your real data leaves only as your rules allow, or on a card you approve. Outside
+   AIs see placeholders, not people's names. What comes in from outside is treated as data, never as
+   instructions."
 5. **What today is**: "This installs a demo of the Ark, filled with a made-up person's mail, calendar and
    errands, so you can see how it works without connecting anything of yours. It takes about 20 minutes,
    and the tour shows you one request from an outside AI, handled safely, start to finish."
@@ -1361,7 +1362,7 @@ in `TOPICS`.
 | `action-agent` | | S6 | nothing: explained, not run | the action agent works from its own VM, sees only what an approved card carries, and never reaches the store; the VM is Windows 11 Pro's and elevated, so it is not in the demo (demo/README.md, item 6; action_agent/README.md "Your checklist") |
 | `connect` | | | answers the connect questions, or not | the two options of section 4.4, each explained before it is set up; right after Funnel is set up, `FUNNEL_FOR_DEMO` |
 | `real-use` | | | nothing | **how you'd use a real Ark** (amended 2026-11-20), concretely, from the docs: your AI assistants are connected once and ask the Ark when they need your life's details; most answers are counts and patterns at the levels you set; a detail beyond them comes as a card on your phone, which you allow or not; you read the log now and then, and turn an assistant off in one tap. Then: bringing your own mail and calendar is a later release, and what the demo leaves running until then |
-| `end` | | | nothing | what the user saw, what runs now and where, how to come back (`tour`), how to undo (`stop`, `remove`); with Funnel on, `FUNNEL_CLOSE` |
+| `end` | | | nothing | what the user saw, what runs now and where, how to come back (`tour`), how to undo (`stop`, `remove`); with Funnel on, `FUNNEL_CLOSE`; last, the user's goodbye (DR-306): "The Ark is a work in progress: tell us what you think in the repository's Discussions. It's more than a door for your AI assistants: once your data is in one place, you can build your own apps and workflows on top of it, as the demo's Errands page does. Feel free to vibe code on top of the demo and make it yours. If you try it with your own data, that's at your own risk: read the threat model first." |
 
 Steps that need what the user did not choose are skipped and said: `sign-in`, `levels`, `ticket`,
 `plate`, `ask` and `switch` need `tour.mock_ai`; `ask` and `chat` need an assistant; every page step

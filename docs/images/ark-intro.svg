@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 260" width="660" height="260" role="img" aria-labelledby="t d">
 <title id="t">What an Ark is</title>
-<desc id="d">Your online services, such as email, calendar and smart home devices, bring your data into your Ark on your computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT.</desc>
+<desc id="d">Your email and calendar services bring your data into your Ark on your computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT (untested).</desc>
 <style>
 :root{--card:#ffffff;--edge:#e2e1db;--ink:#1b1b1a;--muted:#55554f;--box:#fbfbf9;--box-line:#c9c8c1;--dash:#8a8a82;--accent:#0f5e57}
 @media (prefers-color-scheme:dark){:root{--card:#1d2526;--edge:#3a4644;--ink:#e8ece9;--muted:#a9b4b2;--box:#263031;--box-line:#55625f;--dash:#8a9693;--accent:#5fb3ad}}
@@ -16,20 +16,14 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-
 <text x="16" y="30" font-size="13" font-weight="600" class="muted">Your online services</text>
 <rect x="10" y="44" width="158" height="196" rx="12" class="box"/>
 <g class="icons" aria-hidden="true">
-  <rect x="24" y="66" width="28" height="20" rx="3"/>
-  <path d="M24 69 l14 10 l14 -10"/>
-  <rect x="25" y="113" width="26" height="24" rx="3"/>
-  <path d="M25 120 h26"/>
-  <path d="M31 110 v6 M45 110 v6"/>
-  <path d="M23 176 l15 -12 l15 12"/>
-  <path d="M27 173 v14 h22 v-14"/>
-  <path d="M33 168 a7 7 0 0 1 10 0"/>
-  <circle cx="38" cy="180" r="1.6" style="fill:var(--muted)"/>
+  <rect x="24" y="86" width="28" height="20" rx="3"/>
+  <path d="M24 89 l14 10 l14 -10"/>
+  <rect x="25" y="149" width="26" height="24" rx="3"/>
+  <path d="M25 156 h26"/>
+  <path d="M31 146 v6 M45 146 v6"/>
 </g>
-<text x="64" y="81" font-size="13">Email</text>
-<text x="64" y="130" font-size="13">Calendar</text>
-<text x="64" y="181" font-size="13">Smart home</text>
-<text x="64" y="222" font-size="12" class="muted">and more</text>
+<text x="64" y="101" font-size="13">Email</text>
+<text x="64" y="166" font-size="13">Calendar</text>
 
 <line x1="168" y1="126" x2="204" y2="126" style="stroke:var(--muted);stroke-width:1.6"/>
 <path d="M208 126 l-8 -4.5 v9 z" style="fill:var(--muted)"/>
@@ -53,7 +47,8 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-
 <rect x="498" y="60" width="148" height="36" rx="8" class="box"/>
 <text x="572" y="83" font-size="13" text-anchor="middle">Claude</text>
 <rect x="498" y="108" width="148" height="36" rx="8" class="box"/>
-<text x="572" y="131" font-size="13" text-anchor="middle">ChatGPT</text>
+<text x="572" y="123" font-size="13" text-anchor="middle">ChatGPT</text>
+<text x="572" y="138" font-size="11" text-anchor="middle" class="muted">untested</text>
 <rect x="498" y="156" width="148" height="36" rx="8" class="box"/>
 <text x="572" y="179" font-size="13" text-anchor="middle">others you choose</text>
 <text x="564" y="224" font-size="12" font-weight="600" text-anchor="middle" class="accent">only the answers you allow</text>
