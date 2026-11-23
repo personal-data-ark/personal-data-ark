@@ -346,7 +346,9 @@ class _Page:
     rollback: the page served never holds half a build."""
 
     def __init__(self, app: Path):
-        self.app, self.swapped = app, False
+        # `moved`: the served page was moved aside to page-previous, so a rollback puts it back even when the
+        # swap stopped before the new page was in (DR-300)
+        self.app, self.swapped, self.moved = app, False, False
 
     @property
     def dist(self) -> Path:
@@ -363,17 +365,18 @@ class _Page:
         shutil.rmtree(prev, ignore_errors=True)
         if self.dist.exists():
             os.replace(self.dist, prev)
+            self.moved = True
         os.replace(nxt, self.dist)
         self.swapped = True
 
     def back(self) -> None:
-        if not self.swapped:
+        if not (self.swapped or self.moved):
             return
         prev = self.app / PAGE_PREVIOUS
         shutil.rmtree(self.dist, ignore_errors=True)
         if prev.exists():
             os.replace(prev, self.dist)
-        self.swapped = False
+        self.swapped = self.moved = False
 
 
 def elevated() -> bool:

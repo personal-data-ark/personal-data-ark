@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 from pda import release
+from tests.test_demo_scripts import demo_tree  # noqa: F401 - the fixture: the demo scripts' scratch copy
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -159,24 +159,26 @@ def test_demo_only_is_refused_in_a_checkout_while_a_copy_is_in_use(copy_in_use, 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no sh here")
 @pytest.mark.parametrize("args", [(), ("--down",), ("--down", "--wipe")])
-def test_the_demo_never_touches_pda_from_a_checkout_while_a_copy_is_in_use(copy_in_use, tmp_path, args):
+def test_the_demo_never_touches_pda_from_a_checkout_while_a_copy_is_in_use(copy_in_use, demo_tree, tmp_path, args):
     """scripts/demo.sh in the moved checkout recreated (or took down) the live project. Refused before any
-    compose call; the tests' project (--standin) is the checkout's still."""
+    compose call; the tests' project (--standin) is the checkout's still. The script runs from a copy in a scratch
+    folder (`demo_tree`, DR-305)."""
     from tests.test_demo_scripts import DEMO, _sh
 
-    venv = REPO_ROOT / ".venv"
+    venv = demo_tree / ".venv"
     had = venv.exists()
-    done, calls = _sh(tmp_path, DEMO, *args)
+    done, calls = _sh(tmp_path, DEMO, *args, root=demo_tree)
     assert done.returncode == 1 and "demo: refused" in done.stderr, done.stdout + done.stderr
     assert calls == ["info"], "nothing built, started, taken down or removed"
     assert venv.exists() == had, "asked before anything is made here, a .venv included (DR-134)"
 
 
 @pytest.mark.skipif(sys.platform != "win32" or shutil.which("powershell.exe") is None, reason="Windows PowerShell is not here")
-def test_the_powershell_demo_never_touches_pda_from_a_checkout_while_a_copy_is_in_use(copy_in_use, tmp_path):
+def test_the_powershell_demo_never_touches_pda_from_a_checkout_while_a_copy_is_in_use(copy_in_use, demo_tree,
+                                                                                       tmp_path):
     from tests.test_demo_scripts import DEMO, _ps
 
-    done, calls = _ps(tmp_path, DEMO, "-Down")
+    done, calls = _ps(tmp_path, DEMO, "-Down", root=demo_tree)
     said = done.stdout + done.stderr
     assert done.returncode != 0 and "demo: refused" in said, said
     assert calls == ["info"]

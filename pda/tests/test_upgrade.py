@@ -6,6 +6,7 @@ nothing and writes what it was asked, and a stand-in `store` package in the made
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -1016,3 +1017,29 @@ def test_r10_transport_and_pip_forms_are_read_for_their_credential(world, monkey
     assert not any("made-up-token" in line for line in world.said), "never printed"
     config = (world.release / ".git" / "config").read_text(encoding="utf-8")
     assert "made-up-token" not in config and origin in config
+
+
+def test_a_page_swap_stopped_after_the_served_page_moved_aside_puts_it_back(tmp_path, monkeypatch):
+    """DR-300: the swap moves web/app/dist to page-previous, then page-next to dist. When the second move fails,
+    the rollback (`back`, then `clear`) puts the served page back; it no longer leaves nothing served."""
+    app = tmp_path / "app"
+    (app / "dist").mkdir(parents=True)
+    (app / "dist" / "index.html").write_text("served", encoding="utf-8")
+    (app / upgrade.PAGE_NEXT).mkdir(parents=True)
+    (app / upgrade.PAGE_NEXT / "index.html").write_text("next", encoding="utf-8")
+    page = upgrade._Page(app)
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(src) == app / upgrade.PAGE_NEXT:
+            raise PermissionError("the folder is in use")
+        return real(src, dst)
+
+    monkeypatch.setattr(upgrade.os, "replace", replace)
+    with pytest.raises(PermissionError):
+        page.swap()
+    assert not (app / "dist").exists() and page.moved and not page.swapped
+    page.back()
+    page.clear()
+    assert (app / "dist" / "index.html").read_text(encoding="utf-8") == "served"
+    assert not (app / upgrade.PAGE_PREVIOUS).exists() and not (app / upgrade.PAGE_NEXT).exists()

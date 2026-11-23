@@ -373,7 +373,8 @@ never run. A write that failed leaves no `.new` file beside the key's; one a cra
 person outside a terminal, it refuses (`secrets.no-terminal`, exit 2). With no option that needs a secret it says so
 (`secrets.not-needed`, exit 0), unless Docker shows the Funnel node running: then the key is still needed and
 `funnel.node-running` says so (DR-227); a node in a `pda` that is not this install's (the tie is asked first) is
-another `pda`'s, said so (`funnel.node-other`, the user's) and never this install's to keep a key for (DR-295).
+another `pda`'s, said so (`funnel.node-other`, the user's) and never this install's to keep a key for (DR-295);
+when the tie cannot tell whose it is, it says that (`funnel.node-unknown`, the user's: DR-301).
 `apply`, with Funnel chosen and the key in place, runs
 `secure-secrets` too and says its lines (`secrets.secured`, this clone's folder shown as `<clone>`).
 
@@ -622,6 +623,7 @@ sign-in, no answer from the connector), 2 refused.
 | `connect.user-side` | info | the demo's node, its tag and its policy in your tailnet, and the connector in your AI's settings, are yours to remove; the key's file and the node's identity (the connector-tailscale volume) stay here until remove --everything | user |
 | `funnel.node-running` | fail | the Funnel node is {state} while {why}: the demo's connector may still be on the internet | agent |
 | `funnel.node-other` | warn | a Funnel node is {state} in a {project} that is not this install's ({why}): the installer never touches it | user |
+| `funnel.node-unknown` | warn | a Funnel node is {state} in {project}, and whether {project} is this install's cannot be told ({why}): the installer does not touch it | user |
 | `connect.sidecar-left` | fail | the Funnel node is still there after it was stopped ({state}): not done | user |
 | `connect.local-line` | info | Claude Code on this computer: the line below is yours to run, in {shell}, in a terminal of your own in this clone's folder ({folder}){other}; it changes your client's settings, so the agent never runs it. Claude Code then asks the demo as the caller desktop through the gateway's local entry, and the entry refuses a gateway that is not on the made-up life | user |
 | `connect.local-path` | fail | this clone's folder has a character in its path beyond ASCII letters, digits, spaces and the marks _ . - : and slashes, which a terminal could read as more than a path, so no line for Claude Code is given: {done} | user |

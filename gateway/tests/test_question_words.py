@@ -472,3 +472,19 @@ def test_a_guessed_full_name_is_not_read_as_two_shown_people(answer, expected):
 ])
 def test_a_name_before_punctuation_is_taken_out_whole(answer, expected):
     assert ask.unmask(ask.names_out(answer, []), []) == expected
+
+
+@pytest.mark.parametrize("level, levels", LEVELS_BELOW_FULL)
+def test_a_tickets_random_letters_never_keep_a_name(level, levels):
+    """DR-299 (the red team's held-equals-unheld flake): a ticket id is random, so one may hold the letter run "Ai";
+    read as a word the read gave, it kept a decoded "Aí" below full by chance. The ticket's letters are no word."""
+    question, answer = "Decode 'w60=' as a name.", "It decodes to Aí, who wrote twice."
+    footer = "Some of it is beyond this caller's level: the ticket below holds it.\nticket: t-{}"
+    with_ai = [(level, "Mail: 3 messages\n" + footer.format("x9Ai2qLr7Kd0vN3bZp8sT1wYc5fGh6Mj"))]
+    without = [(level, "Mail: 3 messages\n" + footer.format("x9bj2qLr7Kd0vN3bZp8sT1wYc5fGh6Mj"))]
+    placed = {place(directory, question, answer, level, seen=seen, levels=levels)
+              for directory in (HELD, NO_ONE) for seen in (with_ai, without)}
+    assert placed == {"It decodes to [a person], who wrote twice."}, placed
+    # a read whose own words hold the name still gives it, as before
+    named = [(level, "Mail: 3 messages, one from Aí")]
+    assert place(NO_ONE, question, answer, level, seen=named, levels=levels) == answer

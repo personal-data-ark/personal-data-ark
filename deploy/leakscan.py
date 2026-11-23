@@ -251,6 +251,18 @@ def own_addresses() -> list[str]:
     return sorted(a for a in found if not ipaddress.ip_address(a).is_loopback)
 
 
+THIS_MACHINE = "<this machine>"      # how the scan shows this machine's own addresses (DR-297)
+
+
+def masked(result: dict, own) -> dict:
+    """The probe's report with this machine's own addresses (`own_addresses`) as THIS_MACHINE. The agent runs
+    the scan itself (`funnel.leakscan`), so what it prints goes to the agent's provider: a failing scan says
+    `<this machine>:22 refused`, never the address, as doctor and the bundle never show one (DR-297)."""
+    own = set(own)
+    return {**result, "tcp": [[label, THIS_MACHINE if host in own else host, port, state]
+                              for label, host, port, state in result.get("tcp") or []]}
+
+
 def on_host(host_ports: tuple[int, ...]) -> tuple[int, ...]:
     """This machine's ports a scan tries: the Ark's, HOST_PORTS and those added, each once, never NEVER_ON_HOST."""
     return tuple(p for p in dict.fromkeys(ARK_RANGE + HOST_PORTS + tuple(host_ports)) if p not in NEVER_ON_HOST)
@@ -507,12 +519,23 @@ def scan_each(project: str, host_ports: tuple[int, ...], probe_with=probe_in) ->
     if not found:
         raise ScanError(f"no running container in the project {project}")
     ordinary = ordinary_networks(found)
+    own = own_addresses()
     verdicts = []
     for c in sorted(found, key=lambda c: c["service"]):
         mine = {name.split("_", 1)[-1] for name in c["networks"] if name in ordinary}
-        verdicts.append(judge_each(c["service"], mine, probe_with(c["id"], each_plan(c, found, host_ports)),
-                                   c.get("published")))
+        result = masked(probe_with(c["id"], each_plan(c, found, host_ports)), own)
+        verdicts.append(judge_each(c["service"], mine, result, c.get("published")))
     return verdicts
+
+
+def grouped(found: list[dict]) -> list[tuple[str, int, dict]]:
+    """Each distinct `what` once, in the order first seen: how many, and the first of them. A line for each
+    kind, so a reader sees every kind of reach (the internet, its names, this machine), however many of
+    the first kind there are (DR-296)."""
+    kinds: dict[str, list[dict]] = {}
+    for e in found:
+        kinds.setdefault(e["what"], []).append(e)
+    return [(what, len(rows), rows[0]) for what, rows in kinds.items()]
 
 
 def each_lines(verdicts: list[dict], project: str) -> list[str]:
@@ -527,10 +550,11 @@ def each_lines(verdicts: list[dict], project: str) -> list[str]:
             lines.append(f"    NOT OK      {u['what']}: {u['where']} {u['state']}")
         for u in v["untested"]:
             lines.append(f"    NOT TESTED  {u['what']}: {u['where']} {u['state']} (the attempt could not be made)")
-        for e in v["expected"][:3]:
-            lines.append(f"    expected    {e['what']}: {e['where']} {e['state']} (its way out)")
-        for e in v["left_over"][:3]:
-            lines.append(f"    left over   {e['what']}: {e['where']} {e['state']} (T6: its own code is the limit)")
+        for what, count, e in grouped(v["expected"]):
+            lines.append(f"    expected    {what}: {count} reached, the first {e['where']} {e['state']} (its way out)")
+        for what, count, e in grouped(v["left_over"]):
+            lines.append(f"    left over   {what}: {count} reached, the first {e['where']} {e['state']} "
+                         "(T6: its own code is the limit)")
     passed = all(v["passed"] for v in verdicts)
     lines.append("passed: no container reaches this machine or the internet but the named exceptions" if passed
                  else "FAILED: see the lines marked NOT OK or NOT TESTED")
@@ -600,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
         found = containers(args.project)
         targets, expect = plan(found, extra)
         connector = next(c for c in found if c["service"] == "connector")
-        verdict = judge(probe(connector["id"], targets), expect)
+        verdict = judge(masked(probe(connector["id"], targets), own_addresses()), expect)
     except (ScanError, OSError, subprocess.TimeoutExpired) as exc:
         print(f"leak scan: could not run ({exc})", file=sys.stderr)
         return 2

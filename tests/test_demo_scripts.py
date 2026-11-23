@@ -2,7 +2,9 @@
 up the same services from the same compose files, keep the stand-in model to the tests' project, and parse.
 Nothing is started here: CI's Linux job runs `sh scripts/demo.sh --standin` for real. What `--down --wipe`
 does is run here against a fake `docker` first on PATH that records its calls (Part L's fix round, M3); the
-tests check that PATH finds the fake before running a script, so the real Docker is never reached."""
+tests check that PATH finds the fake before running a script, so the real Docker is never reached. The scripts
+run from a copy of what they use in a scratch folder (`demo_tree`), so the .venv a start makes lands there, never in
+the checkout (DR-305)."""
 
 from __future__ import annotations
 
@@ -102,23 +104,42 @@ ARKS_VOLUMES = ("store-data", "page-approval-key", "connector-state", "connector
                 "assistant-", "ollama-models", "push-subscriptions", "tailscale")
 
 
-def _sh(tmp_path: Path, settings_text: str, *args: str):
+# What the scripts run from: themselves, the pda package (the release check, the settings' reader) and the files
+# a start reads before it is refused. Tracked files alone, copied as git holds them.
+TREE = ("scripts/", "pda/", "deploy/", "requirements.txt", "requirements.lock", "settings.example.yaml")
+
+
+@pytest.fixture(scope="session")
+def demo_tree(tmp_path_factory) -> Path:
+    """A git folder in pytest's scratch space holding what the scripts run from: a script run there makes its .venv
+    there (a start refused on the settings makes one first), never in the checkout (DR-305)."""
+    root = tmp_path_factory.mktemp("demo-tree")
+    listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *TREE], capture_output=True, check=True)
+    for name in filter(None, listed.stdout.decode("utf-8").split("\0")):
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / name, target)
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+    return root
+
+
+def _sh(tmp_path: Path, settings_text: str, *args: str, root: Path):
     env, log = _fake_env(tmp_path, settings_text)
     found = subprocess.run(["sh", "-c", "command -v docker"], env=env, capture_output=True, text=True)
     assert "fake-docker-bin" in found.stdout, "the fake docker must come first, or nothing runs"
-    done = subprocess.run(["sh", str(REPO / "scripts" / "demo.sh"), *args], cwd=REPO, env=env, capture_output=True,
+    done = subprocess.run(["sh", str(root / "scripts" / "demo.sh"), *args], cwd=root, env=env, capture_output=True,
                           text=True, timeout=300)
     return done, _calls(log)
 
 
-def _ps(tmp_path: Path, settings_text: str, *args: str):
+def _ps(tmp_path: Path, settings_text: str, *args: str, root: Path):
     env, log = _fake_env(tmp_path, settings_text)
     found = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "(Get-Command docker).Source"],
                            env=env, capture_output=True, text=True, timeout=120)
     assert "fake-docker-bin" in found.stdout, "the fake docker must come first, or nothing runs"
     done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                           str(REPO / "scripts" / "demo.ps1"), *args], cwd=REPO, env=env, capture_output=True, text=True,
-                          timeout=300)
+                           str(root / "scripts" / "demo.ps1"), *args], cwd=root, env=env, capture_output=True,
+                          text=True, timeout=300)
     return done, _calls(log)
 
 
@@ -137,22 +158,22 @@ def _removes_the_demo_volumes_alone(calls: list[str]) -> None:
 
 @pytest.mark.skipif(NO_SH, reason="no sh here")
 @pytest.mark.parametrize("settings_text", [OWN, REAL_SOURCES, "gateway:\n  mode: mine\n"])
-def test_sh_wipe_is_refused_when_the_settings_say_your_own_data(tmp_path, settings_text):
-    done, calls = _sh(tmp_path, settings_text, "--down", "--wipe")
+def test_sh_wipe_is_refused_when_the_settings_say_your_own_data(demo_tree, tmp_path, settings_text):
+    done, calls = _sh(tmp_path, settings_text, "--down", "--wipe", root=demo_tree)
     assert done.returncode == 1 and "--wipe refused" in done.stderr, done.stdout + done.stderr
     assert calls == ["info"], "nothing taken down, no volume removed"
 
 
 @pytest.mark.skipif(NO_SH, reason="no sh here")
-def test_sh_wipe_removes_the_made_up_lifes_volumes_alone(tmp_path):
-    done, calls = _sh(tmp_path, DEMO, "--down", "--wipe")
+def test_sh_wipe_removes_the_made_up_lifes_volumes_alone(demo_tree, tmp_path):
+    done, calls = _sh(tmp_path, DEMO, "--down", "--wipe", root=demo_tree)
     assert done.returncode == 0, done.stdout + done.stderr
     _removes_the_demo_volumes_alone(calls)
 
 
 @pytest.mark.skipif(NO_SH, reason="no sh here")
-def test_sh_wipe_with_the_standin_is_the_tests_project_whole(tmp_path):
-    done, calls = _sh(tmp_path, OWN, "--standin", "--down", "--wipe")
+def test_sh_wipe_with_the_standin_is_the_tests_project_whole(demo_tree, tmp_path):
+    done, calls = _sh(tmp_path, OWN, "--standin", "--down", "--wipe", root=demo_tree)
     assert done.returncode == 0, done.stdout + done.stderr
     downs = [c for c in calls if " down " in f" {c} "]
     assert len(downs) == 1 and "-p pda-test " in downs[0] and "down -v --remove-orphans" in downs[0], calls
@@ -160,38 +181,38 @@ def test_sh_wipe_with_the_standin_is_the_tests_project_whole(tmp_path):
 
 
 @pytest.mark.skipif(NO_SH, reason="no sh here")
-def test_sh_down_alone_removes_no_volume(tmp_path):
-    done, calls = _sh(tmp_path, OWN, "--down")
+def test_sh_down_alone_removes_no_volume(demo_tree, tmp_path):
+    done, calls = _sh(tmp_path, OWN, "--down", root=demo_tree)
     assert done.returncode == 0, done.stdout + done.stderr
     assert [c for c in calls if c != "info"] and not any(" -v" in c or "volume rm" in c for c in calls), calls
 
 
 @pytest.mark.skipif(NO_SH, reason="no sh here")
 @pytest.mark.parametrize("order", [("--standin", "--assistant"), ("--assistant", "--standin")])
-def test_sh_refuses_the_standin_and_the_model_together(tmp_path, order):
+def test_sh_refuses_the_standin_and_the_model_together(demo_tree, tmp_path, order):
     """L7: as demo.ps1 does; the last flag no longer silently wins."""
-    done, calls = _sh(tmp_path, DEMO, *order, "--down")
+    done, calls = _sh(tmp_path, DEMO, *order, "--down", root=demo_tree)
     assert done.returncode == 2 and "pick one" in done.stderr and calls == []
 
 
 @pytest.mark.skipif(NO_PS, reason="Windows PowerShell is not here")
 @pytest.mark.parametrize("settings_text", [OWN, REAL_SOURCES])
-def test_powershell_wipe_is_refused_when_the_settings_say_your_own_data(tmp_path, settings_text):
-    done, calls = _ps(tmp_path, settings_text, "-Down", "-Wipe")
+def test_powershell_wipe_is_refused_when_the_settings_say_your_own_data(demo_tree, tmp_path, settings_text):
+    done, calls = _ps(tmp_path, settings_text, "-Down", "-Wipe", root=demo_tree)
     assert done.returncode != 0 and "-Wipe refused" in done.stdout + done.stderr, done.stdout + done.stderr
     assert calls == ["info"], "nothing taken down, no volume removed"
 
 
 @pytest.mark.skipif(NO_PS, reason="Windows PowerShell is not here")
-def test_powershell_wipe_removes_the_made_up_lifes_volumes_alone(tmp_path):
-    done, calls = _ps(tmp_path, DEMO, "-Down", "-Wipe")
+def test_powershell_wipe_removes_the_made_up_lifes_volumes_alone(demo_tree, tmp_path):
+    done, calls = _ps(tmp_path, DEMO, "-Down", "-Wipe", root=demo_tree)
     assert done.returncode == 0, done.stdout + done.stderr
     _removes_the_demo_volumes_alone(calls)
 
 
 @pytest.mark.skipif(NO_PS, reason="Windows PowerShell is not here")
-def test_powershell_wipe_with_the_standin_is_the_tests_project_whole(tmp_path):
-    done, calls = _ps(tmp_path, OWN, "-Standin", "-Down", "-Wipe")
+def test_powershell_wipe_with_the_standin_is_the_tests_project_whole(demo_tree, tmp_path):
+    done, calls = _ps(tmp_path, OWN, "-Standin", "-Down", "-Wipe", root=demo_tree)
     assert done.returncode == 0, done.stdout + done.stderr
     downs = [c for c in calls if " down " in f" {c} "]
     assert len(downs) == 1 and "-p pda-test " in downs[0] and "down -v --remove-orphans" in downs[0], calls
@@ -229,8 +250,8 @@ def test_the_powershell_script_parses():
 # or started; and it installs the hash-pinned lock where the lock fits, the page's packages without install scripts.
 @pytest.mark.skipif(NO_SH, reason="no sh here")
 @pytest.mark.parametrize("settings_text", [OWN, REAL_SOURCES])
-def test_sh_up_in_pda_is_refused_when_the_settings_say_your_own_data(tmp_path, settings_text):
-    done, calls = _sh(tmp_path, settings_text)
+def test_sh_up_in_pda_is_refused_when_the_settings_say_your_own_data(demo_tree, tmp_path, settings_text):
+    done, calls = _sh(tmp_path, settings_text, root=demo_tree)
     assert done.returncode == 1 and "demo: refused: these settings say this Ark holds your own data" in done.stderr, \
         done.stdout + done.stderr
     assert calls == ["info"], "nothing built, started or recreated"
@@ -238,8 +259,8 @@ def test_sh_up_in_pda_is_refused_when_the_settings_say_your_own_data(tmp_path, s
 
 @pytest.mark.skipif(NO_PS, reason="Windows PowerShell is not here")
 @pytest.mark.parametrize("settings_text", [OWN, REAL_SOURCES])
-def test_powershell_up_in_pda_is_refused_when_the_settings_say_your_own_data(tmp_path, settings_text):
-    done, calls = _ps(tmp_path, settings_text)
+def test_powershell_up_in_pda_is_refused_when_the_settings_say_your_own_data(demo_tree, tmp_path, settings_text):
+    done, calls = _ps(tmp_path, settings_text, root=demo_tree)
     said = done.stdout + done.stderr
     assert done.returncode != 0 and "demo: refused: these settings say this Ark holds your own data" in said, said
     assert calls == ["info"], "nothing built, started or recreated"

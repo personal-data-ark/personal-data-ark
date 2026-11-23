@@ -98,7 +98,8 @@ data_as_of: 2026-10-05T16:00:00Z
 **Counts at every level** (G2, GF6, DR-258): a basics or full result's records begin with the summary's
 lines for the same records (the period's, and the person's where one is given; every page, not the page's
 own), worked out by `layouts.counts`, which is summary's own layout over the records as summary reads them:
-the same request gives the same counts whatever the level, and the counts hold no person and no words of a
+the same request gives the same counts whatever the level (a person's excepted: they count the records the level
+shows that person on, so basics may count fewer: DR-302), and the counts hold no person and no words of a
 record, so they give nothing a level withholds (DR-259). At full a message's own "replied" is its thread's
 (DR-98) while the counts' "no reply yet" is the account's flag (DR-104): mail at full adds one `Terms:` line
 after the counts saying which is which. **Terms** (GF7, DR-260, DR-261): every word a layout writes is defined

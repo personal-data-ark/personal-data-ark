@@ -382,3 +382,41 @@ def test_the_development_exceptions_are_the_threat_models():
     for service, network in leakscan.PUBLISHED_EXCEPTIONS.items():
         assert f"`{service}`" in text and f"`{network}`" in text, service
     assert not set(leakscan.PUBLISHED_EXCEPTIONS) & set(leakscan.EXCEPTIONS)
+
+
+# --- the cleanup before v0.1.0 (DR-296, DR-297) -------------------------------------------------------------------
+
+def test_each_lines_show_every_kind_of_left_over_reach_once_with_its_count():
+    """DR-296: the development exceptions' internet and DNS reach is in `left_over`; the text printed the first
+    three rows alone, so four internet addresses hid the DNS way out and this machine."""
+    rows = [["the internet by address", f"192.0.2.{n}", 443, "answered"] for n in range(1, 5)]
+    rows.append(["this machine", "172.31.12.1", 7401, "refused"])
+    result = _quiet(*rows)
+    result["resolved"] = {"example.com": ["192.0.2.80"]}
+    verdict = leakscan.judge_each("page", {"page-demo"}, result, ["127.0.0.1:7403"])
+    lines = leakscan.each_lines([verdict], "pda")
+    left = [x for x in lines if "left over" in x]
+    assert len(left) == 3, lines
+    assert "the internet by address: 4 reached" in left[0] and "192.0.2.1:443" in left[0]
+    assert "this machine: 1 reached" in left[1]
+    assert "a name of the internet resolved (a DNS way out): 1 reached" in left[2]
+
+
+def test_a_failing_scan_shows_this_machines_own_address_as_a_label(monkeypatch):
+    """DR-297: the agent runs the scan itself (`funnel.leakscan`); its output, and the verdict written with
+    --report, show this machine's own address as `<this machine>`, never the address."""
+    own = "192.0.2.10"
+    monkeypatch.setattr(leakscan, "containers", lambda project: [STORE])
+    monkeypatch.setattr(leakscan, "ordinary_networks", lambda found: set())
+    monkeypatch.setattr(leakscan, "bridge", lambda: (["172.17.0.1"], []))
+    monkeypatch.setattr(leakscan, "own_addresses", lambda: [own])
+    monkeypatch.setattr(leakscan, "network_gateways", lambda names: [])
+    leak = _quiet(["this machine", own, 22, "refused"], ["this machine", "172.17.0.1", 22, "refused"])
+    verdicts = leakscan.scan_each("pda", (), probe_with=lambda cid, targets: leak)
+    assert not verdicts[0]["passed"]
+    assert [u["where"] for u in verdicts[0]["unexpected"]] == ["<this machine>:22", "172.17.0.1:22"]
+    assert own not in "\n".join(leakscan.each_lines(verdicts, "pda")) and own not in json.dumps(verdicts)
+    verdict = leakscan.judge(leakscan.masked(_result(["this machine", own, 7401, "answered"]), [own]),
+                             {"gateway": {"10.240.74.2"}, "sidecar": set(), "own": set()})
+    lines = "\n".join(leakscan.report_lines(verdict, "pda"))
+    assert not verdict["passed"] and "<this machine>:7401 answered" in lines and own not in lines

@@ -9375,3 +9375,155 @@ removals touch.
 - **Now**: the tie is asked first; a node in a `pda` that is not this install's is another `pda`'s, said so
   (`funnel.node-other`, new, warn, the user's: the installer never touches it), and the answers alone say which
   secrets are needed. This install's own node keeps DR-227's `funnel.node-running`.
+
+## DR-296: The leak scan's `--each` text shows every kind of left-over reach, with a count (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-198.
+
+- **The gap**: `each_lines` printed the first three rows of `expected` and of `left_over` alone. Since DR-198 a
+  development exception's reach (the internet by address, an internet name resolved, this machine) is in
+  `left_over`, so four internet addresses answering hid that the demo page or the mock AI's connector also resolved
+  an internet name.
+- **Now**: each distinct `what` is printed once, in the order first seen, with how many rows it has and the first of
+  them (`left over   the internet by address: 4 reached, the first …`); `expected` the same way. The verdicts (and
+  `--report`) keep every row, as before.
+- **Tested** with four internet rows, one of this machine and one name resolved: three lines, one for each kind.
+
+## DR-297: The leak scan shows this machine's own addresses as `<this machine>` (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-74.
+
+- **The gap**: the scan tries this machine by its own addresses (`own_addresses`, its IPv4 on the LAN among them),
+  and a failing scan printed the one reached (`192.0.2.10:22 refused`) in its text and its verdicts. The agent runs
+  the scan itself (`funnel.leakscan`), so its output goes to the agent's provider; doctor and the bundle never show
+  this machine's address.
+- **Now**: the probe still tries the real addresses; its report is `masked` before it is judged, in both modes, so
+  the text, the verdicts and `--report` say `<this machine>:22 refused`. Docker's own addresses for this machine
+  (Docker Desktop's, the bridges' gateways) are Docker's, the same on every machine of a kind, and stay as they are.
+- **Tested**: a store reaching this machine's own address by `--each`, and the connector's scan by `judge`, fail
+  with `<this machine>` in their lines and the address in neither the lines nor the verdicts.
+
+## DR-298: The reader of counts never reads part of a number (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-265 (and its G3 amendment).
+
+- **The gap** (`pda/numbers.py`, shared by the quality judge and the gateway's marks): "one hundred messages" and
+  "one hundred and twelve" gave 1; "1.234 messages" gave 4, the time pattern taking "1.23"; "1,5" gave 1. A wrong
+  number is worse than none.
+- **Now**: hundreds and dozens in words or digits are read whole ("one hundred and twelve" 112, "a hundred" 100,
+  "5 hundred" 500, "a dozen" 12, "two dozen" 24); "half a dozen" is set aside. A number before a thousand, a million
+  or more, or a hundredth or a thousandth ("twenty thousand", "1.5 million") is set aside whole. A time is never the
+  start of a longer number, and no digits are read next to a decimal point or comma and another digit, so a decimal
+  or a European thousands form ("2.5", "1,5", "1.234", "1.234,56") gives nothing. "12.50" (a time's shape), "12k"
+  and "40x" stay unread. Three numbers or more joined by commas are a list ("1,2,3"); two ("3,5") read as nothing,
+  where they were 3 and 5.
+- **G3's gaps** (DR-265's amendment): digits grouped in thousands are now read whatever their size ("12,500" is
+  12500, "1,234,567" 1234567), the grouping saying they are one number. Left as they are, unread rather than wrong:
+  a bare number of five digits or more ("12500", which may be a postcode or an invoice's number); a number from
+  1900 to 2099 standing alone, which the gateway takes as a year; "9/12", a date or a ratio; "31 pages", a page
+  count. Each needs the sentence's sense to read, which a pattern cannot give.
+- **The judge**: every quality test passes unchanged, so no flag keeps the old reading for the judge (as in DR-265).
+  The one test whose assertion moved is the gateway's own `"1,2,3 and 3,5"`, now {1, 2, 3}.
+- **Tested**: each form above, read by the reader and by the judge alike.
+
+## DR-299: A ticket's id is no word a read gave (cleanup before v0.1.0; the red team's held-equals-unheld flake)
+
+**Status:** accepted, 2026-11-23. Amends DR-39.
+
+- **The gap**: below full, `ask.place` keeps a capitalised word the reads gave the model (`words_of` over each read's
+  whole text). A read's text holds its ticket (`t-` and 32 random characters, PDA-36), whose letter runs are random:
+  one holding "Ai" kept a decoded "Aí" in the answer, one that did not took it out, so the red team's held and
+  unheld runs could differ by chance.
+- **Now**: ticket ids (`\bt-[A-Za-z0-9_-]{6,}`) are taken out of the reads' text before its words are known.
+- **Tested** at summary, at basics and with a domain at full: a read whose ticket holds "Ai" and one whose ticket
+  does not give the same answer, over a store that holds the people and one that holds no one; a read whose own
+  words hold the name still keeps it.
+
+## DR-300: An interrupted page swap puts the served page back (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-136.
+
+- **The gap** (`pda/upgrade.py`, `_Page`): the swap moves `web/app/dist` to `build/page-previous`, then
+  `build/page-next` to `dist`. When the second move failed (a folder in use on Windows), `swapped` was never set, so
+  the rollback's `back()` did nothing and its `clear()` removed `page-previous`: the served page was gone.
+- **Now**: `moved` is set once `dist` is moved aside, and `back()` puts it back when either is set.
+- **Tested** with the second move failing: after `back()` and `clear()`, the served page is the one before.
+
+## DR-301: `secrets` says "cannot tell" when the tie cannot tell (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-295.
+
+- **The gap**: with the Funnel node running and the tie unable to tell whose `pda` it is (an install record that
+  does not read), `secrets` said `funnel.node-other`, "not this install's".
+- **Now**: that case is `funnel.node-unknown` (new, warn, the user's): "whether pda is this install's cannot be told
+  (…): the installer does not touch it", its fix to run `doctor`, which says why, or turn that `pda`'s Funnel
+  off where it was set up. `funnel.node-other` keeps the tie's "not this install's".
+- **Tested** with the tie answering "cannot tell".
+
+## DR-302: One person's counts are over the records the level shows them on, and the words say so (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-258's and DR-264's wording; DR-259 unchanged.
+
+- **The gap**: the CHANGELOG's G2 entry said "the same question gives the same numbers whatever the level", and the
+  README's "what makes it true" "over all of the records for the period". Since DR-259 a person's records at basics
+  are those the basics layout shows them on (the sender, the first three recipients, the first five of an event's
+  people; never by a record's words), so one person's counts at basics may be fewer than at full.
+- **Now**: the CHANGELOG, the README's paragraph, gateway/README.md and the layouts' docstring say the exception; the
+  figures block heads one person's lines "{title}, the records this read's level shows one person on:" (it was
+  "{title}, one person's records:"). Nothing else changes: the counts are worked out as before.
+- **Left for the user** (their own wording, or the contract's, not changed here): the README's principle "Numbers are
+  worked out by code over all of your records" and the orientation's `numbers` part say the same of every number;
+  contract PDA-59 ("the same request gives the same counts whatever the level") and gold-first GF6 ("the same
+  question gives the same count whatever the level") hold for every request but one person's. Whether to qualify
+  them is the user's call.
+
+## DR-303: The installer says the local entry's answers go to the client's AI provider (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Design section 6.3; amends Part 7.1's `connect.local` wording.
+
+- **The gap**: the demo stage said "nothing leaves this machine but the downloads, unless you choose to connect a
+  remote AI at the end", and `connect.local`'s *what it exposes* "Nothing on any network". The local entry publishes
+  no port, but what the Ark answers through it goes to the client's AI provider, as section 6.3 says of anything
+  typed into the chat.
+- **Now**: the demo stage says nothing leaves but the downloads until an AI is connected, and then the Ark's answers
+  go to its provider, through the local entry too; `connect.local` says no port is published, but the answers go to
+  the client's AI provider. INS-12's checks pass (no instruction, command or markup outside code spans).
+
+## DR-304: The two flakes: a refusal's answer lost to a reset, and a busy check that took a chat's slot (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-59 (the fuzz tests) and DR-25 (the page listener's slots).
+
+- **`web/tests/test_fuzz_writes`, WinError 10053**: found without Docker. The page's server refused a write before
+  reading its body (413 too large, 415, 403 and the like) and closed the connection with the body unread; a socket
+  closed with bytes unread sends a reset, and on Windows the reset reached the client before it read the answer
+  (a 413 lost about one time in four on this machine, `ConnectionAbortedError`). A browser saw the same: a reset in
+  place of the refusal. **Now** `Handler._refuse` reads and drops a body not yet read before it answers, up to
+  `DRAIN_MOST` (the largest body a route takes, a chat's); a larger one, or one that never comes (the socket's
+  timeout), is left, and the connection is closed after the answer as before. Tested without Docker
+  (`web/tests/test_refused_body.py`: 200 refusals before any read, every answer whole; with the drain taken out,
+  some fail with `ConnectionAbortedError`).
+- **`gateway/tests/test_page_api.py`, the chat slots' socket timeout**: the test waited for the first chat to reach
+  the model, never for the second to hold its chat slot. When the second chat's request had not yet reached its
+  slot, the test's busy check took the slot itself (no 409) and waited for the profile, `ask_wait` 20 seconds,
+  past its call's 10: the timeout. **Now** the test counts the slots the listener hands out and waits for both
+  chats to hold theirs before the busy check. The listener is unchanged. The test needs the store (Docker), so it
+  was not run here.
+
+## DR-305: The demo scripts' tests run them from a scratch copy, and demo.ps1's quiet calls stop nothing (cleanup before v0.1.0)
+
+**Status:** accepted, 2026-11-23. Amends DR-92 and DR-134's tests.
+
+- **The gap**: `tests/test_demo_scripts.py` ran `scripts/demo.sh` and `scripts/demo.ps1` in the checkout, so a
+  start refused on the settings made a `.venv` there first, with the requirements installed, in whatever worktree
+  ran the tests.
+- **Now**: a session fixture, `demo_tree`, copies what the scripts run from (the scripts, `pda/`, `deploy/`, the
+  requirement files and `settings.example.yaml`, as git tracks them) into pytest's scratch space and makes it a git
+  folder; every test that runs a script, and `pda/tests/test_release.py`'s two, run it there.
+- **What it showed**: in a fresh `.venv`, `demo.ps1`'s `& $py -c 'import yaml' *> $null` stopped the script under
+  Windows PowerShell 5.1, which makes a native command's redirected error output an error record that
+  `$ErrorActionPreference = 'Stop'` makes fatal: a first demo start on Windows PowerShell failed there. The
+  checkout's `.venv`, already holding PyYAML, hid it. Now `Invoke-Quiet` runs the three calls whose exit code alone
+  is wanted (`docker info`, the `import yaml` check, the model-pull network's removal) with errors not fatal.
+- **Tested**: every script test passes from the scratch copy (the `sh` ones with a `python3` on PATH: this
+  machine's `python3` is the Microsoft Store's alias, so they fail here without one, as before), and no `.venv` is
+  made in the checkout.

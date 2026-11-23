@@ -68,7 +68,8 @@ and word answers; they never decide what may cross.
 
 What makes it true ([gold first](docs/designs/gold-first.md)): every reader reads gold, and every
 result, at every level, begins with the summary's counts, worked out by code over all of the records
-for the period; the assistant's answer ends with code's figures (the counts lines of every read it drew
+for the period (for one person, all of the records that level shows them on, so basics may count fewer than
+full); the assistant's answer ends with code's figures (the counts lines of every read it drew
 on), and a number in its words that none of those figures holds (nor the question) is marked after it
 ("Not in the records: 7."), never changed and never refused. The Log page counts the marks. The check is
 of the numbers, not of what each counts: a made-up number that equals another of code's figures is not

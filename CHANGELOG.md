@@ -10,6 +10,19 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Cleanup before v0.1.0
+
+- **The final round's lows and the items held for this batch** (DR-296 to DR-305; DR-198, DR-265, DR-39, DR-136,
+  DR-295, DR-259's words, DR-279's design text, DR-59 and DR-92 amended): the leak scan's `--each` shows every kind
+  of left-over reach once with a count, and shows this machine's own addresses as `<this machine>`; the reader of
+  counts, shared with the judge, reads hundreds and dozens whole and never part of a number ("one hundred" is 100,
+  "1.234" and "1,5" give nothing, "12,500" is read), every quality test unchanged; a ticket's random letters no
+  longer keep a decoded name below full; an interrupted page swap puts the served page back; `secrets` says
+  `funnel.node-unknown` (new) when the tie cannot tell; one person's counts are said to be over the records the
+  level shows them on; the installer says the local entry's answers go to the client's AI provider; the page's
+  server reads a refused body before it answers, so the answer is no longer lost to a reset; the demo scripts'
+  tests run from a scratch copy, and `demo.ps1` no longer stops on a fresh `.venv` under Windows PowerShell 5.1.
+
 ### The installer (the final whole-system review, installer lens)
 
 - **The final review's installer fixes** (DR-291 to DR-295; DR-276 to DR-281 and DR-290 amended): `stop`, the
@@ -129,7 +142,8 @@ here names the contract version a code release implements.
 
 - **Counts at every level** (DR-258, DR-259): a basics or full result of mail, calendar or errands begins with the
   summary's lines for the same records (the period's, and the person's where one is given), worked out by code with
-  summary's meanings, so the same question gives the same numbers whatever the level; mail at full adds one line
+  summary's meanings, so the same question gives the same numbers whatever the level (one person's excepted: they
+  count the records the level shows that person on, so basics may count fewer; DR-302); mail at full adds one line
   saying its counts' "no reply yet" is the account's flag and each message's own "replied" its thread's. The counts
   hold no person and no words of a record: nothing a level withholds.
 - **The catalog's terms** (DR-260, DR-261): `store/catalog/terms.yaml` defines every word a result uses, each with the

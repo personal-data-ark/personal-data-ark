@@ -13,7 +13,8 @@
 - `full`: the records with real names, addresses and their words (notes, descriptions).
 A basics or full result begins with the summary's lines for the same records (`counts`: the period's, and the
 person's where one is given), worked out exactly as summary works them out, with summary's definitions at every
-level (G2, GF6): the same question gives the same counts whatever the level. At full, mail adds one terms line
+level (G2, GF6): the same question gives the same counts whatever the level, but for one person's, which count the
+records the level shows them on (DR-259, DR-302). At full, mail adds one terms line
 after them (`store.catalog.terms.full_line`): its counts' "no reply yet" is the account's flag, each message's own
 "replied" its thread's (DR-98, DR-104). Every term a layout writes is defined in store/catalog/terms.yaml (GF7).
 Credentials are `[removed]` at every level (PDA-16). Each record is one numbered line, its words

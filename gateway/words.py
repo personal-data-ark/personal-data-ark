@@ -43,7 +43,8 @@ ANSWER_EMPTY = "(The assistant gave no answer in words.)"
 FIGURES_BEGIN = "--- figures (worked out by code from the records read) ---"
 FIGURES_END = "--- end of figures ---"
 FIGURES_NONE = "No records were read for this answer."
-FIGURES_ONE_PERSON = "{title}, one person's records:"
+# one person's counts are over the records the read's level shows them on (DR-259), so they may differ by level
+FIGURES_ONE_PERSON = "{title}, the records this read's level shows one person on:"
 FIGURES_TITLE = "{title}:"
 # A number the answer states that no read the answer drew on gave (GF10, DR-266): marked, never refused.
 NOT_IN_RECORDS = "Not in the records: {numbers}."

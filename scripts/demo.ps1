@@ -42,6 +42,15 @@ function Invoke-Checked {
     if ($LASTEXITCODE -ne 0) { throw "demo: '$Exe $($Arguments -join ' ')' failed (exit $LASTEXITCODE)" }
 }
 
+function Invoke-Quiet {
+    # A command whose exit code alone is wanted: Windows PowerShell 5.1 makes a native command's redirected error
+    # output an error record, which 'Stop' made fatal ("import yaml" in a fresh .venv stopped the script: DR-305).
+    param([string]$Exe, [string[]]$Arguments)
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $Exe @Arguments *> $null } finally { $ErrorActionPreference = $saved }
+}
+
 if ($Assistant -and $Standin) { throw 'demo: -Assistant and -Standin are two ways to run the assistant: pick one' }
 # The made-up life's own volumes in `pda`: what -Down -Wipe removes there, and nothing else (the store's data,
 # the page's approval key, the connector's state and the rest are the Ark's, whatever it holds).
@@ -58,7 +67,7 @@ if ($Standin) {
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw 'demo: Docker was not found: install Docker Desktop, then run this again'
 }
-& docker info *> $null
+Invoke-Quiet docker @('info')
 if ($LASTEXITCODE -ne 0) { throw 'demo: Docker is not running: start Docker Desktop, then run this again' }
 
 $py = Join-Path $root '.venv\Scripts\python.exe'
@@ -127,7 +136,7 @@ try {
         # `pda` is the Ark's own project too (round 2 review, infrastructure L1): on an Ark that holds your own
         # data the demo's start would recreate its services from deploy/.env with compose.yaml and the connector
         # alone (no tunnel, push or page sidecar), so it starts only where the settings serve the made-up life alone.
-        & $py -c 'import yaml' *> $null
+        Invoke-Quiet $py @('-c', 'import yaml')
         if ($LASTEXITCODE -ne 0) { Invoke-Checked $py $install }     # a fresh .venv: the settings' reader first
         & $py -m pda.settings demo-only
         if ($LASTEXITCODE -ne 0) {
@@ -161,7 +170,7 @@ try {
         & $py -m pda.gpu check
         Invoke-Checked docker @('compose', '-p', $project, '-f', 'deploy/compose.yaml', '-f', 'deploy/compose.assistant.yaml',
                                 '--profile', 'model-pull', 'run', '--rm', 'ollama-pull')
-        & docker network rm "${project}_model-pull-egress" *> $null
+        Invoke-Quiet docker @('network', 'rm', "${project}_model-pull-egress")
     }
 
     $services = @('gateway', 'connector', 'sources', 'page')

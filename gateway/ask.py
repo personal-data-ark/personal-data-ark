@@ -69,6 +69,9 @@ CONTACT = re.compile(r"\[(?:(?:email|phone|address)(?: \d+)?(?: of [^\]]{1,40})?
 WORD = re.compile(r"[^\W\d_]+")
 _PERSON_MARK = "\U0010fffd"                     # private use: a word of the question taken out
 A_CONTACT = "[a contact detail]"
+# A ticket's id in a read's text (`t-` and 32 random characters, PDA-36): no word the read gave the model. Its letter
+# runs are random ("t-x9Ai…" holds "Ai"), so a name the answer decodes would be kept or taken out by chance (DR-299).
+_TICKET_ID = re.compile(r"\bt-[A-Za-z0-9_-]{6,}")
 _KEPT_BASE = 0x100000                           # private use: a word of the question kept as written
 _NEXT_TO = "[ \t'’-]{1,3}"                  # what joins two words of one name
 # Where a word meets punctuation after it, or an opening bracket or quote before it: a separator,
@@ -615,7 +618,8 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         # event's people); any other is taken out, never kept as the caller or the model wrote it.
         answer, kept = mask_question(answer, question, keep_shown=not summary,
                                      allowed=placeholders_of(getattr(lease, "given", ())))
-        answer = names_out(answer, kept, words_of(text for _, text in seen) | named_words(config))
+        known = words_of(_TICKET_ID.sub(" ", text or "") for _, text in seen)    # never a ticket's letters
+        answer = names_out(answer, kept, known | named_words(config))
         counts["names"] += answer.count(_PERSON_MARK)
         scrubber = Scrubber(_directory(config, list(getattr(lease, "shown", ()) or ()),
                                        [text for level, text in seen if level == "full"]), fork)

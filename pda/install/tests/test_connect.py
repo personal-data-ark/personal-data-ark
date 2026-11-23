@@ -570,3 +570,21 @@ def test_final_l4_secrets_says_another_pdas_funnel_node_as_another_s(clone, dock
     other_node = next(f for f in said["findings"] if f["code"] == "funnel.node-other")
     assert "not this install's" in other_node["message"] and other_node["fix"]["by"] == "user"
     assert "secrets.not-needed" in codes_of(said)
+
+
+def test_secrets_says_cannot_tell_when_the_tie_cannot(clone, docker, capsys, monkeypatch, tmp_path):
+    """DR-301: when the tie cannot tell whose `pda` runs the Funnel node, `secrets` says that (`funnel.node-unknown`),
+    never that the node is another install's."""
+    from pda.install import record
+
+    docker.set(projects=[{"Name": "pda", "Status": "running(2)",
+                          "ConfigFiles": f"{tmp_path / 'deploy' / 'compose.yaml'}"}],
+               ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []}
+                   for s in ("gateway", "connector-sidecar")])
+    monkeypatch.setattr(record, "tie", lambda root, *a, **k: (False, "cannot tell: the install record does not parse",
+                                                              None))
+    said = agent(capsys, "secrets")
+    assert {"funnel.node-other", "funnel.node-running"}.isdisjoint(codes_of(said)), said["findings"]
+    unknown = next(f for f in said["findings"] if f["code"] == "funnel.node-unknown")
+    assert "cannot be told (the install record does not parse)" in unknown["message"]
+    assert "not this install's" not in unknown["message"] and unknown["fix"]["by"] == "user"

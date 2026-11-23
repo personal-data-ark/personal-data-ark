@@ -345,6 +345,11 @@ REGISTRY: dict[str, Code] = {
                                       "the installer never touches it",
                               ("user", "say", "that pda was not made by this installer: turn its Funnel off where it "
                                               "was set up (deploy/README.md, Going live)"), _D + "funnel"),
+    "funnel.node-unknown": Code("warn", "a Funnel node is {state} in {project}, and whether {project} is this "
+                                        "install's cannot be told ({why}): the installer does not touch it",
+                                ("user", "say", "run doctor, which says why it cannot be told; if that pda was not "
+                                                "made by this installer, turn its Funnel off where it was set up "
+                                                "(deploy/README.md, Going live)"), _D + "funnel"),
     "connect.sidecar-left": Code("fail", "the Funnel node is still there after it was stopped ({state}): not done",
                                  ("user", "say", "turn Funnel off for the machine in the Tailscale admin console (from "
                                                  "your phone too), then have the agent run connect --off funnel again"),

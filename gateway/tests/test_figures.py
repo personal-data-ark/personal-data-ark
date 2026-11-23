@@ -54,9 +54,28 @@ def test_the_shared_reader_reads_thousands_and_tens_whole():
 
     assert numbers.counts("1,234 messages") == {1234} and numbers.counts("7,000 and 3") == {7000, 3}
     assert numbers.counts("Thirty-one came in") == {31} and numbers.counts("twenty one, forty and twenty") == {21, 40, 20}
-    assert numbers.counts("1,2,3 and 3,5") == {1, 2, 3, 5}                  # a list, not thousands
+    assert numbers.counts("1,2,3 and 3,5") == {1, 2, 3}         # a list, not thousands; "3,5" a decimal (DR-298)
     assert numbers.counts("a twenty-two-for-one offer") == set()           # a label still
     assert judges._numbers("Thirty-one, or 1,234") == {31, 1234}
+
+
+@pytest.mark.parametrize("text, read", [
+    ("one hundred messages", {100}), ("One hundred and twelve came in", {112}), ("a hundred and twenty-one", {121}),
+    ("two hundred and 3", {203}), ("5 hundred", {500}), ("a dozen eggs", {12}), ("two dozen", {24}),
+    ("half a dozen replies", set()), ("twenty thousand rows", set()), ("1.5 million", set()), ("one hundredth", set()),
+    ("1.234 messages", set()), ("1,5 hours", set()), ("1.234,56", set()), ("1.234.567", set()),
+    ("12,500 rows", {12500}), ("1,234,567", {1234567}),
+    ("2.5", set()), ("12.50", set()), ("12k", set()), ("40x", set()),              # these may stay unread
+    ("Three on 2026-10-05 at 14:30, 12 in all", {3, 12}),                         # as before
+])
+def test_the_shared_reader_never_reads_part_of_a_number(text, read):
+    """DR-298 (the final round's number reader): "one hundred" was 1, "1.234" was 4 (the time pattern took "1.23")
+    and "1,5" was 1. A wrong number is worse than none: hundreds and dozens are read whole, thousands and more in
+    words set aside, a decimal or a European thousands form never read in part; the judge reads alike."""
+    from pda import numbers
+
+    assert numbers.counts(text) == read
+    assert judges._numbers(text) == read
 
 
 def test_the_numbers_the_reads_gave_are_codes_lines_never_a_records_words():
@@ -114,7 +133,8 @@ def test_the_figures_block_is_each_reads_summary_lines_once_under_its_domain_and
     block = ask.figures_block([MAIL_FIGURES, ERRAND_FIGURES, dict(MAIL_FIGURES),
                                {"title": "Mail, this month", "person": True, "lines": ["2 messages: 2 received, 0 sent."]}])
     assert block == [words.FIGURES_BEGIN, "Mail, this week:", *MAIL_LINES, "Errands, every errand:", *ERRAND_LINES,
-                     "Mail, this month, one person's records:", "2 messages: 2 received, 0 sent.", words.FIGURES_END]
+                     "Mail, this month, the records this read's level shows one person on:",
+                     "2 messages: 2 received, 0 sent.", words.FIGURES_END]
     assert ask.figures_block([]) == [words.FIGURES_BEGIN, words.FIGURES_NONE, words.FIGURES_END]
     # the block's markers are the gateway's own shape: a model's line that copies one is taken out by placement
     assert ask.marker_like(words.FIGURES_BEGIN) and ask.marker_like(words.FIGURES_END)

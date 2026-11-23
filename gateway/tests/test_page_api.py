@@ -158,12 +158,31 @@ def test_chats_have_slots_of_their_own_and_the_other_pages_are_answered_meanwhil
             release.wait(20)
             return "Done."
 
+    class Taken:
+        """The listener's chat slots, saying each one taken (DR-304): the test waits for both chats to hold theirs.
+        Waiting for the first chat alone let the busy check below take the second slot, when the second chat's
+        request had not reached its slot yet, and wait for the profile past the call's timeout (the flake)."""
+
+        def __init__(self, slots):
+            self.slots, self.taken = slots, threading.Semaphore(0)
+
+        def acquire(self, blocking=True, timeout=None):
+            got = self.slots.acquire(blocking) if timeout is None else self.slots.acquire(blocking, timeout)
+            if got:
+                self.taken.release()
+            return got
+
+        def release(self):
+            self.slots.release()
+
     gateway.config.chat, gateway.config.ask_wait = Slow(), 20
+    listener.chats = Taken(listener.chats)
     body = {"messages": [{"role": "user", "text": "hello"}]}
     chats = [threading.Thread(target=call, args=(listener, "POST", "/v1/page/chat", body)) for _ in range(2)]
     for chat in chats:
         chat.start()
     assert started.acquire(timeout=10)             # one chat answering, the other waiting for the profile
+    assert listener.chats.taken.acquire(timeout=10) and listener.chats.taken.acquire(timeout=10)   # both in a slot
     try:
         assert call(listener, "POST", "/v1/page/chat", body) == (409, {"error": "busy"})
         held = [http.client.HTTPConnection("127.0.0.1", listener.server_address[1], timeout=10)

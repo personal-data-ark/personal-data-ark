@@ -98,6 +98,7 @@ CONNECTION_DEADLINE = 60              # seconds a connection may last, whatever 
 CHAT_DEADLINE = deadlines.PAGE_CHAT_DEADLINE   # a chat's answer (a local model), once its request is read
 CHAT_TIMEOUT = deadlines.PAGE_CHAT_WAIT          # how long the page waits for the gateway's chat answer
 MAX_CHAT_BODY = 100_000               # a chat's turns (20 of 2,000 characters at most)
+DRAIN_MOST = MAX_CHAT_BODY            # a refused request's unread body, read and dropped up to this much (DR-304)
 _deadline = threading.local()         # the handler's own connection deadline, for a chat to extend
 MAX_CONNECTIONS = 32                  # connections served at once; more are closed unanswered
 PEER_TTL = 30                         # seconds a resolved sidecar address is kept
@@ -422,6 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if length > most:
             raise Refused(413, "too-large", f"a body of at most {most} bytes")
         raw = self.rfile.read(length) if length > 0 else b""
+        self._body_read = True
         try:
             body = json.loads(raw.decode("utf-8")) if raw else {}
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -448,6 +450,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _refuse(self, exc: Refused) -> None:
         self.close_connection = True  # a body left unread must not be taken for the next request
+        self._drain()
         body = {"error": exc.code, "message": exc.message}
         if exc.field:
             body["field"] = exc.field
@@ -476,7 +479,26 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self._handle("DELETE")
 
+    def _drain(self) -> None:
+        """A refusal sent before the request's body was read: the body is read and dropped first (DRAIN_MOST at
+        most), since a socket closed with bytes unread sends a reset, which can reach the client before it has
+        read the answer (WinError 10053 on Windows: a refused write lost about one time in four; DR-304). A
+        larger body, or one that does not come, is left: the connection is closed after the answer as before."""
+        if getattr(self, "_body_read", True):
+            return
+        self._body_read = True
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            return
+        if 0 < length <= DRAIN_MOST:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                pass
+
     def _handle(self, method: str) -> None:
+        self._body_read = False
         try:
             self._admit()
             path = urlsplit(self.path).path

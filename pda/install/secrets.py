@@ -194,7 +194,7 @@ def _node_runs(clone: engine.Clone) -> tuple[bool, str]:
         runs = bool(start.running_nodes(clone))
     except record.Unknown:
         return False, ""
-    return runs, "" if ours else why.removeprefix("cannot tell: ")
+    return runs, "" if ours else why          # "cannot tell: ..." when the tie could not tell (DR-301)
 
 
 def open_window(clone: engine.Clone, replace: str | None) -> None:
@@ -220,7 +220,10 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
                              why=f"--replace takes the name of a secret the installer asks for: {', '.join(KNOWN)}")
     names = [replace] if replace else needed(draft)
     runs, other = _node_runs(clone) if not names else (False, "")
-    if runs and other:
+    if runs and other.startswith("cannot tell"):
+        # whose pda it is cannot be told: said so, never as another's (DR-301)
+        r.add("funnel.node-unknown", state="running", project=record.PROJECT, why=other.removeprefix("cannot tell: "))
+    elif runs and other:
         # another pda's node: not this install's to keep a key for, nor to take off (DR-295)
         r.add("funnel.node-other", state="running", project=record.PROJECT, why=other)
     elif runs:

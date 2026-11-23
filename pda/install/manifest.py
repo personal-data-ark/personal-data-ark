@@ -126,10 +126,11 @@ STAGES = (
     Stage("demo", "The demo",
           intro="The demo is the Ark running on a made-up life: one invented person, about forty invented "
                 "contacts, a few hundred invented messages over eight weeks, a calendar and a dozen errands, the "
-                "same every time. Nothing of yours is read, and nothing leaves this machine but the downloads, "
-                "unless you choose to connect a remote AI at the end. This installs the Ark itself, filled with "
-                "the made-up life, in its normal Docker project (`pda`). Only the demo is supported in this "
-                "release: switching this Ark to your own data is possible by hand but not supported yet.",
+                "same every time. Nothing of yours is read, and nothing leaves this machine but the downloads "
+                "until you connect an AI at the end: then what the Ark answers it goes to that AI's provider, as "
+                "anything typed into its chat does, through the local entry too. This installs the Ark itself, "
+                "filled with the made-up life, in its normal Docker project (`pda`). Only the demo is supported in "
+                "this release: switching this Ark to your own data is possible by hand but not supported yet.",
           docs=("demo/README.md#the-made-up-life-built",)),
     Stage("tour", "The tour", docs=("demo/README.md#what-you-will-be-able-to-do",)),
     Stage("connect", "Connect your own AI",
@@ -242,8 +243,8 @@ QUESTIONS = (
                 "start it (docs/connector.md, the local entry). The installer gives you one line for a terminal of "
                 "your own in this clone's folder, which adds the server to Claude Code there: it changes your "
                 "client's settings, so it is yours to type, never the agent's.",
-        exposes="Nothing on any network: no port is published. The made-up life alone: the entry refuses a gateway "
-                "that serves anything else.",
+        exposes="No port is published, but what the Ark answers goes to your client's AI provider, as anything typed "
+                "into its chat does. The made-up life alone: the entry refuses a gateway that serves anything else.",
         undo="Remove the server from your client (for Claude Code, `claude mcp remove --scope local ark`, in this "
              "clone's folder); `python -m pda.install connect --off local` sets this answer back to none; `remove` "
              "takes everything else.",
