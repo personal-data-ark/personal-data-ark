@@ -4,6 +4,8 @@ section 10; Part 8.1, DR-256, DR-257)."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from pda.install.check import desktop_docker as REAL_DESKTOP_DOCKER
@@ -571,3 +573,19 @@ def test_the_node_versions_are_the_pages_own():
 def test_node_fits_as_package_json_says(version, fits):
     from pda.install import check
     assert check.node_fits(version) is fits
+
+
+def test_a_per_user_docker_desktop_is_found_too(tmp_path, monkeypatch):
+    """Docker Desktop installed for one user (`%LOCALAPPDATA%\Programs\DockerDesktop`, as on the first outing's
+    computer) is found as the machine-wide install is (DR-326), with the real list of places."""
+    from pda.install import check
+
+    exe = tmp_path / "Programs" / "DockerDesktop" / "resources" / "bin" / "docker.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    real = Path(check.DESKTOP_DOCKER[0])
+    monkeypatch.setattr(Path, "is_file", lambda self: self != real and Path.exists(self))   # no machine-wide copy
+    assert REAL_DESKTOP_DOCKER() == exe
+    monkeypatch.delenv("LOCALAPPDATA")
+    assert REAL_DESKTOP_DOCKER() is None                    # unexpanded, never looked up as a relative path
