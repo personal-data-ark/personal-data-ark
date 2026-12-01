@@ -129,11 +129,21 @@ def chosen_of(draft: engine.Draft) -> dict:
     return dict(draft.applied) if draft.applied is not None else engine.values(draft.answers, manifest.Facts())
 
 
+def card_shipped(clone: engine.Clone) -> bool:
+    """Whether the demo ships a model quality card: a `.json` file in the repository's demo/quality/cards/, the
+    folder the page reads in demo mode (web/quality.py, DEMO). Repository files alone, never a record (DR-346)."""
+    try:
+        return any(p.suffix == ".json" and p.is_file() for p in (Path(clone.root) / "demo" / "quality" / "cards").iterdir())
+    except OSError:
+        return False
+
+
 def missing(step: tour.Step, chosen: dict) -> list[str]:
     """The step's needs this install does not have."""
     have = {"demo.page": bool(chosen.get("demo.page")),
             "tour.mock_ai": bool(chosen.get("tour.mock_ai")) and not chosen.get("connect.funnel"),
-            "assistant": chosen.get("machine.assistant") not in (None, "none")}
+            "assistant": chosen.get("machine.assistant") not in (None, "none"),
+            "quality.card": bool(chosen.get("quality.card"))}
     return [n for n in step.needs if not have.get(n, False)]
 
 
@@ -260,6 +270,8 @@ def given(step: tour.Step, chosen: dict, state: dict, addresses: dict, seen: Dem
     }
     if step.alone and "tour.mock_ai" in missing(_NEEDS_MOCK_AI, chosen):
         out["notes"].append(step.alone)
+    if step.id == "sign-in":
+        out["notes"].append(tour.SIGN_IN_FAILS)        # the connector's four outcomes and their fixes (DR-346)
     if repeat:
         out["notes"].append(tour.WORDS["repeat"])
     if lacking:
@@ -422,7 +434,7 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
         if value is not None and value not in tour.BY_ID:
             raise engine.Refusal("refused.bad-argument", command="tour",
                                  why=f"no step of that name; the steps are {', '.join(tour.BY_ID)}")
-    chosen = chosen_of(draft)
+    chosen = {**chosen_of(draft), "quality.card": card_shipped(clone)}
     control = flags[0] if flags else "next"
     if control == "reset":
         path = path_of(clone)

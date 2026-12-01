@@ -9924,3 +9924,31 @@ DR-214 (the window's verdicts).
   the sign-in step; repeat-then-done for a mock AI step (held until it passes, then done and the tour resumes) and
   for a told step; one `tour` after `--end` on the end step finishes. The older walk-through tests read verdicts that
   passed.
+
+## DR-346: The tour's content after its first outing: errands framed and later, sign-in failure help, Chat's question, Model quality told (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends section 8.2's steps (DR-201, DR-206);
+built on DR-325's gate.
+
+- **Errands, framed and later.** Step 2 opened the tour with the Errands page before the user knew why the Ark
+  exists. Its explanation now says first that this list exists only inside the Ark, data created there under the
+  same rules, and the first app built on your own data (the end step's words: apps and workflows of your own on top
+  of it); and the step moves after the request's `levels` and `ticket`, just before `plate`, whose question reads
+  the errand it adds, so the two stay in order.
+- **Sign-in, in the right order, and when it fails.** The step's words now start the outside AI's sign-in first, so
+  the five-minute window is not spent before its page opens (the page says "Not open for sign-ins" until then; a
+  reload after opening sign-ins shows the form). Its notes carry `tour.SIGN_IN_FAILS`: the connector's four
+  outcomes in its own words (connector/app.py's `AGAIN` and `SHUT`, connector/oauth.py's `access_denied`) and the fix
+  of each. They are the same whoever starts the sign-in (the mock AI's window or its page, DR-310; or the user's own
+  AI), so they name no narration. The same list is in docs/connector.md's Sign-in, which `explain sign-in` quotes.
+- **Chat's question.** The step asked about the week, which does not bring up the made-up life's planted stranger's
+  message. It now asks too whether any mail this week came from someone you do not know and is still unread, which
+  does, without the message's words in the tour.
+- **Model quality, told until a card ships.** The step opened a page that says no card is there. It now needs
+  `quality.card`, a `.json` card in the repository's `demo/quality/cards/` (the folder the page reads in demo mode,
+  repository files alone, never a record); without one it is passed over and said with why (`tour.needs`), like a
+  step whose option is off. When the first card ships (docs/designs/first-quality-card.md), it is shown.
+- **Tested**: `pda/install/tests/test_tour.py`: the order (errands after ticket, just before plate) and its framing;
+  the sign-in's words start the AI first, and its notes carry the four outcomes, naming no narration, with
+  docs/connector.md's list; Chat's question, with none of the planted message's words; Model quality passed over
+  without a card and shown with one. The older tests follow the new order.

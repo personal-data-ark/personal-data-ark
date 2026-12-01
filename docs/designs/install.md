@@ -1349,15 +1349,15 @@ not; the guide shows it, and for anything more runs `explain` on one of the step
 `demo.narrate`'s steps, every command in its text parses, every `docs` entry resolves, and every topic is
 in `TOPICS`.
 
-**The steps.**
+**The steps.** *(Amended 2026-11-30, DR-346, from the demo's first install: `errands` comes after the request's ticket, just before `plate`, which reads its errand; `sign-in` starts the AI first and carries what to do when it fails; `chat` names a question that brings the stranger's message up; `quality` needs a shipped card, and is told until one ships.)*
 
 | Step | Page | Scenario | The user does | What happens, and why (the docs it quotes) |
 |---|---|---|---|---|
 | `welcome` | Errands | | opens `http://127.0.0.1:7403` | **the story** (amended 2026-11-20): the made-up person, and the one request the tour follows: an outside AI asked "who haven't I replied to this week, and what's on Thursday?". Each later step is part of how that request is handled safely: the AI signs in (`sign-in`), gets what its level allows (`levels`), needs the user's yes for a detail (`ticket`), can be switched off (`switch`), and every step is in the log (`log`). Then the made-up life and what the demo will show (demo/README.md; README.md "The three rules at the line") |
-| `errands` | Errands | S3 (the page's half) | adds "Pick up dry cleaning", Friday, and ticks another errand off | errands are the one kind of data the page writes, into the store as typed (web/README.md "The errands data layer, and who may write errands") |
 | `sign-in` | Domains, Approvals | S5's setup; the sign-in | taps **Open sign-ins** under Outside access; the mock AI opens its sign-in page in the browser; types the pairing code there; compares the card's codes and taps **Allow** | the connector's sign-in: the window, the pairing code, the one consent card, nothing facing the internet asking for a password (docs/connector.md "Sign-in") |
 | `levels` | Domains, Log | S2 | watches the mock AI ask about mail at `summary`; raises Email to `basics` for the caller `claude`; watches the same question again | what each level returns, and that the page decides from then on (README.md "Levels"; docs/connector.md "Levels and tickets, as a caller meets them") |
 | `ticket` | Approvals | S1 (the ticket) | watches the mock AI ask for a detail at `full`; opens the card on Approvals and taps **Send once**; then lowers Email back to `summary` | a detail beyond the contract comes back as a placeholder and a ticket; the card shows what would leave, to whom and why; it is collected once, and a second time says `collected` (docs/connector.md, as above) |
+| `errands` | Errands | S3 (the page's half) | adds "Pick up dry cleaning", Friday, and ticks another errand off | this list exists only inside the Ark, the first app on your own data (DR-346); errands are the one kind of data the page writes, into the store as typed (web/README.md "The errands data layer, and who may write errands") |
 | `plate` | Errands | S3 (the caller's half) | watches the mock AI ask what is on the plate | the caller gets counts, never the errands' text (docs/scenarios.md, S3) |
 | `ask` | | S1 (the words) | watches the mock AI `ask` "Who have I not replied to this week, and what's on my calendar Thursday?" | the answer worded by the local model from what the caller's levels allow, checked by the gateway, with no name or contact (docs/architecture.md "Two kinds of answer"); with the stand-in, the guide says the words are scripted |
 | `switch` | Domains, Log | S5 | turns Outside access off; watches the mock AI's next call refused; turns it on again | the kill switch: refused in fixed words (`connector-off`), both switches in the Log (docs/connector.md "The kill switch") |
@@ -1853,7 +1853,7 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
      `real-use` (told; it says "any other personal data");
   7. `tour`: `end`, its `addresses` the page's alone (`http://127.0.0.1:7403`, no connector without the mock AI);
      `tour` again: `tour.finished`;
-  8. the controls: `tour --reset`, `tour`, `tour --skip welcome` (gives `errands`), `tour --repeat errands` (said as
+  8. the controls: `tour --reset`, `tour`, `tour --skip welcome` (gives `sign-in`), `tour --repeat welcome` (said as
      repeated), `tour --end` (the closing words, no reminder), `tour` (`resumed`, the same step), `tour --list`
      (each step's state), `tour --step levels` (`available` false, what stands in for it);
   9. the names: the navigation's labels are the steps' `pages[].name` (Errands, Approvals, Domains, Model quality,

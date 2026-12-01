@@ -44,6 +44,10 @@ here names the contract version a code release implements.
   full (Chat then shows placeholders there).
 - **Chat shows the assistant's bold, italics and lists** (DR-324): its replies are read as a small Markdown subset
   into plain data and rendered as text, never as HTML: no tag, attribute or link in a reply can become markup.
+- **The tour's content** (DR-346): Errands now says why it exists (the first app on your own data) and comes after
+  the request's ticket; the sign-in step starts the AI first and says what each of the connector's four failures
+  means; Chat's step asks the question that brings the planted stranger's message up; Model quality is told, not
+  shown, until a card ships.
 - **The tour never passes a mock AI step without its verdicts** (DR-325): "next" now marks a mock AI step done only
   when its verdicts passed since it was given, and otherwise gives it again with what they say
   (`tour.step-unfinished`, new) and offers repeat or skip; a step past sign-in names the sign-in step first when the

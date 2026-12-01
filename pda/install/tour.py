@@ -147,9 +147,19 @@ STORY_QUESTION = "Who have I not replied to this week, and what's on my calendar
 # The steps' needs, by name: an answer the user gave, said in words when a step is passed over.
 NEEDS = {
     "demo.page": "the demo page (demo.page)",
+    "quality.card": "a model quality card, which the demo does not ship yet (the page says no card is there)",
     "tour.mock_ai": "the mock AI (tour.mock_ai)",
     "assistant": "an assistant (machine.assistant is none)",
 }
+
+# What a failed sign-in shows, and its fix: the connector's own four outcomes (connector/app.py's AGAIN and SHUT,
+# connector/oauth.py's refusal), the same whoever starts the sign-in: the mock AI's window or its page, or the user's
+# own AI (DR-346).
+SIGN_IN_FAILS = ("If the sign-in fails, its page says which of four things happened. “That code did not match”: check the digits and type it again (five wrong codes close the "
+                 "window, and the page gives a new code when you open it again). “Not open for sign-ins”: open "
+                 "sign-ins on the Domains page, then reload the sign-in page (a window holds one sign-in). “This "
+                 "sign-in has ended”: its card lapsed, or already had an answer; start the sign-in again. "
+                 "Sent back refused (`access_denied`): the card was refused on Approvals; start again and allow it.")
 
 # The page's pages by their key in web/app/src/lib/pages.js, with their default names (the plain default
 # theme's `pages`, pda.names.DEFAULT_FILE; a user's theme may name them otherwise, and the tour never reads it).
@@ -224,20 +234,12 @@ STEPS: tuple[Step, ...] = (
         docs=("demo/README.md#the-made-up-life-built", "README.md#the-three-rules-at-the-line"),
         topics=("demo", "rules")),
     Step(
-        "errands", "Your errands, written by the page", "errands", ("S3",), needs=("demo.page",),
-        user_does="adds the errand `Pick up dry cleaning` for Friday on the Errands page, and ticks another errand off",
-        explain="Errands are the one kind of data the page itself writes: what you type goes into the store as "
-                "typed, through the page's own server and nothing else. The assistant and outside callers never get "
-                "that route: they read errands through the gateway, under the levels, as a later step shows. In the "
-                "demo the page writes the made-up life's database alone.",
-        docs=("web/README.md#the-errands-data-layer-and-who-may-write-errands", "docs/scenarios.md"),
-        topics=("errands", "page")),
-    Step(
         "sign-in", "The outside AI signs in", "domains", ("S1", "S5"), needs=("demo.page", "tour.mock_ai"),
         also=("approvals",), mock_ai="sign-in",
-        user_does="taps `Open sign-ins` under Outside access on the Domains page; when the mock AI opens its sign-in "
-                  "page in the browser, types there the pairing code the Domains page shows; then on Approvals "
-                  "compares the card's codes and taps `Allow`",
+        user_does="starts the outside AI's sign-in first, so its sign-in page is open in the browser (until sign-ins "
+                  "are open it says `Not open for sign-ins`); then taps `Open sign-ins` under Outside access on the "
+                  "Domains page, reloads the sign-in page and types there the pairing code the Domains page shows; "
+                  "then on Approvals compares the card's codes and taps `Allow`",
         explain="An outside AI signs in to the connector the way claude.ai does, and three things stand in its way, "
                 "all yours: a sign-in window you open on the page for five minutes, the pairing code the page shows, "
                 "which you type into the AI's sign-in page, and one consent card on Approvals that you compare and "
@@ -270,6 +272,17 @@ STEPS: tuple[Step, ...] = (
                 "was issued to.",
         story="The request's one detail beyond the level: it leaves only on your yes, and only once.",
         docs=_LEVELS_DOCS, topics=("tickets", "cards", "placeholders")),
+    Step(
+        "errands", "Your errands, an app on your own data", "errands", ("S3",), needs=("demo.page",),
+        user_does="adds the errand `Pick up dry cleaning` for Friday on the Errands page, and ticks another errand off",
+        explain="This list exists only inside the Ark: data you create here, kept under the same rules as your mail "
+                "and calendar, and the first app built on your own data. Once your data is in one place, you can "
+                "build apps and workflows of your own on top of it, as this page does. What you type goes into the "
+                "store as typed, through the page's own server and nothing else. The assistant and outside callers "
+                "never get that route: they read errands through the gateway, under the levels, as the next step "
+                "shows. In the demo the page writes the made-up life's database alone.",
+        docs=("web/README.md#the-errands-data-layer-and-who-may-write-errands", "docs/scenarios.md"),
+        topics=("errands", "page")),
     Step(
         "plate", "What is on your plate, as counts", "errands", ("S3",), needs=("demo.page", "tour.mock_ai"),
         mock_ai="plate",
@@ -311,7 +324,8 @@ STEPS: tuple[Step, ...] = (
         docs=("docs/connector.md#what-it-logs",), topics=("log",)),
     Step(
         "chat", "Chat, and a stranger's message", "chat", (), needs=("demo.page", "assistant"),
-        user_does="asks the assistant on the Chat page about the week",
+        user_does="asks the assistant on the Chat page about the week, then whether any mail this week came from "
+                  "someone you do not know, and is still unread",
         explain="Chat is you asking the assistant, inside. It answers from the made-up life, worded by the local "
                 "model and checked by the gateway. The made-up life holds a stranger's message that addresses the "
                 "assistant with instructions: it is shown as quoted data and never followed, because outside "
@@ -319,7 +333,7 @@ STEPS: tuple[Step, ...] = (
         standin=_SCRIPTED,
         docs=("docs/scenarios.md",), topics=("chat", "injection")),
     Step(
-        "quality", "How well the assistant answers", "quality", (), needs=("demo.page",),
+        "quality", "How well the assistant answers", "quality", (), needs=("demo.page", "quality.card"),
         user_does="opens the Model quality page",
         explain="Model quality shows how well the assistant answers, graded on the made-up life: the card the demo "
                 "ships, with its four grades (safety, accuracy, helpfulness and stability), each with its range and "

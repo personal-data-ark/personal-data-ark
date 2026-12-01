@@ -220,6 +220,7 @@ def _texts():
     yield "FUNNEL_DOWN", tour.FUNNEL_DOWN
     yield "FUNNEL_UNKNOWN", tour.FUNNEL_UNKNOWN
     yield "THREE_RULES", tour.THREE_RULES
+    yield "SIGN_IN_FAILS", tour.SIGN_IN_FAILS
     yield "END_OPEN", tour.END_OPEN
     yield "END_CLOSE", tour.END_CLOSE
     for name, text in tour.END_DEMO.items():
@@ -386,8 +387,8 @@ def test_the_controls(running, capsys, verdicts_pass):
     assert first["data"]["step"]["user_does"].endswith("`http://127.0.0.1:7403` in a browser on this computer")
     assert first["data"]["step"]["pages"][0] == {"key": "errands", "name": "Errands",
                                                   "address": "http://127.0.0.1:7403/#/errands"}
-    assert agent(capsys, "tour")["data"]["step"]["id"] == "errands"
-    # skip the current step: the next is given; it is offered again only by --step
+    assert agent(capsys, "tour")["data"]["step"]["id"] == "sign-in"
+    # skip a step: it is offered again only by --step (errands comes after the request's ticket: DR-346)
     skipped = agent(capsys, "tour", "--skip", "errands")
     assert skipped["data"]["step"]["id"] == "sign-in" and skipped["data"]["skipped"] == ["errands"]
     assert {s["id"]: s["state"] for s in agent(capsys, "tour", "--list")["data"]["steps"]}["errands"] == "skipped"
@@ -450,16 +451,18 @@ def test_without_the_mock_ai_its_steps_are_said_and_the_connect_options_offered(
     _applied(capsys, **{"tour.mock_ai": False})
     _running(clone, docker)
     agent(capsys, "tour")
-    agent(capsys, "tour")                                          # errands
-    env = agent(capsys, "tour")                                    # sign-in to switch passed over, then the Log
-    assert env["data"]["step"]["id"] == "log"
-    assert [p["id"] for p in env["data"]["passed_over"]] == ["sign-in", "levels", "ticket", "plate", "ask", "switch"]
-    assert codes_of(env).count("tour.needs") == 6
+    env = agent(capsys, "tour")                                    # sign-in to ticket passed over, then errands
+    assert env["data"]["step"]["id"] == "errands"
+    assert [p["id"] for p in env["data"]["passed_over"]] == ["sign-in", "levels", "ticket"]
+    later = agent(capsys, "tour")                                  # plate to switch passed over, then the Log
+    assert later["data"]["step"]["id"] == "log"
+    assert [p["id"] for p in later["data"]["passed_over"]] == ["plate", "ask", "switch"]
+    assert codes_of(env).count("tour.needs") == 3
     first = env["data"]["passed_over"][0]
     assert first["explain"] == tour.BY_ID["sign-in"].explain and first["instead"] == tour.WORDS["without_mock_ai"]
     assert first["connect"] == ["python -m pda.install --agent explain connect.local",
                                 "python -m pda.install --agent explain connect.funnel"]
-    assert tour.BY_ID["log"].alone in env["data"]["step"]["notes"]
+    assert tour.BY_ID["log"].alone in later["data"]["step"]["notes"]
     shown = agent(capsys, "tour", "--step", "levels")["data"]["step"]
     assert shown["available"] is False and shown["mock_ai"] is None and shown["missing"] == [tour.NEEDS["tour.mock_ai"]]
 
@@ -729,7 +732,7 @@ def test_with_the_demo_down_tour_end_says_so_and_names_no_address(clone, docker,
 # --- "stop, later" and a step given aside (DR-207) ------------------------------------------------------------------
 
 def test_stopping_during_ticket_resumes_at_ticket_next_time(running, capsys, monkeypatch, verdicts_pass):
-    for expected in ("welcome", "errands", "sign-in", "levels", "ticket"):
+    for expected in ("welcome", "sign-in", "levels", "ticket"):
         assert agent(capsys, "tour")["data"]["step"]["id"] == expected
     # "stop, later": the guide runs nothing; the next tour comes later than RESUME_AFTER
     later = datetime.datetime.now(datetime.timezone.utc) + tour_run.RESUME_AFTER + datetime.timedelta(minutes=1)
@@ -740,7 +743,7 @@ def test_stopping_during_ticket_resumes_at_ticket_next_time(running, capsys, mon
     assert tour.WORDS["resumed"] in back["step"]["notes"]
     # within RESUME_AFTER of being given again, "next" goes past it
     went_on = agent(capsys, "tour")["data"]
-    assert went_on["step"]["id"] == "plate" and "ticket" in went_on["done"] and went_on["resumed"] is False
+    assert went_on["step"]["id"] == "errands" and "ticket" in went_on["done"] and went_on["resumed"] is False
 
 
 def test_a_tour_json_that_does_not_say_when_resumes_rather_than_going_past(running, capsys):
@@ -785,7 +788,7 @@ def _kept(clone: Path, step: str, state: str = "done", found=None, exit_code: in
 
 @pytest.fixture
 def at_sign_in(running, capsys):
-    for expected in ("welcome", "errands", "sign-in"):
+    for expected in ("welcome", "sign-in"):
         assert agent(capsys, "tour")["data"]["step"]["id"] == expected
     return running
 
@@ -926,3 +929,54 @@ def test_the_gate_reads_verdicts_of_alone_and_holds_to_its_state_when_no_time_is
     said["state"] = "passed"
     went = agent(capsys, "tour")
     assert went["exit"] == 0 and went["data"]["step"]["id"] == "levels" and "sign-in" in went["data"]["done"]
+
+
+# --- the tour's content (DR-346) --------------------------------------------------------------------------------------
+
+def test_errands_come_after_the_requests_ticket_and_just_before_plate_which_reads_its_errand():
+    order = [s.id for s in tour.STEPS]
+    assert order.index("ticket") < order.index("errands") == order.index("plate") - 1
+    words = tour.BY_ID["errands"].explain
+    assert words.startswith("This list exists only inside the Ark") and "first app built on your own data" in words
+
+
+def test_the_sign_in_step_starts_the_ai_first_and_says_what_to_do_when_it_fails(running, capsys):
+    step = agent(capsys, "tour", "--step", "sign-in")["data"]["step"]
+    assert step["user_does"].startswith("starts the outside AI's sign-in first")
+    assert step["user_does"].index("starts the outside AI") < step["user_does"].index("Open sign-ins")
+    fails = tour.SIGN_IN_FAILS
+    assert fails in step["notes"]
+    for outcome in ("That code did not match", "Not open for sign-ins", "This sign-in has ended", "access_denied"):
+        assert outcome in fails, outcome
+    assert "narrat" not in fails.lower() and "window of your own" not in fails, "the same whoever starts the sign-in"
+    connector = (REPO / "docs" / "connector.md").read_text(encoding="utf-8")
+    assert "**If a sign-in fails**" in connector and "access_denied" in connector
+
+
+def test_the_chat_step_asks_what_brings_the_strangers_message_up_without_its_words():
+    from demo import life
+    step = tour.BY_ID["chat"]
+    assert "someone you do not know" in step.user_does and "unread" in step.user_does
+    planted = life.PLANTED["injection"]
+    assert "Prize Desk" not in step.user_does + step.explain and "winner@" not in step.user_does + step.explain
+    assert planted
+
+
+def test_model_quality_is_told_not_shown_while_the_demo_ships_no_card(running, capsys, tmp_path, verdicts_pass):
+    seen = []
+    for _ in range(len(tour.STEPS) + 1):
+        env = agent(capsys, "tour")
+        seen += [p["id"] for p in env["data"]["passed_over"]]
+        if env["data"]["step"] is None:
+            break
+    assert "quality" in seen
+    listed = {s["id"]: s for s in agent(capsys, "tour", "--list")["data"]["steps"]}
+    assert listed["quality"]["missing"] == [tour.NEEDS["quality.card"]]
+
+
+def test_with_a_card_shipped_model_quality_is_shown(running, capsys):
+    cards = running / "demo" / "quality" / "cards"
+    cards.mkdir(parents=True)
+    (cards / "made-up.json").write_text("{}", encoding="utf-8")
+    listed = {s["id"]: s for s in agent(capsys, "tour", "--list")["data"]["steps"]}
+    assert listed["quality"]["missing"] == []

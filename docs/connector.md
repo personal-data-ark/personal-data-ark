@@ -241,6 +241,19 @@ and the desktop and coding clients a connector follows into): they share one
 callback, and what a client says about itself is not authenticated, so the
 connector cannot tell them apart. They share one contract and one budget.
 
+**If a sign-in fails** (DR-346), the sign-in page says which of four things happened, the same whoever started
+the sign-in (claude.ai, the demo's mock AI, any served client):
+
+- **"That code did not match"**: check the digits and type it again. Five wrong codes close the window; opening
+  sign-ins again gives a new code.
+- **"Not open for sign-ins"**: the window is not open (or the switch is off). Open sign-ins on the Domains page,
+  then reload the sign-in page. A window holds one sign-in.
+- **"This sign-in has ended"**: its card lapsed, or it already had an answer. Start the sign-in again.
+- **Sent back refused (`access_denied`)**: the card was refused on Approvals. Start again, and allow it.
+
+Start the AI's sign-in before you open sign-ins, so the five minutes are not spent before its page opens: the page
+says "Not open for sign-ins" until then, and a reload after opening them shows the pairing form.
+
 ### Untested clients
 
 The fixed list holds one client that no one has signed in to an Ark end to end yet
