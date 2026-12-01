@@ -9665,3 +9665,24 @@ DR-211 to DR-217 where it says, and rule 5's words, once built. Nothing is built
 - **Write-up PR 9 is not needed if the page is built before v0.1.0**; if not, PR 9 is needed for v0.1.0.
 - **Recommended**: replace the terminal narration (M1), name it `demo.mockai`, "Mock AI" (M2), build it for v0.1.0
   and drop PR 9 (M3), both tools for typed questions (M4).
+## DR-311: The rename: "pda" leaves what a user sees, before v0.1.0 (design)
+
+**Status:** accepted, 2026-11-30, the user's decisions: R1 (a), R2 (a), R3 (a); R4 as listed, recommended and not asked.
+Design `docs/designs/ark-rename.md`. Nothing is built; to be built last before the tag, after the fix waves.
+
+- **The line**: what a demo user sees or types says Ark (Docker Desktop and `docker` output, the installer's words
+  and commands, the README, the guides, the user's documents, a support bundle); what only code, tests and
+  contributors see may keep `pda`.
+- **Proposed names**: the demo's project `ark-demo`, an Ark of your own `ark`, the tests' `ark-test` (R1); images
+  `ark-gateway`, `ark-page`, `ark-sources`, `ark-connector`, `ark-push`, `ark-assistant`; volumes, networks and
+  containers follow the project; `python -m ark.install`, a thin package over `pda.install` (R2); the bundle
+  `ark-support-*`; the page's server header and cache name; the settings example's tailnet names, store users and
+  demo passwords for new settings.
+- **Stays `pda`** (R4): the Python package, the `PDA_*` variables of `deploy/.env`, the contract's `PDA-n` ids, the
+  OAuth scope `pda`, the own-data mark `pda.own_data`, the release copy's markers, paths inside the images, the
+  page's local-storage key, the action agent's names, contributors' tooling, and history.
+- **Existing demos** (R3): v0.1.0's engine keeps the old name for one release; a record naming `pda` gets
+  `install.renamed`, whose fix is `remove --everything` on the user's yes, and the next start carries the model's
+  volume over. An Ark of your own in `pda` is never touched; its settings keep it running as `pda`, and
+  `deploy/README.md` gains the user's own steps to move it.
+- **Held by a test**: no user-facing text says `pda` outside an allowed list.

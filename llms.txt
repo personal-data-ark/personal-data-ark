@@ -46,6 +46,7 @@
 - [The installer's spikes](docs/designs/install-spikes.md): the notes the installer's design rests on (Part 0)
 - [The browser sign-in test](docs/designs/browser-sign-in-test.md): the connector's sign-in driven by real browsers in CI (design)
 - [The mock AI's page](docs/designs/mock-ai-page.md): the demo's outside AI in a browser window beside the Ark's page (design)
+- [The rename](docs/designs/ark-rename.md): "pda" leaves what a user sees: the projects, images and command named Ark (design)
 - [Gold first](docs/designs/gold-first.md): every reader reads gold, and the numbers are code's (design)
 - [Model quality's design](docs/designs/model-quality.md): how the Ark counts how well its assistant answers (design)
 - [Model quality](docs/model-quality.md): the four grades, the report card and how to read one
