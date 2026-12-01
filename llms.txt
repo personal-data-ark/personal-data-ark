@@ -48,6 +48,8 @@
 - [The mock AI's page](docs/designs/mock-ai-page.md): the demo's outside AI in a browser window beside the Ark's page (design)
 - [The rename](docs/designs/ark-rename.md): "pda" leaves what a user sees: the projects, images and command named Ark (design)
 - [The first model quality card](docs/designs/first-quality-card.md): the nights and commands that ship the demo's card, for both default models (design)
+- [The second outing](docs/designs/windows-10-test-run.md): the test plan for a fresh Windows 10 computer, end to end, and its pass line (design)
+- [The second outing](docs/designs/windows-10-outing.md): the test plan for a fresh Windows 10 computer, end to end, and its pass line (design)
 - [Gold first](docs/designs/gold-first.md): every reader reads gold, and the numbers are code's (design)
 - [Model quality's design](docs/designs/model-quality.md): how the Ark counts how well its assistant answers (design)
 - [Model quality](docs/model-quality.md): the four grades, the report card and how to read one

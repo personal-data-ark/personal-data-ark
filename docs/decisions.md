@@ -9703,3 +9703,17 @@ nights). No night has run.
   night with a small-GPU settings file.
 - **No held-back reading before v0.1.0** (Q2, recommended): the tuning card is what the page needs.
 - **A failed canary ships no card**, and is a finding to report, not to tune away before the tag.
+## DR-314: The second outing: a fresh Windows 10 computer, end to end (test plan)
+
+**Status:** accepted, 2026-11-30, the user's decision: W1 (a); W2 (a) and W3 (a), recommended and not asked. Plan
+`docs/designs/windows-10-outing.md`, for the user's run. Nothing to build.
+
+- **What**: the first outing's computer made fresh (its demo removed by the engine, Docker Desktop uninstalled with
+  its data, the clone deleted; Python with no PyYAML, git and Node.js kept; no `claude` command), then the install
+  and the tour through AGENTS.md in the Claude desktop app, step by step, each step naming the fix it checks.
+- **Passes** when all five targets hold: 0 blockers, 35 minutes or less to a running demo, a tour of 30 minutes or
+  less, 100k agent tokens or less, 0 steps redone; and no rule is broken (no improvised configuration, no private
+  file or answer read, no secret asked).
+- **Afterwards**: README's Platforms table splits the Windows 10 row: tested once through the installer with the
+  small-GPU setup on an 11 GB card (with the date and commit) when the run passes, the 8 GB card still untested; the
+  preflight's wording follows the table.
