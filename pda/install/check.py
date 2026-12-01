@@ -19,7 +19,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+from pda import lazy_yaml
+from pda.lazy_yaml import yaml
 
 from pda import release, settings
 from pda.install import engine, manifest, record, start
@@ -107,11 +108,13 @@ def own_signs(clone: engine.Clone) -> list[str]:
     except OSError:
         return ["settings.yaml cannot be read, so its own-data settings cannot be told"]
     signs = ["PDA_STORE_OWN_DATA"] if b"PDA_STORE_OWN_DATA" in data else []
-    try:
-        raw = yaml.safe_load(data.decode("utf-8"))
-        parsed = raw is None or isinstance(raw, dict)
-    except (UnicodeDecodeError, yaml.YAMLError):
-        raw, parsed = None, False
+    raw, parsed = None, False
+    if lazy_yaml.available():              # else read as text, as a file that does not parse is (DR-308)
+        try:
+            raw = yaml.safe_load(data.decode("utf-8"))
+            parsed = raw is None or isinstance(raw, dict)
+        except (UnicodeDecodeError, yaml.YAMLError):
+            raw, parsed = None, False
     if parsed:
         raw = raw or {}
         for section in ("gateway", "page"):
@@ -137,8 +140,10 @@ def own_signs(clone: engine.Clone) -> list[str]:
         signs.append("a mode that is not demo")
     if any(_listed(m.group(2).strip(), text, m.end()) for m in _SOURCE_TEXT.finditer(text)):
         signs.append("a mailbox or calendar")
-    examples = settings.example_passwords()
-    if any(m.group(1) not in examples for m in _PASSWORD_TEXT.finditer(text)):
+    passwords = [m.group(1) for m in _PASSWORD_TEXT.finditer(text)]
+    # the example's passwords are read (YAML) only when the file names one: without PyYAML, a file that names none is
+    # read whole (DR-308)
+    if passwords and any(p not in settings.example_passwords() for p in passwords):
         signs.append("a password that is not the example's")
     return signs
 

@@ -56,7 +56,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
+from pda.lazy_yaml import yaml
 
 from pda import settings
 from pda.install import check, engine, record, start

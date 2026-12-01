@@ -24,7 +24,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
-import yaml
+from pda.lazy_yaml import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_FILE = REPO / "names.example.yaml"   # the plain default, committed

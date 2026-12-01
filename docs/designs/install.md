@@ -240,7 +240,8 @@ sentence saying the same, for anyone who cannot see it. The wizard prints the te
 
 Not questions: the preflight (`python -m pda.install --agent plan`, new) reports each, and stops on the
 first that refuses. `plan` needs the standard library alone, so it runs with the system's Python before
-any `.venv` exists (as `pda.release check` does, DR-134).
+any `.venv` exists (as `pda.release check` does, DR-134); so do the orientation's ready, `prepare` and
+`doctor` (DR-308).
 
 | Check | How (existing code where there is one) | Refuses or warns |
 |---|---|---|
@@ -1757,8 +1758,11 @@ that runs no Ark of the user's. SP-4's `iss` and the door's callers were built w
   `connect`, `tour` and `demo.narrate` (Parts 4 to 6, which refuse as not built). `action_agent`'s `--json`
   waits for Part 6.1. The by-hand runs of 2.2's "Done when" are the build session's. INS-35 (section 4.00) is
   built with Part 2 but for the wizard's half (Part 8.1): the `orientation` entry is data in `pda/install/tour.py`
-  ahead of Part 4.1. `plan` still needs `.venv` (PyYAML: the settings and the draft are YAML), so the
-  standard-library-alone run of section 4.0 is not met yet.
+  ahead of Part 4.1. `plan` still needed `.venv` (PyYAML: the settings and the draft are YAML), so the
+  standard-library-alone run of section 4.0 was not met until DR-308 (the demo's first install): PyYAML is now
+  imported where it is first used (`pda/lazy_yaml.py`), so `plan`, the orientation's ready, `prepare` and `doctor`
+  run with the system's Python; the draft that ready writes is JSON until `.venv` writes it back as YAML; a
+  command that reads YAML before `.venv` refuses with `preflight.no-venv`.
 
 **Part 3: the demo page** (about 500 lines)
 - 3.1 `deploy/compose.page-demo.yaml`; `--demo-local` (section 4.2); the threat model's notes (section

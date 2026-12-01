@@ -9717,3 +9717,35 @@ nights). No night has run.
 - **Afterwards**: README's Platforms table splits the Windows 10 row: tested once through the installer with the
   small-GPU setup on an 11 GB card (with the date and commit) when the run passes, the 8 GB card still untested; the
   preflight's wording follows the table.
+## DR-308: `plan`, the orientation's ready, `prepare` and `doctor` run before `.venv` exists (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install, a fresh Windows machine). Meets design section
+4.0's "standard library alone" for `plan`, which Part 2's notes left open.
+
+- **What broke**: the first command AGENTS.md and the README give, `python -m pda.install --agent plan`, stopped at
+  once with `ModuleNotFoundError: No module named 'yaml'`, and `doctor` did the same, so "when something breaks, run
+  doctor" was a dead end too. `pda/install/__main__.py` imports the engine, which imported PyYAML at its top, as did
+  `pda.settings`, `pda.names`, `check`, `remove` and `bundle`; PyYAML is in `.venv`, which `prepare` makes later.
+- **The choice**: the write-up's preferred option, not its fallback (a refusal before the engine is imported): the
+  steps an agent takes before `.venv` exists run with the standard library alone. Those steps are `plan` (the
+  orientation, and after the ready the preflight), `answer orientation.done=true`, `prepare` and `doctor`.
+  - `pda/lazy_yaml.py` stands in for the `yaml` module: those six modules say `from pda.lazy_yaml import yaml`, and
+    PyYAML is imported on its first use, never at import. With PyYAML present nothing changes.
+  - The orientation's ready alone writes the draft's one flag and reads no settings (any other answer is held to
+    the settings' refusals first, as before). Without PyYAML the draft is written as JSON, which is YAML: `.venv`'s
+    engine reads it as it is and writes it back as YAML. A YAML draft in a Python without PyYAML is
+    `preflight.no-venv`.
+  - `doctor` without PyYAML reads what the standard library can: the made-up life first, from the settings' text
+    (as for a file that does not parse, DR-257), then versions, Docker and Compose, and the disk, with
+    `preflight.no-venv` for the settings, the files, the install record, the containers and the tour, which wait
+    for `.venv`.
+  - Any other command that reads YAML before `.venv` (`apply`, `check`, `start`, an answer to a question) refuses in
+    the envelope with `preflight.no-venv` (new, `fail`; fix `by: agent`: `prepare`, then the command again with the
+    Python it names), never a traceback.
+- **Not changed**: `prepare`'s own steps (`python -m venv`, then pip) were standard library already; the gate,
+  the orientation's wait and every refusal are as they were.
+- **Tested**: `pda/install/tests/test_without_pyyaml.py` runs the installer as its own process with
+  `sys.modules["yaml"] = None` against a clone of its own: `plan` gives the orientation; the ready, `plan` (the
+  preflight) and `prepare` run, PyYAML never imported; `.venv`'s engine reads the JSON draft; `doctor` gives its
+  findings, `preflight.no-venv` first; `apply --dry-run` refuses with `preflight.no-venv` and writes nothing; settings
+  serving the user's own data are still the one finding, read from their text.

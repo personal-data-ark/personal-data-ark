@@ -35,7 +35,7 @@ import os
 import sys
 from pathlib import Path
 
-from pda import output, release
+from pda import lazy_yaml, output, release
 from pda.install import codes, engine, manifest, record
 
 # Each subcommand not built yet, and the part of section 11 that builds it.
@@ -339,10 +339,12 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
                 or (isinstance(raw, list) and any(engine.looks_secret(v) for v in raw)):
             raise engine.Refusal("refused.secret-answer", id=qid if qid in engine.SECRET_NAMES else "this answer")
     draft = engine.read_draft(clone)
-    current, _ = check.settings_refusals(clone, draft)
     results = []
     ready = [raw for qid, raw in given if qid == ORIENTATION_ID]
     given = [(qid, raw) for qid, raw in given if qid != ORIENTATION_ID]
+    # The ready alone writes the draft's one flag and reads no settings: it runs before `.venv` exists, with the
+    # standard library (DR-308); every other answer is held to the settings' refusals first, as before.
+    current = check.settings_refusals(clone, draft)[0] if given else None
     for raw in ready:
         value = raw if isinstance(raw, bool) else str(raw).strip().lower() in ("true", "yes")
         if not isinstance(raw, bool) and str(raw).strip().lower() not in ("true", "yes", "false", "no"):
@@ -820,6 +822,9 @@ def _run(command: str | None, args, name: str) -> tuple[Result, engine.Refusal |
             COMMANDS[command](args, engine.Clone(ROOT), r)
     except engine.Refusal as exc:
         refusal = exc
+    except lazy_yaml.Missing:
+        # before `.venv` exists, a command that reads YAML: the envelope says so, never a traceback (DR-308)
+        refusal = engine.Refusal("preflight.no-venv", what=name)
     except record.Unknown as exc:
         # Docker, or the record, could not be read where no step said so: "cannot tell", a refusal (DR-129)
         # in the envelope, never a traceback (DR-187)

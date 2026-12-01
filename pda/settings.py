@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
+from pda.lazy_yaml import yaml
 
 from pda import release
 

@@ -44,7 +44,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from pda import output, settings
+from pda import lazy_yaml, output, settings
 from pda.install import check, engine, manifest, record, start, tour, tour_run
 
 WINDOW_HOURS = 24
@@ -208,6 +208,23 @@ def _made_up_life(clone: engine.Clone, draft: engine.Draft) -> tuple[list, engin
     return [], current
 
 
+def _before_venv(clone: engine.Clone, data: dict) -> Report:
+    """Doctor in a Python without PyYAML, before `prepare` makes .venv (DR-308): what the standard library reads (the
+    made-up life from the settings' text, versions, Docker and Compose, disk) and `preflight.no-venv` for the rest
+    (the settings and files, the install record, the containers and the tour), which wait for .venv."""
+    signs = check.own_signs(clone)         # read as text, as a file that does not parse is
+    if signs:
+        return Report([("demo.not-demo", {"keys": ", ".join(signs)})], data)
+    mark = check.own_mark(clone)
+    if mark:
+        return Report([("demo.store-own", {"where": mark})], data)
+    found: list = [("preflight.no-venv", {"what": "doctor's check of the settings, the files, the install record "
+                                                  "and the containers"})]
+    docker_ok = _versions(found, data)
+    _disk(clone, docker_ok, found, data)
+    return Report(found, data)
+
+
 def examine(clone: engine.Clone, draft: engine.Draft, containers: bool = False, hours: float | None = WINDOW_HOURS,
             ) -> Report:
     """Every area, read only. `hours`: the window of the logs' errors; None: the bundle's, since the demo's last start
@@ -217,6 +234,8 @@ def examine(clone: engine.Clone, draft: engine.Draft, containers: bool = False, 
         raise engine.Refusal("refused.settings-variable")
     data: dict = {"versions": {}, "tied": None, "window": None, "containers": [], "errors": [], "refusals": {},
                   "disk": {}}
+    if not lazy_yaml.available():
+        return _before_venv(clone, data)
     found, current = _made_up_life(clone, draft)
     if found:
         return Report(found, data)

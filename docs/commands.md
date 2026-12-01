@@ -121,6 +121,12 @@ it forwards another machine's traffic to a port published on 127.0.0.1; DR-199) 
 Linux whether this account reaches Docker, a release copy in use, the settings serving the made-up life alone, the project `pda`
 tied to this install, the ports the options publish, and a settings file not in the engine's form (a warning).
 
+`plan`, the orientation's ready (`answer orientation.done=true`), `prepare` and `doctor` run with the system's
+Python before `.venv` exists, with the standard library alone (DR-308). A command that reads YAML (the settings,
+the questions' answers, `apply`, `check`, `start`) refuses there with `preflight.no-venv`, whose fix is `prepare`
+and then the Python it names; `doctor` says the same finding, after the made-up life (read from the settings' text),
+the versions, Docker and the disk.
+
 ## The made-up life
 
 The installer runs the demo alone. Settings that serve your own data, a store marked as holding it
@@ -538,6 +544,7 @@ sign-in, no answer from the connector), 2 refused.
 | `preflight.compose-unread` | warn | {said} | user |
 | `preflight.port-taken` | fail | 127.0.0.1:{port} is taken, and the demo publishes it ({what}) | user |
 | `preflight.origin-other` | warn | this checkout's origin is {origin}, not the project's own address | user |
+| `preflight.no-venv` | fail | {what} reads YAML, and this Python has no PyYAML: .venv has it, and prepare makes .venv (DR-308) | agent |
 | `demo.not-demo` | fail | this Ark no longer serves the made-up life alone ({keys}): the installer does not support it; see deploy/README.md | user |
 | `demo.store-own` | fail | the store is marked as holding your own data ({where}): the installer runs the demo alone | user |
 | `demo.health` | fail | the gateway of {project} answered {mode}, not demo: {done} | user |

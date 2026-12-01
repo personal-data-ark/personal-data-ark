@@ -19,6 +19,10 @@ here names the contract version a code release implements.
   pairing form with `Referrer-Policy: no-referrer`, under which a browser posts it with `Origin: null`, and the
   connector's guard refused that with a bare 403, so no outside client could sign in from a browser. The form is now
   served with `same-origin`; the guard is unchanged, and the tests now post the form as a browser does.
+- **`plan` and `doctor` start without PyYAML** (DR-308): on a fresh machine, the first command, `python -m pda.install
+  --agent plan`, stopped with `No module named 'yaml'`, and so did `doctor`. PyYAML is now imported where it is first
+  used, so `plan`, the orientation's ready, `prepare` and `doctor` run with the system's Python before `.venv` exists;
+  a command that needs YAML before then refuses with `preflight.no-venv` (new), whose fix is `prepare`.
 
 ### The user's wording before v0.1.0
 

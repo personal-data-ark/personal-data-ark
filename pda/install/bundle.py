@@ -44,7 +44,7 @@ import sys
 import time
 from pathlib import Path
 
-import yaml
+from pda.lazy_yaml import yaml
 
 from pda.install import check, codes, doctor, engine, manifest, start
 

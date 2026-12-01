@@ -97,6 +97,10 @@ REGISTRY: dict[str, Code] = {
                                    ("user", "say", "clone from https://github.com/personal-data-ark/"
                                                    "personal-data-ark, unless you meant this fork"),
                                    _D + "the-preflight"),
+    "preflight.no-venv": Code("fail", "{what} reads YAML, and this Python has no PyYAML: .venv has it, and prepare "
+                                      "makes .venv (DR-308)",
+                              ("agent", "say", "on the user's yes: python -m pda.install --agent prepare, then this "
+                                               "command again with the Python prepare names"), _D + "the-preflight"),
     # --- the made-up life (section 5.6, INS-14) ------------------------------------------------------------
     "demo.not-demo": Code("fail", "this Ark no longer serves the made-up life alone ({keys}): the installer does "
                                   "not support it; see deploy/README.md",

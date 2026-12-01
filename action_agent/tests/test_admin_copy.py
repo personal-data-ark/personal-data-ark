@@ -698,9 +698,11 @@ def test_the_admin_lock_is_pyyaml_alone_with_the_main_locks_hashes():
 def test_the_elevated_commands_import_the_standard_library_and_pyyaml_alone():
     """What build.ps1 and vm.ps1 run elevated (check-sums, boot-iso, seed, through pda.settings), imported in a
     Python started as they start it (-I, the copy's root appended): nothing beyond the standard library but the
-    copy's own packages and PyYAML (whose compiled part brings Cython's runtime module)."""
+    copy's own packages and PyYAML (whose compiled part brings Cython's runtime module). PyYAML is imported where
+    pda.settings first reads YAML (pda.lazy_yaml, DR-308), so the run touches it as a settings read would."""
     code = ("import sys; sys.path.append(sys.argv[1]); before = set(sys.modules); "
             "import action_agent.__main__, action_agent.config, action_agent.seed, action_agent.pgp, action_agent.bootiso; "
+            "import pda.lazy_yaml; pda.lazy_yaml.yaml.safe_load; "
             "print(' '.join(sorted({m.split('.')[0] for m in set(sys.modules) - before} - set(sys.stdlib_module_names))))")
     done = subprocess.run([sys.executable, "-I", "-c", code, str(REPO)], capture_output=True, text=True, timeout=60, check=True)
     found = set(done.stdout.split())

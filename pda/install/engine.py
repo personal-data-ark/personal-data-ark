@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+import json
 import os
 import re
 import time
@@ -25,7 +26,8 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
 
-import yaml
+from pda import lazy_yaml
+from pda.lazy_yaml import yaml
 
 from pda import settings
 from pda.install import manifest
@@ -302,15 +304,27 @@ def _draft_key_problem(key) -> str | None:
     return None
 
 
+def _draft_data(text: str):
+    """The draft's text parsed: with PyYAML, as YAML; before `.venv` exists, as the JSON `write_draft` writes then
+    (DR-308). A draft only PyYAML can read, in a Python without it: lazy_yaml.Missing (`preflight.no-venv`)."""
+    if not lazy_yaml.available():
+        try:
+            return json.loads(text)
+        except ValueError:
+            raise lazy_yaml.Missing("the draft is YAML, and PyYAML is not installed in this Python",
+                                    name="yaml") from None
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError:
+        raise Refusal("draft.unreadable", why="it is not YAML") from None
+
+
 def read_draft(clone: Clone) -> Draft:
     """The draft, its older manifest's renames and removals applied and said; Refusal when it cannot be used."""
     text = clone.text(clone.draft)
     if text is None:
         return Draft(manifest.MANIFEST_VERSION, {})
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError:
-        raise Refusal("draft.unreadable", why="it is not YAML") from None
+    data = _draft_data(text)
     if not (isinstance(data, dict) and data.get("format") == DRAFT_FORMAT and isinstance(data.get("manifest"), int)
             and isinstance(data.get("answers") or {}, dict)
             and (data.get("applied") is None or isinstance(data.get("applied"), dict))):
@@ -472,7 +486,11 @@ def write_draft(clone: Clone, draft: Draft) -> None:
         data["funnel_off_asked"] = True
     if draft.kept:
         data["kept"] = dict(draft.kept)
-    text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
+    if lazy_yaml.available():
+        text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
+    else:
+        # before `.venv` exists (the orientation's ready): JSON, which is YAML, read back as it is (DR-308)
+        text = json.dumps(data, indent=2) + "\n"
     clone.install.mkdir(parents=True, exist_ok=True)
     new = clone.draft.with_name(clone.draft.name + ".new")
     new.write_text(text, encoding="utf-8", newline="\n")
