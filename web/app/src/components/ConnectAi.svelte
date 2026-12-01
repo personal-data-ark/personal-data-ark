@@ -14,6 +14,7 @@
     WHY } from '../lib/connect.js';
   import Card from './Card.svelte';
   import Dock from './Dock.svelte';
+  import SignOutAll from './SignOutAll.svelte';
 
   let { names, connector, onconnector, onclose, every = 3000 } = $props();
 
@@ -320,7 +321,7 @@
       {#each TOOLS as tool (tool.name)}<li><code>{tool.name}</code>: {tool.what}</li>{/each}
     </ul>
     <p>A question to try, in a new chat: <q data-try>{TRY}</q></p>
-    <p>To undock every AI at once: <button type="button" onclick={signOut} data-sign-out>Sign every outside client out</button></p>
+    <SignOutAll lead="To undock every AI at once: " onconfirm={signOut} />
     {#if note}<p class="hint" aria-live="polite">{note}</p>{/if}
   {/if}
 

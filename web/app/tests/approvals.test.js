@@ -193,6 +193,53 @@ describe('domains (S2)', () => {
       body: { answer: 'send-once' } });
   });
 
+  test("DR-322: the switch says what it does, and the state is said beside it", async () => {
+    const connector = { set_up: true, switch: true, closed: false, refused: 0, window: 0, window_seconds: 300,
+      signed_out_at: null };
+    const server = await open('#/domains', { callers: [CALLER], connector });
+    const section = target.querySelector('.connector');
+    const control = section.querySelector('button.switch');
+    expect(control.textContent.trim()).toBe('Turn outside access off');
+    expect(control.hasAttribute('aria-pressed')).toBe(false);
+    expect(section.querySelector('[data-switch]').textContent).toContain('On: callers from outside are answered.');
+    control.click();
+    await settle();
+    expect(server.requests.at(-1).body).toEqual({ on: false });
+    expect(section.querySelector('button.switch').textContent.trim()).toBe('Turn outside access on');
+    expect(section.querySelector('[data-switch]').textContent).toContain('Off: every call from outside is refused.');
+  });
+
+  test('DR-322: signing every outside client out is apart from the switch, and asks on the page first', async () => {
+    const connector = { set_up: true, switch: true, closed: false, refused: 0, window: 0, window_seconds: 300,
+      signed_out_at: null };
+    const server = await open('#/domains', { callers: [CALLER], connector });
+    const section = target.querySelector('.connector');
+    const head = section.querySelector('.caller-head');
+    const first = section.querySelector('[data-sign-out]');
+    expect(head.contains(first)).toBe(false);                 // not beside the switch any more
+    expect(first.classList.contains('danger')).toBe(true);
+    expect(section.lastElementChild.matches('[data-sign-out-all]')).toBe(true);   // the section's last control
+    const before = server.requests.length;
+    first.click();
+    await settle();
+    expect(server.requests.length).toBe(before);              // the first press only asks
+    const ask = section.querySelector('[data-sign-out-ask]');
+    expect(ask.getAttribute('role')).toBe('alertdialog');
+    expect(ask.textContent.replace(/\s+/g, ' ')).toContain('must sign in again with a new pairing code');
+    section.querySelector('[data-sign-out-keep]').click();
+    await settle();
+    expect(server.requests.length).toBe(before);              // kept: nothing sent
+    expect(section.querySelector('[data-sign-out-ask]')).toBeNull();
+    section.querySelector('[data-sign-out]').click();
+    await settle();
+    section.querySelector('[data-sign-out-yes]').click();
+    await settle();
+    expect(server.requests.at(-1)).toMatchObject({ method: 'PATCH', path: '/api/connector', body: { sign_out: true } });
+    expect(server.requests.at(-1).headers['X-Ark-Request']).toBe('page');
+    expect(target.querySelector('.hint').textContent).toContain('Every outside sign-in has ended.');
+    expect(section.querySelector('[data-sign-out-ask]')).toBeNull();
+  });
+
   test("the connector's switch is shown as it stands, with no control before the connector exists", async () => {
     await open('#/domains', { callers: [CALLER] });
     const connector = target.querySelector('.connector');

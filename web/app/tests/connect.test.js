@@ -220,6 +220,7 @@ describe('Connect an AI', () => {
     expect([...guide().querySelectorAll('.tools code')].map((c) => c.textContent)).toEqual(['ask', 'get_details', 'get_answer']);
     expect(guide().querySelector('[data-try]').textContent).toContain('errands');
     await click(guide().querySelector('[data-sign-out]'));
+    await click(guide().querySelector('[data-sign-out-yes]'));      // asked on the page first (DR-322)
     expect(server.requests.at(-1)).toMatchObject({ method: 'PATCH', path: '/api/connector', body: { sign_out: true } });
   });
 
@@ -234,6 +235,7 @@ describe('Connect an AI', () => {
     server.log.push({ log_id: 42, tool: 'connector', status: 'signed-in', crossed: { card: CARD } });
     await tick(3000);
     await click(guide().querySelector('[data-sign-out]'));
+    await click(guide().querySelector('[data-sign-out-yes]'));      // asked on the page first (DR-322)
     const made = new Set(server.requests.slice(before).map((r) => `${r.method} ${r.path.replace(CARD, '<card>')}`));
     const allowed = new Set(['GET /api/domains', 'PATCH /api/connector', 'GET /api/cards?state=all', 'GET /api/cards/<card>',
       'POST /api/cards/<card>/answer', 'GET /api/log']);

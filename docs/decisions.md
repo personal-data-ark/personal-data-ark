@@ -9824,3 +9824,25 @@ nights). No night has run.
   Approvals page already lists the card, and the waiting page now points there.
 - **Tested**: `connector/tests/test_pairing.py`: the waiting page, reached as a browser reaches it after the code,
   names Approvals, the same code and where to allow it, with its headers and refresh unchanged.
+## DR-322: The outside access switch says what it does, and signing every client out asks first (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends the Domains page's connector controls
+(stage H) and the "Connect an AI" guide's docked step (Part J2).
+
+- **What happened**: on Domains, under Outside access, the switch's button read "On": its state, on the control that
+  changes it. "Sign every outside client out" sat just below it, with no confirmation, and the user pressed it by
+  mistake while hurrying: every AI's sign-in ended, and each had to sign in again with a new pairing code.
+- **The change**:
+  - The switch is labelled by its action, "Turn outside access off" or "Turn outside access on"; the state stays in
+    words beside it ("On: callers from outside are answered." or "Off: every call from outside is refused."). It
+    no longer carries `aria-pressed`, which with an action's label would say the opposite.
+  - "Sign every outside client out" is its own component (`SignOutAll.svelte`), the last control of Outside access,
+    set apart by a rule and marked as destructive. Its first press only asks, on the page itself (an
+    `alertdialog`, never the browser's `confirm()`): each AI signed in loses its access at once and must sign in
+    again with a new pairing code. "Yes, sign them all out" does it; "Keep them signed in" sends nothing. The guide's
+    docked step uses the same component, so the button asks the same way wherever it is.
+- **Not changed**: what the connector does on a sign-out, and the API (`PATCH /api/connector {sign_out: true}`). A
+  caller's own On/Off on Domains is unchanged: it was not the control the user mistook.
+- **Tested**: `web/app/tests/approvals.test.js`: the switch's label by action, the state beside it, both ways; the
+  sign-out apart from the switch, the section's last control, marked; its first press sends nothing, Keep sends
+  nothing, Yes sends `sign_out`. `connect.test.js`: the guide's sign-out answers its confirmation.

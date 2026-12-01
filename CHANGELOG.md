@@ -35,6 +35,10 @@ here names the contract version a code release implements.
   found (`connect.local-desktop`), and its undo. The engine still never writes a client's settings.
 - **The connector's waiting page says where the card waits** (DR-321): after the pairing code, the page now tells the
   owner to open Approvals on their Ark's page, check that the card shows the same code, and allow it there.
+- **The outside access switch says what it does, and signing every client out asks first** (DR-322): on Domains, the
+  switch now reads "Turn outside access off" (or on), with its state in words beside it. "Sign every outside client
+  out" moves to the end of Outside access, is marked as destructive, and asks on the page before it acts, here and
+  in the "Connect an AI" guide.
 
 ### The user's wording before v0.1.0
 

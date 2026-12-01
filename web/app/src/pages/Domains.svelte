@@ -11,6 +11,7 @@
   import { BEYOND, callerName, DOMAINS, LEVELS } from '../lib/cards.js';
   import AgentVm from '../components/AgentVm.svelte';
   import ConnectAi from '../components/ConnectAi.svelte';
+  import SignOutAll from '../components/SignOutAll.svelte';
 
   let { names } = $props();
 
@@ -148,9 +149,10 @@
           <p data-switch={connector.switch ? 'on' : 'off'}>
             {connector.switch ? 'On: callers from outside are answered.' : 'Off: every call from outside is refused.'}
           </p>
-          <button class="switch" aria-pressed={connector.switch}
+          <!-- labelled by what it does, the state said beside it (DR-322): "On" read as both -->
+          <button class="switch" data-switch-action={connector.switch ? 'off' : 'on'}
                   onclick={() => outside({ on: !connector.switch }, connector.switch ? 'Outside access is off.' : 'Outside access is on.')}>
-            {connector.switch ? 'On' : 'Off'}
+            {connector.switch ? 'Turn outside access off' : 'Turn outside access on'}
           </button>
         </div>
         {#if guide}
@@ -180,8 +182,8 @@
                   onclick={() => outside({ window: 'open' }, 'New sign-ins are open.')}>Open sign-ins</button>
         {/if}
         {/if}
-        <p><button onclick={() => outside({ sign_out: true }, 'Every outside sign-in has ended.')}>Sign every outside
-          client out</button></p>
+        <!-- apart from the switch, marked as what it is, and asked again on the page before it acts (DR-322) -->
+        <SignOutAll onconfirm={() => outside({ sign_out: true }, 'Every outside sign-in has ended.')} />
       {:else}
         <p class="quiet">Not set up: the connector runs with deploy/compose.connector.yaml (deploy/README.md,
           "The connector").</p>
