@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from pda.install import docs, manifest, record, tour, tour_run
+from pda.install import docs, engine, manifest, record, tour, tour_run
 from pda.install.__main__ import parser
 from pda.install.tests.conftest import ALL, agent, codes_of
 from pda.install.tests.test_manifest import _CODE, _COMMAND, _IMPERATIVE, _MARKUP
@@ -79,6 +79,14 @@ def running(clone, docker, capsys):
     _applied(capsys)
     _running(clone, docker)
     return clone
+
+
+@pytest.fixture
+def verdicts_pass(monkeypatch):
+    """Every mock AI step's verdicts passed, just now: for the tests of the controls, which walk past the mock AI's
+    steps; the gate itself (DR-325) is tested below with verdicts kept as the window keeps them."""
+    from demo import narrate
+    monkeypatch.setattr(narrate, "verdicts_of", lambda clone, step: narrate.Verdict(step, "passed", at=10 ** 12))
 
 
 def _tour_json(clone: Path) -> dict:
@@ -293,7 +301,7 @@ def _every_control(capsys) -> list[dict]:
 @pytest.mark.parametrize("changes", [{}, {"tour.mock_ai": False}, {"machine.assistant": "none", "demo.page": False}],
                          ids=["everything", "no-mock-ai", "no-page-no-assistant"])
 def test_ins16_the_tour_and_every_step_make_no_request_and_no_docker_call_but_reads(changes, clone, docker, capsys,
-                                                                                   no_requests):
+                                                                                   no_requests, verdicts_pass):
     _applied(capsys, **changes)
     _running(clone, docker)
     _volume(clone, docker)
@@ -350,7 +358,8 @@ def test_ins36_real_use_is_the_step_before_end_needs_nothing_and_rests_on_docs()
 
 @pytest.mark.parametrize("changes", [{}, {"tour.mock_ai": False}, {"machine.assistant": "none", "demo.page": False}],
                          ids=["everything", "no-mock-ai", "no-page-no-assistant"])
-def test_ins36_whatever_was_chosen_the_tour_ends_with_real_use_then_end(changes, clone, docker, capsys):
+def test_ins36_whatever_was_chosen_the_tour_ends_with_real_use_then_end(changes, clone, docker, capsys,
+                                                                        verdicts_pass):
     _applied(capsys, **changes)
     _running(clone, docker)
     given, passed = [], []
@@ -371,7 +380,7 @@ def test_ins36_whatever_was_chosen_the_tour_ends_with_real_use_then_end(changes,
 
 # --- the controls --------------------------------------------------------------------------------------------------
 
-def test_the_controls(running, capsys):
+def test_the_controls(running, capsys, verdicts_pass):
     first = agent(capsys, "tour")
     assert first["exit"] == 0 and first["data"]["step"]["id"] == "welcome"
     assert first["data"]["step"]["user_does"].endswith("`http://127.0.0.1:7403` in a browser on this computer")
@@ -719,7 +728,7 @@ def test_with_the_demo_down_tour_end_says_so_and_names_no_address(clone, docker,
 
 # --- "stop, later" and a step given aside (DR-207) ------------------------------------------------------------------
 
-def test_stopping_during_ticket_resumes_at_ticket_next_time(running, capsys, monkeypatch):
+def test_stopping_during_ticket_resumes_at_ticket_next_time(running, capsys, monkeypatch, verdicts_pass):
     for expected in ("welcome", "errands", "sign-in", "levels", "ticket"):
         assert agent(capsys, "tour")["data"]["step"]["id"] == expected
     # "stop, later": the guide runs nothing; the next tour comes later than RESUME_AFTER
@@ -761,3 +770,159 @@ def test_the_orientation_and_welcome_say_the_same_three_rules():
     assert tour.THREE_RULES in tour.BY_ID["welcome"].explain
     for other in ("real values leave only", "outside parties work on placeholders"):
         assert other not in tour.BY_ID["welcome"].explain.lower()
+
+
+# --- the mock AI's verdicts gate its steps (DR-325) ------------------------------------------------------------------
+# The demo's first install: after a failed sign-in and an interrupted levels step, "next" marked each done and went on;
+# a step redone with --repeat stayed "skipped"; the last step needed "next" twice. The verdicts here are kept as the
+# user's window keeps them (demo.narrate.keep_last), and read through narrate.verdicts_of alone.
+
+def _kept(clone: Path, step: str, state: str = "done", found=None, exit_code: int = 0) -> None:
+    from demo import narrate
+    found = found if found is not None else [("narrate.passed", {"step": step, "said": "every check passed"})]
+    narrate.keep_last(engine.Clone(clone), step, state, found, {"step": step, "caller": "claude"}, exit_code)
+
+
+@pytest.fixture
+def at_sign_in(running, capsys):
+    for expected in ("welcome", "errands", "sign-in"):
+        assert agent(capsys, "tour")["data"]["step"]["id"] == expected
+    return running
+
+
+@pytest.mark.parametrize("kept,verdict", [
+    (None, "none yet"),
+    ("running", "still running"),
+    ("interrupted", "stopped before it finished"),
+    ("failed", "the token request was refused"),
+    ("lapsed", "sign-in lapsed"),
+], ids=["missing", "in-progress", "interrupted", "failed", "lapsed"])
+def test_a_mock_ai_step_is_not_marked_done_without_verdicts_that_passed(at_sign_in, capsys, kept, verdict,
+                                                                        monkeypatch):
+    from demo import narrate
+    clone = at_sign_in
+    if kept == "running":
+        _kept(clone, "sign-in", state="running")
+        monkeypatch.setattr(narrate, "running", lambda c: "sign-in")
+    elif kept == "interrupted":
+        _kept(clone, "sign-in", state="running")
+        monkeypatch.setattr(narrate, "running", lambda c: None)
+    elif kept == "failed":
+        _kept(clone, "sign-in", found=[("narrate.failed", {"step": "sign-in",
+                                                           "said": "the token request was refused (HTTP 400)"})],
+              exit_code=1)
+    elif kept == "lapsed":
+        _kept(clone, "sign-in", found=[("narrate.lapsed", {"step": "sign-in"})], exit_code=1)
+    env = agent(capsys, "tour")
+    assert env["exit"] == 1 and env["data"]["step"]["id"] == "sign-in", env["findings"]
+    assert "sign-in" not in env["data"]["done"] and _tour_json(clone)["current"] == "sign-in"
+    unfinished = next(f for f in env["findings"] if f["code"] == "tour.step-unfinished")
+    assert verdict in unfinished["message"], unfinished["message"]
+    assert "tour --repeat sign-in" in unfinished["fix"]["say"] and "tour --skip sign-in" in unfinished["fix"]["say"]
+    assert unfinished["fix"]["by"] == "agent"
+
+
+def test_verdicts_that_passed_let_the_tour_go_on(at_sign_in, capsys):
+    _kept(at_sign_in, "sign-in")
+    env = agent(capsys, "tour")
+    assert env["exit"] == 0 and env["data"]["step"]["id"] == "levels" and "sign-in" in env["data"]["done"]
+    assert "tour.step-unfinished" not in codes_of(env)
+
+
+def test_verdicts_kept_before_the_step_was_given_do_not_count(at_sign_in, capsys, monkeypatch):
+    """An old pass of the same step (an earlier run, before this step was given) is not this step's."""
+    _kept(at_sign_in, "sign-in")
+    state = _tour_json(at_sign_in)
+    later = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)
+    state["given"] = later.isoformat()
+    (at_sign_in / "build" / "install" / "tour.json").write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(tour_run, "_now", lambda: later + datetime.timedelta(seconds=30))
+    env = agent(capsys, "tour")
+    assert env["exit"] == 1 and env["data"]["step"]["id"] == "sign-in"
+    assert "none yet" in next(f for f in env["findings"] if f["code"] == "tour.step-unfinished")["message"]
+
+
+def test_another_steps_verdicts_are_not_this_steps(at_sign_in, capsys):
+    _kept(at_sign_in, "levels")
+    env = agent(capsys, "tour")
+    assert env["exit"] == 1 and env["data"]["step"]["id"] == "sign-in"
+
+
+def test_skip_still_goes_on_without_verdicts(at_sign_in, capsys):
+    env = agent(capsys, "tour", "--skip", "sign-in")
+    assert env["exit"] == 0 and env["data"]["step"]["id"] == "levels" and env["data"]["skipped"] == ["sign-in"]
+
+
+def test_a_step_past_sign_in_says_when_the_mock_ai_is_signed_out(at_sign_in, capsys):
+    """No tokens' file (its presence alone is read): the levels step says the sign-in step comes first."""
+    _kept(at_sign_in, "sign-in")
+    env = agent(capsys, "tour")
+    assert env["data"]["step"]["id"] == "levels"
+    first = next(f for f in env["findings"] if f["code"] == "tour.sign-in-first")
+    assert first["level"] == "warn" and "tour --repeat sign-in" in first["fix"]["say"]
+    assert tour.WORDS["signed_out"] in env["data"]["step"]["notes"]
+
+
+def test_a_failed_step_that_says_signed_out_names_the_sign_in_step(at_sign_in, capsys):
+    from demo import narrate
+    _kept(at_sign_in, "sign-in")
+    narrate.tokens_path(engine.Clone(at_sign_in)).write_text("{}", encoding="utf-8")    # signed in: present
+    assert agent(capsys, "tour")["data"]["step"]["id"] == "levels"
+    _kept(at_sign_in, "levels", found=[("narrate.signed-out", {})], exit_code=1)
+    env = agent(capsys, "tour")
+    assert env["exit"] == 1 and env["data"]["step"]["id"] == "levels"
+    assert {"tour.step-unfinished", "tour.sign-in-first"} <= set(codes_of(env))
+
+
+def test_a_repeated_step_is_marked_done_once_its_verdicts_pass(at_sign_in, capsys):
+    """The run's step 13: skipped, then done with --repeat, and still said skipped. Now --repeat, then verdicts that
+    pass, marks it done; the tour then gives back the step it stood at."""
+    clone = at_sign_in
+    assert agent(capsys, "tour", "--skip", "sign-in")["data"]["step"]["id"] == "levels"
+    again = agent(capsys, "tour", "--repeat", "sign-in")
+    assert again["data"]["step"]["id"] == "sign-in" and again["data"]["step"]["repeat"] is True
+    held = agent(capsys, "tour")                  # no verdicts yet: the repeat is given again, not marked done
+    assert held["exit"] == 1 and held["data"]["step"]["id"] == "sign-in" and "sign-in" in held["data"]["skipped"]
+    _kept(clone, "sign-in")
+    env = agent(capsys, "tour")
+    assert env["exit"] == 0 and env["data"]["step"]["id"] == "levels" and env["data"]["resumed"] is True
+    assert "sign-in" in env["data"]["done"] and "sign-in" not in env["data"]["skipped"]
+    assert {s["id"]: s["state"] for s in agent(capsys, "tour", "--list")["data"]["steps"]}["sign-in"] == "done"
+
+
+def test_a_repeated_told_step_is_marked_done_when_the_user_goes_on(at_sign_in, capsys):
+    assert agent(capsys, "tour", "--skip", "sign-in")["data"]["step"]["id"] == "levels"
+    agent(capsys, "tour", "--skip", "errands")
+    assert agent(capsys, "tour", "--repeat", "errands")["data"]["step"]["id"] == "errands"
+    env = agent(capsys, "tour")
+    assert env["data"]["step"]["id"] == "levels" and "errands" in env["data"]["done"]
+    assert "errands" not in env["data"]["skipped"]
+
+
+def test_next_on_the_end_step_finishes_the_tour_in_one_call(running, capsys, verdicts_pass):
+    """The run's end: `tour --end` (the user said they were done) then `tour` gave the end step again, and a second
+    `tour` finished. The end's words were given: one `tour` now finishes."""
+    for _ in range(len(tour.STEPS)):
+        if agent(capsys, "tour")["data"]["step"]["id"] == "end":
+            break
+    assert agent(capsys, "tour", "--end")["data"]["step"]["id"] == "end"
+    env = agent(capsys, "tour")
+    assert env["data"]["step"] is None and codes_of(env)[-1] == "tour.finished" and "end" in env["data"]["done"]
+
+
+def test_the_gate_reads_verdicts_of_alone_and_holds_to_its_state_when_no_time_is_kept(at_sign_in, capsys,
+                                                                                      monkeypatch):
+    """The mock AI's page (docs/designs/mock-ai-page.md, section 5) swaps where narrate.verdicts_of reads from: the gate
+    reads that function alone, so a source with no time is held to the state it says."""
+    from demo import narrate
+    said = {"state": "in-progress"}
+    monkeypatch.setattr(narrate, "verdicts_of", lambda clone, step: narrate.Verdict(
+        step, said["state"], "narrate.in-progress" if said["state"] == "in-progress" else None,
+        {"step": step} if said["state"] == "in-progress" else {}))
+    held = agent(capsys, "tour")
+    assert held["exit"] == 1 and held["data"]["step"]["id"] == "sign-in"
+    said["state"] = "none"
+    assert agent(capsys, "tour")["data"]["step"]["id"] == "sign-in"
+    said["state"] = "passed"
+    went = agent(capsys, "tour")
+    assert went["exit"] == 0 and went["data"]["step"]["id"] == "levels" and "sign-in" in went["data"]["done"]

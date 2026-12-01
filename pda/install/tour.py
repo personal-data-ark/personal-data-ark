@@ -379,7 +379,11 @@ REMOVED: dict[str, str] = {}
 WORDS = {
     "by_user": "Every action on the page is yours: the tour names the page and the control, and waits.",
     "waits_user": "the user to say it is done",
-    "waits_mock_ai": "the mock AI to see the change in the gateway's next answer, or the user to say it is done",
+    "waits_mock_ai": "the mock AI to see the change in the gateway's next answer; once the user says it is done, the "
+                     "tour goes past the step only when its verdicts passed (or when the user skips it)",
+    "verdict_missing": "none yet: the mock AI's window has not finished this step since the tour gave it",
+    "signed_out": "The mock AI is not signed in (or its sign-in ended): its sign-in step comes first, and this step "
+                  "asks nothing until then.",
     "told": "nothing to wait for: this step is told",
     "passed_over": "This step needs {needs}, which this install does not have: it is told, not shown.",
     "without_mock_ai": "Without the mock AI this step is told, not shown: its explanation says what it would show. "

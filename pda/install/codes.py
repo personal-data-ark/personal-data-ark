@@ -209,6 +209,14 @@ REGISTRY: dict[str, Code] = {
                        None, _D + "the-tour"),
     "tour.finished": Code("info", "the tour is done: every step was taken or skipped (tour --list shows them, "
                                   "tour --step gives one again, tour --reset starts over)", None, _D + "the-tour"),
+    "tour.step-unfinished": Code("fail", "{step} is not marked done: the mock AI's verdicts for it say {verdict} "
+                                         "(DR-325)",
+                                 ("agent", "say", "tell the user what the verdicts say; on their word, {repeat} gives "
+                                                  "the step again from its start, or {skip} goes on without it"),
+                                 _D + "the-tour"),
+    "tour.sign-in-first": Code("warn", "{step} needs the mock AI signed in, and it is not (or its sign-in ended): the "
+                                       "sign-in step comes first",
+                               ("agent", "say", "on the user's word: {run}, then this step again"), _D + "the-tour"),
     "tour.unreadable": Code("fail", "build/install/tour.json cannot be used: {why}",
                             ("agent", "run", f"{_I} tour --reset"), _D + "the-tour"),
     # --- the mock AI (section 8.3) -------------------------------------------------------------------------------

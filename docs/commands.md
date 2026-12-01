@@ -351,13 +351,23 @@ demo.narrate --last --json` (`mock_ai.verdicts`, the guide's: it reads the windo
 end step, with the mock AI chosen, names `python -m demo.narrate --sign-out` (`commands.sign_out`): [The mock
 AI](#the-mock-ai).
 
+**The mock AI's verdicts gate its steps** (DR-325). A plain `tour` marks a mock AI step done only when that step's
+verdicts passed since the step was given; missing, still running, interrupted, failed (a failed check, a change not
+seen in time, a lapsed or refused sign-in) or older than the step leave it not done: the same step is given again
+with `tour.step-unfinished` (exit 1), which says what the verdicts say and offers `tour --repeat STEP` and `tour
+--skip STEP`, on the user's word. The engine reads them through `demo.narrate.verdicts_of(clone, step)` alone (the
+window's `last.json` today), so the gate holds however the verdicts come to be kept. A mock AI step past sign-in,
+given while the mock AI holds no sign-in (its tokens' file's presence alone, as `doctor` reads it), and a step whose
+verdicts say it is not signed in, name the sign-in step first (`tour.sign-in-first`). A step given by `--repeat` is
+marked done by the next `tour` once its verdicts pass (a told step at once); `--skip` still goes on without them.
+
 | The user says | The guide runs | The engine |
 |---|---|---|
-| "next", "go on" | `tour` | marks the step it gave in order done and gives the next; after `tour --end`, after a step given aside, or more than 30 minutes after the step was given, gives that step again (`resumed`, DR-207) |
+| "next", "go on" | `tour` | marks the step it gave in order done and gives the next; a mock AI step only once its verdicts passed since it was given, else it gives the step again and says what they say (`tour.step-unfinished`, exit 1, DR-325); after `tour --end`, after a step given aside, or more than 30 minutes after the step was given, gives that step again (`resumed`, DR-207); on the end step, it finishes |
 | "stop", "later" | nothing | keeps `tour.json`; `tour` next time resumes at the step |
 | "I'm done", "I'm leaving" | `tour --end` | the closing words; with Funnel on, its reminder; works with no tour started |
 | "skip this" | `tour --skip STEP` | marks it skipped, offered again only by `--step`; skipping the current step gives the next |
-| "again", "repeat that" | `tour --repeat STEP` | gives it again, from its start; a step given by `--step` or `--repeat` is never marked done by it |
+| "again", "repeat that" | `tour --repeat STEP` | gives it again, from its start; the next `tour` marks it done (a mock AI step once its verdicts pass, DR-325) and gives back the step the tour stood at; a step given by `--step` is never marked done by it |
 | "what is this?" | `explain TOPIC` | one of the step's topics, quoted from the documents |
 | "show me the list" | `tour --list` | every step, its state and what it needs |
 | "start over" | `tour --reset` | removes `tour.json` alone |
@@ -619,6 +629,8 @@ sign-in, no answer from the connector), 2 refused.
 | `tour.demo-down` | fail | the tour walks the running demo, and it is not running ({why}): nothing was changed in the tour | agent |
 | `tour.needs` | info | {step}: it needs {needs}, which this install does not have: it is told, not shown | - |
 | `tour.finished` | info | the tour is done: every step was taken or skipped (tour --list shows them, tour --step gives one again, tour --reset starts over) | - |
+| `tour.step-unfinished` | fail | {step} is not marked done: the mock AI's verdicts for it say {verdict} (DR-325) | agent |
+| `tour.sign-in-first` | warn | {step} needs the mock AI signed in, and it is not (or its sign-in ended): the sign-in step comes first | agent |
 | `tour.unreadable` | fail | build/install/tour.json cannot be used: {why} | agent |
 | `narrate.passed` | pass | the mock AI's {step}: {said} | - |
 | `narrate.failed` | fail | the mock AI's {step}: {said} | user |

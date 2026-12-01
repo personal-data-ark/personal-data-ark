@@ -9888,3 +9888,39 @@ nights). No night has run.
   a comment), each rendered, alone and all in one reply among the subset: only the subset's elements, no attribute
   but the component's own and a list's `start`, and every telling character still in the text; the subset rendered
   as its elements. A mutation (one run through `{@html}`) fails eleven of them. `chat.test.js` unchanged and passing.
+## DR-325: The tour never passes a mock AI step without its verdicts (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends DR-207 (the tour's controls) and
+DR-214 (the window's verdicts).
+
+- **What happened**: after a failed sign-in (step 3) and an interrupted levels step (step 4), "next" (`tour`) marked
+  each done and went on, though the mock AI's verdicts said `narrate.in-progress`, `narrate.interrupted` or
+  `narrate.lapsed`. A step redone with `--repeat` was never marked done, so the record still said "skipped" for a
+  step the user had done. On the last step, "next" was needed twice before `tour.finished` (`tour --end`, when the
+  user said they were done, left the tour paused at the end step, and the next `tour` gave it again).
+- **The change**:
+  - A plain `tour` marks a mock AI step done only when that step's verdicts passed since the step was given (five
+    seconds' slack). Missing, in progress, interrupted, failed, another step's, or older than the step: the same step
+    is given again, not done, with `tour.step-unfinished` (new, `fail`, exit 1) saying what the verdicts say in their
+    own finding's words and offering `tour --repeat STEP` or `tour --skip STEP` on the user's word.
+  - The gate reads the verdicts through one function, `demo.narrate.verdicts_of(clone, step)`, which today reads the
+    window's `last.json` as `--last` does. The mock AI page designed in DR-310 keeps verdicts its own way; it changes
+    that function alone, and the gate holds. Its states are the design's (section 5): passed, failed, none,
+    in-progress, and interrupted for a run that stopped. Verdicts older than the step's giving count as none; a
+    source that keeps no time is held to its state alone.
+  - A mock AI step past sign-in, given while the mock AI holds no sign-in (its tokens' file's presence alone, as
+    doctor's `mockai.signed-out` reads it), and a step whose verdicts say it is signed out, its sign-in lapsed or was
+    refused, name the sign-in step first: `tour.sign-in-first` (new, `warn`, `tour --repeat sign-in`).
+  - A step given by `--repeat` (of a step other than the current one) is marked done by the next `tour` once its
+    verdicts pass (a told step at once), taken off the skipped list, and the tour gives back the step it stood at.
+    `--step` keeps DR-207: never marked done by it.
+  - The end step is never resumed: its words were given, so the next `tour` finishes the tour in one call.
+- **Not changed**: the guide still never runs the mock AI and never reads an answer's text: the engine reads the
+  verdicts' codes alone, as `--last --json` prints them. `--skip` still goes on without verdicts.
+- **Tested**: `pda/install/tests/test_tour.py`: with verdicts kept as the window keeps them (`keep_last`), each state
+  (missing, in progress, interrupted, failed, lapsed) holds the sign-in step back with the verdict's words and both
+  offers; a pass lets the tour go on; a pass kept before the step was given, or another step's, does not count;
+  `--skip` goes on; a step past sign-in says when the mock AI is signed out; a failed step that says signed out names
+  the sign-in step; repeat-then-done for a mock AI step (held until it passes, then done and the tour resumes) and
+  for a told step; one `tour` after `--end` on the end step finishes. The older walk-through tests read verdicts that
+  passed.

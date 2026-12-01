@@ -71,6 +71,7 @@ import sys
 import time
 import urllib.parse
 import webbrowser
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from demo import script
@@ -693,32 +694,74 @@ def keep_last(clone, step: str, state: str, found: list | None = None, data: dic
 def last(clone) -> tuple[list, dict, int | None]:
     """The window's last verdicts (`--last`): read from last.json alone. Nothing is run, no connection opened and
     Docker never asked."""
+    found, data, exit_code, _ = _last(clone)
+    return found, data, exit_code
+
+
+def _last(clone) -> tuple[list, dict, int | None, str | None]:
+    """`last`, and the step whose verdicts last.json keeps (None: none kept)."""
     from pda import secret_files
     from pda.install import codes
 
     folder = Path(clone.install, FOLDER)
     if not folder.is_dir():
-        return [("narrate.no-last", {"why": "no step has run here"})], {"last": True}, 1
+        return [("narrate.no-last", {"why": "no step has run here"})], {"last": True}, 1, None
     try:
         kept = json.loads(secret_files.read(Path(clone.install, *LAST)) or "null")
     except (OSError, ValueError):
         kept = None
     if not isinstance(kept, dict) or kept.get("format") != FORMAT or kept.get("step") not in STEPS:
-        return [("narrate.no-last", {"why": "no step's verdicts are kept"})], {"last": True}, 1
+        return [("narrate.no-last", {"why": "no step's verdicts are kept"})], {"last": True}, 1, None
     step, at = kept["step"], kept.get("at")
     if kept.get("state") != "done":
         now = running(clone)
         if now is not None:
-            return [("narrate.in-progress", {"step": now})], {"last": True, "step": now}, 1
-        return [("narrate.interrupted", {"step": step})], {"last": True, "step": step, "at": at}, 1
+            return [("narrate.in-progress", {"step": now})], {"last": True, "step": now}, 1, now
+        return [("narrate.interrupted", {"step": step})], {"last": True, "step": step, "at": at}, 1, step
     try:
         found = [(str(code), dict(values)) for code, values in kept["findings"]]
         for code, values in found:
             codes.finding(code, **values)             # each registered, its values its template's
         data, exit_code = dict(kept["data"]), int(kept["exit"])
     except (KeyError, TypeError, ValueError, IndexError):
-        return [("narrate.no-last", {"why": "the kept verdicts cannot be read"})], {"last": True}, 1
-    return found, {**data, "last": True, "at": at}, exit_code
+        return [("narrate.no-last", {"why": "the kept verdicts cannot be read"})], {"last": True}, 1, None
+    return found, {**data, "last": True, "at": at}, exit_code, step
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """One step's verdicts as the tour's gate reads them (DR-325; the states of docs/designs/mock-ai-page.md, section
+    5): `state` is passed, failed, none, in-progress or interrupted; `code` and `values` the finding that says why
+    (None when passed or none); `at` when they were kept (seconds since the epoch), or None when the source keeps no
+    time: the gate then holds to the state alone."""
+    step: str
+    state: str
+    code: str | None = None
+    values: dict = field(default_factory=dict)
+    at: int | None = None
+
+
+def verdicts_of(clone, step: str) -> Verdict:
+    """The verdicts of one step of the mock AI, wherever they are kept: the one function the tour's gate reads
+    (DR-325). Today they are the window's last.json (`--last`) when its step is this one, and none otherwise; the
+    mock AI's page keeps each step's verdicts apart (docs/designs/mock-ai-page.md, section 5: `verdicts.json`, read as
+    `--last --json --step STEP` reads it) and swaps this function's source alone. Nothing is run, no connection opened
+    and Docker never asked."""
+    from pda.install import codes
+
+    found, data, exit_code, kept = _last(clone)
+    if kept != step:
+        return Verdict(step, "none")
+    at = data.get("at") if isinstance(data.get("at"), int) else None
+    first = found[0] if found else (None, {})
+    if first[0] == "narrate.in-progress":
+        return Verdict(step, "in-progress", *first, at=at)
+    if first[0] == "narrate.interrupted":
+        return Verdict(step, "interrupted", *first, at=at)
+    if exit_code == 0:
+        return Verdict(step, "passed", at=at)
+    failing = next(((c, v) for c, v in found if codes.REGISTRY[c].level == "fail"), first)
+    return Verdict(step, "failed", failing[0], dict(failing[1]), at=at)
 
 
 def sign_out(clone) -> tuple[list, dict, int | None]:

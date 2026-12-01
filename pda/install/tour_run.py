@@ -10,11 +10,14 @@ value (INS-5): a step's words are fixed text, and the only value from this insta
 127.0.0.1.
 
 The controls (section 8.2):
-    tour              marks the step it gave in order done and gives the next; after `--end`, after a step given
-                      aside (`--step`, or `--repeat` of another), or more than RESUME_AFTER after the step was
-                      given ("stop, later" runs nothing), gives that step again, as resumed (DR-207)
+    tour              marks the step it gave in order done and gives the next; a mock AI step only once its
+                      verdicts passed since it was given, else it gives it again (`tour.step-unfinished`, DR-325);
+                      after `--end`, after a step given aside (`--step`, or `--repeat` of another), or more than
+                      RESUME_AFTER after the step was given ("stop, later" runs nothing), gives that step again, as
+                      resumed (DR-207); on the end step, it finishes
     tour --step ID    gives that step aside, a skipped or a passed-over one included: it is not marked done
-    tour --repeat ID  gives it again, from its start
+    tour --repeat ID  gives it again, from its start; the next `tour` marks it done (a mock AI step once its
+                      verdicts pass) and gives back the step the tour stood at
     tour --skip ID    marks it skipped (offered again only by --step); skipping the current step gives the next
     tour --list       every step, its state and what it needs
     tour --reset      clears tour.json alone
@@ -52,7 +55,7 @@ def path_of(clone: engine.Clone) -> Path:
 
 def fresh() -> dict:
     return {"format": FORMAT, "manifest": tour.TOUR_VERSION, "current": None, "done": [], "skipped": [],
-            "passed": [], "paused": False, "given": None, "aside": None}
+            "passed": [], "paused": False, "given": None, "aside": None, "aside_given": None, "repeat": None}
 
 
 def read(clone: engine.Clone) -> tuple[dict, bool]:
@@ -95,6 +98,10 @@ def read(clone: engine.Clone) -> tuple[dict, bool]:
     aside = data.get("aside")
     aside = tour.RENAMED.get(aside, aside) if isinstance(aside, str) else None
     state["aside"] = aside if aside in tour.BY_ID else None
+    state["aside_given"] = data.get("aside_given") if isinstance(data.get("aside_given"), str) else None
+    again = data.get("repeat")
+    again = tour.RENAMED.get(again, again) if isinstance(again, str) else None
+    state["repeat"] = again if again in tour.BY_ID and again == state["aside"] else None
     return state, True
 
 
@@ -102,7 +109,8 @@ def write(clone: engine.Clone, state: dict) -> None:
     """Put in place whole; the tour's version is the engine's from now on."""
     out = {"format": FORMAT, "manifest": tour.TOUR_VERSION, "current": state["current"],
            **{name: list(state[name]) for name in STATES}, "paused": bool(state["paused"]),
-           "given": state.get("given"), "aside": state.get("aside")}
+           "given": state.get("given"), "aside": state.get("aside"), "aside_given": state.get("aside_given"),
+           "repeat": state.get("repeat")}
     path = path_of(clone)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -279,6 +287,68 @@ def given(step: tour.Step, chosen: dict, state: dict, addresses: dict, seen: Dem
     return out
 
 
+# --- the mock AI's verdicts gate its steps (DR-325) ------------------------------------------------------------------
+
+# A verdict kept this long before the step was given still counts for it (the clocks are this computer's own).
+VERDICT_SLACK_S = 5
+SIGN_IN_CODES = ("narrate.signed-out", "narrate.lapsed", "narrate.declined")
+
+
+def _stamp(value) -> float | None:
+    try:
+        at = datetime.datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return at.timestamp() if at.tzinfo is not None else None
+
+
+def gated(step: tour.Step, chosen: dict) -> bool:
+    """Whether the step is held to the mock AI's verdicts: it has a mock AI part, and this install shows it."""
+    return bool(step.mock_ai) and not missing(step, chosen)
+
+
+def unfinished(clone: engine.Clone, step: tour.Step, given_at) -> tuple[str, str | None] | None:
+    """None when the mock AI's verdicts for the step passed since it was given; else what they say (in words, from
+    their own finding) and the finding's code. Read through `narrate.verdicts_of` alone, so the gate holds however
+    the verdicts come to be kept (the window's last.json today; a page of the mock AI later)."""
+    from demo import narrate
+    from pda.install import codes
+
+    v = narrate.verdicts_of(clone, step.mock_ai)
+    since = _stamp(given_at)
+    # older than the step's giving: an earlier attempt's (a source that keeps no time is held to its state alone)
+    fresh = v.at is None or since is None or v.at >= since - VERDICT_SLACK_S
+    if v.state == "passed" and fresh:
+        return None
+    if v.state == "none" or (v.state != "in-progress" and not fresh):
+        return tour.WORDS["verdict_missing"], None
+    said = codes.finding(v.code, **v.values)["message"] if v.code else v.state
+    return said, v.code
+
+
+def held(clone: engine.Clone, step: tour.Step, given_at, r) -> bool:
+    """Whether the step is held back by its verdicts; when it is, said (`tour.step-unfinished`, exit 1), with the
+    sign-in step named first when the verdicts say the mock AI is not signed in."""
+    why = unfinished(clone, step, given_at)
+    if why is None:
+        return False
+    said, code = why
+    r.add("tour.step-unfinished", step=step.id, verdict=said, repeat=f"{tour.AGENT} tour --repeat {step.id}",
+          skip=f"{tour.AGENT} tour --skip {step.id}")
+    if code in SIGN_IN_CODES and step.mock_ai != "sign-in":
+        r.add("tour.sign-in-first", step=step.id, run=f"{tour.AGENT} tour --repeat sign-in")
+    r.exit = 1
+    return True
+
+
+def signed_out(clone: engine.Clone, step: tour.Step, chosen: dict) -> bool:
+    """A mock AI step past sign-in, given while the mock AI holds no sign-in (its tokens' file is not there: its
+    presence alone, as doctor's `mockai.signed-out`, never its contents)."""
+    from demo import narrate
+
+    return gated(step, chosen) and step.mock_ai != "sign-in" and not narrate.tokens_path(clone).exists()
+
+
 def controls(step_id: str | None, topic: str | None) -> list[dict]:
     return [{"says": says, "run": run.format(step=step_id or "STEP", topic=topic or "TOPIC") or None}
             for says, run in tour.CONTROLS]
@@ -301,7 +371,7 @@ def _resumes(state: dict, now: datetime.datetime) -> bool:
     runs nothing, and `tour` next time resumes at the current step): after `--end`, after a step given aside, or
     more than RESUME_AFTER after the step was given (DR-207). A step already done is gone past."""
     current = state["current"]
-    if not current:
+    if not current or current == "end":   # the closing words were given: the next `tour` finishes (DR-325)
         return False
     if state["paused"]:
         return True
@@ -316,6 +386,12 @@ def _resumes(state: dict, now: datetime.datetime) -> bool:
     if given.tzinfo is None:
         return True
     return now - given > RESUME_AFTER
+
+
+def _mark_done(state: dict, step_id: str) -> None:
+    if step_id not in state["done"]:
+        state["done"].append(step_id)
+    state["skipped"] = [s for s in state["skipped"] if s != step_id]
 
 
 def next_of(state: dict, chosen: dict, passed: list) -> tour.Step | None:
@@ -380,12 +456,14 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
     if not seen.running:
         raise engine.Refusal("tour.demo-down", exit=1, why=seen.why or tour.WORDS["demo_down"])
     passed: list = []
-    resumed, repeat = False, control == "repeat"
+    resumed, repeat, kept = False, control == "repeat", False     # kept: a step held back by its verdicts
     now = _now()
     if control in ("step", "repeat"):
         # given aside: never marked done by it (DR-207); the tour still stands where it stood
         target = tour.BY_ID[getattr(args, control)]
         state["aside"] = target.id
+        state["aside_given"] = now.isoformat()
+        state["repeat"] = target.id if control == "repeat" and target.id != state["current"] else None
         if target.id == state["current"]:
             state["given"] = now.isoformat()
     else:
@@ -396,15 +474,28 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
             state["done"] = [s for s in state["done"] if s != skipped]
             target = (next_of(state, chosen, passed) if state["current"] in (None, skipped)
                       else tour.BY_ID[state["current"]])
+        elif state.get("repeat") and state["aside"] == state["repeat"]:
+            again = tour.BY_ID[state["repeat"]]
+            if gated(again, chosen) and held(clone, again, state.get("aside_given"), r):
+                target, repeat, kept = again, True, True    # given again; the tour still stands where it stood
+            else:
+                _mark_done(state, again.id)
+                target = tour.BY_ID[state["current"]] if state["current"] else next_of(state, chosen, passed)
+                resumed = target is not None and target.id == state["current"]
         elif _resumes(state, now):
             target, resumed = tour.BY_ID[state["current"]], True
         else:
-            if state["current"] and state["current"] not in state["done"]:
-                state["done"].append(state["current"])
-                state["skipped"] = [s for s in state["skipped"] if s != state["current"]]
-            target = next_of(state, chosen, passed)
-        state["aside"] = None
-        state["given"] = now.isoformat() if target is not None else None
+            current_step = tour.BY_ID[state["current"]] if state["current"] else None
+            if (current_step is not None and current_step.id not in state["done"] and gated(current_step, chosen)
+                    and held(clone, current_step, state["given"], r)):
+                target, kept = current_step, True     # not marked done: its verdicts did not pass (DR-325)
+            else:
+                if state["current"] and state["current"] not in state["done"]:
+                    _mark_done(state, state["current"])
+                target = next_of(state, chosen, passed)
+        if not kept:
+            state["aside"], state["aside_given"], state["repeat"] = None, None, None
+            state["given"] = now.isoformat() if target is not None else None
     state["paused"] = False
     passed_over = []
     for s in passed:
@@ -423,13 +514,16 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
                   "done": list(state["done"]), "skipped": list(state["skipped"]),
                   "controls": controls(None, None), "next": None}
         return
-    if control not in ("step", "repeat"):
+    if control not in ("step", "repeat") and not (repeat and state.get("repeat") == target.id):
         state["current"] = target.id
     write(clone, state)
     found = []
     step = given(target, chosen, state, addresses, seen, found, repeat=repeat)
     if resumed:
         step["notes"].append(tour.WORDS["resumed"])
+    if signed_out(clone, target, chosen):
+        r.add("tour.sign-in-first", step=target.id, run=f"{tour.AGENT} tour --repeat sign-in")
+        step["notes"].append(tour.WORDS["signed_out"])
     said = reminders(seen) if target.funnel_reminder else []
     r.found += found + reminders_found(said)
     r.data = {"step": step, "passed_over": passed_over, "resumed": resumed,
