@@ -10125,3 +10125,19 @@ and DR-333's `browser` job and fixtures.
     store and the gateway.
 - **Tested**: `pda/install/tests/test_guides.py` passes unchanged: the rules verbatim, no rule-like line the list
   does not hold, no question, step or orientation text restated, every command parsing.
+## DR-341: The envelope is written in UTF-8 whatever the console's code page (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install, Windows). Amends DR-177's envelope.
+
+- **What happened**: the agent's JSON showed U+FFFD where the tour's text has curly quotes: `emit` wrote through
+  stdout's text layer, which on a pipe encodes in the console's code page (cp1252 here), and the agent read UTF-8.
+  With `PYTHONIOENCODING=utf-8` set, the text layer once failed outright (`OSError: [Errno 22] Invalid argument`).
+- **The change**: `pda.output.emit` writes its one line to the stream's byte buffer, encoded as UTF-8, never through
+  the text layer (whatever that layer holds is flushed first, so the order holds); a stream with no byte buffer (a
+  test's `StringIO`) takes the text as before. Every command's `--agent` and `--json` envelope goes through `emit`.
+- **Not changed**: the envelope itself (`ensure_ascii=False`: the words stay readable), and what a person's
+  terminal shows outside agent mode.
+- **Tested**: `pda/install/tests/test_output.py`: the envelope, holding curly quotes, a dash, an arrow, an accent and
+  a check mark, emitted by its own process through a pipe with the default encoding, `PYTHONIOENCODING` cp1252,
+  utf-8 and ascii, decodes as strict UTF-8 to the same words; the old `emit` fails three of the four. A stream with
+  no byte buffer still takes the text.

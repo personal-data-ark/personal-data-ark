@@ -6,6 +6,7 @@ accepts, `exit` equals the process's code, and the code is one docs/commands.md 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -282,3 +283,31 @@ def test_deploy_leakscan(capsys, monkeypatch):
         env = _envelope(capsys, leakscan.main(["--json"]), "deploy.leakscan")
         assert env["exit"] == code and env["data"]["verdicts"]["passed"] is passed
     assert SEEN["deploy.leakscan"] == DOCUMENTED["deploy.leakscan"]
+
+
+# --- UTF-8 whatever the console (DR-341) -----------------------------------------------------------------------------
+# The demo's first install, Windows: the tour's curly quotes reached the agent as U+FFFD through a pipe.
+
+_EMIT = ("import sys; from pda import output; "
+         "sys.exit(output.emit(output.envelope('pda.install tour', data={'said': sys.argv[1]}, exit=0)))")
+WORDS = "\u201cPick up dry cleaning\u201d \u2014 it\u2019s Friday \u2192 caf\u00e9 \u00b7 \u2713"
+
+
+@pytest.mark.parametrize("encoding", [None, "cp1252", "utf-8", "ascii"], ids=["default", "cp1252", "utf-8", "ascii"])
+def test_the_envelope_reaches_a_pipe_as_utf8_whatever_the_consoles_code_page(encoding):
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+    if encoding:
+        env["PYTHONIOENCODING"] = encoding
+    done = subprocess.run([sys.executable, "-c", _EMIT, WORDS], cwd=REPO, capture_output=True, timeout=60, env=env,
+                          stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    line = done.stdout.decode("utf-8")                       # strict: any other bytes fail here
+    assert line.endswith("\n") and line.count("\n") == 1
+    assert json.loads(line)["data"]["said"] == WORDS and "\ufffd" not in line
+
+
+def test_a_stream_with_no_byte_buffer_takes_the_text():
+    import io
+    out = io.StringIO()
+    assert output.emit(output.envelope("pda.install tour", data={"said": WORDS}, exit=0), stream=out) == 0
+    assert json.loads(out.getvalue())["data"]["said"] == WORDS

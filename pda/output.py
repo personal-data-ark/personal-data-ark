@@ -92,12 +92,26 @@ def envelope(command: str, findings=(), *, data: dict | None = None, user_steps=
 
 
 def emit(env: dict, stream=None) -> int:
-    """Print the envelope as one line of JSON on stdout; returns its exit code."""
+    """Print the envelope as one line of JSON on stdout, in UTF-8 whatever the console's code page; returns its exit
+    code.
+
+    The demo's first install (Windows, DR-341): the tour's curly quotes came out as U+FFFD, because a pipe's text
+    layer encoded them in the console's code page and the agent read UTF-8, and with PYTHONIOENCODING=utf-8 the
+    text layer once failed outright (`OSError: [Errno 22]`). The line is written to the stream's own byte buffer as
+    UTF-8, never through its text layer; a stream with no buffer (a test's StringIO) takes the text."""
     problems = validate(env)
     if problems:                       # never an envelope the agent cannot trust: a bug, said as one
         raise ValueError(f"pda.output: not a valid envelope: {problems}")
-    (stream or sys.stdout).write(json.dumps(env, ensure_ascii=False) + "\n")
-    (stream or sys.stdout).flush()
+    out = stream or sys.stdout
+    line = json.dumps(env, ensure_ascii=False) + "\n"
+    raw = getattr(out, "buffer", None)
+    if raw is None:
+        out.write(line)
+        out.flush()
+        return env["exit"]
+    out.flush()                        # what the text layer holds goes first, in order
+    raw.write(line.encode("utf-8"))
+    raw.flush()
     return env["exit"]
 
 

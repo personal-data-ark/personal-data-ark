@@ -69,6 +69,8 @@ here names the contract version a code release implements.
 - **The agent guides** (DR-340): AGENTS.md and the Claude Code skill now ask one question at a time (a bundled choice
   once recorded the wrong answer), say "open a new terminal" with any step that installs a command, and leave the
   Ark's own tools uncalled if they appear in the agent's own session (rule 5).
+- **The installer's JSON is UTF-8 whatever the console** (DR-341): on Windows the tour's curly quotes reached the
+  agent as U+FFFD; the envelope is now written as UTF-8 bytes, whatever the console's code page.
 
 ### The user's wording before v0.1.0
 
