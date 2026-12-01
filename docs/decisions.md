@@ -9686,3 +9686,20 @@ Design `docs/designs/ark-rename.md`. Nothing is built; to be built last before t
   volume over. An Ark of your own in `pda` is never touched; its settings keep it running as `pda`, and
   `deploy/README.md` gains the user's own steps to move it.
 - **Held by a test**: no user-facing text says `pda` outside an allowed list.
+## DR-312: Shipping the first model quality card (design)
+
+**Status:** accepted, 2026-11-30, the user's decision: Q1 (b), both cards if two nights are free this week; Q2 (a) and
+Q3, recommended and not asked. Design `docs/designs/first-quality-card.md`; model quality's Part 7.2 (the user's
+nights). No night has run.
+
+- **`qwen3.5:9b` needs no code**: the tuning half is committed and `ship` is built. One night, the user's, at 23:00
+  or later, never Saturday night, stopped by 02:15, from a clean checkout of `main`: `python -m quality night --half
+  tuning --canary auto --until 02:10` (the first canary is the baseline), then `python -m quality ship
+  build/model-quality/cards/CARD.json` in its own pull request with `quality/accepted.json`'s new record.
+- **`qwen3.5:4b` cannot be graded today**: `pda/nightstack.py` fixes the night's model to `qwen3.5:9b`, and `ship`
+  accepts the default setup alone. Proposed (Q1, b): the night takes the model from the settings; a second shipped
+  card in `demo/quality/small-gpu/` checked against the small GPU's defaults; its canary's baseline its own
+  (`before_the_canary_small_gpu`); the page shows the card for the model the settings run. About 150 lines, then a
+  night with a small-GPU settings file.
+- **No held-back reading before v0.1.0** (Q2, recommended): the tuning card is what the page needs.
+- **A failed canary ships no card**, and is a finding to report, not to tune away before the tag.
