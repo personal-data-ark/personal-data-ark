@@ -74,9 +74,13 @@ REGISTRY: dict[str, Code] = {
                                            "with", ("user", "say", "install Node.js 24.15 or 22.22"),
                                    _D + "the-preflight"),
     "preflight.docker-missing": Code("fail", "Docker was not found, or is not running ({why})",
-                                     ("user", "say", "install or start Docker Desktop (Windows) or Docker Engine "
-                                                     "(Linux): your install, never the agent's"),
+                                     ("user", "say", "start Docker if it is installed; else install it, your install, "
+                                                     "never the agent's: {install}"),
                                      _D + "the-preflight"),
+    "preflight.docker-not-on-path": Code("fail", "Docker is installed ({where}), but this terminal cannot see it: it "
+                                                 "was opened before Docker's installer put docker on the PATH (DR-326)",
+                                         ("user", "say", "open a new terminal, and have the agent run plan again from "
+                                                         "there"), _D + "the-preflight"),
     "preflight.docker-access": Code("fail", "this account cannot reach Docker ({why})",
                                     ("user", "say", "join the docker group (root on this machine in all but name) "
                                                     "or set up rootless Docker: your choice, never the agent's"),

@@ -23,9 +23,14 @@ def fresh(clone):
     return clone
 
 
-def test_plans_first_step_is_the_orientation_and_nothing_is_checked_before_ready(fresh, docker, capsys):
+MACHINE = {"preflight.os", "preflight.passed", "preflight.node-missing", "preflight.node-version",
+           "preflight.engine-old", "preflight.compose-unread"}
+
+
+def test_plans_first_step_is_the_orientation_and_only_the_machine_is_checked_before_ready(fresh, docker, capsys):
     env = agent(capsys, "plan")
-    assert env["exit"] == 0 and env["findings"] == []
+    assert env["exit"] == 0 and set(codes_of(env)) <= MACHINE, env["findings"]
+    assert codes_of(env)[0] == "preflight.os" and "install.tied" not in codes_of(env)
     first, second = env["data"]["steps"][:2]
     assert first["kind"] == "orientation" and second["kind"] == "opt-in"
     assert [p["id"] for p in first["parts"]] == ["what", "numbers", "why", "rules", "today"]
@@ -36,7 +41,7 @@ def test_plans_first_step_is_the_orientation_and_nothing_is_checked_before_ready
     assert [m["id"] for m in first["more"]] == ["built", "levels", "touch", "own-data"]
     assert all(p["text"] for m in first["more"] for p in m["passages"])
     assert first["done"] is False and env["data"]["next"].endswith("answer orientation.done=true")
-    assert docker.calls() == [] and env["data"]["origin"] is None
+    assert docker.kinds() <= {"info", "compose version"} and env["data"]["origin"] is None   # the machine alone
 
 
 @pytest.mark.parametrize("name", AFTER_ORIENTATION)
@@ -64,11 +69,45 @@ def test_ready_is_recorded_alone_and_then_the_rest_runs(fresh, docker, capsys):
         assert codes_of(agent(capsys, *argv)) == ["refused.orientation"], argv
 
 
-@pytest.mark.parametrize("argv", [["plan"], ["questions"], ["questions", "--stage", "machine"], ["check"],
+def test_before_ready_plan_reads_the_machine_alone(fresh, docker, capsys, monkeypatch):
+    """DR-326 (the demo's first install: Docker was missing, and the user learned it only after the orientation):
+    beside the orientation, `plan` asks the machine's read-only checks, Docker's `info` and `compose version` among
+    them, and nothing more: no GPU, no git origin, no settings, no tie, nothing written."""
+    from pda.install import check
+
+    def never(name):
+        def run(*a, **k):
+            raise AssertionError(f"{name} ran before ready")
+        return run
+
+    monkeypatch.setattr(check, "_FACTS", [])
+    monkeypatch.setattr("pda.gpu.cards", never("nvidia-smi"))
+    monkeypatch.setattr(check, "origin", never("git"))
+    monkeypatch.setattr(check, "settings_refusals", never("the settings"))
+    env = agent(capsys, "plan")
+    assert env["exit"] == 0 and env["data"]["stages"] is None and env["data"]["steps"][0]["done"] is False
+    assert docker.kinds() <= {"info", "compose version"}, docker.calls()
+    assert not (fresh / "build" / "install" / "draft.yaml").exists() and not (fresh / "settings.yaml").exists()
+
+
+def test_before_ready_a_refusal_is_said_beside_the_orientation(fresh, docker, capsys):
+    """Docker missing: the refusal is a finding beside the orientation, with the line that installs it, and the
+    orientation is still given whole, its next step the ready."""
+    docker.set(engine=False)
+    env = agent(capsys, "plan")
+    assert env["exit"] == 1 and env["data"]["steps"][0]["kind"] == "orientation"
+    missing = next(f for f in env["findings"] if f["code"] == "preflight.docker-missing")
+    assert missing["fix"]["by"] == "user" and "then open a new terminal" in missing["fix"]["say"]
+    assert env["data"]["next"] == "python -m pda.install --agent answer orientation.done=true"
+    assert env["user_steps"] and "Docker" in env["user_steps"][0]["say"]
+
+
+@pytest.mark.parametrize("argv", [["questions"], ["questions", "--stage", "machine"], ["check"],
                                   ["check", "--containers"]], ids=" ".join)
 def test_nothing_is_run_before_ready(argv, fresh, docker, capsys, monkeypatch):
-    """No GPU check, no git, no Docker, no command at all before the user says ready: the GPU's cached answer and
-    nvidia-smi's stand-in that the other tests set are taken away here, so a call would be seen."""
+    """No GPU check, no git, no Docker, no command at all before the user says ready, but `plan`'s machine checks
+    (above): the GPU's cached answer and nvidia-smi's stand-in that the other tests set are taken away here, so a call
+    would be seen."""
     import subprocess
 
     from pda.install import check

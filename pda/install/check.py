@@ -221,13 +221,70 @@ def engine_findings(system: str, info: str) -> list:
     return [("preflight.passed", {"check": "Docker Engine", "said": version[:20]})]
 
 
-def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.View | None:
-    """Section 4.0, in order; each finding appended to `found`; Refusal on the first that refuses. Returns
-    Docker's view of `pda` when the tie holds."""
+# Docker Desktop's own copy of the docker command on Windows, for a machine-wide install and a per-user one: there when
+# Docker Desktop is installed, on the PATH only of terminals opened after its installer ran (DR-326).
+DESKTOP_DOCKER = (r"C:\Program Files\Docker\Docker\resources\bin\docker.exe",
+                  r"%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin\docker.exe")
+
+
+def desktop_docker() -> Path | None:
+    """Docker Desktop's docker command where it is installed on this Windows, or None (the tests replace it)."""
+    for each in DESKTOP_DOCKER:
+        path = Path(os.path.expandvars(each))
+        if "%" not in str(path) and path.is_file():
+            return path
+    return None
+# One line per platform that installs Docker, the user's own to run (the demo's first install: DR-326).
+DOCKER_INSTALL = {
+    "Windows": "winget install -e --id Docker.DockerDesktop (or Docker Desktop from docs.docker.com), then open a new "
+               "terminal",
+    "Linux": "Docker Engine from docs.docker.com/engine/install, your distribution's page, then open a new terminal",
+}
+
+
+def windows_build() -> int | None:
+    """This Windows' build number (Windows 11 is 22000 and above; `platform.release()` says 10 for both)."""
+    try:
+        return sys.getwindowsversion().build
+    except AttributeError:
+        return None
+
+
+def platform_status(system: str) -> tuple[str, str]:
+    """(the system as named, its status) from README.md's Platforms table (DR-326): never more than it claims."""
+    if system == "Windows":
+        build = windows_build()
+        if build is not None and build < 22000:
+            return "Windows 10", "untested: built for it, not yet run on one (README.md, Platforms)"
+        return "Windows 11", "tested, with Docker Desktop (README.md, Platforms)"
+    if system == "Linux":
+        return "Linux", ("the core is checked by CI's Linux job; the GPU is documented, untested; the action agent "
+                         "is not available (README.md, Platforms)")
+    if system == "Darwin":
+        return "macOS", "untested (README.md, Platforms)"
+    return system or "this system", "not claimed: the demo is claimed on Windows and Linux alone (README.md, Platforms)"
+
+
+def docker_down(system: str, exc: Exception) -> tuple[str, dict]:
+    """Why `docker info` could not answer, as a finding: this account cannot reach it (Linux), it is installed and
+    this terminal cannot see it (Windows, DR-326), or it is missing or stopped, with the line that installs it."""
+    if "permission denied" in str(exc).lower() and system == "Linux":
+        return "preflight.docker-access", {"why": str(exc)}
+    found = desktop_docker() if system == "Windows" and which("docker") is None else None
+    if found is not None:
+        # installed, and this terminal was opened before its installer put docker on the PATH
+        return "preflight.docker-not-on-path", {"where": str(found)}
+    return "preflight.docker-missing", {"why": str(exc), "install": DOCKER_INSTALL.get(system, "Docker from "
+                                                                                            "docs.docker.com")}
+
+
+def machine(found: list) -> None:
+    """The machine's own checks, read only (section 4.0's first part: the system, Python, git, Node.js, Docker and
+    Compose), each finding appended to `found`; Refusal on the first that refuses. Before the user's ready, `plan`
+    asks these beside the orientation (DR-326); nothing here writes, asks the GPU or reads the clone's settings."""
     system = platform.system()
-    said = {"Windows": "the demo runs on Windows 11", "Linux": "the demo runs on Linux"}.get(
-        system, "the demo is claimed on Windows 11 and Linux alone (README.md, Platforms)")
-    found.append(("preflight.os", {"system": system or "this system", "said": said}))
+    named, status = platform_status(system)
+    found.append(("preflight.os", {"system": named, "said": status}))
     found.append(("preflight.passed", {"check": "Python", "said": platform.python_version()}))
     if not which("git"):
         raise engine.Refusal("preflight.git-missing")
@@ -244,9 +301,8 @@ def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.V
     try:
         info = record.docker("info", "--format", "{{.ServerVersion}}|{{.OperatingSystem}}", timeout=60).stdout
     except record.Unknown as exc:
-        denied = "permission denied" in str(exc).lower()
-        raise engine.Refusal("preflight.docker-access" if denied and system == "Linux" else "preflight.docker-missing",
-                             why=str(exc)) from None
+        code, values = docker_down(system, exc)
+        raise engine.Refusal(code, **values) from None
     found.append(("preflight.passed", {"check": "Docker", "said": "running"}))
     found.extend(engine_findings(system, info))
     compose = settings.compose_problem(_compose_run, unread=settings.COMPOSE_UNREAD)
@@ -256,6 +312,12 @@ def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.V
         raise engine.Refusal("preflight.compose-old", said=compose)
     else:
         found.append(("preflight.passed", {"check": "Docker Compose", "said": "2.24.4 or newer"}))
+
+
+def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.View | None:
+    """Section 4.0, in order; each finding appended to `found`; Refusal on the first that refuses. Returns
+    Docker's view of `pda` when the tie holds."""
+    machine(found)
     current, warned = settings_refusals(clone, draft)
     found.append(("preflight.passed", {"check": "the release copy", "said": "none in use"}))
     found.append(("preflight.passed", {"check": "the settings", "said": "the made-up life alone"}))

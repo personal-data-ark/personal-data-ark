@@ -171,7 +171,7 @@ def _versions(found: list, data: dict) -> bool:
     try:
         info = record.docker("info", "--format", "{{.ServerVersion}}|{{.OperatingSystem}}", timeout=60).stdout
     except record.Unknown as exc:
-        found.append(("preflight.docker-missing", {"why": str(exc)}))
+        found.append(check.docker_down(platform.system(), exc))
         return False
     version, _, system = info.strip().partition("|")
     data["versions"]["docker"] = version.strip()[:20] or None

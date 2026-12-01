@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from pda.install.check import desktop_docker as REAL_DESKTOP_DOCKER
 from pda.install.tests.conftest import ALL, agent, codes_of
 
 MODEL = {**ALL, "machine.assistant": "model", "assistant.small_gpu": True}
@@ -484,3 +485,67 @@ def test_the_draft_refuses_a_kept_key_it_may_not_hold(clone, capsys):
                        ("no.such.key", 1)):
         assert engine.kept_problem(key, value), key
     assert engine.kept_problem("page.today", "2026-10-05") is None
+
+
+# --- the platform's status and Docker installed but not on the PATH (DR-326) ----------------------------------------
+# The demo's first install, on Windows 10: the preflight said "Windows: the demo runs on Windows 11", though README's
+# Platforms table says Windows 10 is untested; and right after Docker Desktop was installed, a terminal opened before
+# it could not see `docker`, and the preflight said Docker was missing.
+
+@pytest.mark.parametrize("system,build,named,status", [
+    ("Windows", 19045, "Windows 10", "untested: built for it, not yet run on one"),
+    ("Windows", 22631, "Windows 11", "tested, with Docker Desktop"),
+    ("Linux", None, "Linux", "the core is checked by CI's Linux job"),
+    ("Darwin", None, "macOS", "untested"),
+    ("FreeBSD", None, "FreeBSD", "not claimed"),
+], ids=["windows-10", "windows-11", "linux", "macos", "other"])
+def test_the_platform_status_is_readmes(system, build, named, status, monkeypatch):
+    from pda.install import check
+    monkeypatch.setattr(check, "windows_build", lambda: build)
+    got_named, got_status = check.platform_status(system)
+    assert got_named == named and got_status.startswith(status) and "README.md, Platforms" in got_status
+
+
+def test_plan_says_windows_10_is_untested(clone, docker, capsys, monkeypatch):
+    from pda.install import check
+    monkeypatch.setattr(check.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(check, "windows_build", lambda: 19045)
+    env = agent(capsys, "plan")
+    os_said = next(f for f in env["findings"] if f["code"] == "preflight.os")
+    assert os_said["message"] == "Windows 10: untested: built for it, not yet run on one (README.md, Platforms)"
+
+
+@pytest.mark.parametrize("on_path,installed,expected", [
+    (None, True, "preflight.docker-not-on-path"),         # installed, this terminal opened before: a new terminal
+    (None, False, "preflight.docker-missing"),            # not installed: the line that installs it
+    ("C:/Docker/docker.exe", True, "preflight.docker-missing"),   # on the PATH and still not answering: not running
+], ids=["installed-not-on-path", "not-installed", "on-path-not-running"])
+def test_docker_installed_but_not_on_this_terminals_path(on_path, installed, expected, clone, docker, capsys,
+                                                         monkeypatch, tmp_path):
+    from pda.install import check
+    exe = tmp_path / "Docker" / "resources" / "bin" / "docker.exe"
+    if installed:
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"")
+    monkeypatch.setattr(check.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(check, "windows_build", lambda: 22631)
+    monkeypatch.setattr(check, "which", lambda name: "git" if name == "git" else (on_path if name == "docker" else None))
+    monkeypatch.setattr(check, "DESKTOP_DOCKER", (str(exe),))
+    monkeypatch.setattr(check, "desktop_docker", REAL_DESKTOP_DOCKER)    # conftest replaces it for every other test
+    docker.set(engine=False)
+    env = agent(capsys, "plan")
+    found = next(f for f in env["findings"] if f["code"].startswith("preflight.docker"))
+    assert found["code"] == expected, env["findings"]
+    assert found["fix"]["by"] == "user"
+    if expected == "preflight.docker-not-on-path":
+        assert str(exe) in found["message"] and "open a new terminal" in found["fix"]["say"]
+    else:
+        assert "winget install -e --id Docker.DockerDesktop" in found["fix"]["say"]
+        assert "then open a new terminal" in found["fix"]["say"]
+
+
+def test_the_linux_line_installs_docker_engine(monkeypatch):
+    from pda.install import check
+    code, values = check.docker_down("Linux", OSError("docker info could not run (FileNotFoundError)"))
+    assert code == "preflight.docker-missing" and "docs.docker.com/engine/install" in values["install"]
+    assert check.docker_down("Linux", OSError("permission denied"))[0] == "preflight.docker-access"

@@ -121,6 +121,17 @@ it forwards another machine's traffic to a port published on 127.0.0.1; DR-199) 
 Linux whether this account reaches Docker, a release copy in use, the settings serving the made-up life alone, the project `pda`
 tied to this install, the ports the options publish, and a settings file not in the engine's form (a warning).
 
+**Before the user's ready** (DR-326), `plan` gives the orientation and, beside it, the machine's own read-only
+checks: the system with its status from README.md's Platforms table (Windows 10 is said untested, Windows 11
+tested, Linux's core checked by CI; `platform.release()` says 10 for both Windowses, so the build number tells
+them apart), Python, git, Node.js, Docker running and Compose. A refusal among them is a finding beside the
+orientation (exit 1), never in its place, so the user can install Docker while reading; no GPU is asked, no
+settings or git origin read, nothing written, and every command that runs or writes still waits for the ready
+(INS-35). Docker that does not answer is said as what it is: on Windows, installed (Docker Desktop's own
+`docker.exe`, machine-wide or per user) but not on this terminal's PATH, `preflight.docker-not-on-path` (open a
+new terminal); else `preflight.docker-missing`, whose fix gives the line that installs it on this platform (on
+Windows `winget install -e --id Docker.DockerDesktop`), then a new terminal.
+
 `plan`, the orientation's ready (`answer orientation.done=true`), `prepare` and `doctor` run with the system's
 Python before `.venv` exists, with the standard library alone (DR-308). A command that reads YAML (the settings,
 the questions' answers, `apply`, `check`, `start`) refuses there with `preflight.no-venv`, whose fix is `prepare`
@@ -538,6 +549,7 @@ sign-in, no answer from the connector), 2 refused.
 | `preflight.node-missing` | warn | Node.js was not found: the page is not built, and its server says how to build it | user |
 | `preflight.node-version` | warn | Node.js {found} is not 24.15 or 22.22, the versions the page is built with | user |
 | `preflight.docker-missing` | fail | Docker was not found, or is not running ({why}) | user |
+| `preflight.docker-not-on-path` | fail | Docker is installed ({where}), but this terminal cannot see it: it was opened before Docker's installer put docker on the PATH (DR-326) | user |
 | `preflight.docker-access` | fail | this account cannot reach Docker ({why}) | user |
 | `preflight.engine-old` | warn | Docker Engine {version} is older than 28: it forwards another machine's traffic to a port the demo publishes on 127.0.0.1, at the container's own address (the demo page refuses every such request) | user |
 | `preflight.compose-old` | fail | {said} | user |

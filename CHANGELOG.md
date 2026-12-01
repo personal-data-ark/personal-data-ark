@@ -19,6 +19,11 @@ here names the contract version a code release implements.
   pairing form with `Referrer-Policy: no-referrer`, under which a browser posts it with `Origin: null`, and the
   connector's guard refused that with a bare 403, so no outside client could sign in from a browser. The form is now
   served with `same-origin`; the guard is unchanged, and the tests now post the form as a browser does.
+- **The machine is checked beside the orientation** (DR-326): the first `plan` now gives the read-only machine
+  checks (the system, Python, git, Node.js, Docker, Compose) beside the orientation, so a missing Docker is said
+  while the user reads; every command that writes still waits for the ready. The system's status is README's
+  Platforms table's (Windows 10: untested). Docker installed but not on this terminal's PATH says so
+  (`preflight.docker-not-on-path`, new), and Docker missing gives this platform's install line.
 - **`plan` and `doctor` start without PyYAML** (DR-308): on a fresh machine, the first command, `python -m pda.install
   --agent plan`, stopped with `No module named 'yaml'`, and so did `doctor`. PyYAML is now imported where it is first
   used, so `plan`, the orientation's ready, `prepare` and `doctor` run with the system's Python before `.venv` exists;

@@ -65,7 +65,10 @@ def codes_of(env: dict) -> list[str]:
 
 def test_plan_gives_the_orientation_without_pyyaml(fresh):
     env = run(fresh, "plan")
-    assert env["exit"] == 0 and env["findings"] == []
+    # beside the orientation, the machine's read-only checks alone (DR-326): here Docker is never reachable
+    found = codes_of(env)
+    assert found[0] == "preflight.os" and {"preflight.docker-missing", "preflight.docker-not-on-path"} & set(found)
+    assert not {"preflight.no-venv", "install.tied", "settings.invalid"} & set(found)
     first = env["data"]["steps"][0]
     assert first["kind"] == "orientation" and not first["done"] and first["parts"]
     assert env["data"]["next"] == "python -m pda.install --agent answer orientation.done=true"
@@ -100,7 +103,8 @@ def test_doctor_gives_findings_without_pyyaml(fresh):
     env = run(fresh, "doctor")
     found = codes_of(env)
     assert env["exit"] == 1 and found[0] == "preflight.no-venv"
-    assert "preflight.docker-missing" in found and "doctor.passed" in found          # Docker read, then the disk
+    assert {"preflight.docker-missing", "preflight.docker-not-on-path"} & set(found)   # Docker read (DR-326),
+    assert "doctor.passed" in found                                                     # then the disk
     fix = env["findings"][0]["fix"]
     assert fix["by"] == "agent" and "python -m pda.install --agent prepare" in fix["say"]
     assert env["data"]["versions"]["python"]

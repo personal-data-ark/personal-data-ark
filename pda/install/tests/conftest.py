@@ -115,6 +115,7 @@ def clone(tmp_path, monkeypatch, docker):
     monkeypatch.setattr(main, "ROOT", root)
     monkeypatch.setattr(check, "_FACTS", [manifest.Facts()])
     monkeypatch.setattr(check, "which", lambda name: "git" if name == "git" else None)
+    monkeypatch.setattr(check, "desktop_docker", lambda: None)    # this computer's own Docker Desktop is never found
     monkeypatch.setattr(start, "which", lambda name: None)
     monkeypatch.setattr(check, "origin", lambda root: (OWN, True))
     monkeypatch.setattr(check, "_port_free", lambda port: True)

@@ -9749,3 +9749,35 @@ nights). No night has run.
   preflight) and `prepare` run, PyYAML never imported; `.venv`'s engine reads the JSON draft; `doctor` gives its
   findings, `preflight.no-venv` first; `apply --dry-run` refuses with `preflight.no-venv` and writes nothing; settings
   serving the user's own data are still the one finding, read from their text.
+
+## DR-326: The machine is checked beside the orientation, the platform's status is README's, and Docker off the PATH is said (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install, Windows 10). Amends section 4.00 and INS-35
+(nothing runs before ready, but these read-only checks), and the preflight of section 4.0. Built on DR-308.
+
+- **What happened**: the preflight ran only after the user had read the orientation and said ready, and Docker was
+  missing: the user found out then. On Windows 10 the preflight said only "Windows: the demo runs on Windows 11",
+  though README.md's Platforms table says Windows 10 is untested. Right after Docker Desktop was installed, a
+  terminal opened before it could not see `docker`, and the preflight said Docker was missing.
+- **The change**:
+  - `check.machine` is section 4.0's first part, read only: the system and its status, Python, git, Node.js,
+    Docker running (with the Engine's warning) and Compose. Before the ready, `plan` gives it beside the
+    orientation; a refusal among them is a finding there (exit 1), never in the orientation's place, and the
+    orientation's next step is still the ready. No GPU is asked, no settings or git origin read, no tie, nothing
+    written; every command that runs or writes still waits for the ready (INS-35). `preflight` asks `machine` first,
+    then the rest, as before.
+  - The status is README.md's Platforms table's (`platform_status`): Windows 10 "untested: built for it, not yet run
+    on one", Windows 11 "tested, with Docker Desktop", Linux's core checked by CI with the GPU untested and the
+    action agent not available, macOS untested, anything else not claimed. Windows 10 and 11 are told apart by the
+    build number (22000 and above is 11): `platform.release()` says 10 for both.
+  - Docker that does not answer (`docker_down`, shared with doctor): on Linux a permission refusal is
+    `preflight.docker-access` as before; on Windows, with no `docker` on the PATH and Docker Desktop's own
+    `docker.exe` installed (machine-wide under Program Files, or per user under
+    `%LOCALAPPDATA%\Programs\DockerDesktop`), `preflight.docker-not-on-path` (new, `by: user`: open a new terminal);
+    else `preflight.docker-missing`, whose fix now gives this platform's install line (Windows: `winget install -e
+    --id Docker.DockerDesktop`; Linux: Docker Engine from docs.docker.com/engine/install), then a new terminal.
+- **Tested**: `test_orientation.py`: before the ready, `plan` asks Docker's `info` and `compose version` alone (no
+  GPU, git origin or settings, nothing written), and Docker missing is a finding beside the whole orientation with
+  its install line; `questions` and `check` still run nothing. `test_check.py`: each platform's status, `plan`'s
+  Windows 10 words, Docker installed but not on the PATH against not installed and on the PATH but not running
+  (`which` and the install folder stood in for), and Linux's lines.

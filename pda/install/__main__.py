@@ -192,7 +192,12 @@ def cmd_plan(args, clone: engine.Clone, r: Result) -> None:
               "will_touch": list(WILL_TOUCH), "will_not_touch": list(WILL_NOT_TOUCH), "origin": None,
               "stages": None, "start_line": None, "next": None}
     if not draft.orientation_done:
-        # the orientation comes first: no check, no GPU asked, no Docker, nothing run before the user says ready
+        # the orientation comes first; beside it, the machine's own read-only checks, so a missing Docker is said
+        # while the user reads (DR-326): no GPU asked, no settings read, nothing written before the user says ready
+        try:
+            check.machine(r.found)
+        except engine.Refusal as exc:
+            r.found.append((exc.code, exc.values))
         r.data["next"] = f"{AGENT} answer {ORIENTATION_ID}=true"
         return
     chosen = engine.values(draft.answers, _facts())

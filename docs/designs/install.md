@@ -184,7 +184,7 @@ make.
 should ensure the user understands the background of what's happening and how they'd use an Ark.")*
 
 Most people who run this installer were asked to by someone else, and arrive knowing nothing of what an Ark
-is. Before the opt-in, the machine check or any question, the guide shows the **orientation**: about a
+is. Before the opt-in or any question, the guide shows the **orientation**: about a
 minute of reading, from the tour manifest's `orientation` entry (section 8.2), never the guide's own words.
 *(Wording amended 2026-11-20, from the user's comments on the install mockup: privacy up front in "What an
 Ark is"; building, connecting and hosting your own in "Why"; "any other personal data" for what an Ark
@@ -222,8 +222,12 @@ It answers five things, in this order:
 It ends with one question: "Ready to start, or would you like to hear more first?" **"More"** gives, one at
 a time and each from the docs: how the Ark is built (the store, the gateway, the page, the connector),
 what an AI sees at each level, what the demo will and won't touch on this computer, and what bringing your
-own data will mean when it is supported. Nothing runs until the user says ready. The opt-in (what the
-agent will and won't touch) follows the orientation, never replaces it.
+own data will mean when it is supported. Nothing runs until the user says ready, but the machine's own
+read-only checks: *(amended 2026-11-30, DR-326, from the demo's first install, where Docker was missing and the
+user learned it only after the orientation)* `plan` gives them beside the orientation (the system and its status,
+Python, git, Node.js, Docker and Compose; no GPU, no settings, nothing written), and a refusal among them is said
+beside it, so the user can install Docker while reading. Every command that runs or writes still waits for the
+ready. The opt-in (what the agent will and won't touch) follows the orientation, never replaces it.
 
 `python -m pda.install --agent` gives the orientation as the first item of its plan (`plan`'s first step,
 kind `orientation`), with its five parts and its "more" topics, so every guide shows it the same way; the
@@ -1677,7 +1681,7 @@ AGENTS.md, the skill). What the engine does about it:
 | INS-32 | The committed deny list covers the private files | `tests/test_claude_settings.py` (new): `.claude/settings.json` parses, its `permissions.deny` holds a `Read(...)` entry for each file and folder of rule 4 (section 9.1), from `manifest.RULES`'s own list, and it allows nothing (no `allow` entry) *(Part 10.1, DR-284: built; the list equals rule 4's both ways, `settings.yaml.before-*` among it, and the file holds `permissions.deny` alone)* |
 | INS-33 | An untested client is marked so everywhere, served only when chosen, with a caller and origins of its own | `connector/tests`: every provider with `tested=False` is absent from a connector whose `connector.clients` does not name it and present when it does; it enrols its own caller, and the gateway's connector door refuses that caller while the client is not chosen (403 `not-the-connectors-caller`); the guard's extra origins equal the served providers' callbacks' origins (claude.ai's alone: exactly today's two); a test reads `docs/connector.md` "Untested clients", the page's `AIS` and the manifest's `connect.clients` explanation and finds each untested provider marked untested in all three; `pda.settings.CONNECTOR_CLIENTS` equals `PROVIDERS` but the conformance and mock AI clients. **(spikes)** The door's half is proved since Part 1 by `pda/tests/test_settings_validate.py` (the chosen clients' callers, `claude` alone by default; `CONNECTOR_CLIENTS` held to `PROVIDERS` with `chatgpt` pending until Part 7.2) |
 | INS-34 | **(spikes)** When a client that needs it is on, every authorization response the connector sends a client carries RFC 9207's `iss`, exactly its metadata's issuer, and nothing else does; with claude.ai alone, nothing changes | `connector/tests/test_iss.py`: with claude.ai alone, the metadata byte for byte as before and no `iss` in any response; with a client that needs it, the code and the refusal redirects, and the SDK's own error redirects, carry `iss` equal to the metadata's `issuer` and to the protected resource's `authorization_servers` entry; the metadata says `authorization_response_iss_parameter_supported`; the pairing form, the wait and the shut page carry none; an unknown client or callback gets no redirect at all; the MCP SDK's client reads the code and the state alone; every other connector test passes unchanged |
-| INS-35 | The orientation comes first, every time, and nothing runs before the user says ready | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its five parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
+| INS-35 | The orientation comes first, every time, and nothing runs before the user says ready but `plan`'s read-only machine checks beside it (DR-326) | `test_orientation.py`: `plan --agent`'s first step is of kind `orientation` with its five parts, before the opt-in and before any check; `start`, `apply` and every subcommand that runs or writes refuse while the orientation is unanswered in the draft (`orientation.done` unset), exit 2, naming it; the wizard prints it before its first question; its text and every "more" topic resolve to the docs (INS-12's check) |
 | INS-36 | The tour opens with the story and ends with how a real Ark is used | `test_tour.py`: `welcome`'s explanation names the request the later steps follow, and each of `sign-in`, `levels`, `ticket`, `switch` and `log` names its part in it; `real-use` is the step before `end`, is never skipped by a missing answer (it needs nothing), and rests on docs that resolve |
 
 ## 11. Build steps
