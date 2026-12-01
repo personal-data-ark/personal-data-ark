@@ -187,7 +187,7 @@ def test_ins1_the_check_finds_a_command_that_does_not_parse():
 def test_ins1_every_command_the_manifest_names_parses():
     words = [tour.FUNNEL_OFF, tour.CONNECT_QUESTIONS, tour.COME_BACK, *tour.UNDO, tour.AGENT + " tour",
              *[run.format(step="levels", topic="levels") for _, run in tour.CONTROLS],
-             *[tour.NARRATE.format(step=s) for s in tour.NARRATE_STEPS],
+             *[tour.NARRATE_LAST.format(step=s) for s in tour.NARRATE_STEPS],
              *[s.user_does + " " + s.explain for s in tour.STEPS]]
     found = _commands(words)
     assert len(found) >= 15
@@ -428,14 +428,17 @@ def test_one_control_at_a_time_and_a_step_by_its_name(running, capsys):
     assert not (running / "build" / "install" / "tour.json").exists()
 
 
-def test_the_mock_ai_steps_name_demo_narrate_and_no_later_part(running, capsys):
+def test_the_mock_ai_steps_name_its_page_and_no_later_part(running, capsys):
     env = agent(capsys, "tour", "--step", "levels")
     assert env["exit"] == 0
     mock = env["data"]["step"]["mock_ai"]
     assert mock["step"] == "levels" and mock["by"] == "user"
-    assert mock["window"].endswith("python -m demo.narrate levels")
-    # the guide never runs a second mock AI: it reads the window's verdicts with --last --json (DR-214)
-    assert mock["verdicts"].endswith("python -m demo.narrate --last --json") and "json" not in mock
+    assert mock["window"].endswith("python -m demo.mockai")            # the page, once, for the whole tour (DR-332)
+    # the guide never runs the mock AI: it reads the step's verdicts with --last --json --step (DR-330)
+    assert mock["verdicts"].endswith("python -m demo.narrate --last --json --step levels") and "json" not in mock
+    assert "page" in mock["say"] and "narrates" not in mock["say"]
+    step = env["data"]["step"]
+    assert "mock AI's page" in json.dumps(step) and "watches the mock AI" not in json.dumps(step)
     # one interpreter for both, the `.venv`'s that `prepare` names (DR-208)
     assert mock["window"].startswith(".venv") and mock["verdicts"].split(" -m ")[0] == mock["window"].split(" -m ")[0]
     # Part 5.3 built it: no step says a later part builds it (DR-211)
@@ -444,6 +447,7 @@ def test_the_mock_ai_steps_name_demo_narrate_and_no_later_part(running, capsys):
     for step in tour.NARRATE_STEPS:
         given = agent(capsys, "tour", "--step", step)
         assert given["data"]["step"]["mock_ai"]["step"] == step
+        assert given["data"]["step"]["mock_ai"]["verdicts"].endswith(f"--step {step}")
         assert not any("Part 5" in f["message"] for f in given["findings"])
 
 
@@ -942,8 +946,8 @@ def test_errands_come_after_the_requests_ticket_and_just_before_plate_which_read
 
 def test_the_sign_in_step_starts_the_ai_first_and_says_what_to_do_when_it_fails(running, capsys):
     step = agent(capsys, "tour", "--step", "sign-in")["data"]["step"]
-    assert step["user_does"].startswith("starts the outside AI's sign-in first")
-    assert step["user_does"].index("starts the outside AI") < step["user_does"].index("Open sign-ins")
+    assert step["user_does"].startswith("presses `Sign in` on the mock AI's page first")
+    assert step["user_does"].index("`Sign in`") < step["user_does"].index("Open sign-ins")
     fails = tour.SIGN_IN_FAILS
     assert fails in step["notes"]
     for outcome in ("That code did not match", "Not open for sign-ins", "This sign-in has ended", "access_denied"):

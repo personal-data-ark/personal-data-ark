@@ -1393,6 +1393,12 @@ reads the page's API, never reads a made-up record into the agent's context, and
 
 ### 8.3 The narrated mock AI
 
+> **Now played on its page** (DR-310, built in DR-330 to DR-332; [the design](mock-ai-page.md)): the tour gives
+> `python -m demo.mockai`, run once in the user's window, which serves the mock AI's page on `127.0.0.1:7406`; the
+> user signs in and sends each step's questions there, at their own pace, and the guide reads a step's verdicts with
+> `python -m demo.narrate --last --json --step STEP`. The client, the checks, the tokens, the lock and INS-17 to
+> INS-19 below hold for the page unchanged. The narrated window described below is withdrawn from the tour.
+
 **What it is.** `python -m demo.narrate STEP` (new) plays an outside AI against the demo: MCP over the
 demo's connector on loopback, signed in by OAuth as claude.ai would be, as the caller `claude`. Its
 steps are the tour's: `sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`. In a terminal it

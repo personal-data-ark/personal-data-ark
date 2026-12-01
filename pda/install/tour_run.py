@@ -227,12 +227,12 @@ def _python() -> str:
 def mock_ai_of(step: tour.Step) -> dict | None:
     if not step.mock_ai:
         return None
-    narrate = tour.NARRATE.format(step=step.mock_ai)
-    window = narrate.replace("python", _python(), 1)     # the Python `prepare` names, for both (DR-208)
-    # the user's window narrates; the guide never runs a second mock AI: it reads the window's verdicts with
-    # `--last --json`, which runs nothing and opens no connection (section 9.1, rule 5; DR-214)
-    return {"step": step.mock_ai, "window": window, "verdicts": tour.NARRATE_LAST.replace("python", _python(), 1),
-            "by": "user", "say": tour.WORDS["mock_ai_window"]}
+    window = tour.MOCK_AI_PAGE.replace("python", _python(), 1)     # the Python `prepare` names, for both (DR-208)
+    # the user's window serves the mock AI's page; the guide never runs the mock AI: it reads the step's verdicts
+    # with `--last --json --step`, which runs nothing and opens no connection (section 9.1, rule 5; DR-330)
+    verdicts = tour.NARRATE_LAST.format(step=step.mock_ai).replace("python", _python(), 1)
+    return {"step": step.mock_ai, "window": window, "verdicts": verdicts, "by": "user",
+            "say": tour.WORDS["mock_ai_window"]}
 
 
 def instead(lacking: list[str]) -> tuple[str, list[str]]:

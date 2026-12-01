@@ -166,8 +166,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("step", nargs="?", choices=STEPS, help="the tour's step to play (in a window of the user's own)")
     p.add_argument("--last", action="store_true", help="the last step's verdicts, as its run kept them: runs nothing "
                    "and opens no connection (what a guide runs)")
-    p.add_argument("--step", dest="of_step", choices=STEPS, help="with --last: that step's verdicts, as the mock AI's "
-                   "page or its window kept them (runs nothing)")
+    p.add_argument("--step", dest="of_step", metavar="STEP", help="with --last: that step's verdicts (one of "
+                   + ", ".join(STEPS) + "), as the mock AI's page or its window kept them (runs nothing)")
     p.add_argument("--sign-out", action="store_true", help="delete the mock AI's tokens")
     p.add_argument("--json", action="store_true", help="the verdicts alone, in the envelope")
     return p
@@ -999,6 +999,8 @@ def main(argv: list[str] | None = None) -> int:
     from pda.install import codes, engine, manifest
 
     args = parser().parse_args(argv)
+    if args.of_step and args.of_step not in STEPS:             # checked here: a guide writes it as STEP
+        parser().error(f"--step: one of {', '.join(STEPS)}")
     clone = engine.Clone(ROOT)
     what = args.step or ((f"--last --step {args.of_step}" if args.of_step else "--last") if args.last
                          else "--sign-out")

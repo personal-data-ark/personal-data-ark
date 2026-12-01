@@ -12,9 +12,10 @@ code (INS-15), to the user's side of the page (INS-16) and to the story (INS-36)
 orientation (INS-35). No text here may hold an instruction to an agent (INS-12): no markup but `code`, no
 command line outside a code span.
 
-The mock AI's steps (`sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`) name `python -m demo.narrate STEP`
-(demo/narrate.py, the installer's Part 5.3, DR-211): `NARRATE_STEPS` below is the design's list of its steps, and
-test_tour.py holds demo.narrate's own list equal to it and parses each command with its parser.
+The mock AI's steps (`sign-in`, `levels`, `ticket`, `plate`, `ask`, `switch`) are played on the mock AI's page,
+`python -m demo.mockai` (demo/mockai.py, DR-330 to DR-332), and their verdicts read with `python -m demo.narrate
+--last --json --step STEP`: `NARRATE_STEPS` below is the design's list of its steps, and test_tour.py holds
+demo.narrate's own list equal to it and parses each command with its parser.
 """
 
 from __future__ import annotations
@@ -178,7 +179,7 @@ class Step:
     scenarios: tuple[str, ...]    # ("S2",): each must be a row of docs/scenarios.md
     needs: tuple[str, ...] = ()   # keys of NEEDS
     user_does: str = ""           # what the user does on the page, in words (no command); {page}: its address
-    mock_ai: str | None = None    # the mock AI's step ("levels"): `python -m demo.narrate <it>`
+    mock_ai: str | None = None    # the mock AI's step ("levels"): the page's step, its verdicts `--step <it>`
     explain: str = ""             # what happens and why, at most EXPLAIN_MOST characters
     story: str = ""               # the step's part in the request the tour follows (INS-36)
     docs: tuple[str, ...] = ()    # the passages it rests on: each must resolve (INS-15)
@@ -236,10 +237,10 @@ STEPS: tuple[Step, ...] = (
     Step(
         "sign-in", "The outside AI signs in", "domains", ("S1", "S5"), needs=("demo.page", "tour.mock_ai"),
         also=("approvals",), mock_ai="sign-in",
-        user_does="starts the outside AI's sign-in first, so its sign-in page is open in the browser (until sign-ins "
-                  "are open it says `Not open for sign-ins`); then taps `Open sign-ins` under Outside access on the "
-                  "Domains page, reloads the sign-in page and types there the pairing code the Domains page shows; "
-                  "then on Approvals compares the card's codes and taps `Allow`",
+        user_does="presses `Sign in` on the mock AI's page first, so the connector's sign-in page is open in the "
+                  "browser (until sign-ins are open it says `Not open for sign-ins`); then taps `Open sign-ins` under "
+                  "Outside access on the Domains page, reloads the sign-in page and types there the pairing code the "
+                  "Domains page shows; then on Approvals compares the card's codes and taps `Allow`",
         explain="An outside AI signs in to the connector the way claude.ai does, and three things stand in its way, "
                 "all yours: a sign-in window you open on the page for five minutes, the pairing code the page shows, "
                 "which you type into the AI's sign-in page, and one consent card on Approvals that you compare and "
@@ -250,8 +251,8 @@ STEPS: tuple[Step, ...] = (
     Step(
         "levels", "What its level allows", "domains", ("S2",), needs=("demo.page", "tour.mock_ai"), also=("log",),
         mock_ai="levels",
-        user_does="watches the mock AI ask about mail at `summary`; on the Domains page raises Email to `basics` for "
-                  "the caller `claude`; watches the same question asked again",
+        user_does="on the mock AI's page picks `Levels` and sends its question (mail at `summary`); on the Domains "
+                  "page raises Email to `basics` for the caller `claude`; then presses `Ask again` and compares",
         explain="For each caller and each domain you choose a level. At summary a caller gets counts and bands: no "
                 "names, no words of a record. At basics, one line per record, headlines and times, with people as "
                 "placeholders such as Person A and no contact details. At full, the records with real names. The "
@@ -263,8 +264,10 @@ STEPS: tuple[Step, ...] = (
     Step(
         "ticket", "A detail beyond the level, on your yes", "approvals", ("S1",), needs=("demo.page", "tour.mock_ai"),
         also=("domains",), mock_ai="ticket",
-        user_does="watches the mock AI ask for a detail at `full`; opens its card on Approvals and taps `Send once`; "
-                  "then on the Domains page lowers Email back to `summary`",
+        user_does="on the mock AI's page picks `Ticket` and sends its question (a detail at `full`), then presses "
+                  "`Collect with its ticket` (waiting); opens its card on Approvals and taps `Send once`; presses "
+                  "`Collect with its ticket` twice (released, then collected); then on the Domains page lowers Email "
+                  "back to `summary`",
         explain="A detail beyond the caller's level comes back at once at the allowed level, with a placeholder and "
                 "a ticket, and a card waits on Approvals showing what would leave, to whom and why. Send once "
                 "releases that one detail, once: the caller collects it with its ticket, and a second collection "
@@ -286,13 +289,13 @@ STEPS: tuple[Step, ...] = (
     Step(
         "plate", "What is on your plate, as counts", "errands", ("S3",), needs=("demo.page", "tour.mock_ai"),
         mock_ai="plate",
-        user_does="watches the mock AI ask what is on the plate",
+        user_does="on the mock AI's page picks `Plate` and sends its question",
         explain="The errands you typed are yours. A caller asking what is on your plate gets counts, such as 4 open "
                 "errands and 1 due today, never the errands' text.",
         docs=("docs/scenarios.md", "demo/README.md#what-you-will-be-able-to-do"), topics=("errands", "levels")),
     Step(
         "ask", "The request, asked in words", None, ("S1",), needs=("tour.mock_ai", "assistant"), mock_ai="ask",
-        user_does=f"watches the mock AI ask, in words: “{STORY_QUESTION}”",
+        user_does=f"on the mock AI's page picks `Ask in words` and sends its question: “{STORY_QUESTION}”",
         explain="This is the request itself, asked in words. A worded answer comes from the assistant, using the "
                 "gateway's read tools at the caller's levels; then the gateway checks the answer by code, for "
                 "placeholders and levels, before it is logged and sent. The model words the answer; it cannot widen "
@@ -303,8 +306,9 @@ STEPS: tuple[Step, ...] = (
     Step(
         "switch", "The switch that shuts the door", "domains", ("S5",), needs=("demo.page", "tour.mock_ai"),
         also=("log",), mock_ai="switch",
-        user_does="turns Outside access off on the Domains page; watches the mock AI's next call refused; turns "
-                  "Outside access on again",
+        user_does="on the mock AI's page picks `Switch` and sends its question; turns Outside access off on the "
+                  "Domains page and presses `Ask again` (refused); turns Outside access on again and presses `Ask "
+                  "again` (answered)",
         explain="The switch on the page shuts the door for every caller at once: the gateway refuses every call "
                 "through the connector in fixed words, `connector-off`. It holds even if the connector itself were "
                 "taken over, because the switch is kept in the gateway. Turned on again, the gateway answers calls "
@@ -393,22 +397,23 @@ REMOVED: dict[str, str] = {}
 WORDS = {
     "by_user": "Every action on the page is yours: the tour names the page and the control, and waits.",
     "waits_user": "the user to say it is done",
-    "waits_mock_ai": "the mock AI to see the change in the gateway's next answer; once the user says it is done, the "
-                     "tour goes past the step only when its verdicts passed (or when the user skips it)",
-    "verdict_missing": "none yet: the mock AI's window has not finished this step since the tour gave it",
+    "waits_mock_ai": "the user to send the step's questions on the mock AI's page and say it is done; the tour goes "
+                     "past the step only when its verdicts passed (or when the user skips it)",
+    "verdict_missing": "none yet: the mock AI's page has not finished this step since the tour gave it",
     "signed_out": "The mock AI is not signed in (or its sign-in ended): its sign-in step comes first, and this step "
                   "asks nothing until then.",
     "told": "nothing to wait for: this step is told",
     "passed_over": "This step needs {needs}, which this install does not have: it is told, not shown.",
     "without_mock_ai": "Without the mock AI this step is told, not shown: its explanation says what it would show. "
                        "Your own AI can play the caller instead, once connected (the connect step).",
-    "mock_ai_window": "The mock AI narrates in a window of the user's own, one step at a time. Once the user says "
-                      "the step is done, the guide reads that window's verdicts with `verdicts`, which runs nothing "
-                      "and opens no connection; the guide never runs a step itself, and never reads the answers' "
-                      "text.",
+    "mock_ai_window": "The mock AI runs as a page in the user's browser, beside the Ark's page: `window` starts it, "
+                      "once, in a window of the user's own, for the whole tour (if it runs already, the page is "
+                      "open: pick the step there). Once the user says the step is done, the guide reads that step's "
+                      "verdicts with `verdicts`, which runs nothing and opens no connection; the guide never runs the "
+                      "mock AI itself, and never reads the answers' text.",
     "sign_out": "The mock AI's sign-in stays kept in build/install/mock-ai/ until it is signed out: this deletes its "
                 "tokens. remove and reset sign it out too.",
-    "repeat": "The step again, from its start; the mock AI's step starts again from its first request.",
+    "repeat": "The step again, from its start: on the mock AI's page, press `Start this step again` for it.",
     "finished": "Every step is done or skipped.",
     "resumed": "The tour resumes where it stopped.",
     "come_back": "The tour is taken again through the AI guide, which gives this command: its steps come as data "
@@ -450,8 +455,9 @@ FUNNEL_OFF_PART = "Part 6.1"
 # --- the commands a step names ----------------------------------------------------------------------------------
 
 AGENT = "python -m pda.install --agent"
-NARRATE = "python -m demo.narrate {step}"
-NARRATE_LAST = "python -m demo.narrate --last --json"     # the window's verdicts, as the guide reads them (DR-214)
+NARRATE = "python -m demo.narrate {step}"                # the narrated window, withdrawn from the tour (DR-332)
+MOCK_AI_PAGE = "python -m demo.mockai"                    # the mock AI's page, in the user's window (DR-330)
+NARRATE_LAST = "python -m demo.narrate --last --json --step {step}"   # a step's verdicts, as the guide reads them
 NARRATE_SIGN_OUT = "python -m demo.narrate --sign-out"    # the mock AI's tokens deleted (DR-216)
 CONNECT_QUESTIONS = "python -m pda.install --agent questions --stage connect"
 COME_BACK = "python -m pda.install --agent tour"      # the guide's command, said as the guide's (DR-208)

@@ -117,8 +117,9 @@ project (`pda-test`).
 
 `python -m pda.install` (or an AI agent following AGENTS.md) installs the same made-up life in the Ark's own
 project, `pda`, then tours it one step at a time: it names the page and what to do there, and leaves every action
-on the page to you. A narrated mock AI plays the outside caller in a window of your own (the tour gives its command,
-one step at a time; `demo/narrate.py`), over the connector on 127.0.0.1, with the gateway's answers shown as they come; an agent
-guiding you reads only that window's verdicts. At the tour's end it can connect your own AI: Claude Code on this
+on the page to you. A mock AI plays the outside caller on a page of its own beside the Ark's page (`python -m
+demo.mockai`, started once in a window of your own; `demo/mockai.py`), over the connector on 127.0.0.1: you send each
+step's questions when you are ready and see each answer as the gateway gave it, with what crossed; an agent guiding
+you reads only each step's verdicts. At the tour's end it can connect your own AI: Claude Code on this
 computer through the gateway's local entry, or a remote AI through Funnel, on made-up data alone, each explained
 before it is set up (docs/commands.md).

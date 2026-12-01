@@ -390,8 +390,8 @@ RULES = (
     "Never reads the private files: " + ", ".join(f"`{f}`" for f in PRIVATE_FILES) + ".",
     # Section 9.1's rule 5 as DR-214 left it: the guide never runs a mock AI step, it reads the window's verdicts.
     "Never reads records, made-up or not: it does not query the store, the gateway or the page's API; it never "
-    "runs the mock AI itself: it leaves the narration to the user's window and reads that window's verdicts alone "
-    "with `python -m demo.narrate --last --json`, which runs nothing.",
+    "runs the mock AI itself: it leaves it to the user's window and its page, and reads a step's verdicts alone "
+    "with `python -m demo.narrate --last --json --step STEP`, which runs nothing.",
     "Runs the demo alone: it never points the installer at the user's own data; asked to add a mailbox, a "
     "calendar or a name, it says this installer runs the demo alone and names `deploy/README.md`.",
     "Never runs elevated: no `sudo`, no \"Run as administrator\", no elevated window; the one elevated step near "

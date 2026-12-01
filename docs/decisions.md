@@ -10024,3 +10024,32 @@ script, one style sheet; no build step and no npm package).
   no cookie and no `localStorage`; each mark carries its word. Looked at in a browser against the stand-in gateway
   (levels and ticket answers, marks, reload keeping the key). The real-browser half of DR-310 section 7 (a planted
   `<script>` shown as text) waits for the browser job of DR-313.
+
+## DR-332: The mock AI's page, part 3: the tour, the rules and the fixes name the page (built from DR-310)
+
+**Status:** accepted, 2026-11-30. Builds DR-310's section 4 for the tour (the user's decision M1: the page replaces
+the narrated window), on DR-330 and DR-331. Amends DR-211 (the tour's mock AI part) and rule 5's words.
+
+- **The change**:
+  - The tour's mock AI part (`tour_run.mock_ai_of`): `window` is `python -m demo.mockai` (with the Python `prepare`
+    names, DR-208), the page started once for the whole tour; `verdicts` is `python -m demo.narrate --last --json
+    --step STEP` for that step. `tour.WORDS["mock_ai_window"]` says the page; `waits_mock_ai`, `verdict_missing` and
+    `repeat` say the page's controls (Start this step again).
+  - Each mock AI step's `user_does` names the page's step and its buttons: `Levels` then `Ask again`; `Ticket`,
+    `Collect with its ticket`, Send once on Approvals, then collecting twice; `Plate`; `Ask in words`; `Switch` with
+    `Ask again` after each turn of Outside access. The steps, their order and their documents are unchanged.
+  - Rule 5 (the manifest's `RULES`, carried word for word by AGENTS.md, GEMINI.md through it, and the skill): "it
+    leaves it to the user's window and its page, and reads a step's verdicts alone with `python -m demo.narrate
+    --last --json --step STEP`, which runs nothing".
+  - The mock AI's codes' fixes name the page (press Sign in, start the step again on the page) instead of
+    `python -m demo.narrate sign-in` or a step in the window; doctor's `mockai.signed-out` gives `python -m
+    demo.mockai`.
+  - `--step` takes any word when parsed, and is checked in `main`, so a guide may write it `--step STEP` as it writes
+    the engine's own placeholders.
+  - demo/README.md, docs/commands.md (the tour) and a note at the head of the installer's design, section 8.3,
+    name the page.
+- **Not changed**: `python -m demo.narrate STEP` still runs, though the tour no longer names it; withdrawing it, with
+  the narration's code and the tests built on it, and rewriting section 8.3 whole, is a change of its own.
+- **Tested**: `pda/install/tests/test_tour.py` (the window command is the page's, the verdicts command each step's,
+  the step's words name the page), `test_guides.py` (the guides' verdicts command, `--step STEP`, parses and is the
+  one the guides name), and the codes' fixes parse.

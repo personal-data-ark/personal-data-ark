@@ -222,18 +222,18 @@ REGISTRY: dict[str, Code] = {
     # --- the mock AI (section 8.3) -------------------------------------------------------------------------------
     "narrate.passed": Code("pass", "the mock AI's {step}: {said}", None, _D + "the-mock-ai"),
     "narrate.failed": Code("fail", "the mock AI's {step}: {said}",
-                           ("user", "say", "run the step again in your window; if it fails the same way, the gateway's "
-                                           "answers differ from the scenario: report it"), _D + "the-mock-ai"),
+                           ("user", "say", "start the step again on the mock AI's page; if it fails the same way, the "
+                                           "gateway's answers differ from the scenario: report it"), _D + "the-mock-ai"),
     "narrate.timeout": Code("fail", "the mock AI's {step}: {waiting_for} was not seen within ten minutes; nothing "
                                     "was changed on the page by it",
                             ("user", "say", "make the change on the page, then run the step again in your window"),
                             _D + "the-mock-ai"),
     "narrate.declined": Code("fail", "the mock AI's sign-in came back refused ({error}): it is not signed in",
-                             ("user", "say", "run python -m demo.narrate sign-in again, and allow its card on "
+                             ("user", "say", "press Sign in again on the mock AI's page, and allow its card on "
                                              "Approvals if you started it"), _D + "the-mock-ai"),
     "narrate.signed-out": Code("fail", "the mock AI is not signed in (or its sign-in has ended): nothing was asked",
-                               ("user", "say", "run python -m demo.narrate sign-in in a window of your own, then this "
-                                               "step again"), _D + "the-mock-ai"),
+                               ("user", "say", "press Sign in on the mock AI's page (python -m demo.mockai in a window "
+                                               "of your own), then this step again"), _D + "the-mock-ai"),
     "narrate.callback-taken": Code("fail", "the mock AI's callback {address} cannot be listened on ({why}): nothing "
                                            "was opened", ("user", "say", "stop what holds 127.0.0.1:7406, then run "
                                                                          "the sign-in again"), _D + "the-mock-ai"),
@@ -259,24 +259,24 @@ REGISTRY: dict[str, Code] = {
     "narrate.in-progress": Code("info", "the mock AI's {step} is still running in the user's window: its verdicts "
                                         "come when it ends",
                                 ("agent", "say", "wait until the user says the step is done, then read its verdicts "
-                                                 "again with python -m demo.narrate --last --json"), _D + "the-mock-ai"),
+                                                 "again with python -m demo.narrate --last --json --step STEP"), _D + "the-mock-ai"),
     "narrate.on-the-page": Code("info", "the mock AI's {step} is under way on its page: still to come, {waiting_for}",
                                 ("user", "say", "go on with the step on the mock AI's page, then say it is done"),
                                 _D + "the-mock-ai"),
     "narrate.interrupted": Code("fail", "the mock AI's {step} stopped before it finished (its window was closed or "
                                         "stopped): it left no verdicts",
-                                ("user", "say", "run the step again in your window"), _D + "the-mock-ai"),
+                                ("user", "say", "start the step again on the mock AI's page"), _D + "the-mock-ai"),
     "narrate.no-last": Code("fail", "no verdicts of the mock AI are kept here ({why})",
-                            ("user", "say", "run the step in your window first, with the command the tour gives"),
+                            ("user", "say", "do the step on the mock AI's page first, as the tour gives it"),
                             _D + "the-mock-ai"),
     "narrate.lapsed": Code("fail", "the mock AI's sign-in lapsed during {step} (its token was refused, or could not "
                                    "be refreshed): nothing more was asked",
-                           ("user", "say", "run python -m demo.narrate sign-in in your window, then the step again"),
+                           ("user", "say", "press Sign in on the mock AI's page, then the step again"),
                            _D + "the-mock-ai"),
     "narrate.unsafe": Code("fail", "build/install/mock-ai/ could be changed by another account ({why}): the mock AI "
                                    "keeps and reads nothing there",
                            ("user", "say", "delete the folder build/install/mock-ai/ yourself, then run python -m "
-                                           "demo.narrate sign-in again"), _D + "the-mock-ai"),
+                                           "demo.mockai and sign in again"), _D + "the-mock-ai"),
     "narrate.sign-out": Code("pass", "the mock AI is signed out: {said}", None, _D + "the-mock-ai"),
     # --- the secret (section 6; Part 6.1, DR-218, DR-219) -----------------------------------------------------------
     "secrets.missing": Code("fail", "{name} is missing: a tagged, one-use auth key from the Tailscale admin console "
@@ -447,7 +447,7 @@ REGISTRY: dict[str, Code] = {
     "tour.unfinished": Code("info", "the tour is not finished: {left} step(s) not taken or skipped yet",
                             ("agent", "run", f"{_I} tour"), _D + "the-tour"),
     "mockai.signed-out": Code("info", "the mock AI is not signed in: its steps ask nothing until it is",
-                              ("user", "run", "python -m demo.narrate sign-in"), _D + "the-mock-ai"),
+                              ("user", "run", "python -m demo.mockai"), _D + "the-mock-ai"),
     "disk.low": Code("warn", "{free} GB free on this clone's drive, below 10 GB",
                      ("user", "say", "free space yourself: docker system df shows what Docker holds, and python -m "
                                      "pda.install --agent remove --dry-run lists the demo's own images"), _D + "doctor"),

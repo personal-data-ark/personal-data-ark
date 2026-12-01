@@ -78,7 +78,7 @@ CARRIES = {
 }
 # The engine commands a guide hands to the user for their own terminal: the wizard, and the bundle they read first.
 USER_LINES = ((), ("doctor", "--bundle"))
-VERDICTS = ["--last", "--json"]
+VERDICTS = ["--last", "--json", "--step", "STEP"]   # a step's verdicts (DR-330)
 RUN_WORDS = 8                                  # words in a row that count as restating the engine's text
 # The one sentence the guides share with the engine's words on purpose: the README's line, section 7.4.
 SHARED = ("Only the demo is supported in this release",)
@@ -237,7 +237,7 @@ def test_ins1_every_short_form_in_the_guides_parses(rel):
 def test_ins1_every_engine_command_an_agent_runs_is_in_agent_mode(rel):
     for module, argv in commands(read(rel)):
         if module == "demo.narrate":
-            assert argv == VERDICTS, (rel, argv)      # the window's verdicts; a step's command is the engine's to give
+            assert argv == VERDICTS, (rel, argv)      # a step's verdicts; a step's command is the engine's to give
         elif "--agent" not in argv and "--json" not in argv:
             assert tuple(argv) in USER_LINES, (rel, argv)
 
