@@ -241,12 +241,14 @@ QUESTIONS = (
                 "The client starts the gateway's local entry inside the demo's gateway container as its MCP "
                 "command: no sign-in, because only someone who can already start commands in that container can "
                 "start it (docs/connector.md, the local entry). The installer gives you one line for a terminal of "
-                "your own in this clone's folder, which adds the server to Claude Code there: it changes your "
-                "client's settings, so it is yours to type, never the agent's.",
+                "your own in this clone's folder, which adds the server to Claude Code there, and, for the Claude "
+                "desktop app (which needs no `claude` command), an entry for its Local MCP servers settings: either "
+                "changes your client's settings, so it is yours to do, never the agent's.",
         exposes="No port is published, but what the Ark answers goes to your client's AI provider, as anything typed "
                 "into its chat does. The made-up life alone: the entry refuses a gateway that serves anything else.",
         undo="Remove the server from your client (for Claude Code, `claude mcp remove --scope local ark`, in this "
-             "clone's folder); `python -m pda.install connect --off local` sets this answer back to none; `remove` "
+             "clone's folder; for the Claude desktop app, delete the `ark` entry in its Local MCP servers settings "
+             "and restart it); `python -m pda.install connect --off local` sets this answer back to none; `remove` "
              "takes everything else.",
         docs=("docs/connector.md#the-connector", "gateway/README.md#run-it", "docs/commands.md#the-local-entry"),
         downstream=("user-step:client-mcp-add",)),

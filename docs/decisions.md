@@ -9781,3 +9781,32 @@ nights). No night has run.
   its install line; `questions` and `check` still run nothing. `test_check.py`: each platform's status, `plan`'s
   Windows 10 words, Docker installed but not on the PATH against not installed and on the PATH but not running
   (`which` and the install folder stood in for), and Linux's lines.
+## DR-320: The local entry checks for `claude`, and gives the Claude desktop app's route (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install, Windows). Amends DR-234 and DR-236.
+
+- **What broke**: `answer connect.local=stdio` gave one line, `claude mcp add ...`, and the user's machine had no
+  `claude`: they ran Claude Code inside the Claude desktop app, which puts no command on the PATH. The installer never
+  looked. The user then connected the Claude desktop app itself, which worked, with no words from the installer:
+  its config is opened from Settings, then Desktop app, then Local MCP servers, then Edit config (not a "Developer"
+  page), the file sat elsewhere than the usual place, pasting a whole `{"mcpServers": ...}` object inside a file
+  that already held settings broke its JSON, and the app, started before Docker was installed, could not find
+  `docker` by name; a full path to Docker Desktop's `docker.exe` worked.
+- **The change**:
+  - `claude` is looked for on the PATH; without it, `connect.local-no-claude` (new, a warning, `by: user`) says so
+    and points to the desktop route. The line is still given.
+  - Beside the line, always, `connect.local-desktop` (new, info, a user step) gives Claude Desktop's entry:
+    `{"mcpServers": {"ark": {"command": ..., "args": [...]}}}`, the line's own arguments, and `docker` by its full
+    path where this computer shows one (on the PATH, or on Windows Docker Desktop's own copy, machine-wide or per user), else
+    `docker`. The
+    words say where it goes: at the top level of the file, or, where `mcpServers` is there already, the `ark` entry
+    alone inside it; they name the app's settings page, never a file's path, which differs between installs. They
+    also say the app's Code tab shares these servers, so its sessions get the Ark's tools too.
+  - The undo (`connect.local-remove`, and the manifest's `undo`) names the desktop app's beside Claude Code's: the
+    `ark` entry deleted on that page (or with its trash icon), and the app restarted.
+- **Not changed**: the engine never writes a client's settings: both routes are the user's steps (DR-234). The safe
+  path rule (DR-250) holds for both: no line and no entry for a path beyond the safe set.
+- **Tested**: `pda/install/tests/test_connect_local.py`: without `claude`, the warning, the line and the entry, in
+  that order; with `claude`, no warning; the entry's shape (one `mcpServers` key, the `ark` entry, the line's
+  arguments, nothing secret) and its words; `docker` by its full path on the PATH, Docker Desktop's copy, or the bare
+  name; a line worked out for another system probes nothing of this computer; the removal names the desktop app's.

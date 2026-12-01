@@ -147,7 +147,9 @@ def test_answer_gives_the_line_for_this_installs_running_demo_beside_a_demo_gate
     assert "connect.local-line" in codes_of(env)
     line = next(f for f in env["findings"] if f["code"] == "connect.local-line")
     assert line["fix"] == {"by": "user", "run": setup["add"]} and str(clone) in line["message"]
-    assert env["user_steps"] == [{"say": f"{line['message']}: {setup['add']}", "run": setup["add"]}]
+    desktop = next(f for f in env["findings"] if f["code"] == "connect.local-desktop")
+    assert env["user_steps"] == [{"say": f"{line['message']}: {setup['add']}", "run": setup["add"]},
+                                 {"say": f"{desktop['message']}: {desktop['fix']['say']}"}]
     assert engine.read_draft(engine.Clone(clone)).answers["connect.local"] == "stdio"
     (health,) = _execs(docker)
     assert health[-6:] == ["-T", "gateway", "python", "-m", "gateway", "health"]
@@ -536,3 +538,90 @@ def test_answer_none_after_stdio_names_the_same_removal_as_connect_off(clone, do
     assert next(f for f in off["findings"] if f["code"] == "connect.local-remove") == remove
     again = agent(capsys, "answer", "connect.local=none")
     assert "connect.local-remove" not in codes_of(again), "named once, when it goes from stdio to none"
+
+
+# --- without `claude`, and Claude Desktop's route (DR-320) -------------------------------------------------------------
+# The demo's first install: Claude Code ran inside the Claude desktop app, which puts no `claude` on the PATH, so the
+# line could not run; the user connected Claude Desktop instead, with no words from the installer for it.
+
+def test_without_claude_on_the_path_both_routes_are_given_and_the_line_says_so(clone, docker, capsys, monkeypatch):
+    from pda.install import start
+    monkeypatch.setattr(start, "which", lambda name: None)
+    _running(clone, docker)
+    env = _on(capsys)
+    assert env["exit"] == 0 and env["ok"], env["findings"]
+    assert [c for c in codes_of(env) if c.startswith("connect.local-")] == [
+        "connect.local-no-claude", "connect.local-line", "connect.local-desktop"]
+    warn = next(f for f in env["findings"] if f["code"] == "connect.local-no-claude")
+    assert warn["level"] == "warn" and warn["fix"]["by"] == "user" and "Claude Desktop route" in warn["fix"]["say"]
+    assert env["data"]["client"]["claude"] is False
+
+
+def test_with_claude_on_the_path_the_line_comes_without_the_warning(clone, docker, capsys, monkeypatch):
+    from pda.install import start
+    monkeypatch.setattr(start, "which", lambda name: f"/usr/local/bin/{name}" if name == "claude" else None)
+    _running(clone, docker)
+    env = _on(capsys)
+    assert "connect.local-no-claude" not in codes_of(env)
+    assert {"connect.local-line", "connect.local-desktop"} <= set(codes_of(env))
+    assert env["data"]["client"]["claude"] is True
+
+
+def test_the_desktop_entry_is_the_lines_own_command_ready_to_merge(clone, docker, capsys, monkeypatch):
+    """One `mcpServers` key holding the `ark` entry: the same arguments as the line, never a token or a secret; the
+    words say where it goes (top level, or inside an `mcpServers` already there) and point to the app's settings
+    page, not to a fixed path."""
+    from pda.install import start
+    monkeypatch.setattr(start, "which", lambda name: None)
+    _running(clone, docker)
+    env = _on(capsys)
+    setup = env["data"]["client"]
+    finding = next(f for f in env["findings"] if f["code"] == "connect.local-desktop")
+    entry = json.loads(finding["fix"]["say"])
+    assert entry == setup["desktop"] == {"mcpServers": {"ark": {"command": entry["mcpServers"]["ark"]["command"],
+                                                                "args": setup["args"]}}}
+    assert entry["mcpServers"]["ark"]["args"][:4] == ["compose", "-p", "pda", "-f"]
+    assert entry["mcpServers"]["ark"]["args"][5:] == ENTRY
+    assert entry["mcpServers"]["ark"]["args"][4] == str(Path(clone).resolve() / "deploy" / "compose.yaml")
+    words = finding["message"]
+    assert "top level" in words and "add only the ark entry inside it" in words
+    assert "Local MCP servers" in words and "Edit config" in words and "claude_desktop_config.json" not in words
+    assert "never" in words and finding["fix"]["by"] == "user"
+    assert "token" not in json.dumps(entry).lower() and "secret" not in json.dumps(entry).lower()
+
+
+@pytest.mark.parametrize("found,copy,expected", [
+    ("/usr/bin/docker", None, str(Path("/usr/bin/docker").resolve())),       # on the PATH: its full path
+    (None, "machine", connect.DESKTOP_DOCKER),                               # Windows, not on PATH: Desktop's copy
+    (None, "user", "per-user"),                                              # or a per-user install's copy
+    (None, None, "docker"),                                                  # neither: the bare name
+], ids=["on-the-path", "docker-desktops-copy", "per-user-copy", "neither"])
+def test_the_desktop_entry_names_docker_by_its_full_path_where_one_is_found(monkeypatch, tmp_path, found, copy,
+                                                                            expected):
+    from pda.install import start
+    monkeypatch.setattr(start, "which", lambda name: found if name == "docker" else None)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    user = tmp_path / "Programs" / "DockerDesktop" / "resources" / "bin" / "docker.exe"
+    if copy == "user":
+        user.parent.mkdir(parents=True)
+        user.write_bytes(b"")
+    real = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: copy == "machine" if str(self) == connect.DESKTOP_DOCKER
+                        else real(self))
+    assert connect.docker_path(windows=True) == (str(user) if expected == "per-user" else expected)
+
+
+def test_a_foreign_platforms_setup_probes_nothing_of_this_computer():
+    """A line worked out for another system (the tests' fixed paths) names `docker` plainly and says nothing of
+    `claude`: only this computer's own clone is probed."""
+    setup = connect.client(r"C:\demo\personal-data-ark", windows=True)
+    assert setup["claude"] is None and setup["desktop"]["mcpServers"]["ark"]["command"] == "docker"
+    assert setup["desktop"]["mcpServers"]["ark"]["args"][4] == r"C:\demo\personal-data-ark\deploy\compose.yaml"
+
+
+def test_the_removal_names_claude_desktops_entry_too(clone, docker, capsys):
+    _on(capsys)
+    env = agent(capsys, "connect", "--off", "local")
+    remove = next(f for f in env["findings"] if f["code"] == "connect.local-remove")
+    assert "for Claude Desktop" in remove["message"] and "delete the ark entry" in remove["message"]
+    assert "restart the app" in remove["message"] and "Local MCP servers" in remove["message"]

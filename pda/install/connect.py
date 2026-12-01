@@ -40,10 +40,17 @@ on the gateway container's tmpfs. `connect --off local` sets the answer back to
 `none` and drops its explanation's nonce; what the user added to their client is theirs to remove, and the engine
 names the line (`claude mcp remove --scope local ark`), as `answer connect.local=none` does after `stdio` (DR-253). It
 touches no Docker: nothing runs for the option.
+
+Beside the line, the Claude desktop app's route (DR-320): `claude` is looked for on the PATH first (Claude Code inside
+the desktop app puts none there; `connect.local-no-claude` without it), and Claude Desktop's `mcpServers` entry is
+given with the line's own arguments, `docker` by its full path where this computer shows one (`docker_path`), and the
+words for where it goes in the app's Local MCP servers settings; its undo is named beside Claude Code's. The engine
+never writes the app's file.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -65,6 +72,12 @@ _SAFE_PATH = re.compile(r"[A-Za-z0-9 _.:\\/-]+")
 _PLAIN = re.compile(r"[A-Za-z0-9_.:\\/-]+")
 _PS_QUOTES = "'‘’‚‛"        # PowerShell's single quotes: each doubled inside a quoted argument
 SHELL, GIT_BASH = "PowerShell", "Git Bash"
+# Docker Desktop's own copy of the docker command on Windows: an app started before Docker was installed, or a terminal
+# opened before, has no `docker` on its PATH, and Claude Desktop runs the entry's command with its own (DR-320).
+DESKTOP_DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
+DESKTOP_DOCKER_USER = r"%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin\docker.exe"    # a per-user install
+# Where Claude Desktop keeps its servers, named as its settings show it (the file's place differs between installs).
+DESKTOP_PLACE = "Settings, then Desktop app, then Local MCP servers, then Edit config"
 
 
 def powershell(arg: str) -> str:
@@ -97,7 +110,8 @@ def client(root, windows: bool | None = None, *, done: str = "nothing was kept")
     line, `done` saying what was left as it was) otherwise (DR-250). On Windows it is PowerShell's, Windows' own
     terminal (`shell`), and a second form for Git Bash is given beside it, with forward slashes and sh's quoting
     (`git_bash`); on Linux it is sh's (DR-252)."""
-    if windows is None:                 # this computer's own clone: its absolute path, as the tie resolves it
+    here = windows is None
+    if here:                            # this computer's own clone: its absolute path, as the tie resolves it
         windows, root = os.name == "nt", Path(root).resolve()
     if not path_safe(root):
         raise engine.Refusal("connect.local-path", done=done)
@@ -109,15 +123,34 @@ def client(root, windows: bool | None = None, *, done: str = "nothing was kept")
         git_bash = " ".join(shlex.quote(a) for a in posix)
     else:
         line, git_bash = " ".join(shlex.quote(a) for a in add), None
+    docker = docker_path(windows) if here else "docker"
     return {"name": CLIENT_NAME, "scope": CLIENT_SCOPE, "caller": CALLER, "folder": str(folder),
             "command": "docker", "args": add[10:], "shell": SHELL if windows else "sh", "add": line,
-            "git_bash": git_bash, **removal(folder)}
+            "git_bash": git_bash, "claude": (start.which("claude") is not None) if here else None,
+            "desktop": {"mcpServers": {CLIENT_NAME: {"command": docker, "args": add[10:]}}}, **removal(folder)}
+
+
+def docker_path(windows: bool) -> str:
+    """The docker command for Claude Desktop's entry (DR-320): its full path where this computer shows one (on the PATH,
+    or Docker Desktop's own copy on Windows), else `docker`. Claude Desktop starts the command itself, with the PATH it
+    was started with, so a full path keeps working when Docker came after the app."""
+    found = start.which("docker")
+    if found:
+        return str(Path(found).resolve())
+    if windows:
+        for each in (DESKTOP_DOCKER, DESKTOP_DOCKER_USER):
+            path = os.path.expandvars(each)
+            if "%" not in path and Path(path).is_file():
+                return path
+    return "docker"
 
 
 def removal(folder) -> dict:
     """The user's undo for the client's setup: the line that removes the server, run in this clone's folder."""
     return {"folder": str(folder), "remove": f"claude mcp remove --scope {CLIENT_SCOPE} {CLIENT_NAME}",
-            "list": "claude mcp list", "by": "user"}
+            "list": "claude mcp list", "desktop_remove": f"in Claude Desktop, {DESKTOP_PLACE}: delete the "
+                                                         f"{CLIENT_NAME} entry (or its trash icon on that page), "
+                                                         f"then restart the app", "by": "user"}
 
 
 def local_ready(clone: engine.Clone, current: engine.SettingsFile, answers: dict) -> dict | None:
@@ -142,15 +175,23 @@ def said_local(found: list, setup: dict | None) -> None:
     """The findings for the client's setup: the user's line, or that `start` gives it."""
     if setup is None:
         found.append(("connect.local-after-start", {}))
-    else:
-        other = f"; in {GIT_BASH}, this form instead: {setup['git_bash']}" if setup["git_bash"] else ""
-        found.append(("connect.local-line", {"folder": setup["folder"], "shell": setup["shell"], "other": other,
-                                             "run": setup["add"]}))
+        return
+    if setup["claude"] is False:
+        # Claude Code inside the Claude desktop app puts no `claude` on the PATH: both routes are given (DR-320)
+        found.append(("connect.local-no-claude", {}))
+    other = f"; in {GIT_BASH}, this form instead: {setup['git_bash']}" if setup["git_bash"] else ""
+    found.append(("connect.local-line", {"folder": setup["folder"], "shell": setup["shell"], "other": other,
+                                         "run": setup["add"]}))
+    found.append(("connect.local-desktop", {"place": DESKTOP_PLACE, "name": CLIENT_NAME,
+                                            "entry": json.dumps(setup["desktop"], indent=None)}))
 
 
 def said_removal(found: list, folder) -> None:
-    """The user's removal of the server from their client, named, never run (DR-236, DR-253)."""
-    found.append(("connect.local-remove", {"folder": str(folder), "run": removal(folder)["remove"]}))
+    """The user's removal of the server from their client, named, never run (DR-236, DR-253): Claude Code's line, and
+    Claude Desktop's entry (DR-320)."""
+    undo = removal(folder)
+    found.append(("connect.local-remove", {"folder": str(folder), "run": undo["remove"],
+                                           "desktop": undo["desktop_remove"]}))
 
 
 def _facts() -> manifest.Facts:

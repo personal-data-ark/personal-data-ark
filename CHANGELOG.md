@@ -28,6 +28,11 @@ here names the contract version a code release implements.
   --agent plan`, stopped with `No module named 'yaml'`, and so did `doctor`. PyYAML is now imported where it is first
   used, so `plan`, the orientation's ready, `prepare` and `doctor` run with the system's Python before `.venv` exists;
   a command that needs YAML before then refuses with `preflight.no-venv` (new), whose fix is `prepare`.
+- **Connecting locally checks for `claude`, and gives the Claude desktop app's route** (DR-320): the line for Claude
+  Code assumed a `claude` command, which Claude Code inside the Claude desktop app does not install. The installer now
+  says when `claude` is missing (`connect.local-no-claude`), and always gives, beside the line, a ready-to-merge
+  `mcpServers` entry for the desktop app's Local MCP servers settings, with `docker` by its full path where one is
+  found (`connect.local-desktop`), and its undo. The engine still never writes a client's settings.
 
 ### The user's wording before v0.1.0
 

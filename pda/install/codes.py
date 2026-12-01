@@ -370,6 +370,17 @@ REGISTRY: dict[str, Code] = {
                                        "caller desktop through the gateway's local entry, and the entry refuses a "
                                        "gateway that is not on the made-up life",
                                ("user", "run", "{run}"), _D + "the-local-entry"),
+    "connect.local-no-claude": Code("warn", "claude, Claude Code's command, is not on this terminal's PATH (Claude Code "
+                                            "inside the Claude desktop app puts none there): the Claude Desktop route "
+                                            "below needs no command; the line needs Claude Code installed first",
+                                    ("user", "say", "take the Claude Desktop route, or install Claude Code and open a "
+                                                    "new terminal before you run the line"), _D + "the-local-entry"),
+    "connect.local-desktop": Code("info", "Claude Desktop on this computer (the line's other route): in Claude Desktop, "
+                                          "{place}, add the entry below at the top level of the file; if mcpServers "
+                                          "is there already, add only the {name} entry inside it. It changes your "
+                                          "client's settings, so the agent never does it. Restart the app; the Code "
+                                          "tab shares these servers, so its sessions get the Ark's tools too",
+                                  ("user", "say", "{entry}"), _D + "the-local-entry"),
     "connect.local-path": Code("fail", "this clone's folder has a character in its path beyond ASCII letters, digits, "
                                        "spaces and the marks _ . - : and slashes, which a terminal could read as more "
                                        "than a path, so no line for Claude Code is given: {done}",
@@ -383,7 +394,7 @@ REGISTRY: dict[str, Code] = {
                                       "nothing was stopped", None, _D + "the-local-entry"),
     "connect.local-remove": Code("info", "the server you added to your client stays until you remove it: for Claude "
                                          "Code, the line below, in a terminal of your own in this clone's folder "
-                                         "({folder}); remove takes everything else",
+                                         "({folder}); for Claude Desktop, {desktop}; remove takes everything else",
                                  ("user", "run", "{run}"), _D + "the-local-entry"),
     "containers.down": Code("fail", "{service} is {state}", ("agent", "run", f"{_I} start"), _D + "the-check"),
     "ports.published": Code("fail", "{service} publishes {address}, beyond 127.0.0.1",
@@ -511,7 +522,7 @@ REGISTRY: dict[str, Code] = {
 
 # Codes whose fix is a step only the user takes, given in `user_steps` although nothing waits on it: the engine's
 # part is done, and it cannot see whether the user took it (a line for their own client: DR-234).
-USER_STEPS = ("connect.local-line", "connect.local-remove", "bundle.written", "remove.user-side", "remove.clone")
+USER_STEPS = ("connect.local-line", "connect.local-desktop", "connect.local-remove", "bundle.written", "remove.user-side", "remove.clone")
 
 # Retired codes, never reused: {code: why}.
 RETIRED: dict[str, str] = {}

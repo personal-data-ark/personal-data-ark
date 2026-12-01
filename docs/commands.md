@@ -452,6 +452,26 @@ for Git Bash is given beside it (`data.client.git_bash`, and in the finding's wo
 claude mcp add --transport stdio --scope local ark '--' docker compose -p pda -f C:\ark\deploy\compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only
 ```
 
+**Without `claude`, and the Claude desktop app** (DR-320). The engine looks for `claude` on the PATH first: Claude
+Code inside the Claude desktop app puts none there. Without it, `connect.local-no-claude` (a warning) says so, and
+the line is still given. Beside the line, always, is the **Claude Desktop route** (`connect.local-desktop`, in
+`user_steps`, and `data.client.desktop`): one `mcpServers` key holding the `ark` entry, with the line's own arguments
+and `docker` by its full path where this computer shows one (on the PATH, or on Windows Docker Desktop's own
+`C:\Program Files\Docker\Docker\resources\bin\docker.exe`, or a per-user install's under
+`%LOCALAPPDATA%\Programs\DockerDesktop`): Claude Desktop starts the command with the PATH it was
+started with, so a full path keeps working when Docker came after the app. For example:
+
+```json
+{"mcpServers": {"ark": {"command": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe",
+  "args": ["compose", "-p", "pda", "-f", "C:\\ark\\deploy\\compose.yaml", "exec", "-T", "gateway", "python", "-m",
+           "gateway", "stdio", "--caller", "desktop", "--demo-only"]}}}
+```
+
+The words point to the app's own page (Settings, then Desktop app, then Local MCP servers, then Edit config), not to a
+file's path, which differs between installs; the key goes at the top level of the file, and where `mcpServers` is
+already there, the `ark` entry alone goes inside it. The app's Code tab shares these servers, so its sessions get the
+Ark's tools too, and the finding says so. The engine never writes the app's file: the step is the user's.
+
 The line is given only for a clone whose absolute path holds ASCII letters, digits, spaces and `_ . - : \ /` alone:
 anything else (`$`, a backtick, a quote of any kind, a percent sign, `;`, `&`, `|`, brackets, a newline, a non-ASCII
 letter) is refused before Docker is asked, by `answer` (nothing kept) and by `start` (nothing started), and no line is
@@ -472,7 +492,8 @@ it cannot see whether the line was run.
 `python -m pda.install connect --off local` (DR-236) sets the answer back to `none` and drops its explanation's nonce
 (turning it on again asks for the explanation again). Nothing ran for it, so nothing is stopped and Docker is not asked
 (`connect.local-off`). The server added to the client is the user's to remove: the engine names `claude mcp remove
---scope local ark`, run in the same folder (`connect.local-remove`); `remove` takes everything else. `answer
+--scope local ark`, run in the same folder, and for Claude Desktop the `ark` entry deleted in its Local MCP servers
+settings (or with its trash icon there) and the app restarted (`connect.local-remove`); `remove` takes everything else. `answer
 connect.local=none`, when the answer was `stdio`, names the same removal (`connect.local-remove`, DR-253).
 
 ## The mock AI
@@ -644,11 +665,13 @@ sign-in, no answer from the connector), 2 refused.
 | `funnel.node-other` | warn | a Funnel node is {state} in a {project} that is not this install's ({why}): the installer never touches it | user |
 | `funnel.node-unknown` | warn | a Funnel node is {state} in {project}, and whether {project} is this install's cannot be told ({why}): the installer does not touch it | user |
 | `connect.sidecar-left` | fail | the Funnel node is still there after it was stopped ({state}): not done | user |
+| `connect.local-no-claude` | warn | claude, Claude Code's command, is not on this terminal's PATH (Claude Code inside the Claude desktop app puts none there): the Claude Desktop route below needs no command; the line needs Claude Code installed first | user |
 | `connect.local-line` | info | Claude Code on this computer: the line below is yours to run, in {shell}, in a terminal of your own in this clone's folder ({folder}){other}; it changes your client's settings, so the agent never runs it. Claude Code then asks the demo as the caller desktop through the gateway's local entry, and the entry refuses a gateway that is not on the made-up life | user |
+| `connect.local-desktop` | info | Claude Desktop on this computer (the line's other route): in Claude Desktop, {place}, add the entry below at the top level of the file; if mcpServers is there already, add only the {name} entry inside it. It changes your client's settings, so the agent never does it. Restart the app; the Code tab shares these servers, so its sessions get the Ark's tools too | user |
 | `connect.local-path` | fail | this clone's folder has a character in its path beyond ASCII letters, digits, spaces and the marks _ . - : and slashes, which a terminal could read as more than a path, so no line for Claude Code is given: {done} | user |
 | `connect.local-after-start` | info | the line for Claude Code is given once the demo runs and its gateway says demo: start gives it | agent |
 | `connect.local-off` | pass | the local entry is off in the installer: {done}; nothing ran for it, so nothing was stopped | - |
-| `connect.local-remove` | info | the server you added to your client stays until you remove it: for Claude Code, the line below, in a terminal of your own in this clone's folder ({folder}); remove takes everything else | user |
+| `connect.local-remove` | info | the server you added to your client stays until you remove it: for Claude Code, the line below, in a terminal of your own in this clone's folder ({folder}); for Claude Desktop, {desktop}; remove takes everything else | user |
 | `containers.down` | fail | {service} is {state} | agent |
 | `ports.published` | fail | {service} publishes {address}, beyond 127.0.0.1 | user |
 | `check.passed` | pass | {check}: {said} | - |
