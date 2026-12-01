@@ -9640,3 +9640,28 @@ whole sign-in fails in both browsers, as it did on the first outing.
 - **Tested**: the eight tests pass on this branch. Against main's `connector/app.py` (before DR-307), the whole
   sign-in fails in both browsers with `Origin: null`: the test would have caught #15. `tests/test_packaging.py`
   counts three hashed installs in CI now (the tests, Linux and browser jobs).
+## DR-310: The mock AI's page: a browser window beside the Ark's page, in place of the narration (design)
+
+**Status:** accepted, 2026-11-30, the user's decisions: M1 (a), M2 `demo.mockai` and "Mock AI", M3 (a), so write-up PR 9 is dropped;
+M4 (a), recommended and not asked. Design `docs/designs/mock-ai-page.md`; amends the installer's design section 8.3,
+DR-211 to DR-217 where it says, and rule 5's words, once built. Nothing is built yet.
+
+- **Why**: the first outing's mock AI narrated in a terminal that scrolled, raced the user (`levels` and `switch`
+  polled while the user looked for the control; #20, #22) and could ask only the script. The user's main ask
+  (#23): a page beside the Ark's page to pick or type a question and see exactly what crossed.
+- **What**: `python -m demo.mockai`, run once by the user in a window of their own, serves a page on
+  `127.0.0.1:7406` (the mock AI's callback port; the client `DEMO_MOCK` unchanged). The page signs in (the real
+  sign-in), sends the script's calls on the user's press or a typed question (`ask` or `get_details`), and shows
+  each answer whole with what crossed above it (level, status, reason, placeholders, ticket), worked out by code.
+  **Ask again** compares with the last answer; nothing waits on a timer.
+- **The agent's channel**: answers live in the page's process and the browser tab alone. Each step's verdicts
+  (DR-212's shape) go to `build/install/mock-ai/verdicts.json`; `python -m demo.narrate --last --json --step STEP`
+  reads them, running nothing. The tour's gate (write-up PR 4) reads a step's verdicts through one function,
+  `narrate.verdicts_of`, built now over `last.json` and later over `verdicts.json`.
+- **Safety**: loopback alone, demo alone (`narrate.ready` before serving and before each send); a per-run key in
+  the address's fragment, sent as a header on every call; `Host` and `Origin` checked; `Referrer-Policy:
+  same-origin` (DR-307's lesson); answers placed with `textContent` under a strict CSP; tokens never reach the
+  browser; no answer on disk or in any stream the guide may read.
+- **Write-up PR 9 is not needed if the page is built before v0.1.0**; if not, PR 9 is needed for v0.1.0.
+- **Recommended**: replace the terminal narration (M1), name it `demo.mockai`, "Mock AI" (M2), build it for v0.1.0
+  and drop PR 9 (M3), both tools for typed questions (M4).
