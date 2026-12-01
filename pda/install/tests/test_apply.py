@@ -88,3 +88,35 @@ def test_a_change_that_keeps_a_file_changes_its_line_alone(clone, capsys):
     assert {a.split("=")[0] for a, b in zip(env_before, env_after) if a != b} == {"PDA_ASSISTANT_MODEL",
                                                                                  "PDA_ASSISTANT_KV_CACHE"}
     assert done["data"]["keys"] == ["assistant.small_gpu"]
+
+
+def test_a_dry_run_after_an_apply_says_every_file_unchanged(clone, capsys):
+    """The demo's first install (DR-342): `apply --dry-run` said deploy/.env and deploy/services.local.yaml "would
+    write", and the real `apply` then said all three "unchanged". The dry run now derives the files as the apply does,
+    and says what the apply will say."""
+    _answer_all(capsys, {"machine.assistant": "model", "assistant.small_gpu": True})
+    assert agent(capsys, "apply")["exit"] == 0
+    before = _snapshot(clone)
+    dry = agent(capsys, "apply", "--dry-run")
+    assert {f["path"]: f["state"] for f in dry["data"]["files"]} == {
+        "settings.yaml": "unchanged", "deploy/.env": "unchanged", "deploy/services.local.yaml": "unchanged"}
+    assert dry["data"]["keys"] == [] and dry["data"]["env"] == []
+    real = agent(capsys, "apply")
+    assert [f["state"] for f in real["data"]["files"]] == [f["state"] for f in dry["data"]["files"]]
+    assert _snapshot(clone) == before
+
+
+def test_a_dry_run_says_what_the_apply_then_does_for_each_file(clone, capsys):
+    """From nothing, and after a change: each file's state in the dry run is the apply's, in its "would" form."""
+    would = {"would write": "written", "would remove": "removed: every value is the example's", "unchanged": "unchanged"}
+    _answer_all(capsys, {"machine.assistant": "model", "assistant.small_gpu": True})
+    for change in (None, "assistant.small_gpu=false"):
+        if change:
+            assert agent(capsys, "answer", change)["exit"] == 0
+        dried = agent(capsys, "apply", "--dry-run")
+        assert "files" in dried["data"], (change, [f["message"] for f in dried["findings"]])
+        dry = {f["path"]: f["state"] for f in dried["data"]["files"]}
+        real = agent(capsys, "apply")
+        assert "files" in real["data"], (change, [f["message"] for f in real["findings"]])
+        done = {f["path"]: f["state"] for f in real["data"]["files"]}
+        assert {path: would[state] for path, state in dry.items()} == done, (change, dry, done)

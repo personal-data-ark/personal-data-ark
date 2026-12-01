@@ -71,6 +71,8 @@ here names the contract version a code release implements.
   Ark's own tools uncalled if they appear in the agent's own session (rule 5).
 - **The installer's JSON is UTF-8 whatever the console** (DR-341): on Windows the tour's curly quotes reached the
   agent as U+FFFD; the envelope is now written as UTF-8 bytes, whatever the console's code page.
+- **`apply --dry-run` says what `apply` then does** (DR-342): it said deploy/.env and deploy/services.local.yaml
+  "would write" when the apply then left all three files unchanged; it now derives them exactly as the apply does.
 
 ### The user's wording before v0.1.0
 

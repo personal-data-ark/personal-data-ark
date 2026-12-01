@@ -1234,9 +1234,15 @@ def load(path: str | os.PathLike | None = None) -> Settings:
                                 f"deploy/{SERVICE_SETTINGS_FILE.name} (run `python -m pda.settings env --write`, "
                                 "which also sets PDA_SETTINGS_FILE in deploy/.env)")
         checked = validate(raw, chosen.name)
-    read = None if chosen is None else (Path(chosen).resolve() if Path(chosen).resolve().parent != REPO
-                                        else Path(Path(chosen).name))
+    read = None if chosen is None else read_as(chosen)
     return Settings(checked.data, checked.source, read, checked.old_calendar_window)
+
+
+def read_as(path: str | os.PathLike) -> Path:
+    """How `load` names the file it read (`Settings.path_read`): this repository's own by its name, any other by its
+    full path. The installer's dry run names a file it has not written yet the same way (DR-342)."""
+    resolved = Path(path).resolve()
+    return resolved if resolved.parent != REPO else Path(resolved.name)
 
 
 def cards_folder_made(settings: Settings) -> str | None:
@@ -1290,13 +1296,16 @@ def env_text(settings: Settings, test: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
-def service_settings_text(settings: Settings) -> str:
+def service_settings_text(settings: Settings, raw: dict | None = None) -> str:
     """The user's settings file as the services read it: every store password taken out (each
-    service is handed its own role's in its environment alone, DR-32)."""
-    path = settings.path_read
-    if path is not None and not path.is_absolute():
-        path = REPO / path
-    raw = _read(path) if path is not None else {}
+    service is handed its own role's in its environment alone, DR-32). `raw`: the file's values when it is not
+    written yet (the installer's dry run, DR-342), else read from the file."""
+    if raw is None:
+        path = settings.path_read
+        if path is not None and not path.is_absolute():
+            path = REPO / path
+        raw = _read(path) if path is not None else {}
+    raw = copy.deepcopy(raw)
     store = raw.get("store")
     if isinstance(store, dict):
         store.pop("password", None)

@@ -10141,3 +10141,19 @@ and DR-333's `browser` job and fixtures.
   a check mark, emitted by its own process through a pipe with the default encoding, `PYTHONIOENCODING` cp1252,
   utf-8 and ascii, decodes as strict UTF-8 to the same words; the old `emit` fails three of the four. A stream with
   no byte buffer still takes the text.
+## DR-342: `apply --dry-run` says what `apply` then does, file by file (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends section 5.4's dry run.
+
+- **What happened**: `apply --dry-run` said `deploy/.env` and `deploy/services.local.yaml` "would write", and the
+  real `apply` then said all three files "unchanged". The dry run derived those two files from settings it had
+  validated but not named as a file: `deploy/.env` names the settings file the services mount, and the services'
+  copy is made from that file's own values, so the dry run's versions differed from the ones on disk, and the
+  apply's did not. A first dry run, before any `settings.yaml`, could not have read that file at all.
+- **The change**: the dry run derives the two files from the settings as `settings.load` will read them once
+  written: named by the same path (`settings.read_as`, which `load` now uses too) and with the values it would
+  write handed to `service_settings_text` (its new `raw`, which it otherwise reads from the file). Each file's
+  state in the dry run is the apply's in its "would" form.
+- **Tested**: `pda/install/tests/test_apply.py`: a dry run after an apply says every file unchanged, writes nothing,
+  and the apply then says the same; from nothing and after a change, each file's dry-run state is the apply's. The
+  first fails on the old engine.

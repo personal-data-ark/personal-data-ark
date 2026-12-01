@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import difflib
 import json
 import os
@@ -714,9 +715,10 @@ def _env_values(text: str | None) -> dict:
     return out
 
 
-def derived(loaded: settings.Settings) -> dict[str, str]:
-    """deploy/.env and deploy/services.local.yaml as pda.settings's own `env --write` would write them now."""
-    return {"env": settings.env_text(loaded), "services": settings.service_settings_text(loaded)}
+def derived(loaded: settings.Settings, raw: dict | None = None) -> dict[str, str]:
+    """deploy/.env and deploy/services.local.yaml as pda.settings's own `env --write` would write them now; `raw`, the
+    settings file's values when it is not written yet (the dry run, DR-342)."""
+    return {"env": settings.env_text(loaded), "services": settings.service_settings_text(loaded, raw)}
 
 
 def apply(clone: Clone, draft: Draft, facts: Facts = Facts(), dry_run: bool = False) -> dict:
@@ -736,6 +738,7 @@ def apply(clone: Clone, draft: Draft, facts: Facts = Facts(), dry_run: bool = Fa
     except AnswerError as exc:
         raise Refusal("answer.invalid", id=exc.qid, error=exc.message) from None
     files, keys, findings = [], [], []
+    unwritten = None                       # the dry run's settings values, not on disk yet (DR-342)
     if current.hand_edit:
         found = [k["key"] for k in difference(current.expected, current.text)["keys"]]
         findings.append(("files.hand-edit", {"keys": ", ".join(found) or "comments or layout"}))
@@ -759,13 +762,18 @@ def apply(clone: Clone, draft: Draft, facts: Facts = Facts(), dry_run: bool = Fa
             if target is None:
                 loaded = settings.validate({}, "the example values")
             elif dry_run:
-                loaded = settings.validate(yaml.safe_load(target) or {}, "settings.yaml")
+                # as `settings.load` will read it once written, its path included: deploy/.env names the file the
+                # services mount, so a dry run that left it out said "would write" for files the apply then left
+                # unchanged (DR-342)
+                unwritten = yaml.safe_load(target) or {}
+                checked = settings.validate(unwritten, clone.settings.name)
+                loaded = dataclasses.replace(checked, path_read=settings.read_as(clone.settings))
             else:
                 loaded = settings.load(clone.settings)
         except settings.SettingsError as exc:
             raise Refusal("settings.invalid", error=str(exc)) from None
     try:
-        made = derived(loaded)
+        made = derived(loaded, unwritten)
     except settings.SettingsError as exc:
         raise Refusal("settings.invalid", error=str(exc)) from None
     env_before = _env_values(clone.text(clone.env))
