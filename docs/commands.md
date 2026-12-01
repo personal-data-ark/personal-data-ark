@@ -553,11 +553,44 @@ settings'); its Docker calls are the tie's reads, that health and `compose ps` a
 Exit codes: 0 the step passed (`narrate.passed`), 1 not (a check, a wait of ten minutes, not signed in, a lapsed
 sign-in, no answer from the connector), 2 refused.
 
+### The mock AI's page
+
+`python -m demo.mockai` (DR-330; [the design](designs/mock-ai-page.md)) plays the same mock AI in a browser window
+beside the Ark's page: run once, in a window of the user's own, for the whole tour. It serves one page on
+`127.0.0.1:7406`, the address of the sign-in's callback, opens the browser on it (`--no-browser` prints the address
+alone) and keeps running until the window is closed, Ctrl+C is pressed or **Stop** is pressed on the page. On the
+page the user signs in (the same client, callback and tokens as above), sends each step's questions (demo/script.py's
+calls, unchanged, each when the user presses its button) or a question of their own (`ask`, or `get_details` with a
+domain; the purpose is fixed), and sees each answer whole, under a line of what crossed, worked out by code from the
+gateway's footer. Nothing waits on a timer. It holds the one-at-a-time lock while it runs, as `page`: a narrated step
+is `narrate.running` meanwhile, and the page is refused while a step runs. It runs against the installer's `pda`
+alone, through the same refusals, checked before it serves and again before each send.
+
+**Verdicts, per step.** Each send keeps that step's verdicts in `build/install/mock-ai/verdicts.json` (each answer's
+tool, status, level, reason, ticket or not, counts, pass or not; never an answer's text, a ticket's id or a token)
+and its state: `passed` once each of the step's script calls has an answer that passed, in the script's order;
+`in-progress` while some are missing (`narrate.on-the-page`, info); `failed` when an answer failed its check. It also
+keeps the step's verdicts in `last.json`, so `--last` says the last thing the mock AI did. **Start again** on the
+page clears a step's verdicts. Free questions are counted (how many, at which levels, how many refused), never
+listed, and decide no step. `python -m demo.narrate --last --json --step STEP` prints one step's verdicts, the newer
+of the page's and the window's, with `data.page` saying whether the page runs (`running`, `stopped`, `none`); it runs
+nothing, opens no connection and asks Docker nothing. The tour's gate reads the same through
+`narrate.verdicts_of` (DR-325). Exit codes: 0 the step passed, 1 not (in progress, failed, none).
+
+**Safety.** Bound to 127.0.0.1 alone. The page's address carries a fresh random key per run in its fragment (never in
+a request line, a log or a referrer); every API call must carry it in the `X-Mock-AI-Key` header, or it is a bare
+403 before any route. The `Host` must be `127.0.0.1:7406` or `localhost:7406`; a `POST` must carry that address's
+`Origin` and a JSON body (a form's body is 415). Every response carries a strict Content-Security-Policy,
+`Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `nosniff` and `no-store`. Answers live in its memory and the
+browser tab alone: never written to a file, logged or printed. The API never returns a token.
+
 | Command | Exit codes | Built in |
 |---|---|---|
 | `python -m demo.narrate STEP` | 0, 1, 2 | Part 5.3 |
 | `python -m demo.narrate --last` | 0, 1, 2 | Part 5.3 |
+| `python -m demo.narrate --last --step STEP` | 0, 1, 2 | DR-330 |
 | `python -m demo.narrate --sign-out` | 0, 2 | Part 5.3 |
+| `python -m demo.mockai` | 0, 2 | DR-330 |
 
 ## The codes
 
@@ -645,6 +678,7 @@ sign-in, no answer from the connector), 2 refused.
 | `narrate.connector-address` | fail | the demo's connector publishes {published}, not one address on 127.0.0.1: the mock AI asks nothing | user |
 | `narrate.running` | fail | the mock AI's {step} is running already, in another window: one mock AI at a time, and nothing was done | user |
 | `narrate.in-progress` | info | the mock AI's {step} is still running in the user's window: its verdicts come when it ends | agent |
+| `narrate.on-the-page` | info | the mock AI's {step} is under way on its page: still to come, {waiting_for} | user |
 | `narrate.interrupted` | fail | the mock AI's {step} stopped before it finished (its window was closed or stopped): it left no verdicts | user |
 | `narrate.no-last` | fail | no verdicts of the mock AI are kept here ({why}) | user |
 | `narrate.lapsed` | fail | the mock AI's sign-in lapsed during {step} (its token was refused, or could not be refreshed): nothing more was asked | user |

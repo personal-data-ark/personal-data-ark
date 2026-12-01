@@ -155,6 +155,8 @@ class _Parser(argparse.ArgumentParser):
         found = super().parse_args(args, namespace)
         if sum(bool(x) for x in (found.step, found.last, found.sign_out)) != 1:
             self.error("give one step, or --last, or --sign-out")
+        if found.of_step and not found.last:
+            self.error("--step goes with --last")
         return found
 
 
@@ -164,6 +166,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("step", nargs="?", choices=STEPS, help="the tour's step to play (in a window of the user's own)")
     p.add_argument("--last", action="store_true", help="the last step's verdicts, as its run kept them: runs nothing "
                    "and opens no connection (what a guide runs)")
+    p.add_argument("--step", dest="of_step", choices=STEPS, help="with --last: that step's verdicts, as the mock AI's "
+                   "page or its window kept them (runs nothing)")
     p.add_argument("--sign-out", action="store_true", help="delete the mock AI's tokens")
     p.add_argument("--json", action="store_true", help="the verdicts alone, in the envelope")
     return p
@@ -633,7 +637,7 @@ def _holder(clone) -> str:
     except (OSError, ValueError, secret_files.Unsafe):
         found = {}
     step = found.get("step") if isinstance(found, dict) else None
-    return step if step in (*STEPS, "sign-out") else "a step"
+    return step if step in (*STEPS, "sign-out", "page") else "a step"
 
 
 def running(clone) -> str | None:
@@ -743,10 +747,47 @@ class Verdict:
 
 def verdicts_of(clone, step: str) -> Verdict:
     """The verdicts of one step of the mock AI, wherever they are kept: the one function the tour's gate reads
-    (DR-325). Today they are the window's last.json (`--last`) when its step is this one, and none otherwise; the
-    mock AI's page keeps each step's verdicts apart (docs/designs/mock-ai-page.md, section 5: `verdicts.json`, read as
-    `--last --json --step STEP` reads it) and swaps this function's source alone. Nothing is run, no connection opened
-    and Docker never asked."""
+    (DR-325). The mock AI's page keeps each step's verdicts apart (demo/mockai.py, `verdicts.json`; docs/designs/
+    mock-ai-page.md, section 5); the window's last.json (`--last`) keeps the last step run. The newer of the two for
+    this step is its verdicts (the page's when both were kept at once); none when neither has this step. Nothing is
+    run, no connection opened and Docker never asked."""
+    page, window = _page_verdict(clone, step), _window_verdict(clone, step)
+    if page is None:
+        return window
+    if window.state == "none" or window.at is None or (page.at or 0) >= window.at:
+        return page
+    return window
+
+
+def _page_entry(clone, step: str) -> dict | None:
+    from demo import mockai
+
+    entry = mockai.read_verdicts(clone)["steps"].get(step)
+    return entry if isinstance(entry, dict) and entry.get("state") in PAGE_STATES else None
+
+
+PAGE_STATES = ("passed", "failed", "in-progress")
+ON_THE_PAGE = "narrate.on-the-page"     # a step under way on the mock AI's page (demo/mockai.py keeps it)
+
+
+def _page_verdict(clone, step: str) -> Verdict | None:
+    """The page's verdicts for the step (verdicts.json), or None: none kept, or not readable as verdicts."""
+    from pda.install import codes
+
+    entry = _page_entry(clone, step)
+    if entry is None:
+        return None
+    try:
+        code, values = entry["findings"][0]
+        codes.finding(str(code), **dict(values))          # registered, its values its template's
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    at = entry.get("at") if isinstance(entry.get("at"), int) else None
+    return Verdict(step, entry["state"], str(code), dict(values), at=at)
+
+
+def _window_verdict(clone, step: str) -> Verdict:
+    """The window's verdicts (last.json) when its step is this one; none otherwise."""
     from pda.install import codes
 
     found, data, exit_code, kept = _last(clone)
@@ -762,6 +803,31 @@ def verdicts_of(clone, step: str) -> Verdict:
         return Verdict(step, "passed", at=at)
     failing = next(((c, v) for c, v in found if codes.REGISTRY[c].level == "fail"), first)
     return Verdict(step, "failed", failing[0], dict(failing[1]), at=at)
+
+
+def page_state(clone) -> str:
+    """Whether the mock AI's page runs: `running` (it holds the lock), `stopped` (it was the last to hold it), or
+    `none` (it was not). The lock tried and let go at once, and the holder file read: nothing else."""
+    if running(clone) == "page":
+        return "running"
+    return "stopped" if _holder(clone) == "page" else "none"
+
+
+def last_of_step(clone, step: str) -> tuple[list, dict, int | None]:
+    """`--last --step STEP`: that step's verdicts, as `verdicts_of` reads them (the page's verdicts.json, or the
+    window's last.json), with whether the page runs. Nothing is run, no connection opened and Docker never asked."""
+    v = verdicts_of(clone, step)
+    data: dict = {"last": True, "step": step, "state": v.state, "at": v.at, "page": page_state(clone)}
+    entry = _page_entry(clone, step)
+    if entry is not None and v.state == entry["state"] and v.at == entry.get("at"):
+        data["calls"] = entry.get("calls") or []
+    if v.state == "none":
+        found = [("narrate.no-last", {"why": f"none are kept for {step}"})]
+    elif v.code:
+        found = [(v.code, v.values)]
+    else:
+        found = [("narrate.passed", {"step": step, "said": "its verdicts passed"})]
+    return found, data, 0 if v.state == "passed" else 1
 
 
 def sign_out(clone) -> tuple[list, dict, int | None]:
@@ -934,11 +1000,14 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser().parse_args(argv)
     clone = engine.Clone(ROOT)
-    what = args.step or ("--last" if args.last else "--sign-out")
+    what = args.step or ((f"--last --step {args.of_step}" if args.of_step else "--last") if args.last
+                         else "--sign-out")
     data: dict = {"step": args.step, "caller": CALLER}
     exit_code = None
     try:
-        if args.last:
+        if args.last and args.of_step:
+            found, data, exit_code = last_of_step(clone, args.of_step)
+        elif args.last:
             found, data, exit_code = last(clone)
         elif args.sign_out:
             found, data, exit_code = sign_out(clone)

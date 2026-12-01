@@ -9952,3 +9952,45 @@ built on DR-325's gate.
   the sign-in's words start the AI first, and its notes carry the four outcomes, naming no narration, with
   docs/connector.md's list; Chat's question, with none of the planted message's words; Model quality passed over
   without a card and shown with one. The older tests follow the new order.
+## DR-330: The mock AI's page, part 1: its server and each step's verdicts (built from DR-310)
+
+**Status:** accepted, 2026-11-30. Builds DR-310's sections 3, 5 and 6 (docs/designs/mock-ai-page.md); the page
+itself is DR-331 and the tour's words DR-332. Amends DR-214 (the lock has a third holder, `page`) and the verdict
+function of DR-325.
+
+- **The change**:
+  - `demo/mockai.py` (new, standard library and narrate's own functions): `python -m demo.mockai` serves the mock
+    AI's page and its API (`GET /api/state`, `POST /api/send`, `/api/sign-in`, `/api/sign-out`, `/api/start-again`,
+    `/api/stop`) and the sign-in's callback on `127.0.0.1:7406`. The checks, the refusals (`narrate.ready`), the
+    client and callback (`DEMO_MOCK`), the tokens and the lock are narrate's, imported, not copied. The design
+    suggested moving them to a shared module; narrate keeps them for now, so this change and DR-325 touch narrate.py
+    as little as possible. The move can follow once the narrated steps are withdrawn (DR-332).
+  - Each send's verdicts are kept per step in `build/install/mock-ai/verdicts.json`, and as the last thing done in
+    `last.json`. A step is `passed` once its script calls have passing answers in the script's order:
+    - `levels`: an answer at the caller's level, then one at another level;
+    - `ticket`: the ticket, then released, then collected (a first "waiting" is shown but not required, since the
+      user may answer the card before collecting);
+    - `switch`: the `connector-off` refusal, then an answer;
+    - `plate` and `ask`: one passing answer.
+
+    A step is `failed` when an answer named a made-up person below full (INS-17), or its first question failed its
+    check; `in-progress` otherwise, said by `narrate.on-the-page` (new, info). Free questions are counted alone.
+    **Start again** clears a step's verdicts, in `last.json` too when it holds that step.
+  - `narrate.verdicts_of` reads the newer of the page's and the window's verdicts for the step (the page's on a
+    tie); the gate's code (DR-325) is unchanged. `python -m demo.narrate --last --json --step STEP` (new) prints that
+    step's verdicts with `data.page` (`running`, `stopped` or `none`, from the lock and its holder file).
+  - Safety as DR-310 section 6: loopback alone; the per-run key in the address's fragment, required in a header on
+    every API call (a bare 403 before any route); `Host` and `Origin` checked; JSON bodies alone; strict headers on
+    every response, with `Referrer-Policy: same-origin`; no answer's text in any file, log or stream; no token in the
+    API.
+- **Not changed**: the connector, the gateway and the Ark's page. The narrated steps still run (DR-332 withdraws
+  them), and the guide still reads verdicts alone.
+- **Tested**: `demo/tests/test_mockai.py`, against the stand-in gateway:
+  - each step's states (passed, in progress, failed, out of order, done twice, started again), read through
+    `verdicts_of` and through `--last --json --step`, which opens no connection;
+  - collecting without a ticket asks nothing; free questions are counted and checked;
+  - the 403s (no key, another key, another `Host`, a missing, `null` or foreign `Origin`), a form's body refused, and
+    the headers on every response;
+  - no answer's text on stdout, stderr or in any kept file, and no token in the API;
+  - the lock held as `page` refuses a narrated step; a refusal before a send asks nothing;
+  - a whole sign-in through the connector in this process reaches 127.0.0.1 alone, and a refused one keeps nothing.

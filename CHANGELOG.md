@@ -48,6 +48,11 @@ here names the contract version a code release implements.
   the request's ticket; the sign-in step starts the AI first and says what each of the connector's four failures
   means; Chat's step asks the question that brings the planted stranger's message up; Model quality is told, not
   shown, until a card ships.
+- **The mock AI's page: its server and per-step verdicts** (DR-330, from the design DR-310): `python -m demo.mockai`
+  serves the mock AI on `127.0.0.1:7406`, with the real sign-in, each tour step's script calls sent when the user
+  presses them, free questions, and what crossed worked out by code. Each step's verdicts are kept apart
+  (`verdicts.json`), read by the tour's gate through `narrate.verdicts_of` and by the guide with
+  `python -m demo.narrate --last --json --step STEP` (new); `narrate.on-the-page` (new, info) says a step under way.
 - **The tour never passes a mock AI step without its verdicts** (DR-325): "next" now marks a mock AI step done only
   when its verdicts passed since it was given, and otherwise gives it again with what they say
   (`tour.step-unfinished`, new) and offers repeat or skip; a step past sign-in names the sign-in step first when the

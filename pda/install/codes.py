@@ -260,6 +260,9 @@ REGISTRY: dict[str, Code] = {
                                         "come when it ends",
                                 ("agent", "say", "wait until the user says the step is done, then read its verdicts "
                                                  "again with python -m demo.narrate --last --json"), _D + "the-mock-ai"),
+    "narrate.on-the-page": Code("info", "the mock AI's {step} is under way on its page: still to come, {waiting_for}",
+                                ("user", "say", "go on with the step on the mock AI's page, then say it is done"),
+                                _D + "the-mock-ai"),
     "narrate.interrupted": Code("fail", "the mock AI's {step} stopped before it finished (its window was closed or "
                                         "stopped): it left no verdicts",
                                 ("user", "say", "run the step again in your window"), _D + "the-mock-ai"),
