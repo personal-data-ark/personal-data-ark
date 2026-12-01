@@ -168,6 +168,8 @@ q.quoted::before, q.quoted::after { content: none; }
 .caller table { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .caller th, .caller td { text-align: left; padding: 6px 4px; border-top: 1px solid var(--line); }
 .caller select { width: 100%; }
+details.own-assistant { margin-top: 18px; }
+details.own-assistant summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .entries { list-style: none; padding: 0; margin: 0; }
 .entry-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
 .entry-head .who { font-weight: 600; }

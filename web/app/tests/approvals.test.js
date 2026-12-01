@@ -240,6 +240,51 @@ describe('domains (S2)', () => {
     expect(section.querySelector('[data-sign-out-ask]')).toBeNull();
   });
 
+  test("DR-323: the Ark's own assistant comes below the outside callers, folded, named for what it is", async () => {
+    const full = { level: 'full', beyond: 'never' };
+    const own = { caller: 'assistant', kind: 'assistant', on: true, contract: 'assistant@1',
+      levels: { mail: full, calendar: full, errands: full } };
+    await open('#/domains', { callers: [own, CALLER] });          // the gateway lists them by id: assistant first
+    const rows = [...target.querySelectorAll('.caller')];
+    expect(rows.map((r) => r.dataset.caller)).toEqual(['claude', 'assistant']);
+    const folded = target.querySelector('[data-own-assistant]');
+    expect(folded.tagName).toBe('DETAILS');
+    expect(folded.open).toBe(false);
+    const said = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+    expect(said(folded.querySelector('summary'))).toBe(
+      `Your Ark's own assistant (${names['pages.chat']}, on this computer's model): sees everything by default`);
+    expect(said(folded)).toContain('This is not an outside AI');
+    expect(folded.querySelector('[data-below-full]')).toBeNull();     // at full everywhere: no warning
+    expect(folded.querySelectorAll('select.level').length).toBe(3);   // its levels are still there, folded
+    expect(folded.querySelector('button.switch')).not.toBeNull();
+  });
+
+  test("DR-323: the Ark's own assistant below full says what Chat then shows", async () => {
+    const own = { caller: 'assistant', kind: 'assistant', on: true, contract: 'assistant@2',
+      levels: { mail: { level: 'basics', beyond: 'never' }, calendar: { level: 'full', beyond: 'never' },
+        errands: { level: 'full', beyond: 'never' } } };
+    const server = await open('#/domains', { callers: [CALLER, own] });
+    const folded = target.querySelector('[data-own-assistant]');
+    const warning = folded.querySelector('[data-below-full]');
+    expect(warning.textContent).toContain(names['domains.mail']);
+    expect(warning.textContent).toContain('placeholders');
+    const mail = folded.querySelector('[data-domain="mail"] select.level');
+    mail.value = 'full';
+    mail.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(server.requests.filter((r) => r.method === 'PATCH').at(-1)).toMatchObject({ path: '/api/callers/assistant',
+      body: { levels: { mail: { level: 'full' } } } });
+    expect(target.querySelector('[data-own-assistant] [data-below-full]')).toBeNull();
+  });
+
+  test('with only the assistant, the outside list says no outside AI yet', async () => {
+    const full = { level: 'full', beyond: 'never' };
+    await open('#/domains', { callers: [{ caller: 'assistant', kind: 'assistant', on: true, contract: 'assistant@1',
+      levels: { mail: full, calendar: full, errands: full } }] });
+    expect(target.querySelector('.domains').textContent).toContain('No outside AI yet.');
+    expect(target.querySelector('[data-own-assistant]')).not.toBeNull();
+  });
+
   test("the connector's switch is shown as it stands, with no control before the connector exists", async () => {
     await open('#/domains', { callers: [CALLER] });
     const connector = target.querySelector('.connector');

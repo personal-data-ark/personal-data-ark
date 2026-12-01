@@ -39,6 +39,9 @@ here names the contract version a code release implements.
   switch now reads "Turn outside access off" (or on), with its state in words beside it. "Sign every outside client
   out" moves to the end of Outside access, is marked as destructive, and asks on the page before it acts, here and
   in the "Connect an AI" guide.
+- **The Ark's own assistant comes after the outside AIs on Domains, folded and named** (DR-323): "Your Ark's own
+  assistant (Chat, on this computer's model): sees everything by default", with a warning when a domain is set below
+  full (Chat then shows placeholders there).
 
 ### The user's wording before v0.1.0
 

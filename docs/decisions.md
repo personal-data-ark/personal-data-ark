@@ -9846,3 +9846,22 @@ nights). No night has run.
 - **Tested**: `web/app/tests/approvals.test.js`: the switch's label by action, the state beside it, both ways; the
   sign-out apart from the switch, the section's last control, marked; its first press sends nothing, Keep sends
   nothing, Yes sends `sign_out`. `connect.test.js`: the guide's sign-out answers its confirmation.
+## DR-323: The Ark's own assistant is below the outside callers on Domains, folded and named (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends the Domains page (stage F, G).
+
+- **What happened**: Domains listed the caller `assistant` (the Ark's own Chat, seeded at full in every domain with
+  beyond never, `gateway/rules.py`, `ASSISTANT_LEVELS`) beside the outside AIs, and the gateway lists callers by id,
+  so it came first. The user lowered its Email to Basics, not knowing which AI it was, and Chat then showed mail
+  senders as "Person B" and "Person C".
+- **The change**: the page puts the outside callers first and the assistant (kind `assistant`, which the page's API
+  already gives) after them, in a folded `<details>` whose summary reads "Your Ark's own assistant (Chat, on this
+  computer's model): sees everything by default" (Chat as the theme names the page). Inside: that it is not an
+  outside AI, its contract and switch, and its levels as before. Below full in any domain, it says so and that Chat
+  then shows placeholders such as "Person B" there, not names. With no outside caller, the list says "No outside AI
+  yet." and the assistant's fold is still shown.
+- **Not changed**: the gateway, the API and the assistant's levels and seeding; nothing is refused: the user may
+  still lower it.
+- **Tested**: `web/app/tests/approvals.test.js`: the order (outside first, whatever the gateway's order), the fold
+  closed, its summary's words, the levels and switch inside; the warning below full naming the domain, gone again
+  once it is back at full (the change sent as before); the assistant alone.

@@ -82,6 +82,11 @@
       + 'Restart the assistant to end it (deploy/README.md, The assistant).',
   };
 
+  // The outside callers first; the Ark's own assistant (kind `assistant`, gateway/rules.py) apart, below (DR-323).
+  const outsiders = $derived(callers.filter((c) => c.kind !== 'assistant'));
+  const own = $derived(callers.filter((c) => c.kind === 'assistant'));
+  const below = (caller) => DOMAINS.filter((d) => caller.levels[d].level !== 'full');
+
   const level = (caller, domain, event) => change(caller, { levels: { [domain]: { level: event.currentTarget.value } } });
   const beyond = (caller, domain, event) => change(caller, { levels: { [domain]: { beyond: event.currentTarget.value } } });
 </script>
@@ -93,7 +98,32 @@
   {:else}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     {#if saved}<p class="hint" aria-live="polite">{saved}</p>{/if}
-    {#each callers as caller (caller.caller)}
+    {#snippet levels(caller)}
+      <table>
+        <thead><tr><th scope="col"></th><th scope="col">May see</th><th scope="col">Beyond that</th></tr></thead>
+        <tbody>
+          {#each DOMAINS as domain (domain)}
+            <tr data-domain={domain}>
+              <th scope="row">{names[`domains.${domain}`]}</th>
+              <td>
+                <select class="level" aria-label={`${names[`domains.${domain}`]}: may see`}
+                        value={caller.levels[domain].level} onchange={(e) => level(caller, domain, e)}>
+                  {#each LEVELS as lv (lv)}<option value={lv}>{names[`levels.${lv}`]}</option>{/each}
+                </select>
+              </td>
+              <td>
+                <select class="beyond" aria-label={`${names[`domains.${domain}`]}: beyond that`}
+                        value={caller.levels[domain].beyond} onchange={(e) => beyond(caller, domain, e)}>
+                  {#each BEYOND as bd (bd)}<option value={bd}>{names[`beyond.${bd}`]}</option>{/each}
+                </select>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/snippet}
+
+    {#each outsiders as caller (caller.caller)}
       <div class="caller" data-caller={caller.caller}>
         <div class="caller-head">
           <h3>{callerName(names, caller.caller)}</h3>
@@ -102,31 +132,32 @@
             {caller.on ? 'On' : 'Off'}
           </button>
         </div>
-        <table>
-          <thead><tr><th scope="col"></th><th scope="col">May see</th><th scope="col">Beyond that</th></tr></thead>
-          <tbody>
-            {#each DOMAINS as domain (domain)}
-              <tr data-domain={domain}>
-                <th scope="row">{names[`domains.${domain}`]}</th>
-                <td>
-                  <select class="level" aria-label={`${names[`domains.${domain}`]}: may see`}
-                          value={caller.levels[domain].level} onchange={(e) => level(caller, domain, e)}>
-                    {#each LEVELS as lv (lv)}<option value={lv}>{names[`levels.${lv}`]}</option>{/each}
-                  </select>
-                </td>
-                <td>
-                  <select class="beyond" aria-label={`${names[`domains.${domain}`]}: beyond that`}
-                          value={caller.levels[domain].beyond} onchange={(e) => beyond(caller, domain, e)}>
-                    {#each BEYOND as bd (bd)}<option value={bd}>{names[`beyond.${bd}`]}</option>{/each}
-                  </select>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+        {@render levels(caller)}
       </div>
     {:else}
-      <p class="quiet">No caller yet.</p>
+      <p class="quiet">No outside AI yet.</p>
+    {/each}
+
+    {#each own as caller (caller.caller)}
+      <!-- The Ark's own assistant (DR-323): below the outside callers, folded, and named for what it is. Its Chat
+           reads at full everywhere unless the user lowers it, and a lowered domain shows Chat placeholders. -->
+      <details class="caller own-assistant" data-caller={caller.caller} data-own-assistant>
+        <summary>
+          Your Ark's own assistant ({names['pages.chat']}, on this computer's model): sees everything by default
+        </summary>
+        <div class="caller-head">
+          <p class="quiet small">This is not an outside AI: it is the assistant that answers you in
+            {names['pages.chat']}, on this computer. <span class="quiet">{caller.contract}</span></p>
+          <button class="switch" aria-pressed={caller.on} onclick={() => change(caller, { on: !caller.on })}>
+            {caller.on ? 'On' : 'Off'}
+          </button>
+        </div>
+        {#if below(caller).length}
+          <p class="problem" data-below-full>Below full in {below(caller).map((d) => names[`domains.${d}`]).join(', ')}:
+            {names['pages.chat']} then shows placeholders such as "Person B" there, not names.</p>
+        {/if}
+        {@render levels(caller)}
+      </details>
     {/each}
 
     {#if ask && ASK_WORDS[ask.state]}
