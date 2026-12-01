@@ -9583,3 +9583,60 @@ words and design section 4.00; the README's own three rules unchanged.
   ("signed in as claude, 3 tools offered").
 - **Left open**: the page's server (`web/server.py`) also sends `Referrer-Policy: no-referrer`; its writes worked
   during the same tour, but whether any of its form posts can meet `Origin: null` is to be checked on its own.
+## DR-313: A real-browser sign-in test in CI (design)
+
+**Status:** accepted, 2026-11-30, the user's decision: B3 (a), before v0.1.0 if a day is free; B1 (a) and B2 (a),
+recommended and not asked. Design `docs/designs/browser-sign-in-test.md`. Follows DR-307. Nothing is built.
+
+- **The gap**: the connector's tests write every request themselves, so a header only a browser decides (the
+  pairing form's `Origin: null` under `no-referrer`, #15) passed every test and blocked every real sign-in.
+- **Proposed**: `connector/tests/test_browser_sign_in.py`, marked `browser`, drives the whole sign-in in Chromium
+  and then Firefox with Playwright for Python, against the connector's own in-process fixture (`conftest.Running`,
+  uvicorn on 127.0.0.1, the fake gateway link): the form typed and sent by the browser, its `Origin` and
+  `Sec-Fetch-Site` asserted as the browser sent them, the waiting page's own refresh followed, the code exchanged.
+  Also in both browsers: the form under `no-referrer` refused (the proof it would have caught #15), a wrong code,
+  sign-ins shut.
+- **Where**: a `browser` job of its own in CI (about 3 to 4 minutes, in parallel; free for a public repository),
+  Playwright pinned in `requirements-browser.txt`; the `tests` job excludes the marker; skipped locally, saying
+  why, without Playwright.
+- **Why the page's writes worked**: they are `fetch()` calls (`cors` mode), whose `Origin` a browser sends whatever
+  the referrer policy; the pairing form's post is a navigation. A browser test of one page write can join the job
+  later, with the mock AI's page.
+
+## DR-333: The sign-in in real browsers, in CI (built from DR-313)
+
+**Status:** accepted, 2026-11-30. Builds DR-313 (docs/designs/browser-sign-in-test.md) with its recommendations:
+Chromium and Firefox (B1), a `browser` job of its own (B2), before v0.1.0 (B3). Stands on DR-307: without it, the
+whole sign-in fails in both browsers, as it did on the first outing.
+
+- **The change**:
+  - `connector/tests/test_browser_sign_in.py` (new, marker `browser`), each test in Chromium and in Firefox, by
+    Playwright for Python against `conftest.Running` (the connector in this process on 127.0.0.1, before the fake
+    gateway link):
+    - the whole sign-in: the first `GET /authorize`, the pairing form typed and submitted by the browser (its
+      `Origin` the connector's own and its `Sec-Fetch-Site` `same-origin`, the browser's values), the waiting page
+      showing the card's code, the waiting page's own refresh to the client's callback with a code and the
+      `state`, and the code exchanged for a token that the MCP endpoint takes;
+    - #15 put back: the form served under `no-referrer` (the one header patched in the browser), posted with
+      `Origin: null`, refused with a 403, and no card raised;
+    - a wrong code said, and five closing the window; sign-ins shut said, with no card raised.
+  - **One change from the design**: the browser is launched with a proxy that goes nowhere (`127.0.0.1:9`) for
+    every address but loopback, so it cannot leave this computer. The design had `page.route` serve the client's
+    callback; but a route does not see the request a redirect leads to, and the callback is a redirect, so the first
+    run's Chromium really went to claude.ai's callback (a made-up code, and nothing else). The callback's address is
+    now read from the browser's own request for it, which fails at the proxy. A test asserts the browser asked for
+    nothing but the connector and the callback.
+  - `requirements-browser.txt` (new): `playwright==1.65.2`; pip-audit reads it with the others.
+  - `.github/workflows/ci.yml`: the `browser` job (the pinned requirements and Playwright, then `playwright install
+    --with-deps chromium firefox`, then `pytest connector/tests -m browser`), 15-minute limit, no secret; the `tests`
+    job deselects `browser`.
+  - The `browser` marker registered (conftest.py); CONTRIBUTING.md (the marker, the two install lines, CI) and
+    docs/security-testing.md (what the job holds, and why).
+- **Measured**: locally (Windows 11, Python 3.12) the eight tests take about 17 seconds. The job's time on GitHub's
+  runners is not measured yet, as CI cannot run while the account's billing is blocked; the design's estimate is
+  3 to 4 minutes, mostly the install.
+- **Not covered**: claude.ai's own client, Funnel's TLS and Tailscale, and the Ark's Approvals page (the fake link
+  stands in for it), as the design says. The mock AI's page joins this job in DR-334.
+- **Tested**: the eight tests pass on this branch. Against main's `connector/app.py` (before DR-307), the whole
+  sign-in fails in both browsers with `Origin: null`: the test would have caught #15. `tests/test_packaging.py`
+  counts three hashed installs in CI now (the tests, Linux and browser jobs).

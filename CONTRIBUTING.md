@@ -35,6 +35,9 @@ The whole suite takes about a quarter of an hour. Markers pick parts of it:
 - `-m model`: the tests with the real model on the GPU, only under the rule in deploy/README.md.
 - `windows`: the action agent's VM scripts, run under Windows PowerShell and skipped elsewhere.
 - `-m fuzz`, `--hypothesis-profile=fuzz`: the longer fuzzing (docs/security-testing.md).
+- `-m browser`: the connector's sign-in driven in real browsers (Chromium and Firefox, by Playwright). Skipped,
+  saying why, until you install them: `.venv/Scripts/python -m pip install -r requirements-browser.txt`, then
+  `.venv/Scripts/python -m playwright install chromium firefox` (no administrator rights needed).
 
 And the end-to-end runs, each in the `pda-test` project, one at a time: `python -m conformance.reference`
 (the conformance suite), `python -m demo.walkthrough` (S1 to S6 with the stand-in model), `python -m
@@ -43,7 +46,7 @@ redteam day`. A run refuses to start while `pda-test` has containers.
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request: the tests above with `-m "not docker
-and not model"`, the page's tests and build, the scanners (gitleaks, the privacy check, the commit check,
+and not model and not browser"`, the sign-in in real browsers (the `browser` job), the page's tests and build, the scanners (gitleaks, the privacy check, the commit check,
 Semgrep, Bandit, pip-audit, npm audit, Trivy) and the Linux job (the demo on Docker Engine, the leak
 scans from inside every container, a question through the gateway, the conformance suite, the
 walk-through). The thresholds, and every finding kept with its reason, are in DR-73 of the

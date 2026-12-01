@@ -12,6 +12,9 @@ here names the contract version a code release implements.
 
 ### The demo's first install
 
+- **The sign-in in real browsers** (DR-333): CI's new `browser` job drives the connector's whole sign-in in Chromium
+  and Firefox with Playwright (`requirements-browser.txt`), every header the browser's own, and shows the old
+  `no-referrer` form refused as the first outing saw it (#15).
 - **The pairing form posts with the connector's own origin** (DR-307): the connector's sign-in page served its
   pairing form with `Referrer-Policy: no-referrer`, under which a browser posts it with `Origin: null`, and the
   connector's guard refused that with a bare 403, so no outside client could sign in from a browser. The form is now

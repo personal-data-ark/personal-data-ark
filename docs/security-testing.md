@@ -29,11 +29,16 @@ named; a finding kept is marked where it is, with its reason, and listed in DR-7
 | the commit check | each commit the push or pull request adds (a branch: every commit since its merge base with `main`) | an author or committer email not of GitHub's no-reply shape (after the push: it blocks a merge only as a required check) |
 | Semgrep 1.183.0 | Python, JavaScript, Dockerfiles (`p/python`, `p/javascript`, `p/dockerfile`) | a rule of severity ERROR |
 | Bandit 1.9.4 | the Python, the tests left out | medium severity and medium confidence |
-| pip-audit 2.10.1 | both hash-pinned locks, the push sender's and the development requirements | any known vulnerability |
+| pip-audit 2.10.1 | both hash-pinned locks, the push sender's, the development and the browser test's requirements | any known vulnerability |
 | npm audit | the page's packages | high or critical, unless `web/app/audit-allow.json` keeps it; an audit that did not run |
 | Trivy 0.76.1 | the files (vulnerabilities, secrets, misconfigurations); the gateway's, page's, sources', connector's and push sender's images | HIGH or CRITICAL with a fixed version |
 | Trivy | the assistant's image (Hermes's installer) | reported, not failing |
 | CodeQL | Python and JavaScript (`security-and-quality`) | runs only while the repository is public |
+
+**The sign-in in real browsers** (the `browser` job; DR-313, DR-333): the connector's whole sign-in, from the first
+`GET /authorize` to the client's callback, driven in Chromium and Firefox, with every header the browser's own. The
+first outing's blocker (#15, DR-307) passed every test because the tests wrote the form's `Origin` themselves; a
+test here puts the old `no-referrer` back and shows the browser's `Origin: null` refused.
 
 **What they prove**: no known-vulnerable pinned package and no secret or personal value by shape went
 in; the code holds none of the patterns those rules know. **What they do not**: a flaw no rule

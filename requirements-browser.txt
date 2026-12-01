@@ -1,0 +1,6 @@
+# The real-browser sign-in test's one package (pinned; DR-313, DR-333): Playwright for Python, which drives Chromium
+# and Firefox in connector/tests/test_browser_sign_in.py (marker `browser`). Install into .venv beside the
+# development requirements, then the two browsers Playwright names:
+#   .venv/Scripts/python -m pip install -r requirements-browser.txt
+#   .venv/Scripts/python -m playwright install chromium firefox
+playwright==1.65.2

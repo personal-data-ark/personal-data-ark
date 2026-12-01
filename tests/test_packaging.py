@@ -89,7 +89,8 @@ def test_ci_installs_the_hash_pinned_locks_audits_them_and_runs_no_install_scrip
     connector's is a part of the main one), pip-audit reads the push sender's lock, and `npm ci` runs no
     package's install script (the page's build needs none: tests/test_demo_scripts.py holds the lock to that)."""
     text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert text.count("pip install --require-hashes -r requirements.lock -r push/requirements.lock") == 2
+    # the tests job, the Linux job and the browser job (DR-333)
+    assert text.count("pip install --require-hashes -r requirements.lock -r push/requirements.lock") == 3
     assert "pip install -r requirements.txt" not in text and "-r connector/requirements.txt" not in text
     for lock in ("requirements.lock", "connector/requirements.lock", "push/requirements.lock"):
         assert f"pip-audit --progress-spinner off -r {lock} --require-hashes --disable-pip" in text, lock

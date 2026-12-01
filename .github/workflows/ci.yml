@@ -64,7 +64,7 @@ jobs:
         run: >
           python -m pytest tests pda/tests pda/install/tests store/tests demo/tests sources/tests web/tests gateway/tests push/tests
           assistant/tests connector/tests conformance/tests action_agent redteam quality
-          -m "not docker and not model" -q -p no:cacheprovider
+          -m "not docker and not model and not browser" -q -p no:cacheprovider
       - name: The project builds (pyproject.toml)
         run: python -m pip wheel --no-deps -w "$RUNNER_TEMP/dist" .
 
@@ -87,6 +87,33 @@ jobs:
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm test
       - run: npm run build
+
+  browser:
+    # The sign-in in real browsers (DR-313, DR-333): connector/tests/test_browser_sign_in.py against the connector
+    # in-process on 127.0.0.1; every header a browser sends is the browser's own (the first outing's #15).
+    name: The sign-in in real browsers (Chromium, Firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            requirements*.lock
+            push/requirements.lock
+      - name: The pinned requirements and Playwright (pinned)
+        run: |
+          python -m pip install --require-hashes -r requirements.lock -r push/requirements.lock
+          python -m pip install -r requirements-dev.txt -r requirements-browser.txt
+      - name: Chromium and Firefox, the builds the pinned Playwright names, with their system libraries
+        run: python -m playwright install --with-deps chromium firefox
+      - name: The sign-in tests in both browsers
+        run: python -m pytest connector/tests -m browser -q -p no:cacheprovider
 
   scan:
     name: Secrets, privacy, commits and scanners
@@ -153,6 +180,7 @@ jobs:
           pip-audit --progress-spinner off -r connector/requirements.lock --require-hashes --disable-pip
           pip-audit --progress-spinner off -r push/requirements.lock --require-hashes --disable-pip
           pip-audit --progress-spinner off -r requirements-dev.txt --ignore-vuln PYSEC-2026-1845
+          pip-audit --progress-spinner off -r requirements-browser.txt
       - name: npm audit (fails at high or critical unless web/app/audit-allow.json lists it)
         run: |
           (cd web/app && npm ci --no-audit --no-fund --ignore-scripts)

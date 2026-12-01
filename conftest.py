@@ -27,6 +27,8 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "fuzz: a Hypothesis fuzzing test (longer with --hypothesis-profile=fuzz)")
     config.addinivalue_line("markers", "docker: needs the Docker Engine running (starts containers); CI's tests job "
                             "deselects these with -m 'not docker' and the Linux job runs the stack itself (DR-72)")
+    config.addinivalue_line("markers", "browser: drives a real browser with Playwright (requirements-browser.txt); CI's "
+                            "browser job runs these, the tests job deselects them (DR-333)")
     config.addinivalue_line("markers", "windows: needs Windows PowerShell (the action agent's VM scripts); skipped "
                             "elsewhere")
 
