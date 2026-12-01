@@ -10053,36 +10053,6 @@ the narrated window), on DR-330 and DR-331. Amends DR-211 (the tour's mock AI pa
 - **Tested**: `pda/install/tests/test_tour.py` (the window command is the page's, the verdicts command each step's,
   the step's words name the page), `test_guides.py` (the guides' verdicts command, `--step STEP`, parses and is the
   one the guides name), and the codes' fixes parse.
-  - `connector/tests/test_browser_sign_in.py` (new, marker `browser`), each test in Chromium and in Firefox, by
-    Playwright for Python against `conftest.Running` (the connector in this process on 127.0.0.1, before the fake
-    gateway link):
-    - the whole sign-in: the first `GET /authorize`, the pairing form typed and submitted by the browser (its
-      `Origin` the connector's own and its `Sec-Fetch-Site` `same-origin`, the browser's values), the waiting page
-      showing the card's code, the waiting page's own refresh to the client's callback with a code and the
-      `state`, and the code exchanged for a token that the MCP endpoint takes;
-    - #15 put back: the form served under `no-referrer` (the one header patched in the browser), posted with
-      `Origin: null`, refused with a 403, and no card raised;
-    - a wrong code said, and five closing the window; sign-ins shut said, with no card raised.
-  - **One change from the design**: the browser is launched with a proxy that goes nowhere (`127.0.0.1:9`) for
-    every address but loopback, so it cannot leave this computer. The design had `page.route` serve the client's
-    callback; but a route does not see the request a redirect leads to, and the callback is a redirect, so the first
-    run's Chromium really went to claude.ai's callback (a made-up code, and nothing else). The callback's address is
-    now read from the browser's own request for it, which fails at the proxy. A test asserts the browser asked for
-    nothing but the connector and the callback.
-  - `requirements-browser.txt` (new): `playwright==1.65.2`; pip-audit reads it with the others.
-  - `.github/workflows/ci.yml`: the `browser` job (the pinned requirements and Playwright, then `playwright install
-    --with-deps chromium firefox`, then `pytest connector/tests -m browser`), 15-minute limit, no secret; the `tests`
-    job deselects `browser`.
-  - The `browser` marker registered (conftest.py); CONTRIBUTING.md (the marker, the two install lines, CI) and
-    docs/security-testing.md (what the job holds, and why).
-- **Measured**: locally (Windows 11, Python 3.12) the eight tests take about 17 seconds. The job's time on GitHub's
-  runners is not measured yet, as CI cannot run while the account's billing is blocked; the design's estimate is
-  3 to 4 minutes, mostly the install.
-- **Not covered**: claude.ai's own client, Funnel's TLS and Tailscale, and the Ark's Approvals page (the fake link
-  stands in for it), as the design says. The mock AI's page joins this job in DR-334.
-- **Tested**: the eight tests pass on this branch. Against main's `connector/app.py` (before DR-307), the whole
-  sign-in fails in both browsers with `Origin: null`: the test would have caught #15. `tests/test_packaging.py`
-  counts three hashed installs in CI now (the tests, Linux and browser jobs).
 
 ## DR-334: The mock AI's page in real browsers (DR-310 section 7, in DR-333's job)
 
