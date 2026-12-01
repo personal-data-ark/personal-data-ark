@@ -51,6 +51,8 @@ here names the contract version a code release implements.
 - **The tour plays the mock AI on its page** (DR-332): the tour's mock AI steps give `python -m demo.mockai`, once,
   and each step's verdicts command (`--last --json --step STEP`); each step says which of the page's buttons to
   press; rule 5 and the mock AI's fixes name the page.
+- **The mock AI's page in real browsers** (DR-334): Chromium and Firefox open the page with its key, sign in through
+  the connector's form from its Sign in, send a step and ask again, and show an answer carrying markup as text.
 - **The mock AI's page itself** (DR-331): sign in, each tour step's questions as buttons with what to do on the Ark's
   page, a question of your own, and each answer whole with what crossed above it, its placeholders and ticket
   marked in place, **Ask again** and the change since the last answer. Text alone, no timer, no form.

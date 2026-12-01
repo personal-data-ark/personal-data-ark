@@ -112,8 +112,8 @@ jobs:
           python -m pip install -r requirements-dev.txt -r requirements-browser.txt
       - name: Chromium and Firefox, the builds the pinned Playwright names, with their system libraries
         run: python -m playwright install --with-deps chromium firefox
-      - name: The sign-in tests in both browsers
-        run: python -m pytest connector/tests -m browser -q -p no:cacheprovider
+      - name: The sign-in and the mock AI's page in both browsers
+        run: python -m pytest connector/tests demo/tests -m browser -q -p no:cacheprovider
 
   scan:
     name: Secrets, privacy, commits and scanners

@@ -1,8 +1,8 @@
 """The mock AI's page itself (demo/mockai/; docs/designs/mock-ai-page.md, sections 2 and 6; DR-331): served with the
 server's headers, held to its Content-Security-Policy (no inline script, style or handler), an answer put in the page
 as text alone (no markup sink anywhere in its script), nothing on a timer, and every element its script names
-present. The browser half (the page driven in a real browser, a planted `<script>` shown as text) waits for the
-real-browser job of docs/designs/browser-sign-in-test.md."""
+present. The browser half (the page driven in a real browser, a planted `<script>` shown as text) is
+demo/tests/test_mockai_browser.py, in CI's browser job (DR-334)."""
 
 from __future__ import annotations
 
