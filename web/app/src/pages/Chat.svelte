@@ -1,13 +1,15 @@
 <!-- Chat: the user talks with the assistant, on the user's own computer (stage G). Each turn goes
      to the page's server, then the gateway, which holds the assistant: it reads the user's records
      through the gateway alone and answers whole (a local model can take a minute). Its words are
-     shown as text, never as markup. An errand it proposes is shown here for the user to add or
+     shown as text, never as markup: its bold, italics and lists are read by lib/markdown.js into
+     plain data and rendered as text (ChatText.svelte, DR-324); the user's own words are shown as typed. An errand it proposes is shown here for the user to add or
      not: it never adds one itself, and the page's own errand rules check it when added. Under each reply,
      the gateway's figures (code's counts of every read the reply drew on) and its mark of a number no read
      gave (gold first, GF9 and GF10), as text. -->
 <script>
   import { api, addErrand } from '../lib/api.js';
   import { dueLabel, localToday } from '../lib/dates.js';
+  import ChatText from '../components/ChatText.svelte';
 
   let { names, today: pinned = null } = $props();
 
@@ -78,7 +80,7 @@
     {#each turns as turn, i (i)}
       <li class="turn {turn.role}" data-turn={i}>
         <span class="who">{turn.role === 'user' ? 'You' : names['assistant.name']}</span>
-        <p class="said">{turn.text}</p>
+        {#if turn.role === 'assistant'}<ChatText text={turn.text} />{:else}<p class="said">{turn.text}</p>{/if}
         {#if turn.marked}<p class="marked" data-marked>{turn.marked}</p>{/if}
         {#if turn.role === 'assistant' && turn.figures}
           <div class="figures" data-figures={turn.figures.length}>

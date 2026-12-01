@@ -9865,3 +9865,26 @@ nights). No night has run.
 - **Tested**: `web/app/tests/approvals.test.js`: the order (outside first, whatever the gateway's order), the fold
   closed, its summary's words, the levels and switch inside; the warning below full naming the domain, gone again
   once it is back at full (the change sent as before); the assistant alone.
+## DR-324: Chat reads a small, safe Markdown subset, rendered as text (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends Chat (stage G): its words stay text.
+
+- **What happened**: the local model writes Markdown (`**bold**`, `- items`), and Chat showed the asterisks and
+  dashes as they are.
+- **The change**: the assistant's replies are read by `web/app/src/lib/markdown.js` into plain data, blocks
+  (paragraphs with their line breaks, bullet lists, numbered lists) of runs of text each marked bold, italic or both;
+  a heading line (`### ...`) is shown as a bold line. `ChatText.svelte` renders that data with Svelte's text binding
+  alone (`{run.text}`), inside `strong`, `em`, `p`, `br`, `ul`, `ol` and `li`. No HTML string is ever built, so
+  there is nothing to escape wrongly: the browser gets each run as text, and `<script>`, `<img onerror=...>`, an
+  attribute, an entity, `[a](javascript:...)`, an image and a bare address stay the characters they are. No link
+  syntax is read: a reply's words are never a place to go. `_x_` inside a word (snake_case) and a marker with no
+  partner stay as they are; a reply over 20,000 characters is shown unread. The user's own words are shown exactly
+  as typed, unread.
+- **Rule kept**: the page renders no HTML from a string anywhere (no `{@html}`, `innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `document.write`); a test reads the page's sources and holds that.
+- **Tested**: `web/app/tests/markdown.test.js`: the subset at the parser; sixteen injection attempts (script, event
+  attributes in and out of emphasis, an attribute break-out from bold and italics, iframe, style, form and button,
+  a `javascript:` link in Markdown and in HTML, a Markdown link and image, an autolink and bare addresses, entities,
+  a comment), each rendered, alone and all in one reply among the subset: only the subset's elements, no attribute
+  but the component's own and a list's `start`, and every telling character still in the text; the subset rendered
+  as its elements. A mutation (one run through `{@html}`) fails eleven of them. `chat.test.js` unchanged and passing.

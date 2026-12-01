@@ -42,6 +42,8 @@ here names the contract version a code release implements.
 - **The Ark's own assistant comes after the outside AIs on Domains, folded and named** (DR-323): "Your Ark's own
   assistant (Chat, on this computer's model): sees everything by default", with a warning when a domain is set below
   full (Chat then shows placeholders there).
+- **Chat shows the assistant's bold, italics and lists** (DR-324): its replies are read as a small Markdown subset
+  into plain data and rendered as text, never as HTML: no tag, attribute or link in a reply can become markup.
 
 ### The user's wording before v0.1.0
 
