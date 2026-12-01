@@ -84,6 +84,22 @@ def test_a_post_with_origin_null_is_still_refused(running):
     assert running.link.consents == [] and running.link.window == 300
 
 
+def test_the_waiting_page_says_where_the_card_waits(running):
+    """The demo's first install: after the code, the waiting page said only "on their own page", and the owner went
+    looking for the card. It now names Approvals, says to check the code matches the card's, and to allow it there
+    (DR-321); the code is still shown, escaped, and the page still refreshes itself."""
+    _, challenge = pkce()
+    where = urlparse(authorize(running, challenge=challenge, pairing=None).headers["location"])
+    fields = _form(running.http.get(where.path + "?" + where.query).text)
+    sent = running.http.post("/authorize", data={**fields, "pairing": running.link.pairing},
+                             headers={"Origin": running.public})
+    waiting = running.http.get(sent.headers["location"])
+    assert waiting.status_code == 200 and "<h1>Waiting for approval</h1>" in waiting.text
+    assert "go to Approvals" in waiting.text and "this same code" in waiting.text and "allow it there" in waiting.text
+    assert "class=code>" in waiting.text and 'http-equiv="refresh"' in waiting.text
+    assert waiting.headers["cache-control"] == "no-store" and waiting.headers["x-frame-options"] == "DENY"
+
+
 def test_a_wrong_code_raises_nothing_counts_and_leaves_the_window_open(running):
     _, challenge = pkce()
     for typed in ("13579913", "", "x" * 40):

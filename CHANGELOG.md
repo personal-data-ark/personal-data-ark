@@ -33,6 +33,8 @@ here names the contract version a code release implements.
   says when `claude` is missing (`connect.local-no-claude`), and always gives, beside the line, a ready-to-merge
   `mcpServers` entry for the desktop app's Local MCP servers settings, with `docker` by its full path where one is
   found (`connect.local-desktop`), and its undo. The engine still never writes a client's settings.
+- **The connector's waiting page says where the card waits** (DR-321): after the pairing code, the page now tells the
+  owner to open Approvals on their Ark's page, check that the card shows the same code, and allow it there.
 
 ### The user's wording before v0.1.0
 

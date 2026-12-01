@@ -9810,3 +9810,17 @@ nights). No night has run.
   that order; with `claude`, no warning; the entry's shape (one `mcpServers` key, the `ark` entry, the line's
   arguments, nothing secret) and its words; `docker` by its full path on the PATH, Docker Desktop's copy, or the bare
   name; a line worked out for another system probes nothing of this computer; the removal names the desktop app's.
+## DR-321: The connector's waiting page says where the card waits (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends DR-42's waiting page.
+
+- **What happened**: after the pairing code, the connector's "Waiting for approval" page said the owner approves
+  the sign-in "on their own page", and showed the code. The owner went looking for the card.
+- **The change**: the page now adds, for the owner: open your Ark's page and go to Approvals (its first page; a theme
+  may name it otherwise), check that the card there shows this same code, then allow it there. The connector cannot
+  know the page's address or the theme's display names (it holds no names, docs/names.md), so it names the page as
+  the plain names do and says where it sits. The code is still escaped, and the page still refreshes itself.
+- **Left out**: a line on Domains saying a sign-in card is waiting, which the write-up offered as an option: the
+  Approvals page already lists the card, and the waiting page now points there.
+- **Tested**: `connector/tests/test_pairing.py`: the waiting page, reached as a browser reaches it after the code,
+  names Approvals, the same code and where to allow it, with its headers and refresh unchanged.

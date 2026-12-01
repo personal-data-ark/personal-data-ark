@@ -76,9 +76,14 @@ PAIRING = ("<h1>Enter the pairing code</h1><p>The owner of this connector sees a
            "autocomplete=off maxlength={most} required autofocus aria-label='Pairing code'> "
            "<button>Ask for approval</button></p></form>")
 AGAIN = "<p><strong>That code did not match.</strong> Check it on the owner's page and try again.</p>"
+# The owner was left looking for the card on the demo's first install (DR-321): the page now says where it waits. The
+# connector cannot know the page's address or the theme's names, so it names the page as the plain names do, and its
+# place (the first page).
 WAITING = ("<h1>Waiting for approval</h1><p>The owner of this connector approves this sign-in on their own "
-           "page. The approval card there shows this code:</p><p class=code>{code}</p><p>This page goes on by "
-           "itself once it is approved.</p>")
+           "page. The approval card there shows this code:</p><p class=code>{code}</p><p><strong>If you are the "
+           "owner:</strong> now open your Ark's page and go to Approvals (its first page; your theme may name it "
+           "otherwise). Check that the card there shows this same code, then allow it there.</p><p>This page goes "
+           "on by itself once it is approved.</p>")
 
 
 def page(title: str, body: str, refresh: str | None = None) -> str:
