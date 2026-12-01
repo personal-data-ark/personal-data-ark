@@ -348,3 +348,34 @@ def test_on_linux_an_engine_before_28_is_a_warning_and_the_start_goes_on(clone, 
     docker.set(info="28.1.1|Ubuntu 24.04.1 LTS")
     env = agent(capsys, "plan")
     assert "preflight.engine-old" not in codes_of(env)
+
+
+
+# --- what a start says while it runs (DR-344) ------------------------------------------------------------------------
+# The demo's first install: the first start took 14 minutes with one envelope at the end and nothing before it.
+
+def test_a_start_says_each_long_step_on_stderr_and_stdout_holds_the_envelope_alone(clone, docker, capsys,
+                                                                                   monkeypatch):
+    monkeypatch.setattr(start, "which", lambda name: "npm" if name == "npm" else None)
+    monkeypatch.setattr(start, "_run", lambda argv, cwd, timeout: (0, ""))
+    _applied(capsys, {**ALL, "machine.assistant": "model", "assistant.small_gpu": True})
+    docker.set(health="demo")
+    env = agent(capsys, "start")                 # agent() holds stdout to exactly one JSON object
+    assert env["exit"] == 0, env["findings"]
+    said = [line for line in env["stderr"].splitlines() if line.startswith("pda.install start: ")]
+    assert said == [f"pda.install start: {start.PHASES[p]} ..." for p in ("page", "pull", "up", "timed")]
+
+
+def test_a_start_without_the_model_or_the_page_says_the_up_alone(clone, docker, capsys):
+    _applied(capsys, {**ALL, "machine.assistant": "none", "tour.mock_ai": False, "demo.page": False})
+    docker.set(health="demo")
+    env = agent(capsys, "start")
+    said = [line for line in env["stderr"].splitlines() if line.startswith("pda.install start: ")]
+    assert said == [f"pda.install start: {start.PHASES['up']} ..."]
+
+
+def test_the_dry_run_says_what_shows_the_start_while_it_runs(clone, docker, capsys):
+    _applied(capsys, {**ALL, "machine.assistant": "none", "tour.mock_ai": False, "demo.page": False})
+    dry = agent(capsys, "start", "--dry-run")
+    assert dry["data"]["while_it_runs"] == start.WHILE_IT_RUNS and "docker compose -p pda ps" in start.WHILE_IT_RUNS
+    assert dry["stderr"] == "" and docker.calls() == []

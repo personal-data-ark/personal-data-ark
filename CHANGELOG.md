@@ -75,6 +75,9 @@ here names the contract version a code release implements.
   "would write" when the apply then left all three files unchanged; it now derives them exactly as the apply does.
 - **The Node.js check accepts what the page accepts** (DR-343): v26 (and 24.16) were warned about, though
   web/app/package.json accepts them; the preflight now reads the same three ranges, held equal by a test.
+- **A start says each long step while it runs** (DR-344): the first start took 14 minutes with nothing said until
+  the end; `start` now writes a line on stderr as the page's build, the model's pull, compose's up and the timed call
+  begin, and its dry run names `docker compose -p pda ps` for watching it.
 
 ### The user's wording before v0.1.0
 

@@ -203,6 +203,11 @@ only the volumes absent then are recorded; before the `down` that a failed healt
 `pda` no longer provably the install's is left as it is (DR-188). Compose gets a minimal environment, never a
 `PDA_*` of the shell (DR-189).
 
+While it runs, `start` says each long step on stderr, one line as each begins (`pda.install start: ...`): the page's
+build, the model's pull, compose's `up --build --wait` (the first start builds and pulls the images, often 10 minutes
+or more), the Funnel node, and the model's timed call; stdout still holds the one envelope, at the end (DR-344).
+`start --dry-run` says so in `data.while_it_runs`, with `docker compose -p pda ps` for a terminal of the user's own.
+
 ## The check
 
 `check` compares the files with the engine's render and with `env --write`, validates them, and with

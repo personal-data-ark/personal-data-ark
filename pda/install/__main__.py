@@ -500,7 +500,8 @@ def cmd_start(args, clone: engine.Clone, r: Result) -> None:
         for what, part in ln.later:
             r.add("later.part", what=what, part=part)
         r.data = {"line": ln.shown(), "services": ln.services,
-                  "publishes": [f"127.0.0.1:{p}" for p in ln.publishes.values()], "addresses": ln.addresses()}
+                  "publishes": [f"127.0.0.1:{p}" for p in ln.publishes.values()], "addresses": ln.addresses(),
+                  "while_it_runs": start.WHILE_IT_RUNS}
         if ln.refused:
             raise engine.Refusal("refused.not-built", command=ln.refused[0], part=ln.refused[1])
         return

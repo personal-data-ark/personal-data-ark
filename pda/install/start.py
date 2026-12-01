@@ -52,6 +52,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -438,6 +439,26 @@ def stop_node(clone: engine.Clone, ln: Line, env: dict) -> None:
                              why=f"it is still {left[0]['state']} after its stop; nothing else was brought up")
 
 
+# While it runs, the start says each long step on stderr (DR-344): stdout stays the one envelope, at the end. The
+# first start took 14 minutes on the demo's first install (images built, the model's image and the model pulled),
+# with nothing said until it ended.
+PHASES = {
+    "page": "building the demo page (npm ci, npm run build): a minute or two",
+    "pull": "pulling the local model (the first time, several GB): minutes, on the network's speed",
+    "up": "building and starting the services (docker compose up --build --wait): the first start builds and pulls "
+          "the images, often 10 minutes or more; later starts take a minute",
+    "node": "starting the Funnel node, beside a gateway that said demo",
+    "timed": "the model's timed call: the first answer loads the model, up to a few minutes",
+}
+WHILE_IT_RUNS = ("while it runs, each step is said on stderr; in a terminal of your own, docker compose -p pda ps "
+                 "shows the services as they come up")
+
+
+def progress(phase: str) -> None:
+    """One step of a running start, on stderr: never on stdout, which holds the envelope alone (DR-344)."""
+    print(f"pda.install start: {PHASES[phase]} ...", file=sys.stderr, flush=True)
+
+
 def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found: record.View | None,
           findings: list) -> dict:
     """Bring the demo up (steps 2 to 7 above; the preflight has run). Appends findings; Refusal to stop. The tie
@@ -471,6 +492,7 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
         findings.append(("files.cards-folder", {"said": problem}))
     npm = which("npm")
     if npm:
+        progress("page")
         for argv in ([npm, "ci", "--no-audit", "--no-fund", "--ignore-scripts"], [npm, "run", "build"]):
             code, said = _run(argv, clone.root / "web" / "app", 900)
             if code != 0:
@@ -498,6 +520,7 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     if model:
         findings += gpu_lines(current.loaded)
         before = tied(clone)[0]
+        progress("pull")
         try:
             pull = record.docker("compose", "-p", PROJECT, "-f", BASE[0], "-f", ASSISTANT, "--profile", "model-pull",
                                  "run", "--rm", "ollama-pull", cwd=clone.root, env=env, timeout=PULL_TIMEOUT,
@@ -515,6 +538,7 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     elif funnel:
         stop_node(clone, ln, env)          # never up while the rest is recreated: brought up last again (DR-229)
     before = tied(clone)[0]
+    progress("up")
     up = bring_up(clone, rec, ln, env, [s for s in ln.services if s != SIDECAR], before)
     took_images(clone, rec, absent, env)
     demo_or_down(clone, ln, env)
@@ -522,10 +546,12 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
     if funnel:
         # the node last, beside a gateway that has just said demo (INS-22)
         before = tied(clone)[0]
+        progress("node")
         node = bring_up(clone, rec, ln, env, [SIDECAR], before, "the Funnel node's up")
         took_images(clone, rec, absent, env)
         succeeded(node, "the Funnel node's up")
     if model:
+        progress("timed")
         try:
             timed = record.docker(*ln.compose(), "exec", "-T", "model-door", "python", "/door/model_door.py", "time",
                                   cwd=clone.root, env=env, check=False, timeout=900)

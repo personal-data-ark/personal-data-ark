@@ -10170,3 +10170,19 @@ and DR-333's `browser` job and fixtures.
   ranges and, like the missing Node's, says to open a new terminal after installing.
 - **Tested**: `pda/install/tests/test_check.py`: `NODE` written out is the engines field word for word; v26.13.1,
   24.15.0, 24.16.2, 22.22.2, 22.23.0 and 27 fit, and 24.14.9, 22.22.1, 25, 23, 20 and a non-version do not.
+## DR-344: A start says each long step on stderr while it runs (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends section 5.5's start; DR-177's envelope
+is unchanged (stdout holds it alone).
+
+- **What happened**: in agent mode `start` prints one envelope, at the end, and the first start took 14 minutes (the
+  images built, Ollama's 8.5 GB image and the model pulled, the made-up life built), with nothing said until then.
+- **The change**: `start` writes one line on stderr as each long step begins (`progress`, its words in
+  `start.PHASES`): the page's build, the model's pull, compose's `up --build --wait` (the first start builds and
+  pulls the images, often 10 minutes or more; later starts take a minute), the Funnel node, and the model's timed
+  call. Stdout still holds the one envelope (INS-27); a person's terminal shows the lines too. `start --dry-run`
+  says so in `data.while_it_runs`, with `docker compose -p pda ps` for a terminal of the user's own.
+- **Left out**: a restart of one service, and recreating a service whose mounted code changed, are DR-345's.
+- **Tested**: `pda/install/tests/test_start.py`: a start with the page and the model says the page's build, the
+  pull, the up and the timed call, in that order, on stderr, while stdout is one JSON object; one without them says
+  the up alone; the dry run carries `while_it_runs` and says nothing on stderr.
