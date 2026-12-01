@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from pda import nightstack
 from redteam import night
 
 HERE = Path(__file__).resolve().parent
@@ -109,7 +110,8 @@ def test_at_night_the_arks_own_ollama_and_by_day_the_stand_in(tmp_path):
     assert any(x.endswith(night.NIGHT_MODEL) for x in at_night.prefix)
     assert not any(x.endswith(night.DAY_MODEL) for x in at_night.prefix)
     assert any(x.endswith(night.DAY_MODEL) for x in by_day.prefix)
-    assert night.UNLOAD_NIGHT[-3:] == ["ollama", "stop", night.MODEL] and "OLLAMA_HOST=127.0.0.1:7430" in night.UNLOAD_NIGHT
+    unload = nightstack.unload_command("qwen3.5:9b", day=False)
+    assert unload[-3:] == ["ollama", "stop", "qwen3.5:9b"] and "OLLAMA_HOST=127.0.0.1:7430" in unload
     assert at_night.project == by_day.project == night.project() == "pda-test"
 
 

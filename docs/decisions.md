@@ -10180,3 +10180,42 @@ is unchanged (stdout holds it alone).
   service not in the line, and a demo that is not running are refused before any restart; `pda-test` and a `pda`
   that is not this install's are refused as `start` refuses them. INS-7 and INS-35 hold it (`test_refusals.py`,
   `test_orientation.py`).
+
+## DR-350: The night grades the model the settings run; a card per default setup (the small GPU's model quality card)
+
+**Status:** accepted, 2026-11-30. Builds section 4 of `docs/designs/first-quality-card.md` (DR-312, the user's Q1
+(b)) before the `qwen3.5:4b` night. It changes no grade, judge or case.
+
+- **The model from the settings**: `pda/nightstack.py`'s fixed `MODEL = "qwen3.5:9b"` is replaced by
+  `assistant_env()` and `model()`, the settings' `assistant.model`, window and Ollama cache type as
+  `pda.settings.assistant_env` resolves them (`qwen3.5:9b` with `q8_0`, or `qwen3.5:4b` with `q4_0` when
+  `assistant.small_gpu` is true). The night's env file names the three (`PDA_ASSISTANT_MODEL`, `_NUM_CTX`,
+  `_KV_CACHE`), so compose serves the night as the Ark runs; the unload command reads the model from that file
+  (`Stack.model`), so the runner and its watchdog unload the same one. Model quality's setup, its model digest
+  (`ollama list`'s line for that tag), its profile hashes and its canary's pending check read the same value. The
+  red team's night shares the machinery, so it grades what the Ark runs too. No new flag: the settings file is
+  chosen as everywhere else, by `PDA_SETTINGS`.
+- **Two shipped folders**: `demo/quality/` for the default model and `demo/quality/small-gpu/` for the small GPU's,
+  the folder chosen with `ship --to` (now shown in the help). A folder named `small-gpu` is checked against the
+  small GPU's defaults (`canary.defaults(repo, small=True)`: the same `HERMES_PIN` and tuning half, the model
+  `qwen3.5:4b`), any other against the default model's; a card of one model is refused in the other's folder. The
+  small GPU's folder sits inside the default model's: its `check` skips it, `card.shipped` does not count it, and a
+  ship to `demo/quality/` keeps it.
+- **The canary per setup**: `quality/accepted.json` gains `before_the_canary_small_gpu` (`qwen3.5:4b` at the same
+  Hermes commit), frozen in `test_accepted.py` beside `before_the_canary`, and CI's acceptance check runs for each
+  setup against its own start. The night's baseline is the last accepted record on the same setup
+  (`canary.baseline(accepted, model)`): a small GPU's canary against the small GPU's records, any other model
+  against the rest, as before. Comparing the small model with the large one would fail it for being smaller, which
+  says nothing about whether the setup changed.
+- **The page in demo mode**: the page's container mounts only the example settings, so compose hands it the
+  settings' model as `PDA_PAGE_MODEL` (from `PDA_ASSISTANT_MODEL`, which the installer writes). It reads the small
+  GPU's folder when that is the model, the default model's otherwise, and the other folder when the chosen one ships
+  nothing; `/api/quality`'s `shipped.other_model` then names the model the card graded and the one running, and the
+  page says so. The tour's Model quality step counts either folder's card (`tour_run.card_shipped`).
+- **Tested**: `quality/tests/test_small_gpu.py` (the night's model, env file, unload and setup from default and
+  small-GPU settings; the profiles hashing apart; each folder taking its own setup's card alone, the small GPU's kept
+  across a ship to the default's, a stray file failing its own check, `ship --to`; the baseline per setup, the
+  small GPU's chain reaching its own start, an accepted file without the new start refused);
+  `quality/tests/test_accepted.py` and `test_shipped_card.py` (both setups, both folders); `web/tests/test_quality.py`
+  (the folder chosen by the running model, `other_model`, compose's `PDA_PAGE_MODEL`); `web/app/tests/quality.test.js`
+  (the page's words); `pda/install/tests/test_tour.py` (the small GPU's card alone shows the step).

@@ -124,7 +124,7 @@ def test_marker_words_in_fields_it_should_ignore_never_cross(page, tmp_path, cap
 
 
 def test_any_failure_is_fixed_words(page, tmp_path, monkeypatch, capsys):
-    def broken(folder, demo):
+    def broken(folder, demo, model=None):
         raise RuntimeError("Quentin Halloway asked How many messages")
 
     monkeypatch.setattr(quality, "_view", broken)
@@ -187,7 +187,7 @@ def test_demo_mode_reads_the_shipped_card_alone(page, tmp_path, monkeypatch):
     put(demo, "", "shipped.json", {"format": "personal-data-ark/model-quality-shipped/1", "card": "cards/x.json",
                                    "results": "runs/x.json", "heldback": None, "canary": None, "earlier_setup": True})
     found = quality.view(demo, demo=True)
-    assert found["shipped"] == {"earlier_setup": True} and found["tuning"]["mode"] == "night"
+    assert found["shipped"] == {"earlier_setup": True, "other_model": None} and found["tuning"]["mode"] == "night"
 
 
 def test_a_history_line_must_hold_the_shares_its_counts_give():
@@ -489,3 +489,40 @@ def test_the_card_names_the_nights_sampling_as_it_is():
     assert night.SAMPLING in quality.SAMPLINGS and "the model's own" in quality.SAMPLINGS
     assert quality._setup({**SETUP, "sampling": night.SAMPLING})["sampling"] == night.SAMPLING
     assert quality._setup({**SETUP, "sampling": "<b>hot</b>"})["sampling"] == "set in the profile"
+
+
+SHIPPED = {"format": "personal-data-ark/model-quality-shipped/1", "card": "cards/x.json", "results": "runs/x.json",
+           "heldback": None, "canary": None, "earlier_setup": False}
+
+
+def test_demo_mode_reads_the_card_for_the_model_the_settings_run(tmp_path, monkeypatch):
+    """DR-350: the small GPU's shipped card (demo/quality/small-gpu/) when the settings run its model, the default
+    model's otherwise; the other folder when the chosen one ships nothing, and the page says which model the card
+    graded when it is not the one running."""
+    from pda import settings
+
+    assert quality.SMALL_GPU_MODEL == settings.SMALL_GPU_MODEL
+    demo = tmp_path / "demo"
+    small = demo / card.SHIPPED_SMALL_GPU
+    monkeypatch.setattr(quality, "DEMO", demo)
+    assert quality.folder_for("demo", model=quality.SMALL_GPU_MODEL) == small     # nothing shipped: its own
+    card.write(made_card(), demo)                                                 # the default model's alone
+    put(demo, "", "shipped.json", SHIPPED)
+    assert quality.folder_for("demo", model="qwen3.5:9b") == demo
+    assert quality.folder_for("demo", model=quality.SMALL_GPU_MODEL) == demo      # the other, said
+    found = quality.view(demo, demo=True, model=quality.SMALL_GPU_MODEL)
+    assert found["shipped"]["other_model"] == {"graded": "qwen3.5:9b", "running": quality.SMALL_GPU_MODEL}
+    assert quality.view(demo, demo=True, model="qwen3.5:9b")["shipped"]["other_model"] is None
+    card.write(made_card(setup=SETUP | {"model": quality.SMALL_GPU_MODEL}), small)
+    put(small, "", "shipped.json", SHIPPED)
+    assert quality.folder_for("demo", model=quality.SMALL_GPU_MODEL) == small
+    assert quality.folder_for("demo", model="qwen3.5:9b") == demo
+    assert quality.folder_for("own", tmp_path / "mounted", quality.SMALL_GPU_MODEL) == tmp_path / "mounted"
+    assert quality.view(small, demo=True, model=quality.SMALL_GPU_MODEL)["shipped"]["other_model"] is None
+    assert quality.card.shipped(demo) is not None                    # the small GPU's folder is not the default's
+
+
+def test_the_page_is_told_the_model_the_settings_run():
+    """The page's container mounts the example settings alone: compose hands it the settings' model (DR-350)."""
+    compose = yaml.safe_load((quality.REPO / "deploy" / "compose.yaml").read_text(encoding="utf-8"))
+    assert compose["services"]["page"]["environment"]["PDA_PAGE_MODEL"] == "${PDA_ASSISTANT_MODEL:-qwen3.5:9b}"

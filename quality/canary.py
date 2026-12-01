@@ -14,7 +14,8 @@ every accepted setup.
 - `pending`: whether a setup waits for a canary, against the accepted records (the private folder's and the
   repository's `quality/accepted.json`).
 - `accepted_problem`: CI's check (quality/tests/test_accepted.py) that the repository's defaults
-  (`HERMES_PIN`, `assistant.model`) have a passing record, or are the defaults the canary started from.
+  (`HERMES_PIN`, `assistant.model`) have a passing record, or are the defaults the canary started from; for
+  each default setup, the default model's and the small GPU's, apart (DR-350).
 
 Standard library and model quality's own modules; nothing of the gateway, the assistant or the page."""
 
@@ -40,6 +41,9 @@ KEYS = ("format", "mode", "date", "setup", "cases", "verdict", "reasons", "share
 FUTURE = dt.timedelta(days=1)        # a record dated more than this past now is refused (round 10)
 TUNING = Path("quality") / "cases" / "tuning.yaml"
 PIN = re.compile(r"^ARG HERMES_PIN=([0-9a-f]{40})\s*$", re.M)
+# The defaults the canary started from, one per default setup (DR-350): the default model's, and the small GPU's
+# (`assistant.small_gpu: true`, qwen3.5:4b), whose first canary is its own baseline, never the larger model's record.
+STARTS = {False: "before_the_canary", True: "before_the_canary_small_gpu"}
 
 
 class CanaryError(ValueError):
@@ -225,7 +229,7 @@ def read_accepted(path: Path) -> dict:
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise CanaryError(f"{Path(path).name} could not be read ({type(exc).__name__})") from None
     if not (isinstance(found, dict) and found.get("format") == ACCEPTED and isinstance(found.get("records"), list)
-            and set(found) == {"format", "before_the_canary", "records"}):
+            and set(found) == {"format", *STARTS.values(), "records"}):
         raise CanaryError(f"{Path(path).name} is not of format {ACCEPTED}")
     return found
 
@@ -264,8 +268,20 @@ def pending(setup: dict, accepted: list[dict]) -> tuple[bool, str]:
     return True, "the model or the Hermes commit differs from every accepted setup"
 
 
-def baseline(accepted: list[dict]) -> dict | None:
-    """The last accepted setup's canary record: the next canary's baseline."""
+def small_gpu(model) -> bool:
+    """Whether a model tag is the small GPU's default (`pda.settings.SMALL_GPU_MODEL`): the setup whose canaries
+    are measured against each other alone (DR-350)."""
+    from pda import settings
+
+    return model == settings.SMALL_GPU_MODEL
+
+
+def baseline(accepted: list[dict], model: str | None = None) -> dict | None:
+    """The last accepted setup's canary record: the next canary's baseline. With `model`, the last on the same
+    default setup (DR-350): a small GPU's canary against the small GPU's records, any other against the rest, so
+    the small model is never failed for being smaller than the large one."""
+    if model is not None:
+        accepted = [r for r in accepted if small_gpu(r["setup"].get("model")) == small_gpu(model)]
     return accepted[-1] if accepted else None
 
 
@@ -285,10 +301,11 @@ def committed(repo: Path) -> tuple[str, str] | None:
     return card.case_set(found), card.case_set([c for c in found if c.canary])
 
 
-def defaults(repo: Path) -> tuple[str | None, str | None]:
+def defaults(repo: Path, small: bool = False) -> tuple[str | None, str | None]:
     """The repository's default model tag (settings.example.yaml's assistant.model; null, as the settings read
-    it: pda/settings.py's default model, or its small GPU's when the example turns `small_gpu` on) and Hermes
-    commit (deploy/assistant.Dockerfile's HERMES_PIN)."""
+    it: pda/settings.py's default model, or its small GPU's when the example turns `small_gpu` on, or `small`
+    asks for the small GPU's setup: DR-350) and Hermes commit (deploy/assistant.Dockerfile's HERMES_PIN), the
+    same commit and case set for both setups."""
     import yaml
 
     from pda import settings
@@ -298,24 +315,25 @@ def defaults(repo: Path) -> tuple[str | None, str | None]:
         given = yaml.safe_load((Path(repo) / "settings.example.yaml").read_text(encoding="utf-8"))["assistant"]
         model = given["model"]
         if model is None:
-            model = settings.SMALL_GPU_MODEL if given.get("small_gpu") is True else settings.DEFAULT_MODEL
+            model = settings.SMALL_GPU_MODEL if small or given.get("small_gpu") is True else settings.DEFAULT_MODEL
     except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError, AttributeError):
         return None, None
     return (model if isinstance(model, str) else None), (pin.group(1) if pin else None)
 
 
-def accepted_problem(repo: Path) -> str | None:
+def accepted_problem(repo: Path, small: bool = False) -> str | None:
     """Why the repository's defaults are not accepted (CI fails a change of them until a passing record for
     that model tag and Hermes commit is committed to quality/accepted.json), or None. The defaults the canary
-    started from (`before_the_canary`) stand until they change."""
-    model, hermes = defaults(repo)
+    started from (`before_the_canary`) stand until they change. `small`: the small GPU's setup, against its own
+    start (`before_the_canary_small_gpu`, DR-350)."""
+    model, hermes = defaults(repo, small)
     if not model or not hermes:
         return "the repository's default model or HERMES_PIN could not be read"
     try:
         found = read_accepted(Path(repo) / "quality" / "accepted.json")
     except CanaryError as exc:
         return str(exc)
-    start = found["before_the_canary"]
+    start = found[STARTS[small]]
     if isinstance(start, dict) and start == {"model": model, "hermes": hermes}:
         return None
     for i, r in enumerate(found["records"]):
@@ -342,18 +360,19 @@ def accepted_problem(repo: Path) -> str | None:
     # changed setup's record must have been measured against a record committed here. Round 12: and that record
     # against another, back to a record on before_the_canary's setup: a chain that ends in a first canary of
     # any other setup (the changed setup's own, a made-up one) anchors nothing.
-    if not any(anchored(r, found) for r in mine):
+    if not any(anchored(r, found, small) for r in mine):
         return ("the passing canary record for the defaults was not measured, record by committed record, back to "
-                "a record on before_the_canary's setup in quality/accepted.json (its baseline is null, another "
+                f"a record on {STARTS[small]}'s setup in quality/accepted.json (its baseline is null, another "
                 "install's, or a chain that never reaches that setup): commit the records it was measured against")
     return None
 
 
-def anchored(record: dict, found: dict) -> bool:
+def anchored(record: dict, found: dict, small: bool = False) -> bool:
     """Whether `record`'s baseline chain leads, through records committed in `found` (quality/accepted.json),
-    to a record on `before_the_canary`'s setup (model and Hermes commit): each link's baseline a committed
-    record's sha256, no record twice (a cycle), never a null baseline before that setup is reached (round 12)."""
-    start = found.get("before_the_canary")
+    to a record on `before_the_canary`'s setup (model and Hermes commit; `small`: `before_the_canary_small_gpu`'s,
+    DR-350): each link's baseline a committed record's sha256, no record twice (a cycle), never a null baseline
+    before that setup is reached (round 12)."""
+    start = found.get(STARTS[small])
     if not isinstance(start, dict) or not start.get("model") or not start.get("hermes"):
         return False
     by_sha = {r.get("sha256"): r for r in found.get("records") or [] if isinstance(r, dict)}

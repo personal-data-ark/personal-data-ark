@@ -322,8 +322,9 @@ def test_the_profiles_are_hashed_as_written_their_header_with_them(monkeypatch):
 
 
 def test_the_quality_stack_writes_its_profiles_as_the_night_hashes_them():
-    """The quality stack's `assistant-setup` writes the window and cache type at their defaults (the night
-    strips PDA_*), the very defaults `profile_hashes` writes with."""
+    """The quality stack's `assistant-setup` falls back to the window and cache type's defaults (the night's
+    env file names the settings' own, DR-350; this process's PDA_* never reach compose), the very defaults
+    `profile_hashes` writes with on the example settings."""
     import re
 
     import yaml
@@ -334,7 +335,9 @@ def test_the_quality_stack_writes_its_profiles_as_the_night_hashes_them():
     command = override["services"]["assistant-setup"]["command"]
     default = {flag: re.fullmatch(r"\$\{[A-Z_]+:-(.+)\}", command[command.index(flag) + 1]).group(1)
                for flag in ("--model", "--num-ctx", "--kv-cache")}
-    assert default == {"--model": night.nightstack.MODEL, "--num-ctx": str(profile.CONTEXT),
+    from pda import settings
+
+    assert default == {"--model": settings.DEFAULT_MODEL, "--num-ctx": str(profile.CONTEXT),
                        "--kv-cache": profile.KV_CACHE[0]}
     assert "--fixed-sampling" not in command
 

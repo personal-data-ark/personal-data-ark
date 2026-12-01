@@ -32,8 +32,8 @@ from pathlib import Path
 
 from pda import nightstack
 from pda.nightstack import (  # noqa: F401 - the night's names, as they were here before the move
-    BASE_FILES, BROUGHT_UP, DAY_HOURS, DAY_MODEL, FINISHED, GRACE_S, LOG_SQL_COMMAND, MODEL, NIGHT_MODEL, READY,
-    REPO, SETTLE_S, TAKEN_DOWN, UNLOAD_DAY, UNLOAD_NIGHT, WATCHDOG_FINAL_S, WATCHDOG_LOCK, WATCHDOG_LOG, WINDOW,
+    BASE_FILES, BROUGHT_UP, DAY_HOURS, DAY_MODEL, FINISHED, GRACE_S, LOG_SQL_COMMAND, NIGHT_MODEL, READY,
+    REPO, SETTLE_S, TAKEN_DOWN, WATCHDOG_FINAL_S, WATCHDOG_LOCK, WATCHDOG_LOG, WINDOW,
     Keeper, clean_env, docker_command, fingerprint, in_window, live_watchdog, night_of, project, saturday_night,
     settle_seconds, stop_at, _wait_ready,
 )

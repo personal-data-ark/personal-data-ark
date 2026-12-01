@@ -233,6 +233,7 @@ services:
       PDA_PAGE_HOSTS: ${PDA_PAGE_HOSTS:-}
       PDA_PAGE_GATEWAY: http://gateway-for-page:7411
       PDA_PAGE_VM_LINK: "1"   # the action agent VM controller's link, on the container's loopback (stage J, DR-55)
+      PDA_PAGE_MODEL: ${PDA_ASSISTANT_MODEL:-qwen3.5:9b}   # the model the settings run: the demo's card for it (DR-350)
     command: ["python", "-m", "web", "serve", "--mode", "${PDA_PAGE_MODE:-demo}", "--listen", "page-for-sidecar",
               "--port", "8080", "--names", "/src/names.yaml",
               "--database", "${PDA_STORE_DATABASE:-store}", "--demo-database", "${PDA_DEMO_DATABASE:-store_demo}",

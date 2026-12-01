@@ -122,6 +122,7 @@ first nights measure it (not measured yet: Part 7.2).
 | The same, the tuning half fixed by a list of ids | `python -m quality split AUTHOR_FILE --tuning-ids FILE` |
 | A spent held-back set into the tuning half | `python -m quality split --spend` |
 | The demo's card shipped | `python -m quality ship build/model-quality/cards/CARD.json` |
+| The small GPU's card shipped (`qwen3.5:4b`) | `python -m quality ship build/model-quality/cards/CARD.json --to demo/quality/small-gpu` |
 | The shipped card marked as from an earlier setup | `python -m quality ship --earlier` |
 
 The red team's night runs a pending canary first too: `python -m redteam night --canary auto --until 02:10`.
@@ -226,7 +227,9 @@ one on the committed tuning half's canary cases (`canary: true`) alone, a record
 accepted, and the baseline is the latest accepted record by its time (its offset read), never one dated more
 than a day ahead (DR-165, DR-166). A pass with no baseline (the first canary) accepts only
 `before_the_canary`'s own setup: a changed setup's record is accepted in CI only when its baseline is a record
-in `quality/accepted.json`, so commit the record it was measured against with it (DR-170). A run cut short
+in `quality/accepted.json`, so commit the record it was measured against with it (DR-170). The small GPU's setup
+(`qwen3.5:4b`, `assistant.small_gpu: true`) is measured against its own records alone, from its own start
+(`before_the_canary_small_gpu`): its first canary is its own baseline, never the larger model's record (DR-350). A run cut short
 after it answered is counted not made, and a critical in the turns it received still counts, even when the
 log or the ticket could not then be read.
 
@@ -246,6 +249,14 @@ names the model by the ID `ollama list` gives (`ollama-id:`) and the pinned Olla
 ships only as a reading the committed lock lists, on the set it seals; the canary record only as a pass on the
 committed canary cases (DR-165, DR-166). What the check cannot show is that the night ran on the model it
 names: it checks a card against its own results and the repository, never against a rerun.
+
+**The small GPU's card** (DR-350). The night grades the model the settings run: `assistant.model` as the settings
+resolve it (`qwen3.5:9b`, or `qwen3.5:4b` with `assistant.small_gpu: true`), with the window and Ollama's cache type
+the Ark runs it with; the settings file is chosen as everywhere else, by `PDA_SETTINGS`. A small GPU's night ships
+with `--to demo/quality/small-gpu`, a folder laid out the same way, inside `demo/quality/`, checked against the
+small GPU's defaults (the same `HERMES_PIN` and tuning half, the model `qwen3.5:4b`): a card of one model is refused
+in the other's folder. In demo mode the page shows the card for the model the settings run; when that model's
+folder ships nothing and the other's does, it shows the other's and says which model it graded.
 
 When a pull request changes the repository's default model, `HERMES_PIN` or the tuning half (`split --spend`),
 the shipped card is from an earlier setup: mark it with `python -m quality ship --earlier`, which rewrites only `shipped.json`'s mark, once the

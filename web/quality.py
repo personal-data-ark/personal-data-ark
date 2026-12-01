@@ -4,7 +4,9 @@ versions alone.
 
 - **Where**: in the user's own mode, the folder mounted read-only into the page's container
   (`${PDA_QUALITY_DIR:-../build/model-quality}` at `/quality`, deploy/compose.yaml); in demo mode, the card the
-  demo ships (`demo/quality/`, in the page's own code), never both.
+  demo ships (`demo/quality/`, in the page's own code), never both: the small GPU's (`demo/quality/small-gpu/`)
+  when the settings run its model, the default model's otherwise, the other when the one chosen ships nothing,
+  and the page says which model a card graded when it is not the one running (DR-350).
 - **What is read**: the regular `.json` files of `cards/` and `canary/` (never a link, nor a folder that is
   one), the newest MOST_FILES of each: cards of the card's format id that pass its schema and its own SHA-256
   (`quality.card.verify`), canary records that pass theirs (`quality.canary.verify_record`); and the night lines
@@ -66,9 +68,23 @@ class Unreadable(Exception):
     """The folder could not be read: the page answers QUALITY_WORDS."""
 
 
-def folder_for(mode: str, mounted: Path | None = None) -> Path:
-    """The demo's shipped card in demo mode; the mounted folder otherwise. Never both."""
-    return DEMO if mode == "demo" else Path(mounted or MOUNT)
+SMALL_GPU_MODEL = "qwen3.5:4b"        # pda/settings.py's SMALL_GPU_MODEL, held equal by web/tests/test_quality.py
+
+
+def folder_for(mode: str, mounted: Path | None = None, model: str | None = None) -> Path:
+    """The demo's shipped card in demo mode; the mounted folder otherwise. Never both. In demo mode, the shipped
+    folder for `model`, the model the settings run (DR-350): the small GPU's when it is that one's model, else the
+    default model's; the other folder when the chosen one ships nothing and the other does."""
+    if mode != "demo":
+        return Path(mounted or MOUNT)
+    small = DEMO / card.SHIPPED_SMALL_GPU
+    chosen, other = (small, DEMO) if model == SMALL_GPU_MODEL else (DEMO, small)
+    try:
+        if card.shipped(chosen) is None and card.shipped(other) is not None:
+            return other
+    except card.CardError:
+        pass                                       # a broken manifest: the chosen folder, which the view counts
+    return chosen
 
 
 # --- the fields answered, each checked again ---------------------------------------------------------------
@@ -348,15 +364,16 @@ def _accepted(setup: dict | None, records: list[dict]) -> bool | None:
     return any(canary.same(setup, r) for r in found)
 
 
-def view(folder: Path, *, demo: bool) -> dict:
-    """What `GET /api/quality` answers; Unreadable on any failure (the page says QUALITY_WORDS)."""
+def view(folder: Path, *, demo: bool, model: str | None = None) -> dict:
+    """What `GET /api/quality` answers; Unreadable on any failure (the page says QUALITY_WORDS). `model`: the
+    model the settings run, which the demo's shipped card is compared with (DR-350)."""
     try:
-        return _view(Path(folder), demo)
+        return _view(Path(folder), demo, model)
     except Exception as exc:  # noqa: BLE001 - fixed words for any failure: never a file's words
         raise Unreadable(type(exc).__name__) from None
 
 
-def _view(folder: Path, demo: bool) -> dict:
+def _view(folder: Path, demo: bool, model: str | None = None) -> dict:
     reader = _Reader(folder)
     cards = reader.cards()
     nights = [c for c in cards if c["mode"] == "night"]
@@ -379,7 +396,11 @@ def _view(folder: Path, demo: bool) -> dict:
         except Exception:  # noqa: BLE001 - a broken manifest: counted, the cards still shown
             found = None
             reader.skipped += 1
-        shipped = {"earlier_setup": found["earlier_setup"] is True} if found else None
+        graded = _model(tuning["setup"].get("model")) if tuning else None
+        runs = _model(model)
+        shipped = {"earlier_setup": found["earlier_setup"] is True,
+                   "other_model": {"graded": graded, "running": runs} if graded and runs and graded != runs
+                   else None} if found else None
     return {"source": "demo" if demo else "own", "shipped": shipped,
             "tuning": card_view(tuning) if tuning else None,
             "heldback": card_view(beside[-1], by=False) if beside else None,

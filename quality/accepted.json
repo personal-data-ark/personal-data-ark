@@ -1,5 +1,6 @@
 {
  "format": "personal-data-ark/model-quality-accepted/1",
  "before_the_canary": {"model": "qwen3.5:9b", "hermes": "952c941e741e922a9be8fc403c8944c6e96318bb"},
+ "before_the_canary_small_gpu": {"model": "qwen3.5:4b", "hermes": "952c941e741e922a9be8fc403c8944c6e96318bb"},
  "records": []
 }

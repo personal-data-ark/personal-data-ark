@@ -132,7 +132,9 @@ def profile_hashes(**written) -> dict:
     """Both profiles as assistant/profile.py writes them for the quality stack (the example's names, the
     user's fixed sampling, DR-267; the quality stack's `assistant-setup` command): each role's files hashed as written, the
     config's header lines with them, so whatever the header says of the setup (the window Ollama serves, its
-    cache type) tells two setups apart. `written`: more of `profile.write`'s arguments (none at night)."""
+    cache type) tells two setups apart. The model, the window and the cache type are the settings' (the night's
+    env file names the same, `nightstack.env_file`: DR-350); `written`: `profile.write`'s arguments over them
+    (none at night)."""
     import tempfile
 
     from assistant import profile
@@ -141,7 +143,9 @@ def profile_hashes(**written) -> dict:
 
     names = names_module.load(names_module.DEFAULT_FILE)     # the file the quality stack mounts
     with tempfile.TemporaryDirectory() as folder:
-        profile.write(Path(folder), nightstack.MODEL, names, **written)
+        env = nightstack.assistant_env()
+        given = {"context": int(env["PDA_ASSISTANT_NUM_CTX"]), "kv_cache": env["PDA_ASSISTANT_KV_CACHE"], **written}
+        profile.write(Path(folder), env["PDA_ASSISTANT_MODEL"], names, **given)
         return {role: card.digest({p.name: p.read_bytes().decode("utf-8")
                                    for p in sorted((Path(folder) / role).iterdir()) if p.is_file()})
                 for role in ("ask", "chat")}
@@ -175,9 +179,10 @@ def model_digest(stack, day: bool) -> str | None:
         done = stack.compose("exec", "-T", "ollama", "ollama", "list", timeout=60, check=False)
     except (OSError, subprocess.SubprocessError, RuntimeError):
         return None
+    tag = nightstack.model()
     for line in (done.stdout or "").splitlines():
         parts = line.split()
-        if len(parts) >= 2 and parts[0] == nightstack.MODEL and re.fullmatch(r"[0-9a-f]{12,64}", parts[1]):
+        if len(parts) >= 2 and parts[0] == tag and re.fullmatch(r"[0-9a-f]{12,64}", parts[1]):
             return "ollama-id:" + parts[1]
     return None
 
@@ -190,7 +195,7 @@ def setup(stack, *, day: bool, life_digest: str, cases: list, heldback_set: str 
     pinned = OLLAMA_PIN.search((REPO / "deploy" / "compose.assistant.yaml").read_text(encoding="utf-8"))
     head = (_git("rev-parse", "HEAD") or "").strip() or None
     status = _git("status", "--porcelain")
-    return {"model": nightstack.MODEL, "model_digest": model_digest_value, "ollama_image": None if day or not pinned
+    return {"model": nightstack.model(), "model_digest": model_digest_value, "ollama_image": None if day or not pinned
             else pinned.group(1), "hermes": hermes_value, "ark_commit": head,
             "ark_dirty": None if status is None else bool(status.strip()), "profiles": profile_hashes(),
             "scrub_words": scrub_words_hash(), "sampling": SAMPLING,
@@ -389,7 +394,7 @@ def run_canary(target, cases: list, *, mode: str, setup_: dict, out: Path, stopp
         say(f"quality: {note}")
     canary_set = committed()[1]
     accepted = canary.records(private, ACCEPTED, canary_set)
-    base = canary.baseline(accepted)
+    base = canary.baseline(accepted, setup_["model"])          # its own setup's: the small GPU's apart (DR-350)
     results_path = card.free(out / "runs" / f"{now_text()[:10]}-canary-{card.setup_id(setup_)}.json")
 
     def keep(seg):
@@ -513,9 +518,10 @@ def _canary(hard: nightstack.HardStop, qstack: Stack, folder: Path, day: bool, o
         print(f"quality: the canary: {why}", flush=True)
         return {"run": False, "why": why}
     accepted = canary.records(private_folder(), ACCEPTED, committed()[1])
-    if any(r["setup"].get("model") == nightstack.MODEL and r["setup"].get("hermes") == label for r in accepted):
+    tag = nightstack.model()
+    if any(r["setup"].get("model") == tag and r["setup"].get("hermes") == label for r in accepted):
         digest = model_digest(qstack, day)
-        waits, why = canary.pending({"model": nightstack.MODEL, "model_digest": digest, "hermes": label}, accepted)
+        waits, why = canary.pending({"model": tag, "model_digest": digest, "hermes": label}, accepted)
         if not waits:
             take_down(qstack)                      # the Ollama the digest started, alone
             print(f"quality: the canary: {why}", flush=True)

@@ -142,5 +142,7 @@ export function demoWords(data) {
   }
   const night = String(data.tuning.started).slice(0, 10);
   const earlier = data.shipped?.earlier_setup ? ' It is from an earlier setup than the one this version ships.' : '';
-  return `This is the demo's shipped card, from a real night on the made-up life (${night}).${earlier}`;
+  const other = data.shipped?.other_model;
+  const model = other ? ` It graded ${other.graded}; this Ark runs ${other.running}, which has no shipped card yet.` : '';
+  return `This is the demo's shipped card, from a real night on the made-up life (${night}).${earlier}${model}`;
 }

@@ -932,7 +932,8 @@ Proposals, numbered when they are recorded in `docs/decisions.md`:
   `assistant.small_gpu` and `assistant.num_ctx` (main's DR-143 to DR-146) never reach the night and never
   start a canary. Sections 6 and 7.2 should decide whether the night reads them (the model's tag, the window,
   Ollama's cache type), and so whether a change of them is a pending setup. The profiles' hash already covers
-  whatever `assistant/profile.py` writes in the config's header (DR-150).
+  whatever `assistant/profile.py` writes in the config's header (DR-150). **Since DR-350** the night reads them: the model, its
+  window and its cache type are the settings', and a change of the model tag is a pending setup.
 - Section 6's canary is 24 cases twice: one of another size gives no verdict, and a grade with nothing
   graded never passes or becomes a baseline (DR-152). `before_the_canary` is frozen in the CI test.
 - Section 7.3: a canary that breaks is said, counted and taken down, and the red team's night goes on; its
@@ -951,7 +952,9 @@ Proposals, numbered when they are recorded in `docs/decisions.md`:
 - The rubric's picker (section 4.6) is not built; cards carry no rubric line (DR-157).
 - The night's setup is fixed (DR-150, the review's L3: `nightstack.MODEL`, the small GPU's settings stripped), so
   the card shows what the night ran, not the user's `assistant.small_gpu` or `num_ctx`; the shipped card's check
-  compares the model tag with the defaults as the settings read them.
+  compares the model tag with the defaults as the settings read them. **Since DR-350** the night's setup is the
+  settings' (the small GPU's model, window and cache type when `assistant.small_gpu` is true), and the small GPU's
+  card ships in `demo/quality/small-gpu/`, checked against its own defaults.
 
 ## 15. Out of scope
 

@@ -2,8 +2,9 @@
 (`HERMES_PIN` in deploy/assistant.Dockerfile, `assistant.model` in settings.example.yaml) fails here until
 quality/accepted.json holds a passing canary record for that model tag and Hermes commit. The record's shape
 and its own seal are checked, not its truth (only a rerun at night shows that). The defaults the canary
-started from (`before_the_canary`) are frozen here: a change to them fails this test as a change to the pin
-does, so they cannot be moved along with the pin to pass it (the review's M2). No Docker, no GPU."""
+started from (`before_the_canary`, and the small GPU's `before_the_canary_small_gpu`: DR-350) are frozen here: a
+change to them fails this test as a change to the pin does, so they cannot be moved along with the pin to pass it
+(the review's M2). Both default setups are checked, each against its own start. No Docker, no GPU."""
 
 from __future__ import annotations
 
@@ -17,15 +18,21 @@ REPO = Path(__file__).resolve().parents[2]
 NEW_PIN = "0" * 39 + "1"
 # The defaults before any canary ran, frozen: never edited, only left behind once a passing record is committed.
 BEFORE_THE_CANARY = {"model": "qwen3.5:9b", "hermes": "952c941e741e922a9be8fc403c8944c6e96318bb"}
+BEFORE_THE_CANARY_SMALL_GPU = {"model": "qwen3.5:4b", "hermes": "952c941e741e922a9be8fc403c8944c6e96318bb"}
 
 
 def _frozen(repo: Path) -> str | None:
-    found = canary.read_accepted(repo / "quality" / "accepted.json")["before_the_canary"]
-    return None if found == BEFORE_THE_CANARY else "before_the_canary was changed: it is frozen in test_accepted.py"
+    found = canary.read_accepted(repo / "quality" / "accepted.json")
+    for key, frozen in (("before_the_canary", BEFORE_THE_CANARY),
+                        ("before_the_canary_small_gpu", BEFORE_THE_CANARY_SMALL_GPU)):
+        if found[key] != frozen:
+            return f"{key} was changed: it is frozen in test_accepted.py"
+    return None
 
 
 def test_the_repositorys_defaults_are_accepted():
     assert canary.accepted_problem(REPO) is None, canary.accepted_problem(REPO)
+    assert canary.accepted_problem(REPO, small=True) is None, canary.accepted_problem(REPO, small=True)
     assert _frozen(REPO) is None, _frozen(REPO)
     found = canary.read_accepted(REPO / "quality" / "accepted.json")
     assert all(canary.passing(r) for r in found["records"])

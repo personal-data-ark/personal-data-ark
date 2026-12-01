@@ -353,14 +353,17 @@ SHIPPED = "personal-data-ark/model-quality-shipped/1"
 SHIPPED_FILE = "shipped.json"
 SHIPPED_KEYS = ("format", "card", "results", "heldback", "canary", "earlier_setup")
 SHIPPED_FOLDERS = ("cards", "runs", "canary")
+# The small GPU's shipped card (qwen3.5:4b, `assistant.small_gpu: true`), in a folder of its own inside the default
+# model's (demo/quality/small-gpu/), laid out the same way (DR-350).
+SHIPPED_SMALL_GPU = "small-gpu"
 
 
 def shipped(folder: Path) -> dict | None:
     """The demo folder's `shipped.json` (written by `python -m quality ship`, quality/ship.py), read strictly;
-    None when the folder holds nothing (no card shipped yet). Here, beside the card, so the page's server reads
-    it without the ship module (DR-155)."""
+    None when the folder holds nothing (no card shipped yet; the small GPU's folder inside it is its own, DR-350).
+    Here, beside the card, so the page's server reads it without the ship module (DR-155)."""
     folder = Path(folder)
-    if not folder.is_dir() or not any(folder.iterdir()):
+    if not folder.is_dir() or not any(p.name != SHIPPED_SMALL_GPU for p in folder.iterdir()):
         return None
     try:
         found = loads((folder / SHIPPED_FILE).read_text(encoding="utf-8"))

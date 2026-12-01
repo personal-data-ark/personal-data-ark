@@ -130,12 +130,18 @@ def chosen_of(draft: engine.Draft) -> dict:
 
 
 def card_shipped(clone: engine.Clone) -> bool:
-    """Whether the demo ships a model quality card: a `.json` file in the repository's demo/quality/cards/, the
-    folder the page reads in demo mode (web/quality.py, DEMO). Repository files alone, never a record (DR-346)."""
-    try:
-        return any(p.suffix == ".json" and p.is_file() for p in (Path(clone.root) / "demo" / "quality" / "cards").iterdir())
-    except OSError:
-        return False
+    """Whether the demo ships a model quality card: a `.json` file in the repository's demo/quality/cards/ or
+    demo/quality/small-gpu/cards/, the folders the page reads in demo mode (web/quality.py, DEMO; the page shows
+    the other model's card, and says so, when the running model's ships none: DR-350). Repository files alone,
+    never a record (DR-346)."""
+    shipped = Path(clone.root) / "demo" / "quality"
+    for cards in (shipped / "cards", shipped / "small-gpu" / "cards"):
+        try:
+            if any(p.suffix == ".json" and p.is_file() for p in cards.iterdir()):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def missing(step: tour.Step, chosen: dict) -> list[str]:

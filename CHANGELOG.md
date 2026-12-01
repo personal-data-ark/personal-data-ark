@@ -10,6 +10,21 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The small GPU's model quality card
+
+- **The night grades the model the settings run** (DR-350, design `docs/designs/first-quality-card.md` section 4):
+  `qwen3.5:9b`, or `qwen3.5:4b` with `assistant.small_gpu: true`, with the window and Ollama's cache type the Ark
+  runs it with (the night's env file names them; the profiles the card records are written with them), for model
+  quality's nights and the red team's alike. `pda/nightstack.py`'s fixed `MODEL` is gone.
+- **Two shipped folders**: `demo/quality/` (the default model's) and `demo/quality/small-gpu/` (the small GPU's),
+  chosen with `python -m quality ship CARD --to`, each checked against its own setup's defaults;
+  `quality/tests/test_shipped_card.py` checks both.
+- **The canary per setup**: `quality/accepted.json` gains `before_the_canary_small_gpu` (frozen in
+  `test_accepted.py`), and a small GPU's canary is measured against the small GPU's records alone.
+- **The page in demo mode** shows the card for the model the settings run (compose hands the page the settings'
+  model as `PDA_PAGE_MODEL`), and says which model a card graded when it is not the one running. The tour's Model
+  quality step counts either folder's card.
+
 ### The demo's first install
 
 - **The sign-in in real browsers** (DR-333): CI's new `browser` job drives the connector's whole sign-in in Chromium

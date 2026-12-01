@@ -984,3 +984,12 @@ def test_with_a_card_shipped_model_quality_is_shown(running, capsys):
     (cards / "made-up.json").write_text("{}", encoding="utf-8")
     listed = {s["id"]: s for s in agent(capsys, "tour", "--list")["data"]["steps"]}
     assert listed["quality"]["missing"] == []
+
+
+def test_with_the_small_gpus_card_alone_model_quality_is_shown(running, capsys):
+    """DR-350: the small GPU's shipped card counts too; the page shows it, and says which model it graded."""
+    cards = running / "demo" / "quality" / "small-gpu" / "cards"
+    cards.mkdir(parents=True)
+    (cards / "made-up.json").write_text("{}", encoding="utf-8")
+    listed = {s["id"]: s for s in agent(capsys, "tour", "--list")["data"]["steps"]}
+    assert listed["quality"]["missing"] == []

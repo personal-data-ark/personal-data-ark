@@ -13,7 +13,7 @@
     python -m quality split AUTHOR_FILE --tuning-ids FILE
                                                the same, the tuning half exactly the listed ids (DR-169)
     python -m quality split --spend            a held-back set that gave its two readings joins the tuning half
-    python -m quality ship CARD [--heldback CARD]
+    python -m quality ship CARD [--heldback CARD] [--to demo/quality/small-gpu]
                                                a night's tuning card (and its results, the held-back card of its
                                                setup, the canary record that accepted it) into demo/quality/
     python -m quality ship --earlier           mark the shipped card as from an earlier setup than the
@@ -70,7 +70,9 @@ def parser() -> argparse.ArgumentParser:
     sh.add_argument("--heldback", type=Path, help="the held-back card of the same setup, when a reading was made")
     sh.add_argument("--earlier", action="store_true",
                     help="mark the shipped card as from an earlier setup (shipped.json's mark alone)")
-    sh.add_argument("--to", type=Path, default=REPO / "demo" / "quality", help=argparse.SUPPRESS)
+    sh.add_argument("--to", type=Path, default=REPO / "demo" / "quality",
+                    help="the shipped folder: demo/quality (the default model's, the default) or demo/quality/small-gpu "
+                         "(the small GPU's, qwen3.5:4b); each takes its own setup's card alone (DR-350)")
     return parser
 
 

@@ -238,15 +238,17 @@ def serve(args) -> int:
         vm.start_link(vm_control)   # the controller's link, on this container's loopback (DR-55)
     from web import quality
 
-    # Model quality's cards: the demo's shipped card in demo mode, else the night's folder mounted read-only
-    # (PDA_PAGE_QUALITY_DIR, compose: /quality); never both (DR-155).
+    # Model quality's cards: the demo's shipped card in demo mode (the one for the model the settings run,
+    # DR-350), else the night's folder mounted read-only (PDA_PAGE_QUALITY_DIR, compose: /quality); never both
+    # (DR-155).
+    model = _env("PDA_PAGE_MODEL") or settings.get("assistant.model")     # compose: the settings' assistant.model
     quality_dir = quality.folder_for(mode, args.quality_dir or (Path(_env("PDA_PAGE_QUALITY_DIR"))
-                                                                 if _env("PDA_PAGE_QUALITY_DIR") else None))
+                                                                 if _env("PDA_PAGE_QUALITY_DIR") else None), model)
     config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
                            dist=args.dist or server.DIST, hosts=hosts, gateway=client, push_key=push_key,
                            subscriptions=subscriptions, vm=vm_control, approver=approver, quality_dir=quality_dir,
-                           demo_local=demo_local, demo_peer=demo_peer)
+                           model=model, demo_local=demo_local, demo_peer=demo_peer)
     try:
         httpd = server.PageServer((args.listen, port), config)
     except ValueError as exc:

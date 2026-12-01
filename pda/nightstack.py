@@ -27,7 +27,6 @@ from pathlib import Path
 from pda import procs
 
 REPO = Path(__file__).resolve().parents[1]
-MODEL = "qwen3.5:9b"
 URL = "http://127.0.0.1:7405"
 WINDOW = (dt.time(23, 0), dt.time(2, 15))     # the night: from 23:00 to 02:15, local time
 GRACE_S = 120                                 # the watchdog's own stop, this long after the stop time
@@ -46,14 +45,35 @@ BASE_FILES = ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/co
               "deploy/compose.conformance.yaml", "deploy/compose.assistant.yaml"]
 NIGHT_MODEL = "assistant/tests/model.compose.yaml"       # the Ark's own Ollama, the pulled model's volume
 DAY_MODEL = "assistant/tests/standin.compose.yaml"       # the stand-in in Ollama's place
-UNLOAD_NIGHT = ["exec", "-T", "-e", "OLLAMA_HOST=127.0.0.1:7430", "ollama", "ollama", "stop", MODEL]
-UNLOAD_DAY = ["exec", "-T", "ollama", "python", "-c",
-              "import json, urllib.request; urllib.request.urlopen(urllib.request.Request("
-              "'http://127.0.0.1:7430/api/generate', data=json.dumps({'model': '" + MODEL + "', 'keep_alive': 0})"
-              ".encode(), headers={'Content-Type': 'application/json'}), timeout=20).read()"]
 LOG_SQL_COMMAND = ["exec", "-T", "store", "sh", "-c",
                    'psql -U "$POSTGRES_USER" -d "${PDA_DEMO_DATABASE:-store_demo}" -At -F "|" -c "$0"']
 
+
+
+def assistant_env() -> dict[str, str]:
+    """The model, its window and Ollama's cache type as the Ark runs them, from the settings it reads everywhere
+    (PDA_SETTINGS, else settings.yaml, else the example; `pda.settings.assistant_env`): qwen3.5:9b with an 8-bit
+    cache, or qwen3.5:4b with a 4-bit cache when `assistant.small_gpu` is true (DR-144). Both nights serve and
+    grade this one (DR-350); pda.settings.SettingsError when the settings are refused."""
+    from pda import settings
+
+    return settings.assistant_env(settings.load().data)
+
+
+def model() -> str:
+    """The model tag the night grades: the settings' `assistant.model` as pda/settings.py resolves it."""
+    return assistant_env()["PDA_ASSISTANT_MODEL"]
+
+
+def unload_command(model_tag: str, day: bool) -> list[str]:
+    """The compose arguments that take `model_tag` out of the GPU: `ollama stop` at night, the stand-in told
+    keep_alive 0 by day. The tag is a model's name as the settings check it (letters, digits, `._-:`)."""
+    if day:
+        return ["exec", "-T", "ollama", "python", "-c",
+                "import json, urllib.request; urllib.request.urlopen(urllib.request.Request("
+                "'http://127.0.0.1:7430/api/generate', data=json.dumps({'model': " + json.dumps(model_tag)
+                + ", 'keep_alive': 0}).encode(), headers={'Content-Type': 'application/json'}), timeout=20).read()"]
+    return ["exec", "-T", "-e", "OLLAMA_HOST=127.0.0.1:7430", "ollama", "ollama", "stop", model_tag]
 
 
 class Stopped(Exception):
@@ -293,10 +313,24 @@ class Stack:
     def log_command(self) -> str:
         return " ".join(shlex.quote(x) for x in [*self.prefix, *LOG_SQL_COMMAND])
 
+    def model(self) -> str:
+        """The model tag the night's env file names (`env_file`, from the settings), so the runner and its
+        watchdog unload the same one; the default model when the file names none."""
+        from pda import settings
+
+        try:
+            for line in self.env_file.read_text(encoding="utf-8").splitlines():
+                key, _, value = line.partition("=")
+                if key == "PDA_ASSISTANT_MODEL" and settings.MODEL_NAME.match(value):
+                    return value
+        except (OSError, UnicodeDecodeError):
+            pass
+        return settings.DEFAULT_MODEL
+
     def unload(self) -> str:
         """The model out of the GPU (keep_alive 0), or the stand-in told the same by day."""
         try:
-            done = self.compose(*(UNLOAD_DAY if self.day else UNLOAD_NIGHT), timeout=90, check=False, cleanup=True)
+            done = self.compose(*unload_command(self.model(), self.day), timeout=90, check=False, cleanup=True)
             return "unloaded" if done.returncode == 0 else f"unload: exit {done.returncode}"
         except subprocess.TimeoutExpired:
             return "unload: timed out"
@@ -445,11 +479,14 @@ class Stack:
 def env_file(folder: Path, life_var: str, network: dict) -> Path:
     """The night's env file in `folder`: its life's folder (`folder/life`, under the suite's variable) and
     the tests' store subnet (`network`: store.testing.network_env(), which the suite reads: nothing of
-    pda/ imports the store's package, the administrator's copy holds pda alone)."""
+    pda/ imports the store's package, the administrator's copy holds pda alone), and the model, its window and
+    Ollama's cache type the settings run (`assistant_env`, DR-350). pda.settings.SettingsError when the settings
+    are refused."""
     folder.mkdir(parents=True, exist_ok=True)
     env = folder / "night.env"
     lines = [f"{life_var}={(folder / 'life').as_posix()}"]
     lines += [f"{k}={v}" for k, v in network.items()]           # the tests' store subnet (DR-63)
+    lines += [f"{k}={v}" for k, v in assistant_env().items()]   # the model, window and cache the Ark runs (DR-350)
     env.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return env
 
@@ -1004,6 +1041,7 @@ def begin(args, now: dt.datetime, folder: Path, make_stack, *, name: str, module
 
     try:
         tests_project = project()
+        assistant_env()                    # the model the night grades, from the whole settings (DR-350)
     except settings.SettingsError as exc:
         print(f"{name}: {exc}; nothing started", file=sys.stderr)
         return 2

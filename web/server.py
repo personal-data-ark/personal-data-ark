@@ -157,6 +157,7 @@ class Config:
     approver: object | None = None           # web.approvals.Signer: signs the owner's Do it once on an action card
     clock: Callable = field(default=lambda: dt.datetime.now(dt.timezone.utc))   # what an action's lapse is checked against
     quality_dir: Path | None = None          # model quality's cards: the read-only mount, or the demo's shipped card
+    model: str | None = None                 # the model the settings run: the demo's shipped card is compared with it
     demo_local: bool = False                 # the demo page: development's rules, the demo's gateway, DEMO_OWNER
     demo_peer: str = DEMO_PEER_GATEWAY       # the demo page's one peer: its network's gateway, or an address (DR-195)
     routes: Path | None = None               # the route table the demo peer comes from (default: /proc/net/route)
@@ -570,9 +571,9 @@ class Handler(BaseHTTPRequestHandler):
         if method != "GET":
             raise Refused(405, "not-allowed", "not with this method")
         config = self.server.config
-        folder = config.quality_dir or quality.folder_for(config.mode)
+        folder = config.quality_dir or quality.folder_for(config.mode, model=config.model)
         try:
-            return self._json(200, quality.view(folder, demo=config.mode == "demo"))
+            return self._json(200, quality.view(folder, demo=config.mode == "demo", model=config.model))
         except quality.Unreadable as exc:
             sys.stderr.write(f"page: model quality could not be read ({exc})\n")
             raise Refused(503, "quality-unreadable", quality.QUALITY_WORDS) from None

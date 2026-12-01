@@ -17,6 +17,12 @@ def test_the_shipped_card_is_a_real_runs_unedited():
     _passes(ship.DEMO)
 
 
+def test_the_small_gpus_shipped_card_is_a_real_runs_unedited():
+    """DR-350: demo/quality/small-gpu/, the small GPU's card (qwen3.5:4b), checked against the small GPU's
+    defaults, as `python -m quality ship CARD --to demo/quality/small-gpu` wrote it."""
+    _passes(ship.DEMO / ship.SMALL_GPU)
+
+
 def _passes(folder) -> None:
     problems = ship.check(folder, ship.REPO)
     if problems is None:

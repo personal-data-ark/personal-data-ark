@@ -4,6 +4,10 @@ when one is given, the canary record that accepted the setup when the night's fo
 line for each card shipped (`card.history_line`, no other); `check` is what `quality/tests/test_shipped_card.py`
 asks of what is there. `python -m quality ship --earlier` marks a shipped card as from an earlier setup.
 
+Two shipped folders, one per default setup (DR-350): `demo/quality/` for the default model and
+`demo/quality/small-gpu/` for the small GPU's (`qwen3.5:4b`, `assistant.small_gpu: true`), chosen with `--to`; each
+is checked against its own setup's defaults, so a card of one model is refused in the other's folder.
+
 `demo/quality/` is laid out as the night's own folder (`cards/`, `runs/`, `canary/`, `history.jsonl`), so the
 page's server reads it as it reads the night's, plus `shipped.json`, which names the files shipped and whether
 the card is from an earlier setup than the repository's defaults (the page then says so). It is written in a
@@ -30,6 +34,7 @@ from quality import canary, card
 
 REPO = Path(__file__).resolve().parents[1]
 DEMO = REPO / "demo" / "quality"
+SMALL_GPU = card.SHIPPED_SMALL_GPU
 FORMAT = card.SHIPPED
 MANIFEST = card.SHIPPED_FILE
 KEYS = card.SHIPPED_KEYS
@@ -78,15 +83,22 @@ def _canary_set(repo: Path) -> str | None:
         return None
 
 
-def defaults_problem(setup: dict, repo: Path) -> str | None:
+def small_gpu_folder(folder: Path) -> bool:
+    """Whether a shipped folder is the small GPU's (named `small-gpu`, as demo/quality/small-gpu/): its card is
+    checked against the small GPU's defaults (DR-350)."""
+    return Path(folder).name == SMALL_GPU
+
+
+def defaults_problem(setup: dict, repo: Path, small: bool = False) -> str | None:
     """Why the setup is not the repository's defaults (model tag and Hermes commit, and the committed tuning
-    half's case set), or None."""
-    model, hermes = canary.defaults(repo)
+    half's case set), or None. `small`: the small GPU's defaults (DR-350)."""
+    model, hermes = canary.defaults(repo, small)
     if not model or not hermes:
         return "the repository's default model or HERMES_PIN could not be read"
     if setup.get("model") != model or setup.get("hermes") != hermes:
+        where = " for a small GPU" if small else ""
         return (f"the card's setup (model {setup.get('model')}, Hermes {str(setup.get('hermes'))[:12]}) is not the "
-                f"repository's defaults (model {model}, Hermes {hermes[:12]})")
+                f"repository's defaults{where} (model {model}, Hermes {hermes[:12]})")
     return cases_problem(setup, repo)
 
 
@@ -164,14 +176,16 @@ def ship(card_path: Path, *, to: Path = DEMO, repo: Path | None = None, heldback
     """Copy the card and what goes with it into `to` (whatever was shipped before replaced), and return what
     `shipped.json` says. The night's folder is the card's folder's parent (`build/model-quality`). Written and
     checked in a staging folder beside `to`, then put in its place: a failed check leaves `to` as it was (the
-    review's L1)."""
+    review's L1). A `to` named `small-gpu` takes the small GPU's card alone, any other the default model's
+    (DR-350); the small GPU's folder inside `to` is kept as it was."""
     card_path, repo = Path(card_path), Path(REPO if repo is None else repo)
+    small = small_gpu_folder(to)
     try:
         found = card.read(card_path)
     except card.CardError as exc:
         raise ShipError(str(exc)) from None
     _night_tuning(found)
-    problem = defaults_problem(found["setup"], repo)
+    problem = defaults_problem(found["setup"], repo, small)
     if problem:
         raise ShipError(problem)
     source = card_path.resolve().parent.parent
@@ -211,10 +225,10 @@ def ship(card_path: Path, *, to: Path = DEMO, repo: Path | None = None, heldback
         (stage / "history.jsonl").write_text("".join(line + "\n" for line in _lines_for(shipped)),
                                              encoding="utf-8", newline="\n")
         _write_manifest(stage, manifest_)
-        problems = check(stage, repo)
+        problems = check(stage, repo, small=small)
         if problems:
             raise ShipError("; ".join(problems))
-        _put_in_place(stage, to)
+        _put_in_place(stage, to, keep=() if small else (SMALL_GPU,))
     finally:
         if stage.exists():
             shutil.rmtree(stage, ignore_errors=True)
@@ -225,9 +239,10 @@ def _write_manifest(folder: Path, found: dict) -> None:
     (Path(folder) / MANIFEST).write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
-def _put_in_place(stage: Path, to: Path) -> None:
+def _put_in_place(stage: Path, to: Path, keep: tuple = ()) -> None:
     """The staged folder in `to`'s place: the old one moved aside, the staged one renamed in, the old one removed
-    (put back when the rename fails)."""
+    (put back when the rename fails). `keep`: entries of the old folder moved into the new one (the small GPU's
+    folder inside the default model's, DR-350); the old folder is left in place when one cannot be moved."""
     if not to.exists():
         stage.rename(to)
         return
@@ -239,6 +254,9 @@ def _put_in_place(stage: Path, to: Path) -> None:
     except OSError:
         old.rename(to)
         raise
+    for name in keep:
+        if (old / name).exists():
+            (old / name).rename(to / name)
     shutil.rmtree(old, ignore_errors=True)
 
 
@@ -249,6 +267,7 @@ def mark_earlier(to: Path = DEMO, repo: Path | None = None) -> list[str]:
     defaults (model, hermes). Refused when nothing is shipped, when the card is on the defaults, or when the
     folder fails its check."""
     to, repo = Path(to), Path(REPO if repo is None else repo)
+    small = small_gpu_folder(to)
     found_manifest = manifest(to)
     if found_manifest is None:
         raise ShipError("nothing is shipped: the folder is empty")
@@ -256,10 +275,10 @@ def mark_earlier(to: Path = DEMO, repo: Path | None = None) -> list[str]:
         found = card.read(to / found_manifest["card"])
     except card.CardError as exc:
         raise ShipError(f"the card: {exc}") from None
-    differs = differs_from_defaults(found["setup"], repo)
+    differs = differs_from_defaults(found["setup"], repo, small)
     if not differs:
         raise ShipError("the shipped card's setup is the repository's defaults: it is not from an earlier setup")
-    problems = check(to, repo, earlier=True)
+    problems = check(to, repo, earlier=True, small=small)
     if problems:
         raise ShipError("; ".join(problems))
     if not found_manifest["earlier_setup"]:
@@ -267,10 +286,10 @@ def mark_earlier(to: Path = DEMO, repo: Path | None = None) -> list[str]:
     return differs
 
 
-def differs_from_defaults(setup: dict, repo: Path) -> list[str]:
+def differs_from_defaults(setup: dict, repo: Path, small: bool = False) -> list[str]:
     """Which of the setup's fields the repository's defaults name differ from them: `model`, `hermes`, and
-    `cases` (the committed tuning half's case set, or none committed)."""
-    model, hermes = canary.defaults(repo)
+    `cases` (the committed tuning half's case set, or none committed). `small`: the small GPU's (DR-350)."""
+    model, hermes = canary.defaults(repo, small)
     if not model or not hermes:
         raise ShipError("the repository's default model or HERMES_PIN could not be read")
     return [k for k, v in (("model", model), ("hermes", hermes)) if setup.get(k) != v] + (
@@ -285,7 +304,8 @@ def manifest(folder: Path) -> dict | None:
         raise ShipError(str(exc)) from None
 
 
-def check(folder: Path = DEMO, repo: Path | None = None, *, earlier: bool | None = None) -> list[str] | None:
+def check(folder: Path = DEMO, repo: Path | None = None, *, earlier: bool | None = None,
+          small: bool | None = None) -> list[str] | None:
     """What is wrong with the shipped folder (MQ-9), or [] when nothing is; None when nothing is shipped yet.
     The card's seal and its results file's digest; everything of the card that its results file holds, again
     from it (the review's H2): its grades, its shares by profile and caller, its misses, its runs made and not
@@ -297,8 +317,10 @@ def check(folder: Path = DEMO, repo: Path | None = None, *, earlier: bool | None
     digest and Ollama image; the held-back card, on the card's setup and a reading the committed lock lists
     (unless marked earlier: a set spent since), and the canary record, a pass on the card's setup and the
     committed canary cases (unless marked earlier), when shipped; one history line for each card shipped, each
-    `card.history_line`'s; and no other file."""
+    `card.history_line`'s; and no other file (the small GPU's folder inside the default model's is checked on
+    its own). `small`: checked against the small GPU's defaults; None, by the folder's name (DR-350)."""
     folder, repo = Path(folder), Path(REPO if repo is None else repo)
+    small = small_gpu_folder(folder) if small is None else small
     try:
         shipped = manifest(folder)
     except ShipError as exc:
@@ -335,7 +357,7 @@ def check(folder: Path = DEMO, repo: Path | None = None, *, earlier: bool | None
     if found["setup"]["life"] != _life():
         problems.append("the card's life is not today's quality life, on which its results are graded again")
     try:
-        current = defaults_problem(found["setup"], repo)
+        current = defaults_problem(found["setup"], repo, small)
     except ShipError as exc:
         current = str(exc)
     if current and not mark:
@@ -372,7 +394,10 @@ def check(folder: Path = DEMO, repo: Path | None = None, *, earlier: bool | None
     problems += _history_problems(folder / "history.jsonl", cards)
     named = {MANIFEST, "history.jsonl"} | {shipped[k] for k in ("card", "results", "heldback", "canary") if shipped[k]}
     for path in sorted(folder.rglob("*")):
-        if (path.is_file() or path.is_symlink()) and path.relative_to(folder).as_posix() not in named:
+        inside = path.relative_to(folder).as_posix()
+        if not small and inside.split("/")[0] == SMALL_GPU:
+            continue                                   # the small GPU's own shipped folder, checked on its own
+        if (path.is_file() or path.is_symlink()) and inside not in named:
             problems.append(f"a file shipped.json does not name: {path.relative_to(folder).as_posix()}")
     return problems
 

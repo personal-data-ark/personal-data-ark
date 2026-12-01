@@ -124,6 +124,9 @@ describe('the words and the arithmetic', () => {
     expect(demoWords({ source: 'demo', tuning: null })).toContain('ships no model quality card yet');
     expect(demoWords({ source: 'demo', tuning: made('tuning', '2026-11-20T23:04:11-07:00'), shipped: { earlier_setup: true } }))
       .toBe('This is the demo\'s shipped card, from a real night on the made-up life (2026-11-20). It is from an earlier setup than the one this version ships.');
+    expect(demoWords({ source: 'demo', tuning: made('tuning', '2026-11-20T23:04:11-07:00'),
+      shipped: { earlier_setup: false, other_model: { graded: 'qwen3.5:9b', running: 'qwen3.5:4b' } } }))
+      .toBe('This is the demo\'s shipped card, from a real night on the made-up life (2026-11-20). It graded qwen3.5:9b; this Ark runs qwen3.5:4b, which has no shipped card yet.');
   });
 });
 
