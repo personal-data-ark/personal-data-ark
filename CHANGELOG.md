@@ -66,6 +66,9 @@ here names the contract version a code release implements.
   (`tour.step-unfinished`, new) and offers repeat or skip; a step past sign-in names the sign-in step first when the
   mock AI is signed out (`tour.sign-in-first`, new); a repeated step is marked done once it passes; and "next" on the
   end step finishes the tour in one call.
+- **The agent guides** (DR-340): AGENTS.md and the Claude Code skill now ask one question at a time (a bundled choice
+  once recorded the wrong answer), say "open a new terminal" with any step that installs a command, and leave the
+  Ark's own tools uncalled if they appear in the agent's own session (rule 5).
 
 ### The user's wording before v0.1.0
 

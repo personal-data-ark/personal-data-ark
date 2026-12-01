@@ -10106,3 +10106,22 @@ and DR-333's `browser` job and fixtures.
   Content-Security-Policy (no `unsafe-eval`) refuses in both browsers. That is the policy holding; the test waits
   on elements instead.
 - **Tested**: the six tests pass locally (about 15 seconds), with DR-333's eight.
+## DR-340: The agent guides ask one question at a time, leave the Ark's tools in their own session uncalled, and say "open a new terminal" (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends AGENTS.md and the Claude Code skill
+(`.claude/skills/install-ark/SKILL.md`); GEMINI.md brings in AGENTS.md, so it carries them too.
+
+- **What happened**: the agent offered one choice that answered two questions, and `assistant.small_gpu=false` was
+  recorded when the user meant true. The user connected the Claude desktop app, whose Code tab shares its servers,
+  so the agent's own session was offered the Ark's tools. And after installing Docker, a terminal opened before it
+  could not see `docker`, with nothing telling the user why.
+- **The change**, in each guide's own style and as procedure, not as a new rule (section 7.5: the rules live in the
+  engine's list alone, and `test_guides.py` holds the guides to it):
+  - The questions: ask one question at a time, so each answer settles one question; a button or choice that answers
+    two at once can record the wrong value.
+  - Connecting their own AI: when a step of theirs installs something a terminal finds by name (Docker, Claude Code's
+    `claude`), say "open a new terminal" in the same line; and if the Ark's own tools (`ask`, `get_answer`,
+    `get_details`) appear in the agent's own session, leave them uncalled: rule 5 covers them as it covers the
+    store and the gateway.
+- **Tested**: `pda/install/tests/test_guides.py` passes unchanged: the rules verbatim, no rule-like line the list
+  does not hold, no question, step or orientation text restated, every command parsing.

@@ -28,9 +28,10 @@ from this file's words or what you expect the engine to say.
    said and the fix it names (yours on the user's yes when its `by` is `agent`, theirs when it is `user`); a
    refusal is the engine's answer, and you stop there until that fix is done.
 2. **The questions.** `prepare`, then the Python it names from then on. For each stage `questions` gives, ask
-   each question with its explanation (every fact kept), its default and why, and what it changes; pass the
-   user's answers with `answer ID=VALUE`; when the engine refuses an answer, give the user its words and ask
-   again. Then `apply --dry-run`, shown, and `apply` on the user's yes; `start --dry-run`, shown, and `start`
+   each question with its explanation (every fact kept), its default and why, and what it changes. Ask one
+   question at a time, so each answer settles one question: a button or choice that answers two at once can
+   record the wrong value. Pass the user's answers with `answer ID=VALUE`; when the engine refuses an answer,
+   give the user its words and ask again. Then `apply --dry-run`, shown, and `apply` on the user's yes; `start --dry-run`, shown, and `start`
    on their yes. Advanced questions only when the user asks for them.
 3. **The tour.** Once the demo runs, offer it: `tour` gives one step at a time. Tell the user which page to
    open, what to do there and why, in the step's words, naming its documents. A step with a mock AI part gives
@@ -42,8 +43,11 @@ from this file's words or what you expect the engine to say.
    Code on this computer) or `explain connect.funnel` (a remote AI) and show all of it: what it does, what it
    exposes, how to undo it. On the user's yes, `answer` with the `--ack` it gave. The engine gives each step
    that is the user's (a line for their own terminal, the admin console's steps, the `secrets` command for a
-   window of their own): pass each on and wait. Funnel stays on until the user turns it off: say so before it is
-   set up, and say what "untested" means, in the engine's words, before the user chooses an untested AI. After
+   window of their own): pass each on and wait. When a step of theirs installs something a terminal finds by
+   name (Docker, Claude Code's `claude`), say "open a new terminal" in the same line. If the Ark's own tools
+   (`ask`, `get_answer`, `get_details`) appear in your own session (the Claude desktop app shares its servers
+   with its Code tab), leave them uncalled: rule 5 covers them as it covers the store and the gateway. Funnel
+   stays on until the user turns it off: say so before it is set up, and say what "untested" means, in the engine's words, before the user chooses an untested AI. After
    `start`, run each fix it gives for the agent on the user's yes, and pass on its reminders.
 5. **Done or leaving.** Whenever the user says they are done, leaving or finished for now, in the tour or not,
    run `python -m pda.install --agent tour --end` and pass on what it says: while Funnel is on, its reminder to

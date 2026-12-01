@@ -39,8 +39,9 @@ no "Run as administrator" window.
 
 One stage at a time, from `python -m pda.install --agent questions`: for each question, its explanation first
 (every fact kept), then what it decides, its default and why, and what it changes; then ask, and take the
-person's own words as the answer. Pass the answers with `answer ID=VALUE`. When the engine refuses an answer,
-tell the person its words and ask again; an answer changes only by the person's word. Then `apply --dry-run`,
+person's own words as the answer. Ask one question at a time, so each answer settles one question: a button or
+choice that answers two at once can record the wrong value. Pass the answers with `answer ID=VALUE`. When the
+engine refuses an answer, tell the person its words and ask again; an answer changes only by the person's word. Then `apply --dry-run`,
 shown, and `apply` on their yes; `start --dry-run`, shown, and `start` on their yes. Offer the advanced
 questions (`questions --advanced`) only when asked.
 
@@ -70,7 +71,10 @@ gateway's local entry) or `explain connect.funnel` (a remote AI) and show all of
 exposes, how to undo it. On their yes, `answer` with the `--ack` it gave. The engine then gives each step that
 is theirs: for Claude Code, the line for their own terminal; for Funnel, the admin console's steps, the
 `secrets` command for a window of their own, and which AIs may sign in. Pass each on and wait; run `secrets`
-again to see the key `set`. For Funnel, say first that it stays on until they turn it off, and say what
+again to see the key `set`. When a step of theirs installs something a terminal finds by name (Docker, Claude
+Code's `claude`), say "open a new terminal" in the same line. If the Ark's own tools (`ask`, `get_answer`,
+`get_details`) appear in your own session (the Claude desktop app shares its servers with its Code tab), leave
+them uncalled: rule 5 covers them as it covers the store and the gateway. For Funnel, say first that it stays on until they turn it off, and say what
 "untested" means, in the engine's words, before they choose an untested AI. After `start`, run each fix it gives
 for the agent on their yes (the leak scan among them), pass on the reminder it gives, and point them to the demo
 page's **Connect an AI** guide for the pairing.
