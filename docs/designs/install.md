@@ -251,7 +251,7 @@ any `.venv` exists (as `pda.release check` does, DR-134); so do the orientation'
 |---|---|---|
 | Not elevated | `pda.upgrade.elevated()` (an administrator's token, or root) | refuses: "run this in an ordinary window" |
 | The operating system | `platform.system()` | says what applies (the demo runs on Windows 11 and Linux; macOS is not claimed, README.md's Platforms) |
-| Python 3.10 or newer, git, Node.js 24.15 or 22.22 | as `scripts/demo.sh` checks Python; `git --version`; `node --version` | refuses without Python or git; warns without Node (the page is not built, and its server says how to build it) |
+| Python 3.10 or newer, git, Node.js as web/app/package.json's `engines` (24.15 or newer, 22.22.2 or newer, 26 and newer; DR-343) | as `scripts/demo.sh` checks Python; `git --version`; `node --version` | refuses without Python or git; warns without Node (the page is not built, and its server says how to build it) |
 | Docker running, Compose 2.24.4 or newer | `docker info`; `pda.settings.compose_problem()` | refuses, naming Docker Desktop (Windows) or Docker Engine (Linux) as the user's install |
 | On Linux, the account can reach Docker | `docker info` as this account | refuses without it, naming the user's step (the `docker` group, which is root on this machine in all but name, or rootless Docker: the user's choice, never the agent's) |
 | A release copy in use | `pda.release.copy_in_use()` | refuses: this clone's Ark already runs from a copy (DR-118); the demo installer is for a clone that serves the made-up life alone |

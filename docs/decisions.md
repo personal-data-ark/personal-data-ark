@@ -10157,3 +10157,16 @@ and DR-333's `browser` job and fixtures.
 - **Tested**: `pda/install/tests/test_apply.py`: a dry run after an apply says every file unchanged, writes nothing,
   and the apply then says the same; from nothing and after a change, each file's dry-run state is the apply's. The
   first fails on the old engine.
+## DR-343: The preflight's Node.js versions are the page's own (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Amends section 4.0's Node.js check.
+
+- **What happened**: Node.js v26.13.1 was warned about ("not 24.15 or 22.22"), and the page built and ran fine with
+  it. `web/app/package.json` already accepts it (`engines.node`: `^22.22.2 || ^24.15.0 || >=26.0.0`); the
+  preflight's own pattern accepted 24.15.x and 22.22.x alone, so it would have warned about 24.16 too, though the
+  README says "24.15 or newer".
+- **The change**: `check.NODE` is the engines field's three ranges, and `node_fits` reads `node --version` against
+  them; a test holds `NODE` equal to `package.json`'s field, so the two cannot drift again. The warning names the
+  ranges and, like the missing Node's, says to open a new terminal after installing.
+- **Tested**: `pda/install/tests/test_check.py`: `NODE` written out is the engines field word for word; v26.13.1,
+  24.15.0, 24.16.2, 22.22.2, 22.23.0 and 27 fit, and 24.14.9, 22.22.1, 25, 23, 20 and a non-version do not.

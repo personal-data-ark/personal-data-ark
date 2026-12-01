@@ -612,7 +612,7 @@ browser tab alone: never written to a file, logged or printed. The API never ret
 | `preflight.os` | info | {system}: {said} | - |
 | `preflight.git-missing` | fail | git was not found: the installer needs it | user |
 | `preflight.node-missing` | warn | Node.js was not found: the page is not built, and its server says how to build it | user |
-| `preflight.node-version` | warn | Node.js {found} is not 24.15 or 22.22, the versions the page is built with | user |
+| `preflight.node-version` | warn | Node.js {found} is not one the page is built with (web/app/package.json: 22.22.2 or newer in 22, 24.15 or newer in 24, or 26 and newer) | user |
 | `preflight.docker-missing` | fail | Docker was not found, or is not running ({why}) | user |
 | `preflight.docker-not-on-path` | fail | Docker is installed ({where}), but this terminal cannot see it: it was opened before Docker's installer put docker on the PATH (DR-326) | user |
 | `preflight.docker-access` | fail | this account cannot reach Docker ({why}) | user |

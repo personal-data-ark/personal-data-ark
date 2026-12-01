@@ -73,6 +73,8 @@ here names the contract version a code release implements.
   agent as U+FFFD; the envelope is now written as UTF-8 bytes, whatever the console's code page.
 - **`apply --dry-run` says what `apply` then does** (DR-342): it said deploy/.env and deploy/services.local.yaml
   "would write" when the apply then left all three files unchanged; it now derives them exactly as the apply does.
+- **The Node.js check accepts what the page accepts** (DR-343): v26 (and 24.16) were warned about, though
+  web/app/package.json accepts them; the preflight now reads the same three ranges, held equal by a test.
 
 ### The user's wording before v0.1.0
 

@@ -27,7 +27,19 @@ from pda.install import engine, manifest, record, start
 
 PROJECT_ADDRESS = "https://github.com/personal-data-ark/personal-data-ark"
 ENGINE_FORWARDS_LOOPBACK = 28      # Docker Engine before 28 forwards the LAN to a port published on 127.0.0.1 (DR-199)
-NODE = (r"^v24\.15\.", r"^v22\.22\.")
+# The Node.js versions the page is built with: web/app/package.json's `engines.node` (^22.22.2 || ^24.15.0 ||
+# >=26.0.0), held equal to it by test_check.py (DR-343). The first install's v26.13.1 was warned about though the file
+# accepts it, and so would have been any 24.16.
+NODE = ((22, 22, 2, 22), (24, 15, 0, 24), (26, 0, 0, None))     # (major, minor, patch, the highest major or None)
+
+
+def node_fits(version: str) -> bool:
+    """Whether `node --version`'s answer is one web/app/package.json accepts."""
+    found = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", version.strip())
+    if not found:
+        return False
+    got = tuple(int(n) for n in found.groups())
+    return any(got >= (major, minor, patch) and (top is None or got[0] <= top) for major, minor, patch, top in NODE)
 which = shutil.which             # the tests replace it
 
 
@@ -294,7 +306,7 @@ def machine(found: list) -> None:
         found.append(("preflight.node-missing", {}))
     else:
         code, version = start._run([node, "--version"], None, 30)
-        if code == 0 and any(re.match(p, version) for p in NODE):
+        if code == 0 and node_fits(version):
             found.append(("preflight.passed", {"check": "Node.js", "said": version}))
         else:
             found.append(("preflight.node-version", {"found": version[:20] or "of unknown version"}))

@@ -68,10 +68,12 @@ REGISTRY: dict[str, Code] = {
                                   ("user", "say", "install git, then run plan again"), _D + "the-preflight"),
     "preflight.node-missing": Code("warn", "Node.js was not found: the page is not built, and its server says "
                                            "how to build it",
-                                   ("user", "say", "install Node.js 24.15 or 22.22 if you want the page built"),
+                                   ("user", "say", "install Node.js 24.15 or newer (or 22.22) if you want the "
+                                                   "page built, then open a new terminal"),
                                    _D + "the-preflight"),
-    "preflight.node-version": Code("warn", "Node.js {found} is not 24.15 or 22.22, the versions the page is built "
-                                           "with", ("user", "say", "install Node.js 24.15 or 22.22"),
+    "preflight.node-version": Code("warn", "Node.js {found} is not one the page is built with (web/app/package.json: "
+                                           "22.22.2 or newer in 22, 24.15 or newer in 24, or 26 and newer)",
+                                   ("user", "say", "install Node.js 24.15 or newer, then open a new terminal"),
                                    _D + "the-preflight"),
     "preflight.docker-missing": Code("fail", "Docker was not found, or is not running ({why})",
                                      ("user", "say", "start Docker if it is installed; else install it, your install, "

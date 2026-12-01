@@ -549,3 +549,25 @@ def test_the_linux_line_installs_docker_engine(monkeypatch):
     code, values = check.docker_down("Linux", OSError("docker info could not run (FileNotFoundError)"))
     assert code == "preflight.docker-missing" and "docs.docker.com/engine/install" in values["install"]
     assert check.docker_down("Linux", OSError("permission denied"))[0] == "preflight.docker-access"
+
+
+# --- the Node.js versions are web/app/package.json's (DR-343) -------------------------------------------------------
+
+def test_the_node_versions_are_the_pages_own():
+    import json
+    from pathlib import Path
+    from pda.install import check
+    engines = json.loads((Path(__file__).resolve().parents[3] / "web" / "app" / "package.json").read_text(
+        encoding="utf-8"))["engines"]["node"]
+    shown = " || ".join(f"^{a}.{b}.{c}" if top is not None else f">={a}.{b}.{c}" for a, b, c, top in check.NODE)
+    assert shown == engines
+
+
+@pytest.mark.parametrize("version,fits", [
+    ("v26.13.1", True), ("v24.15.0", True), ("v24.16.2", True), ("v22.22.2", True), ("v22.23.0", True),
+    ("v27.0.0", True), ("v24.14.9", False), ("v22.22.1", False), ("v25.1.0", False), ("v23.4.0", False),
+    ("v20.11.0", False), ("not a version", False), ("", False),
+])
+def test_node_fits_as_package_json_says(version, fits):
+    from pda.install import check
+    assert check.node_fits(version) is fits
