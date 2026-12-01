@@ -9994,3 +9994,33 @@ function of DR-325.
   - no answer's text on stdout, stderr or in any kept file, and no token in the API;
   - the lock held as `page` refuses a narrated step; a refusal before a send asks nothing;
   - a whole sign-in through the connector in this process reaches 127.0.0.1 alone, and a refused one keeps nothing.
+
+## DR-331: The mock AI's page, part 2: the page itself (built from DR-310)
+
+**Status:** accepted, 2026-11-30. Builds DR-310's section 2 on DR-330's server: `demo/mockai/` (one HTML file, one
+script, one style sheet; no build step and no npm package).
+
+- **The change**:
+  - Until it is signed in, the page shows **Sign in** and the three steps that are the user's (Open sign-ins on
+    Domains, the pairing code typed into the connector's sign-in page, Allow on Approvals). The connector's page
+    opens in a new tab, and the state is read again when the user comes back to the page's tab.
+  - A list of the tour's steps (Levels, Ticket, Plate, Ask in words, Switch), each with what the user does on the
+    Ark's page (narrate's own words) and its questions as buttons; **Collect with its ticket** once a ticket came;
+    **Start this step again**.
+  - A question of the user's own: **Read records** (`get_details`, with a domain) or **Ask in words** (`ask`), with
+    the fixed purpose shown.
+  - Each answer: the call, what crossed (level, status, reason, placeholders, contact placeholders, ticket, time),
+    the change since the last answer to the same question, the gateway's text whole with each placeholder and
+    ticket marked in place, then the mock AI's own line, marked as its own. **Ask again** under every answer.
+  - **Sign out** and **Stop the mock AI** at the foot.
+- **Safety**: every answer and label goes into the page with `textContent` (no markup sink in its script); no
+  inline script, style or handler, so the server's Content-Security-Policy holds; no form, as its writes are
+  `fetch()` calls (DR-307); the run's key is taken from the fragment, kept in this tab's `sessionStorage`, taken off
+  the address bar, and sent in the header; no cookie; nothing on a timer. Each mark has its word beside it, so no
+  colour carries meaning alone.
+- **Tested**: `demo/tests/test_mockai_page.py`: the three files served with the server's headers and without the
+  key, nothing else served; no inline script, style or handler, nothing loaded from away, no form; no markup sink
+  and no timer in the script; every element the script names is on the page; the key header is the server's, with
+  no cookie and no `localStorage`; each mark carries its word. Looked at in a browser against the stand-in gateway
+  (levels and ticket answers, marks, reload keeping the key). The real-browser half of DR-310 section 7 (a planted
+  `<script>` shown as text) waits for the browser job of DR-313.

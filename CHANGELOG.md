@@ -48,6 +48,9 @@ here names the contract version a code release implements.
   the request's ticket; the sign-in step starts the AI first and says what each of the connector's four failures
   means; Chat's step asks the question that brings the planted stranger's message up; Model quality is told, not
   shown, until a card ships.
+- **The mock AI's page itself** (DR-331): sign in, each tour step's questions as buttons with what to do on the Ark's
+  page, a question of your own, and each answer whole with what crossed above it, its placeholders and ticket
+  marked in place, **Ask again** and the change since the last answer. Text alone, no timer, no form.
 - **The mock AI's page: its server and per-step verdicts** (DR-330, from the design DR-310): `python -m demo.mockai`
   serves the mock AI on `127.0.0.1:7406`, with the real sign-in, each tour step's script calls sent when the user
   presses them, free questions, and what crossed worked out by code. Each step's verdicts are kept apart

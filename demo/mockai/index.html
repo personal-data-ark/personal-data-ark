@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock AI: the demo's outside AI</title>
+<link rel="stylesheet" href="/mockai.css">
+<script src="/mockai.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Mock AI</h1>
+  <p class="sub">The demo's outside AI. It asks the Ark as the caller <strong>claude</strong>, through the connector
+    on this computer, like any outside AI would. Every answer below is the gateway's, from the made-up life.</p>
+  <p id="sign-in-state" class="state" role="status"></p>
+</header>
+
+<p id="no-key" class="problem" hidden>This page needs the key the mock AI's window printed with its address. Open
+  that address (it ends in <code>#key=...</code>) from the window where <code>python -m demo.mockai</code> runs.</p>
+<p id="problem" class="problem" role="alert" hidden></p>
+
+<main id="main" hidden>
+  <section id="sign-in" aria-labelledby="sign-in-title" hidden>
+    <h2 id="sign-in-title">Sign in</h2>
+    <p>The sign-in is the real one, as claude.ai would do it. The steps in it are yours:</p>
+    <ol>
+      <li>On the Ark's page, open <strong>Domains</strong> and tap <strong>Open sign-ins</strong> under Outside
+        access.</li>
+      <li>Press <strong>Sign in</strong> here: the connector's sign-in page opens in a new tab. Type the pairing code
+        the Domains page shows into it.</li>
+      <li>On the Ark's page, open <strong>Approvals</strong>, compare the codes on the card and tap
+        <strong>Allow</strong>. Then come back to this tab.</li>
+    </ol>
+    <p><button id="sign-in-button" type="button">Sign in</button>
+      <button id="refresh" type="button" class="quiet">I have finished signing in</button></p>
+  </section>
+
+  <section id="steps" aria-labelledby="steps-title">
+    <h2 id="steps-title">The tour's questions</h2>
+    <p><label for="step">Tour step</label>
+      <select id="step"></select>
+      <span id="step-state" class="state"></span></p>
+    <ul id="step-acts" class="acts"></ul>
+    <div id="step-questions" class="questions"></div>
+    <p><button id="start-again" type="button" class="quiet">Start this step again</button></p>
+  </section>
+
+  <section id="free" aria-labelledby="free-title">
+    <h2 id="free-title">Or ask your own question</h2>
+    <fieldset>
+      <legend>How the mock AI asks</legend>
+      <label><input type="radio" name="tool" value="get_details" checked> Read records (get_details)</label>
+      <label><input type="radio" name="tool" value="ask"> Ask in words (ask, worded by the Ark's assistant)</label>
+    </fieldset>
+    <p id="free-domain-row"><label for="free-domain">Domain</label> <select id="free-domain"></select></p>
+    <p id="free-question-row" hidden><label for="free-question">Your question</label><br>
+      <textarea id="free-question" rows="2" maxlength="500"></textarea></p>
+    <p><button id="free-send" type="button">Send</button>
+      <span class="note">Sent at the levels the caller claude has now, with a fixed purpose: <span
+        id="free-purpose"></span>.</span></p>
+  </section>
+
+  <section id="answers" aria-labelledby="answers-title" aria-live="polite">
+    <h2 id="answers-title">Answers</h2>
+    <p id="no-answers" class="note">Nothing asked yet. Pick a question above.</p>
+    <div id="answer-list"></div>
+  </section>
+</main>
+
+<footer id="foot" hidden>
+  <button id="sign-out" type="button" class="quiet">Sign out</button>
+  <button id="stop" type="button" class="quiet">Stop the mock AI</button>
+</footer>
+
+<template id="answer-template">
+  <article class="answer">
+    <p class="asked"><span class="word">You asked:</span> <code class="call"></code></p>
+    <p class="crossed"></p>
+    <p class="compare" hidden></p>
+    <p class="answer-head">The answer, as the gateway gave it:</p>
+    <pre class="text"></pre>
+    <p class="said"><span class="word">Mock AI:</span> <span class="said-text"></span></p>
+    <p class="actions"></p>
+  </article>
+</template>
+</body>
+</html>
