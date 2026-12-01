@@ -9560,3 +9560,26 @@ words and design section 4.00; the README's own three rules unchanged.
 - **Left for the user**: the repository's Discussions are not switched on yet (a repository setting, the user's).
 - **Tested**: `pda/install/tests/test_orientation.py` holds the picture's words (no smart home; ChatGPT untested in
   the text, the image and the sentence); INS-12's checks pass for every new word.
+
+## DR-307: The pairing form posts with the connector's own origin (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install, Windows with Edge). Amends DR-42's pairing page.
+
+- **What broke**: every pairing code typed on the connector's sign-in page got a bare 403, so no outside client could
+  sign in from a real browser: the mock AI's steps of the tour, and claude.ai's sign-in through Funnel. The pairing
+  form (`/authorize/pair`) was served with `Referrer-Policy: no-referrer`. Under the Fetch standard ("append a
+  request Origin header"), a form's POST from a page under that policy carries `Origin: null`, and the guard
+  (`connector/guard.py`, DR-41) refuses an `Origin` that is not the connector's own or a served client's callback
+  origin with a bare 403, before any route: the code never reached `/authorize`.
+- **Why the tests missed it**: `connector/tests/test_pairing.py` posted the form with the connector's own origin set by
+  hand, which no browser sends from that page.
+- **The change**: the form is served with `Referrer-Policy: same-origin`. Its POST to the connector itself then
+  carries the connector's origin; a request to any other site still carries no referrer. The code is posted in the
+  form's body, never in a URL (DR-42), so `no-referrer` protected nothing the new policy gives away. The guard is
+  unchanged: `Origin: null` is still refused.
+- **Tested**: the form's header is `same-origin`; a post with the origin a browser derives from the form's own
+  policy (`browser_origin`, after the Fetch standard) reaches the consent card; a post with `Origin: null` still gets
+  the bare 403 and raises nothing. By hand, in the running demo after the change: the mock AI signed in from Edge
+  ("signed in as claude, 3 tools offered").
+- **Left open**: the page's server (`web/server.py`) also sends `Referrer-Policy: no-referrer`; its writes worked
+  during the same tour, but whether any of its form posts can meet `Origin: null` is to be checked on its own.

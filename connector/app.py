@@ -261,9 +261,13 @@ def build_app(public: str, caller: str, link, store: Store, *, providers=PROVIDE
         fields = "".join(f"<input type=hidden name={html.escape(k)} value=\"{html.escape(str(query[k])[:2000])}\">"
                          for k in REQUEST_FIELDS if query.get(k) is not None)
         body = PAIRING.format(again=AGAIN if query.get("again") else "", fields=fields, most=PAIRING_MAX)
+        # `same-origin`, not `no-referrer`: under `no-referrer` a browser posts this form with `Origin: null`
+        # (the Fetch standard's "append a request Origin header"), which the guard refuses as a foreign
+        # origin, so no pairing code ever reached /authorize. `same-origin` keeps the connector's own
+        # origin on that post and still sends nothing to any other site.
         return HTMLResponse(page("Enter the pairing code", body),
                             headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
-                                     "Referrer-Policy": "no-referrer"})
+                                     "Referrer-Policy": "same-origin"})
 
     def shut_page(kind: str) -> Response:
         title, words = SHUT[kind]

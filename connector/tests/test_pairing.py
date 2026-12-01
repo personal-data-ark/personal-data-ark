@@ -25,7 +25,7 @@ def test_a_sign_in_without_the_pairing_code_gets_the_form_and_raises_nothing(run
     assert form.status_code == 200 and "name=pairing" in form.text and "method=post action=/authorize" in form.text
     fields = _form(form.text)
     assert fields["client_id"] == CLIENT and fields["redirect_uri"] == CALLBACK and fields["code_challenge"] == challenge
-    assert form.headers["x-frame-options"] == "DENY" and form.headers["referrer-policy"] == "no-referrer"
+    assert form.headers["x-frame-options"] == "DENY" and form.headers["referrer-policy"] == "same-origin"
     # The owner is told to pair only a sign-in they started themselves, in this tab (security review)
     assert "from your own Claude settings, in this browser tab" in form.text and "someone sent you" in form.text
     assert running.link.refusals == []          # the form's first showing is not a refusal
@@ -40,6 +40,48 @@ def test_the_form_sends_the_request_back_with_the_code_and_the_card_shows_it(run
     assert sent.status_code == 302 and "/authorize/wait?" in sent.headers["location"], sent.text
     assert len(running.link.consents) == 1 and running.link.consents[0]["pairing"] == "2468 1357"
     assert running.link.window == 0             # the window's one card took it
+
+
+def browser_origin(policy: str, page: str, target: str) -> str:
+    """The `Origin` a browser sends with a form's POST from `page` to `target`, under the page's
+    `Referrer-Policy` (the Fetch standard, "append a request Origin header", for a request whose mode
+    is not cors): what the earlier tests set by hand, worked out the way a browser does."""
+    if policy == "no-referrer":
+        return "null"
+    if policy == "same-origin":
+        return page if page == target else "null"
+    if policy in ("no-referrer-when-downgrade", "strict-origin", "strict-origin-when-cross-origin", ""):
+        return "null" if page.startswith("https:") and target.startswith("http:") else page
+    return page
+
+
+def test_the_form_posted_as_a_browser_posts_it_reaches_the_card(running):
+    """The demo's first install (Windows, Edge): every pairing code got a bare 403. The form was served
+    with `Referrer-Policy: no-referrer`, under which a browser posts it with `Origin: null`, and the
+    guard refuses that origin before /authorize reads the code. The tests above set the connector's
+    own origin by hand, which no browser sent. Now the post carries the origin the form's own policy
+    gives it, and reaches the card."""
+    _, challenge = pkce()
+    where = urlparse(authorize(running, challenge=challenge, pairing=None).headers["location"])
+    form = running.http.get(where.path + "?" + where.query)
+    origin = browser_origin(form.headers["referrer-policy"], running.public, running.public)
+    assert origin == running.public
+    sent = running.http.post("/authorize", data={**_form(form.text), "pairing": running.link.pairing},
+                             headers={"Origin": origin})
+    assert sent.status_code == 302 and "/authorize/wait?" in sent.headers["location"], sent.text
+    assert len(running.link.consents) == 1
+
+
+def test_a_post_with_origin_null_is_still_refused(running):
+    """The guard is unchanged: `Origin: null` (a sandboxed frame, or a page under `no-referrer`) is not
+    the connector's, and gets the bare 403 before any route, so the fix is the form's policy alone."""
+    _, challenge = pkce()
+    where = urlparse(authorize(running, challenge=challenge, pairing=None).headers["location"])
+    fields = _form(running.http.get(where.path + "?" + where.query).text)
+    refused = running.http.post("/authorize", data={**fields, "pairing": running.link.pairing},
+                                headers={"Origin": browser_origin("no-referrer", running.public, running.public)})
+    assert refused.status_code == 403 and refused.text == ""
+    assert running.link.consents == [] and running.link.window == 300
 
 
 def test_a_wrong_code_raises_nothing_counts_and_leaves_the_window_open(running):

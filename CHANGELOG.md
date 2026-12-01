@@ -10,6 +10,13 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The demo's first install
+
+- **The pairing form posts with the connector's own origin** (DR-307): the connector's sign-in page served its
+  pairing form with `Referrer-Policy: no-referrer`, under which a browser posts it with `Origin: null`, and the
+  connector's guard refused that with a bare 403, so no outside client could sign in from a browser. The form is now
+  served with `same-origin`; the guard is unchanged, and the tests now post the form as a browser does.
+
 ### The user's wording before v0.1.0
 
 - **One set of three rules** (DR-306): the orientation and the tour's `welcome` now say the README's three rules in
