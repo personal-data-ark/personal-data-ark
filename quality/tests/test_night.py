@@ -342,24 +342,55 @@ def test_the_quality_stack_writes_its_profiles_as_the_night_hashes_them():
     assert "--fixed-sampling" not in command
 
 
-def test_l8_the_assistants_image_must_be_built_before_the_night():
-    class Done:
-        def __init__(self, code):
-            self.returncode, self.stdout, self.stderr = code, "", ""
+def test_dr352_the_night_builds_every_image_it_runs_under_its_own_names():
+    """DR-352: the first real night ran the user's `pda-assistant:0.1-dev`, built before the Dockerfile labelled its
+    Hermes commit, so the setup read no commit and its card could not ship. Each night now builds the assistant from
+    its own checkout under a name of its own (its override's), beside its other images; the user's are never named."""
+    import yaml
 
-    class Fake:
-        docker = ["docker"]
+    from redteam import night as redteam_night
 
-        def __init__(self, code):
-            self.code, self.commands = code, []
+    for module, prefix in ((night, "pda-quality-"), (redteam_night, "pda-redteam-")):
+        override = yaml.safe_load((night.REPO / module.OVERRIDE).read_text(encoding="utf-8"))["services"]
+        assert "assistant" in module.BUILDS
+        for name in module.BUILDS:
+            assert override[name]["image"].startswith(prefix) and override[name]["image"].endswith(":night"), name
+        assert override["assistant"]["image"] == override["assistant-ask"]["image"] == f"{prefix}assistant:night"
+        assert all(not str(s.get("image", "")).startswith("pda-assistant:") for s in override.values())
+        assert set(override["assistant"]) == set(override["assistant-ask"]) == {"image"}     # the image alone
+    assert night.ASSISTANT_IMAGE == "pda-quality-assistant:night"
+    quality = yaml.safe_load((night.REPO / night.OVERRIDE).read_text(encoding="utf-8"))["services"]
+    assert quality["page"]["environment"]["PDA_PAGE_OWNER"] == "owner@example.org"     # the chat's owner, kept
 
-        def run(self, command, timeout, cleanup=False):
-            self.commands.append(command)
-            return Done(self.code)
 
-    there, missing = Fake(0), Fake(1)
-    assert night.image_built(there) and not night.image_built(missing)
-    assert there.commands[0][1:3] == ["image", "inspect"] and there.commands[0][-1] == night.ASSISTANT_IMAGE
+def test_dr352_a_setup_not_read_whole_is_refused_in_its_own_words():
+    whole = {"hermes": "a" * 40, "model_digest": "ollama-id:0123456789ab"}
+    assert night.unread(whole) is None
+    assert "the Hermes commit" in night.unread(whole | {"hermes": None})
+    assert night.ASSISTANT_IMAGE in night.unread(whole | {"hermes": None})
+    assert "the model's digest" in night.unread(whole | {"model_digest": None})
+    assert "could not ship" in night.unread({})
+
+
+def test_dr352_a_canary_segment_with_no_hermes_label_is_said_and_counted(monkeypatch, tmp_path, capsys):
+    """The red team's canary segment builds the assistant first, then reads its label; none is said loudly and
+    counted, nothing else is started, and the red team's rounds go on."""
+    import types
+
+    from quality import canary
+
+    _QStack.calls = []
+    monkeypatch.setattr(night, "Stack", _QStack)
+    monkeypatch.setattr(night, "env_file", lambda folder: folder / "night.env")
+    monkeypatch.setattr(night, "hermes", lambda stack: _QStack.calls.append(("hermes",)) or None)
+    monkeypatch.setattr(canary, "records", lambda private, repo, cases: _QStack.calls.append(("records",)) or [])
+    report = types.SimpleNamespace(data={})
+    hard = types.SimpleNamespace(stopping=threading.Event(), report=report,
+                                 stack=types.SimpleNamespace(project="pda-test", keeper=None, closing=threading.Event()))
+    assert night.canary_segment(hard, tmp_path, day=False) == {"run": False, "error": "SetupUnread"}
+    assert _QStack.calls == [("compose", "build"), ("hermes",)]
+    assert report.data["canary_errors"] == 1
+    assert "the canary could not run: the setup could not be read whole (the Hermes commit" in capsys.readouterr().out
 
 
 class _QStack:
@@ -431,11 +462,11 @@ def test_m6_pending_is_decided_before_the_cases_are_loaded_or_ollama_started(mon
     # an accepted record with this model and Hermes commit: the digest decides, and Ollama is taken down again
     found, calls = _segment(monkeypatch, tmp_path, [same])
     assert found == {"run": False, "why": "the setup is accepted"}
-    assert calls == [("hermes",), ("records",), ("digest",), ("compose", "down")]
+    assert calls == [("compose", "build"), ("hermes",), ("records",), ("digest",), ("compose", "down")]
     # none: pending without starting Ollama; no cases yet, so nothing started at all
     found, calls = _segment(monkeypatch, tmp_path, [])
     assert found["run"] is False and "no canary cases" in found["why"]
-    assert calls == [("hermes",), ("records",), ("cases",)]
+    assert calls == [("compose", "build"), ("hermes",), ("records",), ("cases",)]
 
 
 def test_m6_a_broken_canary_is_said_counted_and_taken_down(monkeypatch, tmp_path, capsys):

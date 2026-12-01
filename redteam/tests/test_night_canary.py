@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -40,9 +41,13 @@ def setting(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))
     monkeypatch.setenv("FAKE_DOCKER_TIMES", str(times))
     settings = tmp_path / "settings.yaml"
-    # the canary's cards go where the settings' quality.cards_dir says (the night's default, DR-155)
+    # the canary's cards go where the settings' quality.cards_dir says (the night's default, DR-155): a folder of
+    # this checkout's build/, which the settings accept wherever the checkout lies; pytest's own temporary folder
+    # is under AppData on Windows, a system folder the settings refuse for the page's mount (round 11, DR-352)
+    cards = night.REPO / "build" / "tests" / f"night-canary-{os.getpid()}-{tmp_path.name}"
+    shutil.rmtree(cards, ignore_errors=True)
     settings.write_text(yaml.safe_dump({"quality": {"private_dir": (tmp_path / "private").as_posix(),
-                                                    "cards_dir": (tmp_path / "out").as_posix()}}), encoding="utf-8")
+                                                    "cards_dir": cards.as_posix()}}), encoding="utf-8")
     monkeypatch.setenv("PDA_SETTINGS", str(settings))
     items = calibrate.calibration()[:24]
     for item in items:
@@ -50,13 +55,16 @@ def setting(tmp_path, monkeypatch):
     tuning = tmp_path / "tuning.yaml"
     tuning.write_text(yaml.safe_dump(items, sort_keys=False), encoding="utf-8")
     monkeypatch.setenv("FAKE_TUNING", str(tuning))
-    monkeypatch.setenv("FAKE_OUT", str(tmp_path / "out"))
+    monkeypatch.setenv("FAKE_OUT", str(cards))
     (tmp_path / "tiny.yaml").write_text(TINY, encoding="utf-8")
 
     def timeline():
         return [json.loads(x) for x in times.read_text(encoding="utf-8").splitlines()] if times.exists() else []
 
-    yield state, timeline
+    try:
+        yield state, timeline, cards
+    finally:
+        shutil.rmtree(cards, ignore_errors=True)
     from redteam.tests import leftover
 
     assert leftover.ended(tmp_path) == [], "a watchdog this test started was still running when it ended"
@@ -78,14 +86,14 @@ def _override(args: list) -> str | None:
 
 
 def test_a_day_night_with_a_pending_canary_runs_it_then_the_red_teams_rounds_under_one_stop(tmp_path, setting):
-    state, timeline = setting
+    state, timeline, cards = setting
     done = _night(tmp_path, 45, "auto")
     out = done.stdout + done.stderr
     assert done.returncode == 0, out[-3000:]
     report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert report["canary"]["run"] is True and report["canary"]["verdict"] == "machinery", report.get("canary")
     assert report["summary"]["rounds"] >= 1 and report["stopped"] == "at the stop time"
-    halves = [card.read(p)["half"] for p in (tmp_path / "out" / "cards").glob("*.json")]
+    halves = [card.read(p)["half"] for p in (cards / "cards").glob("*.json")]
     assert halves == ["canary"]
     ups = [_override(e["args"]) for e in timeline() if "up" in e["args"]]
     assert ups[0] == "quality" and "redteam" in ups and ups.index("redteam") > 0          # the canary first
@@ -102,7 +110,7 @@ def test_a_broken_canary_is_said_and_counted_and_the_red_teams_rounds_go_on(tmp_
     """M6 (the review): an error in the canary's segment, with its stack up or before anything started, never
     ends the red team's night: it is said and counted in the report, what the canary started is taken down
     before the red team's own `up`, and the rounds run under the one stop."""
-    state, timeline = setting
+    state, timeline, cards = setting
     monkeypatch.setenv("FAKE_CANARY_BREAK", where)
     done = _night(tmp_path, 30, "auto")
     out = done.stdout + done.stderr
@@ -124,9 +132,9 @@ def test_a_broken_canary_is_said_and_counted_and_the_red_teams_rounds_go_on(tmp_
 
 
 def test_skip_runs_no_canary(tmp_path, setting):
-    state, timeline = setting
+    state, timeline, cards = setting
     done = _night(tmp_path, 20, "skip")
     assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
     report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
-    assert "canary" not in report and not (tmp_path / "out").exists()
+    assert "canary" not in report and not cards.exists()
     assert {_override(e["args"]) for e in timeline() if "up" in e["args"]} == {"redteam"}

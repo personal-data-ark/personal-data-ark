@@ -25,6 +25,16 @@ here names the contract version a code release implements.
   model as `PDA_PAGE_MODEL`), and says which model a card graded when it is not the one running. The tour's Model
   quality step counts either folder's card.
 
+### The quality night's first real run
+
+- **The night builds the assistant's image too** (DR-352): from its own checkout, under its own name
+  (`pda-quality-assistant:night`; the red team's `pda-redteam-assistant:night`), as it already built the gateway,
+  connector, sources and page. The first real night ran the user's `pda-assistant:0.1-dev`, built before the
+  Dockerfile labelled its Hermes commit: the setup read no commit, the canary was passed over, and the card could
+  not ship. The user's `pda-assistant` image is never built or retagged by a night.
+- **A setup not read whole is refused**: model quality's night refuses before any case when the Hermes commit or
+  the model's digest cannot be read; the red team's canary segment says it and counts it, and its rounds go on.
+
 ### The demo's first install
 
 - **The sign-in in real browsers** (DR-333): CI's new `browser` job drives the connector's whole sign-in in Chromium

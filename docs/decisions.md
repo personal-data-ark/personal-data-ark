@@ -10219,3 +10219,42 @@ is unchanged (stdout holds it alone).
   `quality/tests/test_accepted.py` and `test_shipped_card.py` (both setups, both folders); `web/tests/test_quality.py`
   (the folder chosen by the running model, `other_model`, compose's `PDA_PAGE_MODEL`); `web/app/tests/quality.test.js`
   (the page's words); `pda/install/tests/test_tour.py` (the small GPU's card alone shows the step).
+
+## DR-352: The night builds every image it runs, the assistant's too, and refuses a setup it cannot read whole
+
+**Status:** accepted, 2026-12-01 (found on the first real `qwen3.5:9b` night, 2026-11-30). Closes DR-153's parked
+note ("its Hermes label needs one rebuild of that image").
+
+- **What happened**: the night made 152 runs and a card, but its `night.json` said the canary did not run ("the
+  setup could not be read whole"), and the card named no Hermes commit, so `ship` refuses it. `quality.night.hermes`
+  reads the label `org.personal-data-ark.hermes` from the assistant's image. The night never built that image
+  (DR-149: "used as built"), and its override gave it no name of its own, so the night ran whatever
+  `pda-assistant:0.1-dev` was there: the name the user's live stack uses, built on 2026-11-12 by a test run,
+  before the Dockerfile's label line (2026-11-19). `HERMES_PIN` has not changed since, so the Hermes inside was
+  the pinned one; it was only unlabelled.
+- **Not the cause**: the night's other images (`pda-quality-gateway:night` and the rest) showed November creation
+  dates, but their Dockerfiles copy only the hash-pinned `requirements.lock`, and all the code is mounted read-only
+  from the checkout the night runs in. The lock inside them is byte for byte the night's commit's, so `compose
+  build` reused the cache and kept the first build's date. The containers ran the night's commit's code.
+- **The change**: `assistant` joins both nights' builds, and both overrides name its image and `assistant-ask`'s
+  (`pda-quality-assistant:night`, `pda-redteam-assistant:night`), built from the night's own checkout, so the label
+  is always this checkout's `HERMES_PIN`. The user's `pda-assistant` image is never built, retagged or read by a
+  night. The red team's canary segment builds the image before it reads the label (`build_assistant`). The night's
+  old refusal of an assistant image not yet built (`image_built`) goes: the night builds it.
+- **A setup not read whole** (`unread`: no Hermes commit, or no model digest): model quality's night refuses after
+  the stack is up and before any case runs (`quality: night refused: the setup could not be read whole (...)`), with
+  `--canary auto` or `skip`, since such a card cannot ship. In the red team's canary segment it is `SetupUnread`:
+  said in its own words, counted in `canary_errors`, taken down, and the red team's rounds go on. Before, both
+  passed it over quietly as "no canary".
+- **Tested**: `quality/tests/test_night.py` (both overrides name every image the night builds, the assistant's and
+  `assistant-ask`'s under the night's prefix and never `pda-assistant:`; `unread`'s words; a canary segment with no
+  label builds first, then says and counts it); `test_compose_quality.py` (the composed stack's assistant images,
+  and `pda-assistant:0.1-dev` among the user's images a day night leaves untouched); `test_night_process.py` (a setup
+  with no Hermes label refused end to end, with `--canary auto` and `skip`: no card, no results, nothing left up); a
+  day night through compose in `pda-test` (the PR says its run).
+- **Two test set-ups follow**: the quality night's process harness gave no Hermes label unless a test asked for a
+  pending canary, and so leaned on the quiet "no canary" this closes; it now reads a whole setup, accepted unless
+  the test asks otherwise. `redteam/tests/test_night_canary.py` put `quality.cards_dir` under pytest's temporary
+  folder, which on Windows is under AppData: a system folder the settings refuse for the page's mount (round 11),
+  and since DR-350 the red team's night reads the whole settings, so the night refused on every Windows machine.
+  Its cards folder is now one in this checkout's `build/` (accepted wherever the checkout lies), removed after.

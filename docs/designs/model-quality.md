@@ -909,6 +909,9 @@ Proposals, numbered when they are recorded in `docs/decisions.md`:
 - The night's own images are the gateway's, the connector's, the sources' and the page's (`pda-quality-*`);
   the assistant's (Hermes) image is used as built, as the red team's night does (DR-149). Its Hermes label
   needs one rebuild of that image; until then the setup is not read whole and no canary is pending (DR-153).
+  **Since DR-352** each night builds the assistant too, from its own checkout, under its own name
+  (`pda-quality-assistant:night`, `pda-redteam-assistant:night`), and a setup not read whole is refused (model
+  quality's night) or said and counted (the red team's canary segment), never passed over.
 - `quality/accepted.json` holds `before_the_canary` (the defaults no canary has run on yet) beside its records:
   the design's CI rule has no record to start from (DR-152).
 - The canary's ranges are compared as the card shows them, to a tenth (DR-122); the first canary, with no

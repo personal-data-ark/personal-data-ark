@@ -124,3 +124,19 @@ def test_a_pending_canary_runs_first_and_by_day_is_machinery(tmp_path, fake):
     report = json.loads((tmp_path / "out" / "night" / "night.json").read_text(encoding="utf-8"))
     assert [s["segment"] for s in report["segments"]] == ["canary", "tuning"]
     assert report["segments"][0]["made"] == 48 and report["canary"]["verdict"] == "machinery"
+
+
+@pytest.mark.parametrize("canary", ["auto", "skip"])
+def test_dr352_a_setup_not_read_whole_is_refused_before_any_case_and_leaves_nothing_up(tmp_path, fake, canary):
+    """No Hermes label on the night's assistant image: refused once the stack is up, before any case runs, in its
+    own words; no card, no results file, the stack taken down (DR-352)."""
+    commands, state, tuning = fake
+    done = subprocess.run(_command(tmp_path, tuning, 600, canary), cwd=night.REPO, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=300, env=_env(FAKE_UNREAD="1"))
+    out = done.stdout + done.stderr
+    assert done.returncode == 2, out[-3000:]
+    assert "night refused: the setup could not be read whole (the Hermes commit" in out
+    assert not list((tmp_path / "out" / "cards").glob("*.json")) and not list((tmp_path / "out" / "runs").glob("*.json"))
+    assert state.read_text() == "down"
+    assert any("build" in c and "assistant" in c for c in commands())        # the night's own assistant image built
+

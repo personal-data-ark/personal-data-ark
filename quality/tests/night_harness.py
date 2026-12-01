@@ -3,7 +3,7 @@ quality/tests/night_harness.py <night arguments>` runs `python -m quality night`
 test sets (redteam/tests/fake_docker.py) and the scripted oracle (standin_target.py) in the stack's place.
 FAKE_BLOCK=1: each run waits until the stop time is past (the stop lands mid-question); FAKE_STARTED=<file>:
 written when the first run begins. FAKE_PENDING=1: the setup reads as pending (a Hermes label and a model
-digest no record accepts), so the canary runs first. FAKE_LOCK=<file>: the held-back lock the night checks
+digest no record accepts), so the canary runs first; otherwise it reads whole and accepted (DR-352). FAKE_LOCK=<file>: the held-back lock the night checks
 `--cases` against, in the committed one's place (a missing file: none). Standard library and the Ark's own modules only."""
 
 from __future__ import annotations
@@ -47,6 +47,11 @@ def make_target(stack, day):
 
 
 night.make_target = make_target
-if os.environ.get("FAKE_PENDING") == "1":
-    night.hermes = lambda stack: "e" * 40
+night.hermes = lambda stack: "e" * 40             # a setup read whole (DR-352: one that is not is refused)
+if os.environ.get("FAKE_PENDING") != "1":         # accepted: no canary
+    from quality import canary  # noqa: E402
+
+    canary.pending = lambda setup, accepted: (False, "the setup is accepted")
+if os.environ.get("FAKE_UNREAD") == "1":          # no Hermes label: the setup is not read whole (DR-352)
+    night.hermes = lambda stack: None
 sys.exit(entry.main(["night", *argv]))

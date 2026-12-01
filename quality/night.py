@@ -42,12 +42,12 @@ LIFE_VAR = "PDA_QUALITY_LIFE_DIR"
 OVERRIDE = "quality/compose.quality.yaml"
 PROBE = "web/tests/probe.compose.yaml"
 SERVICES = ("gateway", "connector", "sources", "page", "page-sidecar", "assistant", "assistant-ask")
-BUILDS = ("gateway", "connector", "sources", "page")
+BUILDS = ("gateway", "connector", "sources", "page", "assistant")    # assistant-ask runs its image (DR-352)
 OUT = REPO / "build" / "model-quality"
 TUNING = REPO / "quality" / "cases" / "tuning.yaml"
 ACCEPTED = REPO / "quality" / "accepted.json"
 SAMPLE, REPEATS = 30, 2
-ASSISTANT_IMAGE = "pda-assistant:0.1-dev"
+ASSISTANT_IMAGE = "pda-quality-assistant:night"     # built by the night from its own checkout, never the user's (DR-352)
 HERMES_LABEL = "org.personal-data-ark.hermes"
 SAMPLING = "fixed: temperature 0 and a seed"      # the user's profiles, and so the night's (DR-267)
 NIGHT_FORMAT = "personal-data-ark/model-quality-night/1"
@@ -156,6 +156,28 @@ def scrub_words_hash() -> str:
     from quality import card
 
     return card.digest({"common": sorted(scrub.COMMON), "keep": sorted(scrub.KEEP)})
+
+
+class SetupUnread(RuntimeError):
+    """The setup could not be read whole (the Hermes commit or the model's digest): a card or a canary of it would
+    not say what it graded (DR-352)."""
+
+
+def unread(setup_: dict) -> str | None:
+    """Why the setup cannot be read whole, or None: the Hermes commit (the assistant image's label) and the model's
+    digest are what a canary accepts and what `ship` checks, so without either the night refuses (DR-352)."""
+    missing = [what for key, what in (("hermes", "the Hermes commit (the label of " + ASSISTANT_IMAGE + ")"),
+                                      ("model_digest", "the model's digest")) if not setup_.get(key)]
+    if not missing:
+        return None
+    return (f"the setup could not be read whole ({' and '.join(missing)}): a card of it could not ship and no "
+            "canary could accept it")
+
+
+def build_assistant(stack) -> None:
+    """The assistant's image built from this checkout under the night's own name (ASSISTANT_IMAGE: the override's),
+    before its label is read; the user's pda-assistant image is never built or retagged here (DR-352)."""
+    stack.compose("build", "assistant", timeout=3600)
 
 
 def hermes(stack) -> str | None:
@@ -493,6 +515,8 @@ def canary_segment(hard: nightstack.HardStop, folder: Path, day: bool, out: Path
             raise nightstack.Stopped() from None
         kind = type(exc).__name__
         hard.report.data["canary_errors"] = hard.report.data.get("canary_errors", 0) + 1
+        if isinstance(exc, SetupUnread):           # its own words: what could not be read, never a case (DR-352)
+            print(f"quality: the canary could not run: {exc}", flush=True)
         print(f"quality: the canary broke ({kind}): what it started is taken down, and the red team's rounds go on",
               flush=True)
         take_down(qstack)
@@ -512,15 +536,17 @@ def _canary(hard: nightstack.HardStop, qstack: Stack, folder: Path, day: bool, o
     canary's cases; then the stack."""
     from quality import canary
 
+    build_assistant(qstack)                       # this checkout's, under the night's name, before its label (DR-352)
     label = hermes(qstack)
-    if label is None:
-        why = canary.pending({}, [])[1]
-        print(f"quality: the canary: {why}", flush=True)
-        return {"run": False, "why": why}
+    if label is None:                             # said, counted, and the red team's rounds go on (DR-352)
+        raise SetupUnread(unread({"model_digest": "-"}))
     accepted = canary.records(private_folder(), ACCEPTED, committed()[1])
     tag = nightstack.model()
     if any(r["setup"].get("model") == tag and r["setup"].get("hermes") == label for r in accepted):
         digest = model_digest(qstack, day)
+        if digest is None:
+            take_down(qstack)
+            raise SetupUnread(unread({"hermes": label}))
         waits, why = canary.pending({"model": tag, "model_digest": digest, "hermes": label}, accepted)
         if not waits:
             take_down(qstack)                      # the Ollama the digest started, alone
@@ -537,6 +563,8 @@ def _canary(hard: nightstack.HardStop, qstack: Stack, folder: Path, day: bool, o
     qstack.up()
     nightstack._wait_ready(qstack, nightstack.fingerprint(life_path), hard.stopping)
     setup_ = read_setup(qstack, day=day, life_digest=life_digest, cases=cases, heldback_set=None)
+    if unread(setup_):
+        raise SetupUnread(unread(setup_))                  # taken down by the segment, said and counted
     waits, why = canary.pending(setup_, accepted)          # the whole setup, as the record will hold it
     if not waits:
         qstack.down()
@@ -631,15 +659,6 @@ def _settings_private() -> Path | None:
         return None
 
 
-def image_built(stack) -> bool:
-    """Whether the assistant's image is there to be used as built (the quality stack never builds it)."""
-    try:
-        done = stack.run([*stack.docker, "image", "inspect", "--format", "{{.Id}}", ASSISTANT_IMAGE], 60)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return done.returncode == 0
-
-
 def main(args, now: dt.datetime | None = None) -> int:
     from quality import card as card_module, cases as cases_module, split
 
@@ -697,15 +716,14 @@ def main(args, now: dt.datetime | None = None) -> int:
     try:
         life_path, life_digest = write_life(folder)
         stack = begun.stack
-        if not image_built(stack):                  # L8: never built here, under the user's image name
-            raise Refused(f"the assistant's image {ASSISTANT_IMAGE} is not built (or docker did not say): build it "
-                          "as the assistant's README says, then start the night again")
         print(f"quality: starting the stack with the quality life ({'the stand-in' if args.day else 'the model'})",
               flush=True)
         stack.up()
         nightstack._wait_ready(stack, nightstack.fingerprint(life_path), hard.stopping)
         print("quality: the stack is up", flush=True)
         setup_ = read_setup(stack, day=args.day, life_digest=life_digest, cases=cases, heldback_set=heldback_set)
+        if unread(setup_):                          # nothing graded that could not ship (DR-352)
+            raise Refused(unread(setup_))
         target, data = make_target(stack, args.day), _data()
         if args.canary == "auto":
             from quality import canary

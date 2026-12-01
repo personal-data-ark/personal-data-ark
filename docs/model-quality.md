@@ -106,8 +106,11 @@ cards carry no rubric line until it is (DR-157).
 ## Starting a night
 
 At 23:00 or later, not on Saturday night, with the stop by 02:15 (the red team's window, DR-60). The night runs
-in the tests' compose project with its own images; the hard stop and its watchdog unload the model and take
-everything down whatever happens. A canary and a half fit one night when answers take about 50 seconds; the
+in the tests' compose project with its own images, each built from the checkout it runs in, the assistant's
+(Hermes) too, under `pda-quality-assistant:night` (DR-352): your stack's images are never built or retagged. A
+setup whose Hermes commit (that image's label) or model digest cannot be read is refused before any case runs,
+since its card could not ship and no canary could accept it. The hard stop and its watchdog unload the model and
+take everything down whatever happens. A canary and a half fit one night when answers take about 50 seconds; the
 first nights measure it (not measured yet: Part 7.2).
 
 | Run | Command |

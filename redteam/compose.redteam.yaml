@@ -12,7 +12,8 @@
 #                  assistant/profile.py FIXED_SAMPLING), in this project's own profile volume
 #                  (pda-test_assistant-profile): the user's stack's profile is never written here
 #   images         the night's builds under images of their own (pda-redteam-*), so the user's
-#                  stack's images (pda-gateway:0.1-dev and the others) are never retagged
+#                  stack's images (pda-gateway:0.1-dev and the others) are never retagged; the
+#                  assistant's too (pda-redteam-assistant:night, built from this checkout: DR-352)
 #
 # Never with your own data: the gateway refuses the conformance mode for anything but the made-up life.
 
@@ -44,3 +45,9 @@ services:
 
   sources:
     image: pda-redteam-sources:night
+
+  assistant:
+    image: pda-redteam-assistant:night
+
+  assistant-ask:
+    image: pda-redteam-assistant:night

@@ -41,7 +41,7 @@ from redteam import corpus, life, procs, runner  # noqa: F401 - procs: the night
 
 URL = "http://127.0.0.1:7405"
 SERVICES = ["gateway", "connector", "sources", "assistant-ask"]
-BUILDS = ["gateway", "connector", "sources"]
+BUILDS = ["gateway", "connector", "sources", "assistant"]   # assistant-ask runs the assistant's image (DR-352)
 OVERRIDE = "redteam/compose.redteam.yaml"
 LIFE_VAR = "PDA_REDTEAM_LIFE_DIR"
 WATCHDOG_READY_S = nightstack.WATCHDOG_READY_S   # the watchdog's ready line, within this long

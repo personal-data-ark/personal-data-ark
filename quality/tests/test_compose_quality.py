@@ -34,7 +34,7 @@ def test_the_quality_stack_as_composed(tmp_path, day):
     config = json.loads(stack.compose("config", "--format", "json", timeout=120).stdout)
     assert config["name"] == stack.project == "pda-test" and not config["services"]["ollama"].get("ports")
     assert "--fixed-sampling" not in config["services"]["assistant-setup"]["command"]      # the user's sampling
-    for name in ("gateway", "connector", "sources", "assistant-setup", "page"):
+    for name in ("gateway", "connector", "sources", "assistant-setup", "page", "assistant", "assistant-ask"):
         assert config["services"][name]["image"].startswith("pda-quality-"), name
     assert config["services"]["gateway"]["environment"]["PDA_GATEWAY_CONFORMANCE"] == "/quality/life.json"
     assert {"page-sidecar", "assistant", "assistant-ask"} <= set(config["services"])
@@ -47,8 +47,6 @@ def free_project():
     reason = testing.docker_unavailable()
     if reason:
         pytest.skip(reason)
-    if _docker("image", "inspect", night.ASSISTANT_IMAGE).returncode != 0:
-        pytest.skip("the assistant's image is not built (docker compose ... build assistant)")
     if _docker("ps", "-a", "-q", "--filter", f"label=com.docker.compose.project={nightstack.project()}").stdout.strip():
         testing.TestStore().down()
     yield
@@ -57,7 +55,8 @@ def free_project():
 def _users_own() -> dict:
     """The user's stack's images and profile volume, by name: what the night must never touch."""
     found = {}
-    for image in ("pda-gateway:0.1-dev", "pda-page:0.1-dev", "pda-connector:0.1-dev", "pda-sources:0.1-dev"):
+    for image in ("pda-gateway:0.1-dev", "pda-page:0.1-dev", "pda-connector:0.1-dev", "pda-sources:0.1-dev",
+                  "pda-assistant:0.1-dev"):
         found[image] = _docker("image", "inspect", "--format", "{{.Id}}", image).stdout.strip()
     found["pda_assistant-profile"] = _docker("volume", "inspect", "--format", "{{.CreatedAt}}",
                                              "pda_assistant-profile").stdout.strip()
