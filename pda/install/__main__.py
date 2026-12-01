@@ -41,12 +41,12 @@ from pda.install import codes, engine, manifest, record
 # Each subcommand not built yet, and the part of section 11 that builds it.
 PARTS: dict[str, str] = {}
 BUILT = ("plan", "prepare", "questions", "answer", "explain", "apply", "check", "start", "tour", "secrets", "connect",
-         "change", "adopt", "restore", "doctor", "stop", "remove", "reset")
+         "change", "adopt", "restore", "doctor", "stop", "remove", "reset", "restart")
 ELEVATED_OK = ("explain", "questions", "tour")      # read the manifests, and the tour Docker's reads (INS-7)
 # What checks the machine, asks a question, runs or writes waits for the user's "ready" after the orientation
 # (section 4.00, INS-35); `answer` may record that ready alone; `plan` gives the orientation alone until then.
 AFTER_ORIENTATION = ("prepare", "questions", "answer", "apply", "check", "start", "tour", "connect", "secrets",
-                     "change", "adopt", "restore", "doctor", "stop", "remove", "reset")
+                     "change", "adopt", "restore", "doctor", "stop", "remove", "reset", "restart")
 ORIENTATION_ID = "orientation.done"
 ROOT: Path | None = None   # the clone (None: this repository); the tests point it at a folder of their own
 WIZARD = "start"   # the wizard ends in apply and start: it is gated as start is
@@ -115,6 +115,9 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--since", type=float, metavar="HOURS", help="the window of the logs' errors (24 by default)")
     d.add_argument("--bundle", action="store_true", help="write the support bundle: one .txt file, nothing private")
     d.add_argument("--out", metavar="FOLDER", help="with --bundle: the folder to write it into")
+    rs = sub.add_parser("restart", help="restart one service of the running demo (its mounted code read again)")
+    rs.add_argument("service", help="a service of the running line, as compose names it (connector, gateway, ...)")
+    rs.add_argument("--dry-run", action="store_true", help="say what it would restart; restart nothing")
     for name, words in (("stop", "stop every container of the demo; start brings it back"),
                         ("remove", "remove the demo's containers, networks and built images (--everything: all of "
                                    "it)"),
@@ -743,11 +746,23 @@ def _removal(level: str):
 cmd_stop, cmd_remove, cmd_reset = _removal("stop"), _removal("remove"), _removal("reset")
 
 
+def cmd_restart(args, clone: engine.Clone, r: Result) -> None:
+    """`restart SERVICE [--dry-run]` (DR-345): one service of the running line, its mounted code read again."""
+    from pda.install import check, start
+
+    draft = engine.read_draft(clone)
+    for old, said in draft.said:
+        r.add("draft.migrated", old=old, said=said)
+    current, _ = check.settings_refusals(clone, draft)       # the made-up life, the mark, the copy, pda not pda-test
+    r.data = start.restart(clone, current, engine.values(draft.answers, _facts()), args.service, args.dry_run,
+                           r.found)
+
+
 COMMANDS = {"plan": cmd_plan, "prepare": cmd_prepare, "questions": cmd_questions, "answer": cmd_answer,
             "explain": cmd_explain, "apply": cmd_apply, "check": cmd_check, "start": cmd_start, "tour": cmd_tour,
             "secrets": cmd_secrets, "connect": cmd_connect, "change": cmd_change, "adopt": cmd_adopt,
             "restore": cmd_restore, "doctor": cmd_doctor, "stop": cmd_stop, "remove": cmd_remove,
-            "reset": cmd_reset}
+            "reset": cmd_reset, "restart": cmd_restart}
 
 
 # --- the envelope, or words for a person ------------------------------------------------------------------------

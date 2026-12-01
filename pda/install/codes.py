@@ -204,6 +204,15 @@ REGISTRY: dict[str, Code] = {
     "start.unanswered": Code("fail", "docker did not answer in time at {step} ({why}): the start is not done; {kept}",
                              ("user", "say", "make sure Docker answers (docker info), then have the agent run "
                                              "start again"), _D + "starting-the-demo"),
+    "restart.dry-run": Code("info", "restart would restart {service} alone, with compose's own restart; nothing "
+                                    "else is stopped or removed", ("agent", "say", "on the user's yes: {run}"),
+                            _D + "restarting-one-service"),
+    "restart.done": Code("pass", "{service} was restarted, and the gateway still says demo", None,
+                         _D + "restarting-one-service"),
+    "restart.not-running": Code("fail", "{project} is not running: there is nothing to restart",
+                                ("agent", "run", f"{_I} start"), _D + "restarting-one-service"),
+    "restart.refused": Code("fail", "{service} is not restarted: {why}", ("agent", "run", f"{_I} start --dry-run"),
+                            _D + "restarting-one-service"),
     # --- the tour (section 8.2) -------------------------------------------------------------------------------
     "tour.demo-down": Code("fail", "the tour walks the running demo, and it is not running ({why}): nothing was "
                                    "changed in the tour", ("agent", "run", f"{_I} start"), _D + "the-tour"),

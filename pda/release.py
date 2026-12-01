@@ -420,6 +420,7 @@ COMMANDS: dict[str, dict[str, Rule]] = {
         "adopt": _live("writes settings.yaml in the engine's form"),
         "restore": _live("writes the engine's settings.yaml back over a hand edit"),
         "stop": _live("stops the containers of pda"),
+        "restart": _live("restarts one container of pda"),
         "remove": _live("removes the containers, images and with --everything the volumes of pda"),
         "reset": _live("removes the demo's configuration and its volumes but two"),
     },

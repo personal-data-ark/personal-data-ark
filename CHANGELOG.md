@@ -78,6 +78,9 @@ here names the contract version a code release implements.
 - **A start says each long step while it runs** (DR-344): the first start took 14 minutes with nothing said until
   the end; `start` now writes a line on stderr as the page's build, the model's pull, compose's up and the timed call
   begin, and its dry run names `docker compose -p pda ps` for watching it.
+- **`restart SERVICE`** (DR-345): restarts one service of the running demo, so code its container mounts (the
+  connector's, the gateway's) is read again without a full stop and start; tied to the install as `start` is, the
+  Funnel node excepted, and the gateway's health held to demo after it.
 
 ### The user's wording before v0.1.0
 

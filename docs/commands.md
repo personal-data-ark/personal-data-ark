@@ -219,6 +219,17 @@ compose's labels, whatever the files or the draft say: running while the answers
 while a `connect --off funnel` has not finished, it fails (`funnel.node-running`, naming that command; DR-227). Every
 Docker call it makes is a read or runs inside a running container (`docker exec`): it makes no container (DR-231).
 
+## Restarting one service
+
+`python -m pda.install --agent restart SERVICE [--dry-run]` (DR-345) restarts one service of this install's running
+line with compose's own `restart` (`docker compose -p pda <the line's files> --profile demo restart SERVICE`), so the
+code its container mounts (the connector's, the gateway's) is read again without the full `stop` and `start`. It is
+tied as `start` is (this install's `pda`, running: `restart.not-running` otherwise), the service must be one of the
+running line's (`restart.refused`), and the Funnel node is refused: it comes up only through `start`, beside a
+gateway that has just said demo (INS-22). After the restart the gateway's health is held to demo as `start` holds it
+(anything else takes the project down, never a volume, and refuses). `--dry-run` says the line and restarts nothing;
+the agent runs it on the user's yes. Nothing is stopped but that service, and nothing is removed.
+
 ## Doctor
 
 `python -m pda.install doctor [--containers] [--since HOURS]` (design section 5.7; DR-272, DR-273, DR-281) says what is
@@ -662,6 +673,10 @@ browser tab alone: never written to a file, logged or printed. The API never ret
 | `gpu.small` | warn | {said} | agent |
 | `gpu.said` | info | {said} | - |
 | `start.up` | pass | {project} is up: {services} | - |
+| `restart.dry-run` | info | restart would restart {service} alone, with compose's own restart; nothing else is stopped or removed | agent |
+| `restart.done` | pass | {service} was restarted, and the gateway still says demo | - |
+| `restart.not-running` | fail | {project} is not running: there is nothing to restart | agent |
+| `restart.refused` | fail | {service} is not restarted: {why} | agent |
 | `start.address` | info | {what} is at {address}, for this computer alone | - |
 | `start.failed` | fail | {step} did not succeed ({why}) | agent |
 | `start.unanswered` | fail | docker did not answer in time at {step} ({why}): the start is not done; {kept} | user |

@@ -403,6 +403,44 @@ def switch_down(clone: engine.Clone, running: list[str], now: list[str], env: di
                                  "brought up")
 
 
+def restart(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, service: str, dry_run: bool,
+            findings: list) -> dict:
+    """`restart SERVICE` (DR-345): one service of this install's running line restarted with compose's own `restart`,
+    so code its container mounts (the connector's, the gateway's) is read again, without the full stop and start the
+    demo's first install needed. Tied as start is; the Funnel node is refused (it comes up only through start, beside
+    a gateway that has just said demo: INS-22); after the restart the gateway's health is held to demo as start holds
+    it (`demo_or_down`)."""
+    seen, _ = tied(clone)
+    files = listed_files(seen)
+    if seen is None or not seen.running or not files:
+        raise engine.Refusal("restart.not-running", project=PROJECT)
+    ln = Line(files, [])
+    env = compose_env(current.loaded, chosen)
+    services = sorted({s["service"] for s in states(clone, ln, env) if s["service"]})
+    if service == SIDECAR:
+        raise engine.Refusal("restart.refused", service=service,
+                             why="the Funnel node comes up only through start, beside a gateway that has just said "
+                                 "demo")
+    if service not in services:
+        raise engine.Refusal("restart.refused", service=service,
+                             why=f"it is not a service of the running line ({', '.join(services) or 'none'})")
+    argv = (*compose_of(files), "restart", service)
+    data = {"service": service, "line": " ".join(["docker", *argv])}
+    if dry_run:
+        findings.append(("restart.dry-run", {"service": service, "run": f"python -m pda.install --agent restart "
+                                                                          f"{service}"}))
+        return data
+    try:
+        done = record.docker(*argv, cwd=clone.root, env=env, check=False, timeout=300)
+    except record.Unknown as exc:
+        raise engine.Refusal("start.unanswered", exit=1, step=f"the restart of {service}", why=str(exc),
+                             kept="nothing was removed") from None
+    succeeded(done, f"the restart of {service}")
+    demo_or_down(clone, ln, env)
+    findings.append(("restart.done", {"service": service}))
+    return data
+
+
 def nodes(clone: engine.Clone, env: dict | None = None) -> list[dict]:
     """The Funnel node's containers in `pda` as Docker shows them, by compose's labels (`docker ps --all`), whatever
     the files or the draft say: each one's name and state. A read; Unknown when Docker cannot be asked (DR-227)."""

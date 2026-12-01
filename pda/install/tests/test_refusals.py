@@ -23,7 +23,7 @@ def _subcommands() -> dict[str, argparse.ArgumentParser]:
 
 def _argv(name: str) -> list[str]:
     return {"answer": ["answer", "demo.page=true"], "explain": ["explain", "demo"], "change": ["change", "demo.page"],
-            "connect": ["connect", "--off", "funnel"]}.get(name, [name])
+            "connect": ["connect", "--off", "funnel"], "restart": ["restart", "connector"]}.get(name, [name])
 
 
 def _applied(capsys, answers=FUNNEL_FREE) -> None:

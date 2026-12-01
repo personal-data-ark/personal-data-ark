@@ -10186,3 +10186,27 @@ is unchanged (stdout holds it alone).
 - **Tested**: `pda/install/tests/test_start.py`: a start with the page and the model says the page's build, the
   pull, the up and the timed call, in that order, on stderr, while stdout is one JSON object; one without them says
   the up alone; the dry run carries `while_it_runs` and says nothing on stderr.
+## DR-345: `restart SERVICE` restarts one service of the running demo (the demo's first install)
+
+**Status:** accepted, 2026-11-30 (found on the demo's first install). Adds a subcommand to section 5.3's list.
+
+- **What happened**: a fix to the connector's code (which its container mounts read-only,
+  `deploy/compose.connector.yaml`: `../connector:/src/connector:ro`) needed the engine's full `stop` then `start`:
+  `start`'s `up -d --build` does not restart a container whose image and settings are unchanged, so the mounted code
+  was not read again.
+- **The choice**: a `restart SERVICE` subcommand, rather than having `start` recreate services whose mounted source
+  changed (which would mean the engine watching source trees, and recreating containers the user did not ask for).
+- **What it does**: compose's own `restart` of that one service of the running line, through the line's own files
+  and profiles (`compose_of`). It is tied as `start` is (`pda` this install's and running: `restart.not-running`
+  otherwise, new), with the made-up life's checks first; the service must be one the running line lists
+  (`restart.refused`, new); the Funnel node is refused, as it comes up only through `start`, beside a gateway that
+  has just said demo (INS-22). After the restart the gateway's health is held to demo (`demo_or_down`, as `start`).
+  `--dry-run` says the line (`restart.dry-run`, new); the agent runs it on the user's yes. It stops nothing else and
+  removes nothing, so it does not need the removals' typed yes (rule 9 names stop, remove and reset). It is gated
+  as the other live commands are: the release copy (`pda.release`'s list), the orientation's ready, elevation.
+- **Tested**: `pda/install/tests/test_restart.py`: the dry run says the line and calls no restart; a restart of the
+  connector runs compose's `restart connector` with the line's files and profile, then the gateway's health, and
+  says it done; a gateway that does not say demo after it takes the project down and refuses; the Funnel node, a
+  service not in the line, and a demo that is not running are refused before any restart; `pda-test` and a `pda`
+  that is not this install's are refused as `start` refuses them. INS-7 and INS-35 hold it (`test_refusals.py`,
+  `test_orientation.py`).
