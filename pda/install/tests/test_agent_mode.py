@@ -24,7 +24,7 @@ def test_no_subcommand_reads_stdin(name, clone, capsys):
 
 
 def test_without_a_subcommand_agent_mode_is_plan_and_the_wizard_refuses_without_a_terminal(clone, capsys):
-    assert agent(capsys)["command"] == "pda.install plan"
+    assert agent(capsys)["command"] == "ark.install plan"
     assert codes_of(agent(capsys, flag="--json")) == ["refused.no-terminal"]
 
 
@@ -37,7 +37,7 @@ def test_a_step_only_the_user_can_take_is_a_user_step(clone, docker, capsys):
 def _process(*argv: str, stdin) -> subprocess.CompletedProcess:
     env = {**os.environ, "PDA_INSTALL_TEST": "1", "PDA_INSTALL_DOCKER": "false-docker-never-here",
            "PDA_INSTALL_GPU": "none"}
-    return subprocess.run([sys.executable, "-m", "pda.install", "--agent", *argv], cwd=REPO, capture_output=True,
+    return subprocess.run([sys.executable, "-m", "ark.install", "--agent", *argv], cwd=REPO, capture_output=True,
                           text=True, timeout=120, env=env, **stdin)
 
 

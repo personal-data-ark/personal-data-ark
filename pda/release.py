@@ -399,7 +399,7 @@ COMMANDS: dict[str, dict[str, Rule]] = {
     },
     # The demo installer (docs/designs/install.md, section 5.3): what reads only is allowed; what writes this
     # clone's files or starts containers in `ark-demo` is refused while this clone's Ark runs from a release copy.
-    "pda.install": {
+    "ark.install": {
         "plan": _allowed("read-only: the preflight and what the engine will and will not touch"),
         "questions": _allowed("read-only: the manifest's questions and the draft's answers"),
         "explain": _allowed("read-only on the Ark: a question's explanation or the documents' quoted passages; "

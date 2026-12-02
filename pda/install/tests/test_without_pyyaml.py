@@ -1,6 +1,6 @@
 """The installer before `.venv` exists: a Python without PyYAML (DR-308; design section 4.0).
 
-The demo's first install (a fresh Windows machine) stopped at the first command AGENTS.md gives, `python -m pda.install
+The demo's first install (a fresh Windows machine) stopped at the first command AGENTS.md gives, `python -m ark.install
 --agent plan`, with `ModuleNotFoundError: No module named 'yaml'`; `doctor` did the same. Each test here runs the
 installer as its own process with `yaml` made unimportable (`sys.modules["yaml"] = None`, as a Python without PyYAML
 has it) against a clone of its own, and holds every output to the envelope.
@@ -71,7 +71,7 @@ def test_plan_gives_the_orientation_without_pyyaml(fresh):
     assert not {"preflight.no-venv", "install.tied", "settings.invalid"} & set(found)
     first = env["data"]["steps"][0]
     assert first["kind"] == "orientation" and not first["done"] and first["parts"]
-    assert env["data"]["next"] == "python -m pda.install --agent answer orientation.done=true"
+    assert env["data"]["next"] == "python -m ark.install --agent answer orientation.done=true"
 
 
 def test_the_ready_then_plan_then_prepare_run_without_pyyaml(fresh):
@@ -106,7 +106,7 @@ def test_doctor_gives_findings_without_pyyaml(fresh):
     assert {"preflight.docker-missing", "preflight.docker-not-on-path"} & set(found)   # Docker read (DR-326),
     assert "doctor.passed" in found                                                     # then the disk
     fix = env["findings"][0]["fix"]
-    assert fix["by"] == "agent" and "python -m pda.install --agent prepare" in fix["say"]
+    assert fix["by"] == "agent" and "python -m ark.install --agent prepare" in fix["say"]
     assert env["data"]["versions"]["python"]
 
 
@@ -115,7 +115,7 @@ def test_a_command_that_reads_yaml_refuses_in_the_envelope_without_pyyaml(fresh)
     run(fresh, "answer", "orientation.done=true")
     env = run(fresh, "apply", "--dry-run")
     assert env["exit"] == 2 and codes_of(env) == ["preflight.no-venv"]
-    assert "pda.install apply" in env["findings"][0]["message"]
+    assert "ark.install apply" in env["findings"][0]["message"]
     assert not (fresh / "settings.yaml").exists()
 
 

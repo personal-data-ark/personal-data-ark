@@ -1,6 +1,6 @@
 ---
 name: install-ark
-description: Install and run the Personal Data Ark's demo from this repository by driving its own installer, `python -m pda.install --agent`; tour the running demo with the user page by page, explain each part from the repository's documents, connect the user's own AI to the demo's made-up life, diagnose it, or remove it. Use when the user asks to install, try, tour, explain, connect an AI to, fix, stop, reset or remove the Ark's demo, or asks what a part of the Ark does. Not for the user's own mail, calendar or names, for keys, for anything elevated or for Tailscale commands, as the rules inside say.
+description: Install and run the Personal Data Ark's demo from this repository by driving its own installer, `python -m ark.install --agent`; tour the running demo with the user page by page, explain each part from the repository's documents, connect the user's own AI to the demo's made-up life, diagnose it, or remove it. Use when the user asks to install, try, tour, explain, connect an AI to, fix, stop, reset or remove the Ark's demo, or asks what a part of the Ark does. Not for the user's own mail, calendar or names, for keys, for anything elevated or for Tailscale commands, as the rules inside say.
 ---
 
 # The Personal Data Ark's demo
@@ -23,7 +23,7 @@ no "Run as administrator" window.
 
 ## Start
 
-1. Run `python -m pda.install --agent plan`. Its first step is the **orientation**: show its parts as given, in
+1. Run `python -m ark.install --agent plan`. Its first step is the **orientation**: show its parts as given, in
    order, with the first part's picture under its words (the image where your chat can show one, else its text
    in a fixed-width block, unchanged); then ask its question and give the "more" topics one at a time, as given.
    Assume the person knows nothing of the Ark. Record their ready with the `next` command the plan names.
@@ -33,11 +33,11 @@ no "Run as administrator" window.
    the rules it prints, complete. Wait for their yes. When it refuses, tell them what it said and the fix it
    names (yours on their yes when its `by` is `agent`, theirs when it is `user`); a refusal is the engine's
    answer, and you stop there until that fix is done.
-3. Run `python -m pda.install --agent prepare`; use the Python it names from then on.
+3. Run `python -m ark.install --agent prepare`; use the Python it names from then on.
 
 ## The questions
 
-One stage at a time, from `python -m pda.install --agent questions`: for each question, its explanation first
+One stage at a time, from `python -m ark.install --agent questions`: for each question, its explanation first
 (every fact kept), then what it decides, its default and why, and what it changes; then ask, and take the
 person's own words as the answer. Ask one question at a time, so each answer settles one question: a button or
 choice that answers two at once can record the wrong value. Pass the answers with `answer ID=VALUE`. When the
@@ -47,7 +47,7 @@ questions (`questions --advanced`) only when asked.
 
 ## The tour
 
-Once the demo runs, offer it. `python -m pda.install --agent tour` gives one step at a time: tell the person
+Once the demo runs, offer it. `python -m ark.install --agent tour` gives one step at a time: tell the person
 which page to open, what to do there and why, in the step's words, naming its documents. A step with a mock AI
 part gives the command for a terminal window of their own (`window`): give it to them. When they say the step is
 done, run the step's `verdicts` command and read only its verdicts. Every action on the page is theirs (a card
@@ -57,7 +57,7 @@ is this?" is the next section.
 
 ## Questions about the Ark
 
-Run `python -m pda.install --agent explain TOPIC` (a topic, or a question's id) and answer from what it prints.
+Run `python -m ark.install --agent explain TOPIC` (a topic, or a question's id) and answer from what it prints.
 You may open the files it names; say which file and heading each answer comes from. When they leave the
 question unanswered, say so and point to the repository's discussions or an issue (with no personal data in it). Answer
 from the Ark's own documents alone: the Ark differs on purpose from similar systems, so what they usually do is
@@ -80,8 +80,8 @@ for the agent on their yes (the leak scan among them), pass on the reminder it g
 page's **Connect an AI** guide for the pairing.
 
 Whenever they say they are done, leaving or finished for now, in the tour or not, run
-`python -m pda.install --agent tour --end` and pass on what it says: while Funnel is on, its reminder to close
-it, and offer `python -m pda.install --agent connect --off funnel`.
+`python -m ark.install --agent tour --end` and pass on what it says: while Funnel is on, its reminder to close
+it, and offer `python -m ark.install --agent connect --off funnel`.
 
 ## The rules
 
@@ -101,9 +101,9 @@ The engine's `plan` prints the same list; "it" is you, the agent driving the ins
 
 ## When something breaks, and undoing
 
-Run `python -m pda.install --agent doctor` first, before you guess. Tell the person what is wrong and the fix it
+Run `python -m ark.install --agent doctor` first, before you guess. Tell the person what is wrong and the fix it
 gives; run a fix marked `"by": "agent"` only on their yes, and hand a fix marked `"by": "user"` to them. If it
-does not hold, ask them to run `python -m pda.install doctor --bundle` in their own terminal and to read the
+does not hold, ask them to run `python -m ark.install doctor --bundle` in their own terminal and to read the
 file before attaching it to an issue. If `check` or `doctor` shows a hand edit of `settings.yaml`, show the
 difference it gives and ask which they want: `adopt` (keep the edit as the engine's answer) or `restore` (the
 engine's version back). To undo, use `stop`, `remove`, `reset` or `remove --everything`, each `--dry-run` first,
@@ -113,5 +113,5 @@ its `fix` with `by` (`docs/commands.md`).
 
 ## Finish
 
-Run `python -m pda.install --agent check` and show its result: what runs, where, what they did themselves, and
+Run `python -m ark.install --agent check` and show its result: what runs, where, what they did themselves, and
 what is left, as the engine names it. Then `tour --end`, as above.

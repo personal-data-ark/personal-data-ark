@@ -101,7 +101,7 @@ def _python() -> str:
 
 def command(replace: str | None = None) -> str:
     """What the user runs in a terminal window of their own, in the clone."""
-    return f"{_python()} -m pda.install secrets" + (f" --replace {replace}" if replace else "")
+    return f"{_python()} -m ark.install secrets" + (f" --replace {replace}" if replace else "")
 
 
 def needed(draft: engine.Draft) -> list[str]:
@@ -200,7 +200,7 @@ def _node_runs(clone: engine.Clone) -> tuple[bool, str]:
 def open_window(clone: engine.Clone, replace: str | None) -> None:
     """Windows: the prompt in a console of its own. No standard handle is redirected, so the new process's are the
     new console's, never this process's pipes: the agent that ran this sees nothing of that window."""
-    argv = [sys.executable, "-m", "pda.install", "secrets", "--in-window", *(["--replace", replace] if replace else [])]
+    argv = [sys.executable, "-m", "ark.install", "secrets", "--in-window", *(["--replace", replace] if replace else [])]
     subprocess.Popen(argv, cwd=clone.root, close_fds=True,                     # noqa: S603 - fixed argv, no shell
                      creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
@@ -244,7 +244,7 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
         for name in names:
             r.add("secrets.window", name=name)
         r.data = {"secrets": [state(p) for p in paths.values()], "personal": personal(draft),
-                  "next": "python -m pda.install --agent secrets"}
+                  "next": "python -m ark.install --agent secrets"}
         r.exit = 1
         return
     if agent or not interactive():
@@ -257,7 +257,7 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
             else:
                 r.found += findings_for(st)
         r.data = {"secrets": states, "personal": personal(draft), "run": command(replace),
-                  "next": "python -m pda.install --agent secrets"}
+                  "next": "python -m ark.install --agent secrets"}
         return
     _prompt(clone, draft, paths, replace, r)
 

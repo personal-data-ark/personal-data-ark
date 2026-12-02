@@ -423,14 +423,14 @@ WORDS = {
 
 # The user's controls (section 8.2), in their own words, and what the guide runs for each.
 CONTROLS = (
-    ("next, go on", "python -m pda.install --agent tour"),
+    ("next, go on", "python -m ark.install --agent tour"),
     ("stop, later", ""),
-    ("I'm done, I'm leaving, that's all for today", "python -m pda.install --agent tour --end"),
-    ("skip this", "python -m pda.install --agent tour --skip {step}"),
-    ("again, repeat that", "python -m pda.install --agent tour --repeat {step}"),
-    ("what is this?, why?", "python -m pda.install --agent explain {topic}"),
-    ("show me the list", "python -m pda.install --agent tour --list"),
-    ("start over", "python -m pda.install --agent tour --reset"),
+    ("I'm done, I'm leaving, that's all for today", "python -m ark.install --agent tour --end"),
+    ("skip this", "python -m ark.install --agent tour --skip {step}"),
+    ("again, repeat that", "python -m ark.install --agent tour --repeat {step}"),
+    ("what is this?, why?", "python -m ark.install --agent explain {topic}"),
+    ("show me the list", "python -m ark.install --agent tour --list"),
+    ("start over", "python -m ark.install --agent tour --reset"),
 )
 
 # --- Funnel's reminders (section 4.4, the user's decision 6) -----------------------------------------------------
@@ -446,7 +446,7 @@ FUNNEL_DOWN = ("Funnel is still set up for the demo's connector: when the demo s
 FUNNEL_UNKNOWN = ("Whether Funnel is still on could not be told: Docker could not be asked. If Funnel is set up "
                   "for the demo, it stays on until it is closed, and the demo's connector stays reachable from the "
                   "internet at its public address until then.")
-FUNNEL_OFF = "python -m pda.install --agent connect --off funnel"
+FUNNEL_OFF = "python -m ark.install --agent connect --off funnel"
 # Closing Funnel is `connect --off funnel`, built by Part 6.1 (DR-221): every reminder names it, the agent's to run on
 # the user's yes (test_tour.py holds this equal to `connect` being built; DR-222).
 FUNNEL_OFF_BUILT = True
@@ -454,14 +454,14 @@ FUNNEL_OFF_PART = "Part 6.1"
 
 # --- the commands a step names ----------------------------------------------------------------------------------
 
-AGENT = "python -m pda.install --agent"
+AGENT = "python -m ark.install --agent"
 NARRATE = "python -m demo.narrate {step}"                # the narrated window, withdrawn from the tour (DR-332)
 MOCK_AI_PAGE = "python -m demo.mockai"                    # the mock AI's page, in the user's window (DR-330)
 NARRATE_LAST = "python -m demo.narrate --last --json --step {step}"   # a step's verdicts, as the guide reads them
 NARRATE_SIGN_OUT = "python -m demo.narrate --sign-out"    # the mock AI's tokens deleted (DR-216)
-CONNECT_QUESTIONS = "python -m pda.install --agent questions --stage connect"
-COME_BACK = "python -m pda.install --agent tour"      # the guide's command, said as the guide's (DR-208)
-UNDO = ("python -m pda.install stop", "python -m pda.install remove")
+CONNECT_QUESTIONS = "python -m ark.install --agent questions --stage connect"
+COME_BACK = "python -m ark.install --agent tour"      # the guide's command, said as the guide's (DR-208)
+UNDO = ("python -m ark.install stop", "python -m ark.install remove")
 # Commands a step names whose subcommand a later part builds: (what, the part). Part 9.3 built stop and remove: none.
 LATER: dict[str, tuple] = {}
 
@@ -480,4 +480,4 @@ def orientation_step(done: bool) -> dict:
             "more": [{"id": m.id, "title": m.title,
                       "passages": [{"path": p.path, "heading": p.heading, "text": docs.passage_text(p)}
                                    for p in m.passages]} for m in ORIENTATION.more],
-            "next": None if done else f"python -m pda.install --agent answer {ORIENTATION.done_id}=true"}
+            "next": None if done else f"python -m ark.install --agent answer {ORIENTATION.done_id}=true"}

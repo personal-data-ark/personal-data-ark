@@ -48,7 +48,7 @@ def test_plans_first_step_is_the_orientation_and_only_the_machine_is_checked_bef
 def test_every_subcommand_that_runs_or_writes_refuses_until_ready(name, fresh, docker, capsys):
     env = agent(capsys, *_argv(name))
     assert env["exit"] == 2 and codes_of(env) == ["refused.orientation"], env["findings"]
-    assert f"pda.install {name}" in env["findings"][0]["message"]
+    assert f"ark.install {name}" in env["findings"][0]["message"]
     assert docker.calls() == [] and not (fresh / "build" / "install" / "draft.yaml").exists()
 
 
@@ -98,7 +98,7 @@ def test_before_ready_a_refusal_is_said_beside_the_orientation(fresh, docker, ca
     assert env["exit"] == 1 and env["data"]["steps"][0]["kind"] == "orientation"
     missing = next(f for f in env["findings"] if f["code"] == "preflight.docker-missing")
     assert missing["fix"]["by"] == "user" and "then open a new terminal" in missing["fix"]["say"]
-    assert env["data"]["next"] == "python -m pda.install --agent answer orientation.done=true"
+    assert env["data"]["next"] == "python -m ark.install --agent answer orientation.done=true"
     assert env["user_steps"] and "Docker" in env["user_steps"][0]["say"]
 
 

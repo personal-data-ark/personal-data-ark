@@ -183,9 +183,9 @@ def settings_refusals(clone: engine.Clone, draft: engine.Draft) -> tuple[engine.
     named = os.environ.get(settings.PATH_VARIABLE)
     if named and Path(named).resolve() != clone.settings.resolve():
         raise engine.Refusal("refused.settings-variable")
-    why = release.refusal("pda.install", clone.root)
+    why = release.refusal("ark.install", clone.root)
     if why:
-        raise engine.Refusal("refused.release-copy", command="pda.install", why=why)
+        raise engine.Refusal("refused.release-copy", command="ark.install", why=why)
     current = engine.settings_file(clone, draft)
     if current.error:
         raise engine.Refusal("settings.invalid", error=current.error)
@@ -423,7 +423,7 @@ def check(clone: engine.Clone, draft: engine.Draft, containers: bool, found: lis
     # 5. the GPU, and where it runs from
     if chosen.get("machine.assistant") == "model":
         found.extend(start.gpu_lines(current.loaded))
-    why = release.refusal("pda.install", clone.root)
+    why = release.refusal("ark.install", clone.root)
     if why:
         found.append(("release.refused", {"why": why}))
     else:

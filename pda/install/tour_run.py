@@ -1,6 +1,6 @@
 """The tour, walked (docs/designs/install.md, section 8.2; Part 4.1, DR-200 to DR-208).
 
-`python -m pda.install --agent tour` gives the tour one step at a time, from the tour manifest (`tour.py`, where
+`python -m ark.install --agent tour` gives the tour one step at a time, from the tour manifest (`tour.py`, where
 every word is), and keeps where it stands in `build/install/tour.json`. It never acts for the user (INS-16): it
 names the page and the control and waits; it never reads the page's API, the gateway or the store, never reads a
 made-up record, and asks Docker reads alone: the install's tie (`record.tie`: `compose ls`, `volume ls` and

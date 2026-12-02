@@ -71,7 +71,7 @@ def test_the_render_is_the_engines_form_and_the_same_bytes_for_the_same_answers(
     text = engine.render(EVERYTHING, SMALL)
     again = engine.render(dict(reversed(list(EVERYTHING.items()))), SMALL)
     assert text == again
-    assert text.startswith("# Written by python -m pda.install (manifest 1): the demo, on the made-up life.\n")
+    assert text.startswith("# Written by python -m ark.install (manifest 1): the demo, on the made-up life.\n")
     assert "\r" not in text and text.endswith("\n") and not text.startswith("﻿")
     body = [line for line in text.splitlines() if not line.startswith("#")]
     tops = [line.rstrip(":") for line in body if not line.startswith(" ")]

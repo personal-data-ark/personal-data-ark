@@ -13,11 +13,11 @@ else there; what a person would read goes to stderr. `pda/output.py` writes it a
 checks it:
 
 ```json
-{"format": "personal-data-ark/result/1", "command": "pda.install check",
+{"format": "personal-data-ark/result/1", "command": "ark.install check",
  "version": {"ark": "v0.1.0", "commit": "0a1b2c3", "manifest": 1}, "ok": false, "exit": 1,
  "findings": [{"code": "files.env-stale", "level": "fail",
                "message": "deploy/.env is not what env --write would write now",
-               "fix": {"by": "agent", "run": "python -m pda.install --agent apply"},
+               "fix": {"by": "agent", "run": "python -m ark.install --agent apply"},
                "docs": "docs/commands.md#settings-and-files"}],
  "user_steps": [], "data": {}}
 ```
@@ -44,11 +44,11 @@ each in the envelope (DR-187). In agent mode the installer never reads stdin and
 
 ## The installer
 
-`python -m pda.install [--agent] [--json] COMMAND`. A subcommand that a later part of the design builds is
+`python -m ark.install [--agent] [--json] COMMAND`. A subcommand that a later part of the design builds is
 parsed and gated, and refuses with `refused.not-built`, naming its part, until it is built; since Part 9 every
 subcommand is built.
 
-`python -m pda.install` with no subcommand is the **wizard**, for a person in a terminal of their own (Part 8.1,
+`python -m ark.install` with no subcommand is the **wizard**, for a person in a terminal of their own (Part 8.1,
 DR-254): the orientation first, every run, and nothing checked, asked, run or written until they say ready; then
 `plan`'s opt-in and preflight, every stage's questions with their explanations, `apply`, the Funnel node's key in
 `secrets`' own prompt when Funnel is chosen, `start`, and the tour's first step with the command for the next. It
@@ -63,25 +63,25 @@ A terminal is a console indeed: on Windows, stdin from `NUL` is none (DR-270). W
 
 | Command | Exit codes | Built in |
 |---|---|---|
-| `python -m pda.install` | 0, 1, 2 | Part 8.1 (the wizard: 0 started, 1 not done, 2 refused) |
-| `python -m pda.install plan` | 0, 2 | Part 2.1 |
-| `python -m pda.install prepare` | 0, 1, 2 | Part 2.1 |
-| `python -m pda.install questions` | 0, 2 | Part 2.1 |
-| `python -m pda.install answer` | 0, 1, 2 | Part 2.1 |
-| `python -m pda.install explain` | 0, 1, 2 | Part 2.1 |
-| `python -m pda.install apply` | 0, 2 | Part 2.1 |
-| `python -m pda.install check` | 0, 1, 2 | Part 2.1 |
-| `python -m pda.install start` | 0, 1, 2 | Part 2.2 |
-| `python -m pda.install tour` | 0, 1, 2 | Part 4.1 |
-| `python -m pda.install secrets` | 0, 1, 2 | Part 6.1 |
-| `python -m pda.install connect` | 0, 1, 2 | Part 6.1 (`--off funnel`), Part 7.1 (`--off local`) |
-| `python -m pda.install change` | 0, 1, 2 | Part 8.1 |
-| `python -m pda.install adopt` | 0, 1, 2 | Part 8.1 |
-| `python -m pda.install restore` | 0, 1, 2 | Part 8.1 |
-| `python -m pda.install doctor` | 0, 1, 2 | Part 9.1 (`--bundle`: Part 9.2) |
-| `python -m pda.install stop` | 0, 1, 2 | Part 9.3 |
-| `python -m pda.install remove` | 0, 1, 2 | Part 9.3 |
-| `python -m pda.install reset` | 0, 1, 2 | Part 9.3 |
+| `python -m ark.install` | 0, 1, 2 | Part 8.1 (the wizard: 0 started, 1 not done, 2 refused) |
+| `python -m ark.install plan` | 0, 2 | Part 2.1 |
+| `python -m ark.install prepare` | 0, 1, 2 | Part 2.1 |
+| `python -m ark.install questions` | 0, 2 | Part 2.1 |
+| `python -m ark.install answer` | 0, 1, 2 | Part 2.1 |
+| `python -m ark.install explain` | 0, 1, 2 | Part 2.1 |
+| `python -m ark.install apply` | 0, 2 | Part 2.1 |
+| `python -m ark.install check` | 0, 1, 2 | Part 2.1 |
+| `python -m ark.install start` | 0, 1, 2 | Part 2.2 |
+| `python -m ark.install tour` | 0, 1, 2 | Part 4.1 |
+| `python -m ark.install secrets` | 0, 1, 2 | Part 6.1 |
+| `python -m ark.install connect` | 0, 1, 2 | Part 6.1 (`--off funnel`), Part 7.1 (`--off local`) |
+| `python -m ark.install change` | 0, 1, 2 | Part 8.1 |
+| `python -m ark.install adopt` | 0, 1, 2 | Part 8.1 |
+| `python -m ark.install restore` | 0, 1, 2 | Part 8.1 |
+| `python -m ark.install doctor` | 0, 1, 2 | Part 9.1 (`--bundle`: Part 9.2) |
+| `python -m ark.install stop` | 0, 1, 2 | Part 9.3 |
+| `python -m ark.install remove` | 0, 1, 2 | Part 9.3 |
+| `python -m ark.install reset` | 0, 1, 2 | Part 9.3 |
 
 ## The existing commands
 
@@ -104,7 +104,7 @@ A refusal does nothing and exits 2. An outcome after something has changed is ne
 stops `connect --off funnel` once it has begun, a switch whose `down` failed (`start.failed`), Docker not answering
 during `start` (`start.unanswered`). The release gate (DR-130) refuses every writing subcommand from a checkout
 while this clone's Ark runs from a release copy; an elevated run is refused but for `explain`, `questions` and
-`tour`; a secret is never an answer (`python -m pda.install secrets`, typed by the user: [The secret](#the-secret)); an
+`tour`; a secret is never an answer (`python -m ark.install secrets`, typed by the user: [The secret](#the-secret)); an
 option that needs its explanation's ack (`connect.local`, `connect.funnel`) is refused without the digest
 `explain` handed out for this draft (it keeps a nonce in the draft and makes the digest from it and the explanation's
 text: one computed without `explain`, an earlier wording's or another option's is refused; DR-232); the settings variable `PDA_SETTINGS` naming another file is refused. Until the user says
@@ -216,7 +216,7 @@ only the volumes absent then are recorded; before the `down` that a failed healt
 `pda` no longer provably the install's is left as it is (DR-188). Compose gets a minimal environment, never a
 `PDA_*` of the shell (DR-189).
 
-While it runs, `start` says each long step on stderr, one line as each begins (`pda.install start: ...`): the page's
+While it runs, `start` says each long step on stderr, one line as each begins (`ark.install start: ...`): the page's
 build, the model's pull, compose's `up --build --wait` (the first start builds and pulls the images, often 10 minutes
 or more), the Funnel node, and the model's timed call; stdout still holds the one envelope, at the end (DR-344).
 `start --dry-run` says so in `data.while_it_runs`, with `docker compose -p pda ps` for a terminal of the user's own.
@@ -234,7 +234,7 @@ Docker call it makes is a read or runs inside a running container (`docker exec`
 
 ## Restarting one service
 
-`python -m pda.install --agent restart SERVICE [--dry-run]` (DR-345) restarts one service of this install's running
+`python -m ark.install --agent restart SERVICE [--dry-run]` (DR-345) restarts one service of this install's running
 line with compose's own `restart` (`docker compose -p pda <the line's files> --profile demo restart SERVICE`), so the
 code its container mounts (the connector's, the gateway's) is read again without the full `stop` and `start`. It is
 tied as `start` is (this install's `pda`, running: `restart.not-running` otherwise), the service must be one of the
@@ -245,7 +245,7 @@ the agent runs it on the user's yes. Nothing is stopped but that service, and no
 
 ## Doctor
 
-`python -m pda.install doctor [--containers] [--since HOURS]` (design section 5.7; DR-272, DR-273, DR-281) says what is
+`python -m ark.install doctor [--containers] [--since HOURS]` (design section 5.7; DR-272, DR-273, DR-281) says what is
 wrong with the running demo now, and is what an agent runs first when something breaks, before it guesses. It
 **reads only**: it writes no file, starts, stops or recreates no container, runs no `git fetch` and opens no network
 beyond Docker's own socket; with `--containers` alone it runs `check`'s two reads inside the running containers (the
@@ -277,7 +277,7 @@ Exit codes: 0 nothing fails (warnings allowed), 1 a finding fails, 2 refused (el
 
 ## The support bundle
 
-`python -m pda.install doctor --bundle [--out FOLDER]` (design section 5.7; DR-274, DR-275) writes **one `.txt` file
+`python -m ark.install doctor --bundle [--out FOLDER]` (design section 5.7; DR-274, DR-275) writes **one `.txt` file
 with one JSON block**, `build/install/pda-support-<UTC date and time>.txt` (or the same name in FOLDER, which must be
 there), for you to read and then attach to a GitHub issue or give your AI. It holds the **versions** (the commit, the
 manifest, the system and its release, Python, Docker, Compose, Desktop or Engine, Node, the GPU, and whether `origin`
@@ -347,7 +347,7 @@ demo scripts made is never the engine's: `scripts/demo.ps1 -Down` or `sh scripts
 
 **Your yes.** `--dry-run` lists the steps (`data.remove`, each as it would run) and what is kept (`data.keep`) and
 changes nothing; `--yes` then runs those same steps, call for call. An agent shows you the list, and on your typed yes
-runs `python -m pda.install --agent LEVEL --yes`; with `--agent` and no `--yes` nothing is removed
+runs `python -m ark.install --agent LEVEL --yes`; with `--agent` and no `--yes` nothing is removed
 (`remove.needs-yes`, exit 1). Run by a person, the level asks in your own terminal (a console indeed), `reset` and
 `--everything` by typing `yes`; `--yes` is an agent's and never stands for a person's answer, and without a terminal
 nothing is removed (`refused.yes-in-terminal`). After the yes, and before the first step, what is there is read
@@ -361,7 +361,7 @@ Exit codes: 0 done, listed (`--dry-run`) or nothing to do, 1 not done (no `--yes
 
 ## The tour
 
-`python -m pda.install --agent tour` gives the tour of the running demo one step at a time (design section 8.2),
+`python -m ark.install --agent tour` gives the tour of the running demo one step at a time (design section 8.2),
 its words from the tour manifest (`pda/install/tour.py`), where it stands kept in `build/install/tour.json`. Each
 step names a page and what the user does there, says what happens and why from the documents it lists, and
 offers its topics for `explain`; every action on the page is the user's, and the tour waits. It never reads the
@@ -371,7 +371,7 @@ page's API, the gateway or the store, and asks Docker reads alone (DR-204): the 
 (else `tour.demo-down`, exit 1, nothing changed) and whether Funnel is in its line. The end step says what was
 found (running on 127.0.0.1, running with Funnel, down, or not told) and names addresses only while it runs.
 While Funnel is on, or when that cannot be told, the `connect` and `end` steps and `tour --end` carry
-`data.reminders` with its closing words in the wording for what was found, each naming `python -m pda.install
+`data.reminders` with its closing words in the wording for what was found, each naming `python -m ark.install
 --agent connect --off funnel` (`by: agent`, on the user's yes; DR-205, DR-222). The end step's `commands.come_back` is the
 guide's command (`by: agent`). A step whose needs this install does not have (the demo page, the mock AI, an
 assistant) is passed over and said (`tour.needs`), with what it would show; `real-use` and `end` need nothing.
@@ -404,7 +404,7 @@ marked done by the next `tour` once its verdicts pass (a told step at once); `--
 
 ## The secret
 
-`python -m pda.install secrets [--replace NAME] [--open-window]` (design section 6; DR-218, DR-219). The one secret
+`python -m ark.install secrets [--replace NAME] [--open-window]` (design section 6; DR-218, DR-219). The one secret
 the installer asks for is the Funnel node's Tailscale auth key, `connector_ts_authkey`, and only with
 `connect.funnel`. **It is typed by the user, into a terminal window of their own, never given to the agent**: the
 prompt reads it without echo (`getpass`), strips one trailing line end, checks its shape (it begins `tskey-` and
@@ -418,8 +418,8 @@ In agent mode (and with `--json`) it never prompts and never reads stdin: `data.
 Engine, by the node's group 10001), never a value, a length, a part or a digest; `data.personal` says `given` or
 `missing` for the tailnet and the connector's machine name (`tunnel.connector_hostname`, personal too; the prompt
 takes it the same way, Enter keeping `demo-mcp`). A missing key is `secrets.missing` (exit 1), a `user_steps` entry with the command the
-user runs in their own window (`.venv\Scripts\python -m pda.install secrets` on Windows, `.venv/bin/python -m
-pda.install secrets` elsewhere); the agent runs `secrets` again once the user says done. `--replace NAME` asks again
+user runs in their own window (`.venv\Scripts\python -m ark.install secrets` on Windows, `.venv/bin/python -m
+ark.install secrets` elsewhere); the agent runs `secrets` again once the user says done. `--replace NAME` asks again
 for a key that is set (`secrets.replace`). On Windows `--open-window` opens that prompt in a console window of its
 own (`secrets.window`, exit 1), whose output never reaches the agent. A key that is not locked is
 `secrets.unlocked` (`python -m action_agent secure-secrets`, the agent's on the user's yes), one of another shape
@@ -455,7 +455,7 @@ the leak scan's verdict (`leak.*`): the connector's own scan alone, through the 
 minimal environment, never `--each`, whose throwaway containers `python -m deploy.leakscan --each` makes by hand
 (DR-231). Funnel stays on until it is turned off.
 
-`python -m pda.install connect --off funnel` (DR-221, DR-227) takes it down, the node first, by what Docker shows
+`python -m ark.install connect --off funnel` (DR-221, DR-227) takes it down, the node first, by what Docker shows
 (`docker ps --all` by compose's labels, whatever the files or the draft say): the off recorded in the draft as asked,
 each node container stopped and removed (`docker stop`, `docker rm`) and Docker asked again; a node that will not go
 is `connect.sidecar-left` (exit 1, not done), with Funnel still on in the files and `check --containers` naming it
@@ -529,7 +529,7 @@ call itself, `409 {"error": "not-demo"}`, unless it serves the made-up life: DR-
 Log; it is handed no token: the token stays on the gateway container's tmpfs. Exit 0: the engine's part is done, and
 it cannot see whether the line was run.
 
-`python -m pda.install connect --off local` (DR-236) sets the answer back to `none` and drops its explanation's nonce
+`python -m ark.install connect --off local` (DR-236) sets the answer back to `none` and drops its explanation's nonce
 (turning it on again asks for the explanation again). Nothing ran for it, so nothing is stopped and Docker is not asked
 (`connect.local-off`). The server added to the client is the user's to remove: the engine names `claude mcp remove
 --scope local ark`, run in the same folder, and for Claude Desktop the `ark` entry deleted in its Local MCP servers
@@ -631,7 +631,7 @@ browser tab alone: never written to a file, logged or printed. The API never ret
 | `refused.not-built` | fail | {command} is not built yet: {part} of docs/designs/install.md builds it; nothing was done | - |
 | `refused.no-terminal` | fail | the wizard asks in a terminal, and this is not one: use --agent, or run this in a terminal of your own | user |
 | `refused.bad-argument` | fail | {command}: {why} | agent |
-| `refused.secret-answer` | fail | {id}: a secret is typed by the user: python -m pda.install secrets; nothing was kept, and the value is not repeated here | user |
+| `refused.secret-answer` | fail | {id}: a secret is typed by the user: python -m ark.install secrets; nothing was kept, and the value is not repeated here | user |
 | `refused.needs-ack` | fail | {id}: set up only after its explanation was given: its ack is {state} | agent |
 | `refused.settings-variable` | fail | PDA_SETTINGS names another settings file; the installer reads and writes this clone's settings.yaml alone | user |
 | `refused.orientation` | fail | {command} waits for the orientation: nothing is checked, asked, run or written until the user says ready (orientation.done is not set in the draft) | agent |

@@ -88,7 +88,7 @@ def test_a_whole_run_ends_with_the_tours_first_step_and_the_command_for_the_next
     assert "Start the demo now?" in out and "pass: ark-demo is up" in out
     welcome = tour.STEPS[0]
     assert f"Step 1 of {len(tour.STEPS)}: {welcome.title}" in out
-    assert out.rstrip().endswith("For the next step: python -m pda.install tour")
+    assert out.rstrip().endswith("For the next step: python -m ark.install tour")
     assert json.loads((clone / "build" / "install" / "tour.json").read_text(encoding="utf-8"))["current"] == "welcome"
 
 
@@ -104,7 +104,7 @@ def test_a_rerun_starts_from_the_answers_given(clone, docker, capsys):
 def test_with_json_the_terminal_is_stderr_and_stdout_holds_the_envelope_alone(clone, docker, capsys):
     code, out, err = wizard(capsys, ["ready", "n"], argv=["--json"])
     env = json.loads(out)
-    assert code == 1 and env["command"] == "pda.install wizard" and env["exit"] == 1
+    assert code == 1 and env["command"] == "ark.install wizard" and env["exit"] == 1
     assert "What an Ark is" in err and env["data"]["orientation"] == "ready"
 
 
@@ -273,7 +273,7 @@ def test_with_json_the_keys_prompt_goes_to_stderr_and_stdout_holds_the_envelope_
     monkeypatch.setattr(secrets, "ask", lambda prompt: "")
     code, out, err = wizard(capsys, [*FUNNEL_LINES, "n"], argv=["--json"])
     env = json.loads(out)                                           # one envelope, nothing else
-    assert env["command"] == "pda.install wizard" and code == env["exit"] == 1
+    assert env["command"] == "ark.install wizard" and code == env["exit"] == 1
     assert secrets.ASK[secrets.NAME][:40] in err and KEY not in out + err
 
 

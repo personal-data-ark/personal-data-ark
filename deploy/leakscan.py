@@ -51,7 +51,7 @@ Exit status: 0 passed, 1 not passed (something unexpected was reached or resolve
 could not be made), 2 the scan could not run. Standard library.
 
 Docker is `docker`, or the installer's tests' stand-in (PDA_INSTALL_DOCKER) only when a test also sets
-PDA_INSTALL_TEST=1, as the installer's engine runs it (pda/install/record.py): `python -m pda.install check
+PDA_INSTALL_TEST=1, as the installer's engine runs it (pda/install/record.py): `python -m ark.install check
 --containers` runs this scan, the connector's own (never `--each`), with compose's minimal environment (DR-231).
 """
 

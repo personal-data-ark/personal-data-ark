@@ -24,7 +24,7 @@ class Code:
 
 
 _D = "docs/commands.md#"
-_I = "python -m pda.install --agent"
+_I = "python -m ark.install --agent"
 _PLAIN = "an ordinary window: never `sudo`, never Run as administrator"
 
 REGISTRY: dict[str, Code] = {
@@ -38,13 +38,13 @@ REGISTRY: dict[str, Code] = {
                                       "nothing was done", None, _D + "refusals"),
     "refused.no-terminal": Code("fail", "the wizard asks in a terminal, and this is not one: use --agent, or run "
                                         "this in a terminal of your own",
-                                ("user", "say", "run python -m pda.install in a terminal window of your own"),
+                                ("user", "say", "run python -m ark.install in a terminal window of your own"),
                                 _D + "refusals"),
-    "refused.bad-argument": Code("fail", "{command}: {why}", ("agent", "run", "python -m pda.install --help"),
+    "refused.bad-argument": Code("fail", "{command}: {why}", ("agent", "run", "python -m ark.install --help"),
                                  _D + "refusals"),
-    "refused.secret-answer": Code("fail", "{id}: a secret is typed by the user: python -m pda.install secrets; "
+    "refused.secret-answer": Code("fail", "{id}: a secret is typed by the user: python -m ark.install secrets; "
                                           "nothing was kept, and the value is not repeated here",
-                                  ("user", "run", "python -m pda.install secrets"), _D + "refusals"),
+                                  ("user", "run", "python -m ark.install secrets"), _D + "refusals"),
     "refused.needs-ack": Code("fail", "{id}: set up only after its explanation was given: its ack is {state}",
                               ("agent", "run", f"{_I} explain {{id}}"), _D + "refusals"),
     "refused.settings-variable": Code("fail", "PDA_SETTINGS names another settings file; the installer reads and "
@@ -55,7 +55,7 @@ REGISTRY: dict[str, Code] = {
                                         "written until the user says ready (orientation.done is not set in the "
                                         "draft)",
                                 ("agent", "say", "show the orientation, plan's first step, as given; on the user's "
-                                                 "ready: python -m pda.install --agent answer orientation.done=true"),
+                                                 "ready: python -m ark.install --agent answer orientation.done=true"),
                                 _D + "refusals"),
     "refused.test-project": Code("fail", "{project} is the tests' compose project: the installer never touches it",
                                  None, _D + "the-install-record"),
@@ -105,7 +105,7 @@ REGISTRY: dict[str, Code] = {
                                    _D + "the-preflight"),
     "preflight.no-venv": Code("fail", "{what} reads YAML, and this Python has no PyYAML: .venv has it, and prepare "
                                       "makes .venv (DR-308)",
-                              ("agent", "say", "on the user's yes: python -m pda.install --agent prepare, then this "
+                              ("agent", "say", "on the user's yes: python -m ark.install --agent prepare, then this "
                                                "command again with the Python prepare names"), _D + "the-preflight"),
     # --- the made-up life (section 5.6, INS-14) ------------------------------------------------------------
     "demo.not-demo": Code("fail", "this Ark no longer serves the made-up life alone ({keys}): the installer does "
@@ -153,12 +153,12 @@ REGISTRY: dict[str, Code] = {
     "draft.migrated": Code("info", "{old}: {said}", None, _D + "settings-and-files"),
     "settings.invalid": Code("fail", "settings.yaml cannot be used: {error}",
                              ("user", "say", "fix it by hand, or put the engine's version back: python -m "
-                                             "pda.install restore"),
+                                             "ark.install restore"),
                              _D + "settings-and-files"),
     "files.hand-edit": Code("warn", "settings.yaml is not what the engine wrote ({keys}): it is left as it is",
-                            ("agent", "say", "show the difference each gives: python -m pda.install --agent adopt "
+                            ("agent", "say", "show the difference each gives: python -m ark.install --agent adopt "
                                              "--dry-run (the edit becomes the engine's answer) and python -m "
-                                             "pda.install --agent restore --dry-run (the engine's version back); "
+                                             "ark.install --agent restore --dry-run (the engine's version back); "
                                              "on the user's choice and yes, run that one without --dry-run"),
                             _D + "settings-and-files"),
     # --- adopt and restore (section 5.7; Part 8.1, DR-256, DR-257) ---------------------------------------------
@@ -167,7 +167,7 @@ REGISTRY: dict[str, Code] = {
     "adopt.not-kept": Code("fail", "adopt takes no hand edit of this kind into the draft ({why}): nothing was "
                                    "written; the edit stays as it is, which check shows without blocking",
                            ("user", "say", "keep the edit as it is, or put the engine's version back: python -m "
-                                           "pda.install restore"), _D + "adopt-and-restore"),
+                                           "ark.install restore"), _D + "adopt-and-restore"),
     "adopt.layout": Code("info", "settings.yaml is written in the engine's form: comments and layout of the edit "
                                  "are not kept", None, _D + "adopt-and-restore"),
     "adopt.kept": Code("info", "adopt keeps these keys as written, by name: {keys}",
@@ -259,7 +259,7 @@ REGISTRY: dict[str, Code] = {
                                ("agent", "run", f"{_I} tour"), _D + "the-mock-ai"),
     "narrate.no-mock-ai": Code("fail", "the demo runs without the mock AI's connector on 127.0.0.1 (tour.mock_ai, "
                                        "deploy/compose.connector-dev.yaml): the mock AI asks nothing",
-                               ("agent", "say", "on the user's yes: python -m pda.install --agent answer "
+                               ("agent", "say", "on the user's yes: python -m ark.install --agent answer "
                                                 "tour.mock_ai=true, then apply and start"), _D + "the-mock-ai"),
     "narrate.funnel": Code("fail", "Funnel is in the demo's line: it replaces the mock AI's connector on 127.0.0.1, "
                                    "so the mock AI asks nothing while it is on",
@@ -340,7 +340,7 @@ REGISTRY: dict[str, Code] = {
     "secrets.elsewhere": Code("fail", "tunnel.connector_authkey_file names another file than "
                                       "secrets/connector_ts_authkey: the installer keeps the key there alone",
                               ("user", "say", "put tunnel.connector_authkey_file back to its default in settings.yaml "
-                                              "(python -m pda.install check shows the difference)"), _D + "the-secret"),
+                                              "(python -m ark.install check shows the difference)"), _D + "the-secret"),
     "secrets.secured": Code("info", "secure-secrets: {said}", None, _D + "the-secret"),
     "secrets.revoke": Code("info", "after the Funnel node's first sign-in it keeps its own key in its volume: the auth "
                                    "key may then be revoked in the admin console, and its file must stay in place "
@@ -352,7 +352,7 @@ REGISTRY: dict[str, Code] = {
     "funnel.tailnet-missing": Code("fail", "Funnel needs your tailnet's DNS name (tunnel.tailnet), which is not "
                                            "answered: nothing was started",
                                    ("agent", "say", "ask the user for it (their own, not a secret: they may give it in "
-                                                    "the chat, or type it into python -m pda.install secrets in their "
+                                                    "the chat, or type it into python -m ark.install secrets in their "
                                                     "own window), then answer tunnel.tailnet and apply"),
                                    _D + "funnel"),
     "funnel.on": Code("pass", "Funnel is on: the demo's connector is reachable from the internet at its public "
@@ -456,9 +456,9 @@ REGISTRY: dict[str, Code] = {
                                 ("agent", "run", f"{_I} connect --off funnel"), _D + "funnel"),
     "connector.both": Code("fail", "the running line holds both connector overrides ({first} and {second}), which "
                                    "set the connector's one public address",
-                           ("agent", "say", "run python -m pda.install --agent stop --dry-run and show the user its "
-                                            "list; on the user's typed yes, python -m pda.install --agent stop --yes, "
-                                            "then python -m pda.install --agent start"), _D + "doctor"),
+                           ("agent", "say", "run python -m ark.install --agent stop --dry-run and show the user its "
+                                            "list; on the user's typed yes, python -m ark.install --agent stop --yes, "
+                                            "then python -m ark.install --agent start"), _D + "doctor"),
     "connector.untested-client": Code("info", "the connector serves {client}, an untested client: its entry was "
                                               "written from public documentation alone and may not work", None,
                                       "docs/connector.md#untested-clients"),
@@ -468,10 +468,10 @@ REGISTRY: dict[str, Code] = {
                               ("user", "run", "python -m demo.mockai"), _D + "the-mock-ai"),
     "disk.low": Code("warn", "{free} GB free on this clone's drive, below 10 GB",
                      ("user", "say", "free space yourself: docker system df shows what Docker holds, and python -m "
-                                     "pda.install --agent remove --dry-run lists the demo's own images"), _D + "doctor"),
+                                     "ark.install --agent remove --dry-run lists the demo's own images"), _D + "doctor"),
     "disk.full": Code("fail", "{free} GB free on this clone's drive, below 2 GB: the demo may stop",
                       ("user", "say", "free space yourself: docker system df shows what Docker holds, and python -m "
-                                      "pda.install --agent remove --dry-run lists the demo's own images"),
+                                      "ark.install --agent remove --dry-run lists the demo's own images"),
                       _D + "doctor"),
     # --- the support bundle (section 5.7; Part 9.2, DR-274, DR-275) -------------------------------------------------
     "bundle.written": Code("pass", "the support bundle is written: {path} ({size} bytes); read it yourself before "

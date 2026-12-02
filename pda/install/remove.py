@@ -63,16 +63,16 @@ from pda.install import check, engine, record, start
 
 LEVELS = ("stop", "remove", "reset", "everything")
 NAMES = {"stop": "stop", "remove": "remove", "reset": "reset", "everything": "remove --everything"}
-AGENT = "python -m pda.install --agent"
+AGENT = "python -m ark.install --agent"
 # Every compose file a start line of the installer may name: their volumes and images are the install's.
 COMPOSE_FILES = (*start.BASE, start.ASSISTANT, start.STANDIN, start.PAGE_DEMO, start.CONNECTOR_DEV, start.FUNNEL)
 # The two volumes `reset` keeps (the model's download, the Funnel node's identity), by their compose names.
 KEPT_AT_RESET = ("ollama-models", "connector-tailscale")
 DEFAULT_TAG = "0.1-dev"
-HEADER = "# Written by python -m pda.install"
+HEADER = ("# Written by python -m ark.install", "# Written by python -m pda.install")   # and before DR-362
 COPIES = "settings.yaml.before-*: the copies adopt and restore kept (yours to delete)"
 KEEPS = {
-    "stop": ("everything: python -m pda.install start brings it back",),
+    "stop": ("everything: python -m ark.install start brings it back",),
     "remove": ("every volume of ark-demo (the made-up life, the model's download, the Funnel node's identity)",
                "settings.yaml, deploy/.env, deploy/services.local.yaml, the draft and the install record",
                "secrets/connector_ts_authkey", "the images pulled from registries (postgres, python, ollama/ollama, "
@@ -590,7 +590,7 @@ def execute(p: Plan, clone: engine.Clone, env: dict, r) -> list[str]:
 def confirm(term, p: Plan, data: dict) -> bool:
     """A person's yes, in their own terminal: the lists, then `y` (stop, remove) or the word yes typed (reset,
     remove --everything)."""
-    term.say(f"python -m pda.install {NAMES[p.level]} would remove:")
+    term.say(f"python -m ark.install {NAMES[p.level]} would remove:")
     for step in data["remove"]:
         term.say(f"- {step['what']}", indent="  ")
     term.say("It keeps:")
@@ -659,7 +659,7 @@ def run(level: str, args, clone: engine.Clone, r) -> None:
             return
     else:
         if not check.interactive():
-            raise engine.Refusal("refused.yes-in-terminal", command=f"pda.install {name}")
+            raise engine.Refusal("refused.yes-in-terminal", command=f"ark.install {name}")
         term = wizard.Terminal(__import__("sys").stderr if args.json else None)
         try:
             yes = confirm(term, p, r.data)
@@ -675,7 +675,7 @@ def run(level: str, args, clone: engine.Clone, r) -> None:
     chosen = engine.values(draft.answers, check.facts_cached())
     taken = execute(p, clone, start.compose_env(current.loaded, chosen), r)
     r.add("remove.done", level=name, said=f"{len(taken)} step(s) taken" if level != "stop" else "every container "
-          f"of {p.project} is stopped; python -m pda.install start brings it back")
+          f"of {p.project} is stopped; python -m ark.install start brings it back")
     if level != "stop":
         r.add("remove.user-side")
     if level == "everything":

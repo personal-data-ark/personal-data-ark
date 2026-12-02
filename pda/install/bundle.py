@@ -1,7 +1,7 @@
 """The support bundle: one `.txt` file with one JSON block, holding nothing private (docs/designs/install.md, section
 5.7; Part 9.2, DR-274, DR-275).
 
-`python -m pda.install doctor --bundle [--out FOLDER]` writes `build/install/ark-support-<UTC time>.txt` (or the
+`python -m ark.install doctor --bundle [--out FOLDER]` writes `build/install/ark-support-<UTC time>.txt` (or the
 same name in FOLDER, which must exist): a few lines of plain text and one JSON block, for a user to read and then
 attach to a GitHub issue or give their AI. It holds:
 
@@ -209,7 +209,7 @@ def content(clone: engine.Clone, draft: engine.Draft, report: doctor.Report) -> 
 def render(body: dict) -> str:
     counts = {level: sum(1 for f in body["findings"] if f["level"] == level) for level in ("fail", "warn", "info")}
     head = [
-        "Personal Data Ark: a support bundle (python -m pda.install doctor --bundle)",
+        "Personal Data Ark: a support bundle (python -m ark.install doctor --bundle)",
         f"Written {body['written']}. Read it before you attach it anywhere: it should hold nothing you would not post",
         "in public. It holds no secret, no token, no address, no hostname of yours and no log line's text; never paste",
         "settings.yaml, deploy/.env, secrets/, build/install/mock-ai/ or a log's text beside it.",

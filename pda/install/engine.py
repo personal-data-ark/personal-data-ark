@@ -35,11 +35,22 @@ from pda.install import manifest
 from pda.install.manifest import Facts
 
 HEADER = (
-    "# Written by python -m pda.install (manifest {version}): the demo, on the made-up life.\n"
-    "# Change a value with: python -m pda.install change ID.\n"
-    "# After a hand edit, python -m pda.install check shows the difference and offers adopt or restore.\n"
+    "# Written by python -m ark.install (manifest {version}): the demo, on the made-up life.\n"
+    "# Change a value with: python -m ark.install change ID.\n"
+    "# After a hand edit, python -m ark.install check shows the difference and offers adopt or restore.\n"
 )
-_HEADER_VERSION = re.compile(r"^# Written by python -m pda\.install \(manifest (\d+)\)")
+_HEADER_VERSION = re.compile(r"^# Written by python -m (?:ark|pda)\.install \(manifest (\d+)\)")
+# The header's command before the rename (DR-362): a file the engine wrote then is still in its form.
+_OLD_COMMAND, _COMMAND = "python -m pda.install", "python -m ark.install"
+
+
+def _as_now(text: str | None) -> str | None:
+    """A settings file the engine wrote before the rename, its three header lines read with the command's new
+    name: the same file, in the engine's form (DR-362)."""
+    if text is None or not text.startswith("# Written by " + _OLD_COMMAND):
+        return text
+    lines = text.split("\n")
+    return "\n".join([line.replace(_OLD_COMMAND, _COMMAND) for line in lines[:3]] + lines[3:])
 
 
 class AnswerError(ValueError):
@@ -654,13 +665,13 @@ def settings_file(clone: Clone, draft: Draft) -> SettingsFile:
             expected = render(draft.applied, kept=draft.kept)
         except (AnswerError, settings.SettingsError):
             expected = None
-        hand = text != expected
+        hand = _as_now(text) != expected
     else:
         expected, hand = text, False
         if text is not None:
             try:
                 expected = render(read_back(text)[1], kept=draft.kept)
-                hand = expected != text
+                hand = expected != _as_now(text)
             except (AnswerError, settings.SettingsError, yaml.YAMLError):
                 hand = True
     loaded, error, own = None, None, []

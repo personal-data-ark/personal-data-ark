@@ -23,7 +23,7 @@ MAINS = {
     "demo": "demo.__main__", "gateway": "gateway.__main__", "pda.release": "pda.release", "pda.gpu": "pda.gpu",
     "pda.settings": "pda.settings", "push": "push.__main__", "quality": "quality.__main__",
     "redteam": "redteam.__main__", "sources": "sources.__main__", "store": "store.__main__", "web": "web.__main__",
-    "pda.install": "pda.install.__main__",
+    "ark.install": "pda.install.__main__",
 }
 
 
@@ -69,9 +69,10 @@ def test_every_main_with_subcommands_is_walked():
     for path in (REPO / "pda").glob("*.py"):
         if "add_subparsers" in path.read_text(encoding="utf-8"):
             found.add(f"pda.{path.stem}")
-    for path in (REPO / "pda").glob("*/__main__.py"):          # a package's own command (pda.install)
+    for path in (REPO / "pda").glob("*/__main__.py"):          # a package's own command, under ark.'s name (DR-362)
         if "add_subparsers" in path.read_text(encoding="utf-8"):
-            found.add(f"pda.{path.parent.name}")
+            name = path.parent.name
+            found.add(f"ark.{name}" if (REPO / "ark" / name / "__main__.py").is_file() else f"pda.{name}")
     assert found == set(MAINS), found ^ set(MAINS)
     assert set(release.COMMANDS) == set(MAINS) | {"pda.upgrade"}
 

@@ -45,6 +45,8 @@ here names the contract version a code release implements.
   `install.renamed` with its fix, `remove --everything`; `start` never makes `ark-demo` beside it; the removals take
   it by its old names, and `remove --everything` carries the model's download into `ark-demo_ollama-models` for the
   next start, so the model is not downloaded again.
+- **The command is `python -m ark.install`** (DR-362): the installer, its agent mode and every command it prints;
+  `python -m pda.install` still works for this release and says the new name on stderr.
 
 ### The demo's first install
 

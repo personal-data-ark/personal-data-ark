@@ -1,7 +1,7 @@
 """Doctor: what is wrong with the running demo now, read only (docs/designs/install.md, section 5.7; Part 9.1,
 DR-272, DR-273, DR-281).
 
-`check` answers "is this what the engine would write?"; `python -m pda.install doctor` answers "what is wrong now?",
+`check` answers "is this what the engine would write?"; `python -m ark.install doctor` answers "what is wrong now?",
 and is what an agent runs first when something breaks. It **reads only** (INS-23): no file written, no container
 started, stopped or recreated, no `git fetch`, no network beyond Docker's own socket; with `--containers` alone it
 runs `check`'s item 6 inside the running containers (the gateway's health and the Funnel node's `test -r` of its key,

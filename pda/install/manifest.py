@@ -219,7 +219,7 @@ QUESTIONS = (
         "tour.now", "tour", (), "bool", True,
         explain="A walk through the demo, page by page: what each part does and why, each explanation taken "
                 "from the project's own documents. About twenty minutes; you can stop, skip, repeat or ask what "
-                "anything is, at any step, and come back later with `python -m pda.install tour`.",
+                "anything is, at any step, and come back later with `python -m ark.install tour`.",
         docs=("demo/README.md#what-you-will-be-able-to-do", "docs/scenarios.md"),
         downstream=("tour:after-start",)),
     Question(
@@ -248,7 +248,7 @@ QUESTIONS = (
                 "into its chat does. The made-up life alone: the entry refuses a gateway that serves anything else.",
         undo="Remove the server from your client (for Claude Code, `claude mcp remove --scope local ark`, in this "
              "clone's folder; for the Claude desktop app, delete the `ark` entry in its Local MCP servers settings "
-             "and restart it); `python -m pda.install connect --off local` sets this answer back to none; `remove` "
+             "and restart it); `python -m ark.install connect --off local` sets this answer back to none; `remove` "
              "takes everything else.",
         docs=("docs/connector.md#the-connector", "gateway/README.md#run-it", "docs/commands.md#the-local-entry"),
         downstream=("user-step:client-mcp-add",)),
@@ -263,7 +263,7 @@ QUESTIONS = (
                 "local entry keeps working. Funnel stays on until you turn it off: nothing turns it off by "
                 "itself, and `doctor` reminds you while it is on.",
         exposes=FUNNEL_EXPOSES,
-        undo="`python -m pda.install connect --off funnel` stops the node and starts the connector on 127.0.0.1 "
+        undo="`python -m ark.install connect --off funnel` stops the node and starts the connector on 127.0.0.1 "
              "again; Funnel off for the machine in the admin console (from your phone too) does it from outside; "
              "`remove --everything` removes the node's identity here. The node, its tag and its policy in your "
              "tailnet, and the connector in your AI's settings, are yours to remove.",

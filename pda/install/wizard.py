@@ -22,7 +22,7 @@ bytes, whichever driver gave them (INS-4), and nothing the agent's path refuses 
   person's own (`tunnel.tailnet`, the connector's name) is never printed: once given it is shown as "given".
 - **Then apply, the secret, start and the tour's first step**, each after the person's yes.
 
-The wizard needs a terminal: without one `python -m pda.install` refuses (`refused.no-terminal`), and so does
+The wizard needs a terminal: without one `python -m ark.install` refuses (`refused.no-terminal`), and so does
 `change`. In agent mode there is no wizard: `--agent` alone is `plan`, and an agent runs `answer`, `apply` and
 `start` in place of `change`.
 """
@@ -36,7 +36,7 @@ from typing import Callable
 from pda.install import engine, manifest, tour
 
 WIDTH = 100
-PERSON = "python -m pda.install"          # the person's own commands, said as theirs
+PERSON = "python -m ark.install"          # the person's own commands, said as theirs
 Dispatch = Callable[[list], dict]
 
 
@@ -88,7 +88,7 @@ class Terminal:
             self.say("Please answer yes or no.")
 
     def findings(self, env: dict, quiet: tuple = ()) -> None:
-        """An envelope's findings in words, as `python -m pda.install COMMAND` prints them for a person."""
+        """An envelope's findings in words, as `python -m ark.install COMMAND` prints them for a person."""
         for f in env["findings"]:
             if f["code"] in quiet:
                 continue
@@ -373,7 +373,7 @@ def first_step(term: Terminal, dispatch: Dispatch, r) -> None:
 # --- the drivers' entries ---------------------------------------------------------------------------------------
 
 def run(term: Terminal, dispatch: Dispatch, clone: engine.Clone, r) -> None:
-    """`python -m pda.install` in a terminal: the whole install, scenario T. r.data says what was done (never a
+    """`python -m ark.install` in a terminal: the whole install, scenario T. r.data says what was done (never a
     value of the person's), r.exit the exit."""
     r.data = {"orientation": None, "applied": False, "started": False, "next": f"{PERSON}"}
     try:

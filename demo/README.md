@@ -115,7 +115,7 @@ project (`pda-test`).
 
 ### With the installer
 
-`python -m pda.install` (or an AI agent following AGENTS.md) installs the same made-up life in the Ark's own
+`python -m ark.install` (or an AI agent following AGENTS.md) installs the same made-up life in the Ark's own
 project, `pda`, then tours it one step at a time: it names the page and what to do there, and leaves every action
 on the page to you. A mock AI plays the outside caller on a page of its own beside the Ark's page (`python -m
 demo.mockai`, started once in a window of your own; `demo/mockai.py`), over the connector on 127.0.0.1: you send each

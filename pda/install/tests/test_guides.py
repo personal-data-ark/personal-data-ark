@@ -1,6 +1,6 @@
 """The agent guides are the engine's (docs/designs/install.md, sections 7 and 9.1; INS-1, INS-12; DR-282, DR-283).
 
-- **INS-1**: every `python -m pda.install ...` and `python -m demo.narrate ...` that AGENTS.md, `GEMINI.md` (by its
+- **INS-1**: every `python -m ark.install ...` and `python -m demo.narrate ...` that AGENTS.md, `GEMINI.md` (by its
   import), the Claude Code skill, the README, `deploy/README.md` and `demo/README.md` name parses with that command's
   own parser (the tour manifest's are held the same way by `test_tour.py`). In the guides, a code span that starts
   with a subcommand's name parses too, as `--agent` gives it. Every engine command a guide has an agent run is in
@@ -42,13 +42,13 @@ INS1_FILES = (AGENTS, GEMINI, SKILL, "README.md", "deploy/README.md", "demo/READ
 GEMINI_LINES = ("# GEMINI.md", "Untested: the installer is tested with Claude Code; this file brings in AGENTS.md.",
                 "@./AGENTS.md")
 
-MODULES = ("pda.install", "demo.narrate")
+MODULES = ("ark.install", "demo.narrate")
 # Any Python before `-m` (install-10 review, L1): python, python3, py, or a path to one (`.venv\Scripts\python.exe`,
-# `.venv/bin/python`); and any module under the two, so `python -m pda.install.tour` is found and fails, never read
+# `.venv/bin/python`); and any module under the two, so `python -m ark.install.tour` is found and fails, never read
 # as the wizard. A command's words end at a quote, a backtick, `(` or a line's end, and with a word that ends a
 # clause (`--yes,`), as the codes' fixes write them.
 _PY = r"(?<![\w.\\/-])(?:[^\s`\"'”(]*[\\/])?(?:python3?|py)(?:\.exe)?"
-_HEAD = re.compile(_PY + r"[ \t]+-m[ \t]+((?:pda.install|demo\.narrate)[\w.]*)")
+_HEAD = re.compile(_PY + r"[ \t]+-m[ \t]+((?:ark\.install|demo\.narrate)[\w.]*)")
 _ARGS = re.compile(r"(?:[ \t]+[^\s`\"'”(]+)*")
 _RUN = re.compile(_HEAD.pattern + _ARGS.pattern)
 _SPAN = re.compile(r"`([^`\n]+)`")
@@ -116,7 +116,7 @@ def _words(said: str) -> list[str]:
 
 
 def commands(text: str) -> list[tuple[str, list[str]]]:
-    """Every `python -m pda.install ...` and `python -m demo.narrate ...` in a text, whatever Python runs it, in a
+    """Every `python -m ark.install ...` and `python -m demo.narrate ...` in a text, whatever Python runs it, in a
     code span (joined when a wrap broke it), a fence or prose, as (module, its arguments)."""
     text = joined(text)
     return [(m.group(1), _words(_ARGS.match(text, m.end()).group(0))) for m in _HEAD.finditer(text)]
@@ -128,7 +128,7 @@ def _prose(text: str) -> str:
 
 
 def short_forms(text: str) -> list[list[str]]:
-    """Each line to run a guide gives without `python -m pda.install`, as `--agent` gives it: a code span that starts
+    """Each line to run a guide gives without `python -m ark.install`, as `--agent` gives it: a code span that starts
     with a subcommand's name and says more than the name (`apply --dry-run`, `answer ID=VALUE`); a code span that
     starts with an option and says more (`--agent tour`), taken as written; and, in prose, a subcommand's name
     followed by options, placeholders or `ID=VALUE` (`tour --loud`). A bare name (`explain`) or option (`--json`)
@@ -150,10 +150,10 @@ def parses(module: str, argv: list[str]) -> bool:
     if any("<" in a or ">" in a for a in argv):
         return False                           # a placeholder the parser would take as a value: written as WORD
     if module not in MODULES:
-        return False                           # `python -m pda.install.tour`: no such command
+        return False                           # `python -m ark.install.tour`: no such command
     if argv and argv[-1] in ("-h", "--help"):
         argv = argv[:-1]                       # the help, which runs nothing: what comes before it parses
-    if module == "pda.install":
+    if module == "ark.install":
         build = parser
     else:
         from demo import narrate
@@ -221,7 +221,7 @@ def test_ins1_every_command_the_files_name_parses(rel, module, argv):
 
 def test_ins1_the_files_name_the_engine():
     for rel in (AGENTS, GEMINI, SKILL, "README.md"):
-        assert any(m == "pda.install" for m, _ in commands(read(rel))), rel
+        assert any(m == "ark.install" for m, _ in commands(read(rel))), rel
     assert len(list(_named())) >= 20
 
 
@@ -230,7 +230,7 @@ def test_ins1_every_short_form_in_the_guides_parses(rel):
     found = short_forms(read(rel))
     assert len(found) >= 8, rel
     for argv in found:
-        assert parses("pda.install", argv), (rel, argv)
+        assert parses("ark.install", argv), (rel, argv)
 
 
 @pytest.mark.parametrize("rel", GUIDES)
@@ -243,27 +243,27 @@ def test_ins1_every_engine_command_an_agent_runs_is_in_agent_mode(rel):
 
 
 def test_ins1_the_check_finds_what_it_looks_for():
-    assert not parses("pda.install", ["--agent", "travel"])
-    assert not parses("pda.install", ["--agent", "tour", "--loud"])
-    assert not parses("pda.install", ["--agent", "explain", "<topic>"])
+    assert not parses("ark.install", ["--agent", "travel"])
+    assert not parses("ark.install", ["--agent", "tour", "--loud"])
+    assert not parses("ark.install", ["--agent", "explain", "<topic>"])
     assert not parses("demo.narrate", ["dance"]) and parses("demo.narrate", VERDICTS)
-    assert commands("run `python -m pda.install --agent tour --end` now") == [("pda.install", ["--agent", "tour",
+    assert commands("run `python -m ark.install --agent tour --end` now") == [("ark.install", ["--agent", "tour",
                                                                                                 "--end"])]
     assert short_forms("then `apply --dry-run`, the `explain`, `tour --nope` and `--json`") == [
         ["--agent", "apply", "--dry-run"], ["--agent", "tour", "--nope"]]
-    assert not parses("pda.install", ["--agent", "tour", "--nope"])
+    assert not parses("ark.install", ["--agent", "tour", "--nope"])
 
 
 # Each form the first check let through (install-10 review, L1), planted: each is found, and fails to parse.
 PLANTED = {
-    "python3": "run `python3 -m pda.install --agent travel`",
-    "py": "run `py -m pda.install --agent travel`",
-    "venv-windows": "```powershell\n& .venv\\Scripts\\python.exe -m pda.install --agent travel\n```",
-    "venv-posix": "    .venv/bin/python -m pda.install --agent travel",
-    "a module under it": "run `python -m pda.install.travel --agent`",
-    "a wrapped span": "run `python -m pda.install --agent tour\n--loud` now",
-    "prose": "then run python -m pda.install --agent travel in the shell",
-    "a clause's end": "on the user's yes: python -m pda.install --agent travel, then stop",
+    "python3": "run `python3 -m ark.install --agent travel`",
+    "py": "run `py -m ark.install --agent travel`",
+    "venv-windows": "```powershell\n& .venv\\Scripts\\python.exe -m ark.install --agent travel\n```",
+    "venv-posix": "    .venv/bin/python -m ark.install --agent travel",
+    "a module under it": "run `python -m ark.install.travel --agent`",
+    "a wrapped span": "run `python -m ark.install --agent tour\n--loud` now",
+    "prose": "then run python -m ark.install --agent travel in the shell",
+    "a clause's end": "on the user's yes: python -m ark.install --agent travel, then stop",
 }
 PLANTED_SHORT = {
     "a wrapped short span": "then `tour\n--loud`",
@@ -283,19 +283,19 @@ def test_ins1_the_check_finds_each_form_of_a_full_command(name):
 def test_ins1_the_check_finds_each_form_of_a_short_one(name):
     found = short_forms(PLANTED_SHORT[name])
     assert found, name
-    assert not all(parses("pda.install", argv) for argv in found), (name, found)
+    assert not all(parses("ark.install", argv) for argv in found), (name, found)
 
 
 def test_ins1_the_forms_read_right_when_they_are_right():
-    assert commands("run `python3 -m pda.install --agent tour\n--end` now") == [
-        ("pda.install", ["--agent", "tour", "--end"])]
-    assert commands("& .venv\\Scripts\\python.exe -m pda.install --agent plan") == [("pda.install", ["--agent", "plan"])]
-    assert commands("say: python -m pda.install --agent stop --dry-run, then the list") == [
-        ("pda.install", ["--agent", "stop", "--dry-run"])]
-    assert commands("python -m pda.install adopt (the edit kept)") == [("pda.install", ["adopt"])]
+    assert commands("run `python3 -m ark.install --agent tour\n--end` now") == [
+        ("ark.install", ["--agent", "tour", "--end"])]
+    assert commands("& .venv\\Scripts\\python.exe -m ark.install --agent plan") == [("ark.install", ["--agent", "plan"])]
+    assert commands("say: python -m ark.install --agent stop --dry-run, then the list") == [
+        ("ark.install", ["--agent", "stop", "--dry-run"])]
+    assert commands("python -m ark.install adopt (the edit kept)") == [("ark.install", ["adopt"])]
     assert commands("python -m pda.settings env --write and python -m action_agent secure-secrets") == []
     assert short_forms("then run tour --skip STEP in the shell") == [["--agent", "tour", "--skip", "STEP"]]
-    assert all(parses("pda.install", a) for a in short_forms("then run tour --skip STEP, or `--agent tour --end`"))
+    assert all(parses("ark.install", a) for a in short_forms("then run tour --skip STEP, or `--agent tour --end`"))
 
 
 # --- INS-1 over the codes' fixes (install-10 review, L4): a fix is a step the guides send the agent to -----------------
@@ -317,7 +317,7 @@ def fix_problems(by: str, text: str) -> list[str]:
         if not parses(module, argv):
             out.append(f"does not parse: {module} {' '.join(argv)}")
             continue
-        if by != "agent" or module != "pda.install":
+        if by != "agent" or module != "ark.install":
             continue
         if "--agent" not in argv and argv != ["--help"] and tuple(argv) not in USER_IN_A_FIX:
             out.append(f"not in agent mode: {' '.join(argv)}")
@@ -347,17 +347,17 @@ def test_ins1_the_fixes_name_the_engine():
 
 
 def test_ins1_the_fix_check_finds_what_it_looks_for():
-    assert fix_problems("agent", "on the user's yes: python -m pda.install --agent stop --yes") == [
+    assert fix_problems("agent", "on the user's yes: python -m ark.install --agent stop --yes") == [
         "a removal without its list first: --agent stop --yes"]
-    assert fix_problems("agent", "python -m pda.install --agent stop --dry-run, then python -m pda.install --agent "
+    assert fix_problems("agent", "python -m ark.install --agent stop --dry-run, then python -m ark.install --agent "
                                  "stop --yes") == []
-    assert fix_problems("agent", "python -m pda.install --agent reset --dry-run, then python -m pda.install --agent "
+    assert fix_problems("agent", "python -m ark.install --agent reset --dry-run, then python -m ark.install --agent "
                                  "remove --everything --yes") == [
         "a removal without its list first: --agent remove --everything --yes"]
-    assert fix_problems("agent", "on the user's yes: python -m pda.install adopt") == ["not in agent mode: adopt"]
-    assert fix_problems("user", "python -m pda.install adopt") == []
-    assert fix_problems("agent", "python -m pda.install --agent tour --loud") == [
-        "does not parse: pda.install --agent tour --loud"]
+    assert fix_problems("agent", "on the user's yes: python -m ark.install adopt") == ["not in agent mode: adopt"]
+    assert fix_problems("user", "python -m ark.install adopt") == []
+    assert fix_problems("agent", "python -m ark.install --agent tour --loud") == [
+        "does not parse: ark.install --agent tour --loud"]
 
 
 # --- INS-12's guides' half: the rules, verbatim, and no other ---------------------------------------------------------
@@ -449,7 +449,7 @@ def test_the_skill_grants_itself_nothing():
 def test_ins31_the_done_or_leaving_line_sends_the_guide_to_tour_end(rel):
     text = " ".join(read(rel).split())
     line = next((s for s in re.split(r"(?<=\.)\s", text) if "done, leaving" in s or "done or leaving" in s), "")
-    assert "python -m pda.install --agent tour --end" in line, (rel, line)
+    assert "python -m ark.install --agent tour --end" in line, (rel, line)
     assert tour.FUNNEL_OFF in text, rel
 
 
@@ -468,7 +468,7 @@ def test_the_other_agents_are_marked_untested():
     readme = " ".join(read("README.md").split())
     assert "other agents that read AGENTS.md are untested" in readme
     deploy = " ".join((REPO / "deploy" / "README.md").read_text(encoding="utf-8").split("\n## ", 1)[0].split())
-    assert "not supported yet" in deploy and "pda.install" in deploy
+    assert "not supported yet" in deploy and "ark.install" in deploy
 
 
 @pytest.mark.parametrize("rel", GUIDES)

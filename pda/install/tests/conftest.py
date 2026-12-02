@@ -149,7 +149,7 @@ class Stdin(io.StringIO):
 
 
 def agent(capsys, *argv: str, flag: str = "--agent") -> dict:
-    """`python -m pda.install --agent ARGV` in process: exactly one JSON object on stdout, a valid envelope whose
+    """`python -m ark.install --agent ARGV` in process: exactly one JSON object on stdout, a valid envelope whose
     exit is main()'s, every finding registered."""
     saved = sys.stdin
     sys.stdin = Stdin("yes\n")

@@ -145,11 +145,11 @@ def test_ins15_the_page_names_are_the_defaults():
     assert tour.PAGE_NAMES == {k: names[k] for k in _pages_keys()}
 
 
-_RUN = re.compile(r"python -m (pda.install|demo\.narrate)((?: [^\s`\"'”]+)*)")
+_RUN = re.compile(r"python -m (ark\.install|demo\.narrate)((?: [^\s`\"'”]+)*)")
 
 
 def _commands(value) -> list[tuple[str, list[str]]]:
-    """Every `python -m pda.install ...` and `python -m demo.narrate ...` in a value, as (module, its arguments)."""
+    """Every `python -m ark.install ...` and `python -m demo.narrate ...` in a value, as (module, its arguments)."""
     if isinstance(value, dict):
         return [c for v in value.values() for c in _commands(v)]
     if isinstance(value, (list, tuple)):
@@ -162,7 +162,7 @@ def _commands(value) -> list[tuple[str, list[str]]]:
 def _parses(module: str, argv: list[str]) -> bool:
     if any("<" in a for a in argv):
         return False
-    if module == "pda.install":
+    if module == "ark.install":
         try:
             parser().parse_args(argv)
         except SystemExit:
@@ -177,9 +177,9 @@ def _parses(module: str, argv: list[str]) -> bool:
 
 
 def test_ins1_the_check_finds_a_command_that_does_not_parse():
-    assert _parses("pda.install", ["--agent", "tour", "--skip", "levels"])
-    assert not _parses("pda.install", ["--agent", "tour", "--no-such-flag"])
-    assert not _parses("pda.install", ["--agent", "travel"])
+    assert _parses("ark.install", ["--agent", "tour", "--skip", "levels"])
+    assert not _parses("ark.install", ["--agent", "tour", "--no-such-flag"])
+    assert not _parses("ark.install", ["--agent", "travel"])
     assert not _parses("demo.narrate", ["dance"]) and _parses("demo.narrate", ["levels", "--json"])
     assert not _parses("demo.narrate", ["levels", "--loud"]) and not _parses("demo.narrate", [])
 
@@ -199,7 +199,7 @@ def test_ins1_every_command_the_tour_gives_parses(running, docker, capsys):
     seen = []
     for argv in (["tour", "--list"], ["tour", "--end"], *[["tour", "--step", s.id] for s in tour.STEPS]):
         seen += _commands(agent(capsys, *argv)["data"])
-    assert {m for m, _ in seen} == {"pda.install", "demo.narrate"}
+    assert {m for m, _ in seen} == {"ark.install", "demo.narrate"}
     for module, argv in seen:
         assert _parses(module, argv), (module, argv)
 
@@ -464,8 +464,8 @@ def test_without_the_mock_ai_its_steps_are_said_and_the_connect_options_offered(
     assert codes_of(env).count("tour.needs") == 3
     first = env["data"]["passed_over"][0]
     assert first["explain"] == tour.BY_ID["sign-in"].explain and first["instead"] == tour.WORDS["without_mock_ai"]
-    assert first["connect"] == ["python -m pda.install --agent explain connect.local",
-                                "python -m pda.install --agent explain connect.funnel"]
+    assert first["connect"] == ["python -m ark.install --agent explain connect.local",
+                                "python -m ark.install --agent explain connect.funnel"]
     assert tour.BY_ID["log"].alone in later["data"]["step"]["notes"]
     shown = agent(capsys, "tour", "--step", "levels")["data"]["step"]
     assert shown["available"] is False and shown["mock_ai"] is None and shown["missing"] == [tour.NEEDS["tour.mock_ai"]]
@@ -486,7 +486,7 @@ def test_the_connect_and_end_steps_name_what_a_later_part_builds(running, capsys
     assert "the one line that adds it to Claude Code" in connect["data"]["step"]["explain"]
     end = agent(capsys, "tour", "--step", "end")["data"]["step"]
     # the come-back command is the guide's, said as the guide's (DR-208)
-    assert end["commands"]["come_back"] == {"run": "python -m pda.install --agent tour", "by": "agent",
+    assert end["commands"]["come_back"] == {"run": "python -m ark.install --agent tour", "by": "agent",
                                             "say": tour.WORDS["come_back"]}
     assert end["addresses"] == {"page": "http://127.0.0.1:7403", "connector": "http://127.0.0.1:7405"}
     # the mock AI's sign-in is named, to sign it out (DR-216)
@@ -500,7 +500,7 @@ def test_a_demo_that_is_not_running_changes_nothing(clone, docker, capsys):
     for argv in (["tour"], ["tour", "--step", "levels"], ["tour", "--skip", "welcome"]):
         env = agent(capsys, *argv)
         assert env["exit"] == 1 and codes_of(env) == ["tour.demo-down"], argv
-        assert env["findings"][0]["fix"] == {"by": "agent", "run": "python -m pda.install --agent start"}
+        assert env["findings"][0]["fix"] == {"by": "agent", "run": "python -m ark.install --agent start"}
     assert not (clone / "build" / "install" / "tour.json").exists()
     assert agent(capsys, "tour", "--list")["exit"] == 0           # the list and the end need no running demo
     assert agent(capsys, "tour", "--end")["exit"] == 0
@@ -514,7 +514,7 @@ def test_a_tour_json_that_cannot_be_used_is_said_with_its_fix(running, capsys):
         path.write_text(text, encoding="utf-8")
         env = agent(capsys, "tour")
         assert env["exit"] == 2 and codes_of(env) == ["tour.unreadable"], text[:40]
-        assert env["findings"][0]["fix"]["run"] == "python -m pda.install --agent tour --reset"
+        assert env["findings"][0]["fix"]["run"] == "python -m ark.install --agent tour --reset"
     assert agent(capsys, "tour", "--reset")["exit"] == 0 and agent(capsys, "tour")["exit"] == 0
 
 
@@ -668,7 +668,7 @@ def test_while_funnel_is_in_the_line_the_connect_and_end_steps_and_tour_end_carr
     end = agent(capsys, "tour", "--end")                           # with no tour started
     assert end["data"]["reminders"] == [reminder]
     assert not any(f["code"] == "later.part" and "connect --off funnel" in f["message"] for f in end["findings"])
-    assert _parses("pda.install", shlex.split(tour.FUNNEL_OFF)[3:])          # the command it names parses (INS-1)
+    assert _parses("ark.install", shlex.split(tour.FUNNEL_OFF)[3:])          # the command it names parses (INS-1)
     assert not (clone / "build" / "install" / "tour.json").exists()
     connect = agent(capsys, "tour", "--step", "connect")
     assert connect["data"]["reminders"] == [reminder] and tour.FUNNEL_FOR_DEMO in connect["data"]["step"]["notes"]

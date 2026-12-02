@@ -6,9 +6,9 @@
 > pointing it at anything real. Maintained on a best-effort basis.
 
 > **Trying it with an AI agent?** Tell it: *install the Personal Data Ark's demo by following
-> AGENTS.md*. It drives the Ark's own installer (`python -m pda.install --agent`), runs the demo on a
+> AGENTS.md*. It drives the Ark's own installer (`python -m ark.install --agent`), runs the demo on a
 > made-up life, tours it with you page by page, and can connect your own AI to it. You type any key
-> into the Ark's own prompt, never to the agent. **Without an agent:** `python -m pda.install` asks
+> into the Ark's own prompt, never to the agent. **Without an agent:** `python -m ark.install` asks
 > the same questions in your terminal. It is tested with Claude Code; other agents that read AGENTS.md
 > are untested. Only the demo is supported in this release: switching it to your own data is not
 > supported yet.
@@ -158,9 +158,9 @@ on your phone, you approve it, and Claude finishes the answer. It is described i
 ## Install
 
 **Trying it with an AI agent?** Tell it: *install the Personal Data Ark's demo by following AGENTS.md*. It
-drives the Ark's own installer (`python -m pda.install --agent`), runs the demo on a made-up life, tours it with
+drives the Ark's own installer (`python -m ark.install --agent`), runs the demo on a made-up life, tours it with
 you page by page, and can connect your own AI to it; you type any key into the Ark's own prompt, never to the
-agent. **Without an agent:** `python -m pda.install` asks the same questions in your terminal. It is tested with
+agent. **Without an agent:** `python -m ark.install` asks the same questions in your terminal. It is tested with
 Claude Code; other agents that read AGENTS.md are untested. Only the demo is supported in this release:
 switching it to your own data is not supported yet. The demo scripts below start the same made-up life without
 the installer.

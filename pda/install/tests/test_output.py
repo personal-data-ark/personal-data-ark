@@ -44,7 +44,7 @@ def _seen(name: str, code: int) -> None:
 # --- the envelope itself ------------------------------------------------------------------------------------------
 
 def test_the_validator_takes_a_good_envelope_and_refuses_each_kind_of_bad_one():
-    good = output.envelope("pda.install plan", [output.finding("preflight.passed", "pass", "git: found")])
+    good = output.envelope("ark.install plan", [output.finding("preflight.passed", "pass", "git: found")])
     assert output.validate(good) == [] and good["ok"] and good["exit"] == 0
     bad = [
         {**good, "format": "personal-data-ark/result/0"},
@@ -73,7 +73,7 @@ def _pairs(answers):
 def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, capsys, tmp_path, monkeypatch):
     def run(*argv):
         env = agent(capsys, *argv)
-        _seen(f"pda.install {argv[0]}", env["exit"])
+        _seen(f"ark.install {argv[0]}", env["exit"])
         return env
 
     run("explain", "demo")
@@ -137,7 +137,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     for name in ("change", "adopt", "restore", "doctor", "stop", "remove", "reset"):
         argv = {"change": ["change", "demo.page"]}.get(name, [name])
         assert agent(capsys, *argv)["exit"] == 2
-        SEEN.setdefault(f"pda.install {name}", set()).add(2)
+        SEEN.setdefault(f"ark.install {name}", set()).add(2)
     # Part 8.1, in a clone of its own: adopt and restore (an agent's, and a person's no), change (the wizard's)
     from pda.install import __main__ as main
     from pda.install.tests.test_drivers import Tty, fresh
@@ -153,7 +153,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
         (root / "settings.yaml").write_text("page:\n  today: 2026-10-05\n", encoding="utf-8")
         run(name, "--dry-run")
         monkeypatch.setattr("sys.stdin", Tty("no\n"))
-        _seen(f"pda.install {name}", main.main([name]))       # a person's no: not done
+        _seen(f"ark.install {name}", main.main([name]))       # a person's no: not done
         capsys.readouterr()
         run(name)
     from pda.install.tests.test_check import MARKER
@@ -168,9 +168,9 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
         code = main.main(["--json", "change", "demo.page"])
         env = json.loads(capsys.readouterr().out)
         assert output.validate(env) == [] and env["exit"] == code
-        _seen("pda.install change", code)
+        _seen("ark.install change", code)
     for name, codes in DOCUMENTED.items():
-        if name.startswith("pda.install "):
+        if name.startswith("ark.install "):
             assert SEEN.get(name) == codes, (name, SEEN.get(name), codes)
 
 
@@ -184,7 +184,7 @@ def test_a_bad_argument_in_agent_mode_is_a_refused_envelope(clone, capsys):
 
 def test_as_a_process_the_exit_is_the_envelopes():
     for argv, expected in ((["explain", "demo"], 0), (["explain", "no-such-topic"], 2), (["tour"], 2)):
-        done = subprocess.run([sys.executable, "-m", "pda.install", "--agent", *argv], cwd=REPO, capture_output=True,
+        done = subprocess.run([sys.executable, "-m", "ark.install", "--agent", *argv], cwd=REPO, capture_output=True,
                               text=True, timeout=120, stdin=subprocess.DEVNULL)
         env = json.loads(done.stdout)
         assert output.validate(env) == [] and env["exit"] == done.returncode == expected
@@ -289,7 +289,7 @@ def test_deploy_leakscan(capsys, monkeypatch):
 # The demo's first install, Windows: the tour's curly quotes reached the agent as U+FFFD through a pipe.
 
 _EMIT = ("import sys; from pda import output; "
-         "sys.exit(output.emit(output.envelope('pda.install tour', data={'said': sys.argv[1]}, exit=0)))")
+         "sys.exit(output.emit(output.envelope('ark.install tour', data={'said': sys.argv[1]}, exit=0)))")
 WORDS = "\u201cPick up dry cleaning\u201d \u2014 it\u2019s Friday \u2192 caf\u00e9 \u00b7 \u2713"
 
 
@@ -309,5 +309,5 @@ def test_the_envelope_reaches_a_pipe_as_utf8_whatever_the_consoles_code_page(enc
 def test_a_stream_with_no_byte_buffer_takes_the_text():
     import io
     out = io.StringIO()
-    assert output.emit(output.envelope("pda.install tour", data={"said": WORDS}, exit=0), stream=out) == 0
+    assert output.emit(output.envelope("ark.install tour", data={"said": WORDS}, exit=0), stream=out) == 0
     assert json.loads(out.getvalue())["data"]["said"] == WORDS

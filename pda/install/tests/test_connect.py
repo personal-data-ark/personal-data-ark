@@ -322,7 +322,7 @@ def test_without_the_key_or_the_tailnet_nothing_is_started_and_the_users_step_is
     funnel_applied(capsys)
     env = agent(capsys, "start")
     assert env["exit"] == 1 and codes_of(env)[-1] == "secrets.missing", env["findings"]
-    assert env["user_steps"][-1]["run"].endswith("-m pda.install secrets")
+    assert env["user_steps"][-1]["run"].endswith("-m ark.install secrets")
     assert docker.kinds() <= {"info", "compose version", "compose ls", "volume ls", "volume inspect"}
     assert agent(capsys, "answer", "tunnel.tailnet=null")["exit"] == 0         # no tailnet now
     assert agent(capsys, "apply")["exit"] == 0

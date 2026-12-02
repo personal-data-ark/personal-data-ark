@@ -1,6 +1,6 @@
 """PyYAML, imported where it is first used, not where a module is imported (DR-308).
 
-`python -m pda.install --agent plan`, `answer orientation.done=true`, `prepare` and `doctor` run with the system's
+`python -m ark.install --agent plan`, `answer orientation.done=true`, `prepare` and `doctor` run with the system's
 Python before `.venv` exists, and PyYAML is not in the standard library (docs/designs/install.md, section 4.0). The
 modules they import say `from pda.lazy_yaml import yaml` and use `yaml.safe_load` and the rest as before: PyYAML is
 imported on the first such use, so a command that never reads or writes YAML runs without it. One that does, before

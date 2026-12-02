@@ -362,16 +362,16 @@ def test_a_start_says_each_long_step_on_stderr_and_stdout_holds_the_envelope_alo
     docker.set(health="demo")
     env = agent(capsys, "start")                 # agent() holds stdout to exactly one JSON object
     assert env["exit"] == 0, env["findings"]
-    said = [line for line in env["stderr"].splitlines() if line.startswith("pda.install start: ")]
-    assert said == [f"pda.install start: {start.PHASES[p]} ..." for p in ("page", "pull", "up", "timed")]
+    said = [line for line in env["stderr"].splitlines() if line.startswith("ark.install start: ")]
+    assert said == [f"ark.install start: {start.PHASES[p]} ..." for p in ("page", "pull", "up", "timed")]
 
 
 def test_a_start_without_the_model_or_the_page_says_the_up_alone(clone, docker, capsys):
     _applied(capsys, {**ALL, "machine.assistant": "none", "tour.mock_ai": False, "demo.page": False})
     docker.set(health="demo")
     env = agent(capsys, "start")
-    said = [line for line in env["stderr"].splitlines() if line.startswith("pda.install start: ")]
-    assert said == [f"pda.install start: {start.PHASES['up']} ..."]
+    said = [line for line in env["stderr"].splitlines() if line.startswith("ark.install start: ")]
+    assert said == [f"ark.install start: {start.PHASES['up']} ..."]
 
 
 def test_the_dry_run_says_what_shows_the_start_while_it_runs(clone, docker, capsys):

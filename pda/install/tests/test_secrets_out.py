@@ -108,7 +108,7 @@ def test_a_whole_run_leaves_no_secret_in_what_it_says_or_in_build_install(secret
 def test_a_secret_as_an_answer_is_refused_whole_and_never_repeated(pair, clone, capsys):
     env = agent(capsys, "answer", "demo.page=true", pair)
     assert env["exit"] == 2 and codes_of(env) == ["refused.secret-answer"]
-    assert "python -m pda.install secrets" in env["findings"][0]["message"]
+    assert "python -m ark.install secrets" in env["findings"][0]["message"]
     assert _leaks(str(env)) == [] and engine.read_draft(engine.Clone(clone)).answers == {}
     assert _leaks((clone / "build" / "install" / "draft.yaml").read_text(encoding="utf-8")) == []
 

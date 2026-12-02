@@ -29,7 +29,7 @@ class Tty(io.StringIO):
 
 
 def wizard(capsys, lines, argv=()) -> tuple[int, str, str]:
-    """`python -m pda.install` in process, the person's lines on stdin; every line must be read."""
+    """`python -m ark.install` in process, the person's lines on stdin; every line must be read."""
     saved = sys.stdin
     sys.stdin = Tty("".join(f"{line}\n" for line in lines))
     try:

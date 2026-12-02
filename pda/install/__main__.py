@@ -1,6 +1,6 @@
 """The installer's command line (docs/designs/install.md, section 5.3).
 
-    python -m pda.install [--agent] [--json] COMMAND ...
+    python -m ark.install [--agent] [--json] COMMAND ...
 
 Every subcommand asks pda.release's one shared check first (DR-130): those that read only are allowed
 anywhere, those that write files or start containers are refused from a checkout while this clone's Ark runs
@@ -51,7 +51,7 @@ ORIENTATION_ID = "orientation.done"
 ROOT: Path | None = None   # the clone (None: this repository); the tests point it at a folder of their own
 WIZARD = "start"   # the wizard ends in apply and start: it is gated as start is
 QUESTIONS_FORMAT = "personal-data-ark/install-questions/1"
-AGENT = "python -m pda.install --agent"
+AGENT = "python -m ark.install --agent"
 # Everything the installer and its removals touch, as rule 1 says it (DR-292).
 WILL_TOUCH = ("this clone's .venv", "build/install/", "settings.yaml, deploy/.env and deploy/services.local.yaml, "
               "through the engine, and the settings.yaml.before-* copies adopt and restore keep",
@@ -71,7 +71,7 @@ def _after_reset(command: str | None) -> bool:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m pda.install",
+    p = argparse.ArgumentParser(prog="python -m ark.install",
                                 description="The Personal Data Ark's demo installer (docs/designs/install.md).")
     p.add_argument("--agent", action="store_true", help="an agent drives: JSON on stdout, never a prompt")
     p.add_argument("--json", action="store_true", help="the envelope on stdout, in any mode")
@@ -245,7 +245,7 @@ def cmd_prepare(args, clone: engine.Clone, r: Result) -> None:
         if code != 0:
             raise engine.Refusal("start.failed", exit=1, step=" ".join(argv[1:4]), why=said)
     r.add("preflight.passed", check=".venv", said="made with the pinned requirements")
-    r.data = {"python": shown, "next": f"{shown} -m pda.install --agent plan"}
+    r.data = {"python": shown, "next": f"{shown} -m ark.install --agent plan"}
 
 
 def _hint(q: manifest.Question) -> str:
@@ -363,7 +363,7 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
             engine.write_draft(clone, draft)
         results.append({"id": ORIENTATION_ID, "ok": True})
     if given and not draft.orientation_done:
-        raise engine.Refusal("refused.orientation", command="pda.install answer")
+        raise engine.Refusal("refused.orientation", command="ark.install answer")
     order = {q.id: i for i, q in enumerate(manifest.QUESTIONS)}
     parsed = []
     for qid, raw in sorted(given, key=lambda pair: order.get(pair[0], len(order))):
@@ -578,7 +578,7 @@ def cmd_change(args, clone: engine.Clone, r: Result) -> None:
     q = manifest.BY_ID.get(args.id)
     if q is None or q.kind == "check":
         raise engine.Refusal("refused.bad-argument", command="change",
-                             why="no question of that name; python -m pda.install --agent questions lists them")
+                             why="no question of that name; python -m ark.install --agent questions lists them")
     draft = engine.read_draft(clone)
     check.settings_refusals(clone, draft)
     if not manifest.asked(q, engine.values(draft.answers, _facts())):
@@ -586,7 +586,7 @@ def cmd_change(args, clone: engine.Clone, r: Result) -> None:
         shown = str(wanted).lower() if isinstance(wanted, bool) else wanted
         raise engine.Refusal("refused.bad-argument", command="change",
                              why=f"{q.id} is not asked with these answers: it is asked only when {gate} is {shown} "
-                                 f"(python -m pda.install change {gate})")
+                                 f"(python -m ark.install change {gate})")
     if not check.interactive():
         raise engine.Refusal("refused.no-terminal")
     wizard.change(_person_terminal(args), dispatch, clone, q.id, r)
@@ -601,7 +601,7 @@ def _asked_yes(args, what: str, difference: dict, kept: list | None = None) -> b
     if args.agent:
         return True
     if not check.interactive():
-        raise engine.Refusal("refused.yes-in-terminal", command=f"pda.install {args.command}")
+        raise engine.Refusal("refused.yes-in-terminal", command=f"ark.install {args.command}")
     try:
         return wizard.confirm(_person_terminal(args), what, difference, kept)
     except wizard.Stopped:
@@ -619,9 +619,9 @@ def _hand_edit_refusals(clone: engine.Clone) -> None:
     named = os.environ.get(settings.PATH_VARIABLE)
     if named and Path(named).resolve() != clone.settings.resolve():
         raise engine.Refusal("refused.settings-variable")
-    why = release.refusal("pda.install", clone.root)
+    why = release.refusal("ark.install", clone.root)
     if why:
-        raise engine.Refusal("refused.release-copy", command="pda.install", why=why)
+        raise engine.Refusal("refused.release-copy", command="ark.install", why=why)
     mark = check.own_mark(clone)
     if mark:
         raise engine.Refusal("demo.store-own", where=mark)
@@ -822,7 +822,7 @@ def _run(command: str | None, args, name: str) -> tuple[Result, engine.Refusal |
     r = Result()
     refusal = None
     # pda.release's one shared check, for every subcommand (DR-130)
-    moved = release.gate("pda.install", command or WIZARD, args, what=f"pda.install: {command or 'the wizard'}")
+    moved = release.gate("ark.install", command or WIZARD, args, what=f"ark.install: {command or 'the wizard'}")
     if moved:
         print(moved, file=sys.stderr)
         return r, engine.Refusal("refused.release-copy", command=name, why=moved)
@@ -864,7 +864,7 @@ def dispatch(argv: list[str]) -> dict:
     args = parser().parse_args(argv)
     if args.command in (None, "change"):
         raise ValueError("the wizard dispatches the engine's subcommands, never itself")
-    name = f"pda.install {args.command}"
+    name = f"ark.install {args.command}"
     r, refusal = _run(args.command, args, name)
     return _envelope(name, r, refusal)
 
@@ -883,11 +883,11 @@ def main(argv: list[str] | None = None) -> int:
         if exc.code in (0, None) or not _prescan_agent(raw):
             raise
         r = Result()
-        return output.emit(_envelope("pda.install", r, engine.Refusal(
-            "refused.bad-argument", command="pda.install", why="the arguments were not understood (see --help)")))
+        return output.emit(_envelope("ark.install", r, engine.Refusal(
+            "refused.bad-argument", command="ark.install", why="the arguments were not understood (see --help)")))
     agent = args.agent or args.json
     command = args.command or ("plan" if args.agent else None)
-    name = f"pda.install {command or 'wizard'}"
+    name = f"ark.install {command or 'wizard'}"
     r, refusal = _run(command, args, name)
     env = _envelope(name, r, refusal)
     if agent:
@@ -901,5 +901,10 @@ def main(argv: list[str] | None = None) -> int:
     return env["exit"]
 
 
+# The command's name since the rename (DR-311, DR-362): `python -m pda.install` keeps working for one release, saying
+# so once on stderr (stdout stays the envelope alone).
+RENAMED = "the command is now python -m ark.install (python -m pda.install keeps working for this release)"
+
 if __name__ == "__main__":
+    print(f"note: {RENAMED}", file=sys.stderr)
     sys.exit(main())

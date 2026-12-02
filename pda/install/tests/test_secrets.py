@@ -47,7 +47,7 @@ class Typed:
 
 def type_key(monkeypatch, capsys, *typed: str, argv=("secrets",), personal: str = "",
              hostname: str = "") -> tuple[int, str, Typed]:
-    """`python -m pda.install secrets` in the user's own terminal, the key typed into its prompt; `personal`, the
+    """`python -m ark.install secrets` in the user's own terminal, the key typed into its prompt; `personal`, the
     tailnet, and `hostname`, the connector's machine name, typed where their prompts ask (Enter elsewhere)."""
     getpass = Typed(*typed)
     monkeypatch.setattr(secrets, "interactive", lambda: True)
@@ -79,7 +79,7 @@ def test_a_missing_key_is_the_users_step_with_the_command_for_their_own_window(c
     env = agent(capsys, "secrets")
     assert env["exit"] == 1 and codes_of(env) == ["secrets.missing"]
     (step,) = env["user_steps"]
-    assert step["run"] == secrets.command() and step["run"].endswith("-m pda.install secrets")
+    assert step["run"] == secrets.command() and step["run"].endswith("-m ark.install secrets")
     assert "terminal window of your own (not the agent's)" in step["say"] and "without showing" in step["say"]
     assert env["data"]["secrets"] == [{"name": "connector_ts_authkey", "for": "the demo's Funnel node",
                                        "state": "missing", "locked": None, "shape": None, "readable": None}]
@@ -304,7 +304,7 @@ def test_the_window_gets_no_handle_of_the_agents(clone, monkeypatch):
 
     monkeypatch.setattr(secrets.subprocess, "Popen", Popen)
     secrets.open_window(engine.Clone(clone), None)
-    assert seen["argv"][1:] == ["-m", "pda.install", "secrets", "--in-window"]
+    assert seen["argv"][1:] == ["-m", "ark.install", "secrets", "--in-window"]
     assert not {"stdin", "stdout", "stderr", "shell"} & set(seen) and seen["close_fds"] is True
     assert seen["creationflags"] == getattr(secrets.subprocess, "CREATE_NEW_CONSOLE", 0)
 

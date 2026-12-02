@@ -1,5 +1,5 @@
 # The installer's issue template (docs/designs/install.md, section 5.7; Part 9.2, DR-275): it asks for the support
-# bundle that `python -m pda.install doctor --bundle` writes, read by you first, and never for a private file.
+# bundle that `python -m ark.install doctor --bundle` writes, read by you first, and never for a private file.
 name: Something broke
 description: The demo, the installer or the Ark did something it should not, or did not do what it should.
 labels: ["bug"]
@@ -11,7 +11,7 @@ body:
         or `build/install/mock-ai/`, or a log's text here: they can hold passwords, keys, tokens or your own data.
         This page is public.
 
-        Instead, attach the support bundle: run `python -m pda.install doctor --bundle` in this clone (your AI can
+        Instead, attach the support bundle: run `python -m ark.install doctor --bundle` in this clone (your AI can
         run it for you). It writes one `.txt` file under `build/install/` and holds no secret, token, address,
         hostname of yours or log line's text; it is checked by the privacy check before it is written. Read it
         yourself before you attach it.

@@ -454,7 +454,7 @@ def restart(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, ser
     argv = (*compose_of(files), "restart", service)
     data = {"service": service, "line": " ".join(["docker", *argv])}
     if dry_run:
-        findings.append(("restart.dry-run", {"service": service, "run": f"python -m pda.install --agent restart "
+        findings.append(("restart.dry-run", {"service": service, "run": f"python -m ark.install --agent restart "
                                                                           f"{service}"}))
         return data
     try:
@@ -521,7 +521,7 @@ WHILE_IT_RUNS = ("while it runs, each step is said on stderr; in a terminal of y
 
 def progress(phase: str) -> None:
     """One step of a running start, on stderr: never on stdout, which holds the envelope alone (DR-344)."""
-    print(f"pda.install start: {PHASES[phase]} ...", file=sys.stderr, flush=True)
+    print(f"ark.install start: {PHASES[phase]} ...", file=sys.stderr, flush=True)
 
 
 def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found: record.View | None,

@@ -3,7 +3,7 @@
 In agent mode, and with `--json` in any mode, a command prints exactly one JSON object on stdout and nothing
 else there:
 
-    {"format": "personal-data-ark/result/1", "command": "pda.install plan",
+    {"format": "personal-data-ark/result/1", "command": "ark.install plan",
      "version": {"ark": ..., "commit": ..., "manifest": ...}, "ok": true, "exit": 0,
      "findings": [{"code", "level", "message", "fix": {"by", "run" | "say"}, "docs"}],
      "user_steps": [{"say", "run"?}], "data": {...}}

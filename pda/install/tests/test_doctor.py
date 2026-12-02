@@ -193,7 +193,7 @@ def test_ins31_funnel_on_is_said_on_every_run_while_it_is_on(troubled, docker, c
         env = agent(capsys, "doctor")
         on = [f for f in env["findings"] if f["code"] == "connector.funnel-on"]
         assert len(on) == 1 and "for 3 day(s)" in on[0]["message"]
-        assert on[0]["fix"] == {"by": "agent", "run": "python -m pda.install --agent connect --off funnel"}
+        assert on[0]["fix"] == {"by": "agent", "run": "python -m ark.install --agent connect --off funnel"}
 
 
 def test_the_mock_ais_sign_in_is_told_by_its_file_alone(clone, docker, capsys):

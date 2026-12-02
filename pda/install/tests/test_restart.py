@@ -39,7 +39,7 @@ def test_the_dry_run_says_the_line_and_restarts_nothing(clone, docker, capsys):
     assert env["exit"] == 0 and codes_of(env) == ["restart.dry-run"], env["findings"]
     assert env["data"]["line"].startswith("docker compose -p ark-demo -f ") and "compose.connector-dev.yaml" in env["data"]["line"]
     assert env["data"]["line"].endswith("--profile demo restart connector")
-    assert env["findings"][0]["fix"] == {"by": "agent", "say": "on the user's yes: python -m pda.install --agent "
+    assert env["findings"][0]["fix"] == {"by": "agent", "say": "on the user's yes: python -m ark.install --agent "
                                                                "restart connector"}
     assert _restarts(docker) == []
 

@@ -10345,3 +10345,26 @@ the user's decision R3 (a), on DR-360's names.
   volume, the new model volume labelled for `ark-demo`, kept.json naming it and the pulled images, and a tie that
   holds for the next start; without the Ollama image nothing is carried; with the old containers gone, the store's
   volume is left and named.
+
+## DR-362: The rename, part 3: the command is `python -m ark.install`
+
+**Status:** accepted, 2026-11-30. Builds section 7's step 2 of DR-311 (docs/designs/ark-rename.md, section 4) with
+the user's decision R2 (a).
+
+- **The change**:
+  - `ark/` (new): `ark/install/__main__.py` runs `pda.install.__main__.main` and nothing else; `pyproject.toml`'s
+    packages include `ark*`. The code stays in `pda`.
+  - The engine prints `python -m ark.install` wherever it prints a command (`__main__.AGENT` and `prog`, the
+    `next` hints, the codes' fixes and messages, the tour's words, the manifest, the removals, the secrets prompt's
+    line, the mock AI's), and names itself `ark.install` (the envelope's `command`, the release copy's list in
+    `pda/release.py`); AGENTS.md, the skill, the README and the documents follow (their command alone; the other
+    words are DR-363's).
+  - `python -m pda.install` keeps working for one release: it says once on stderr that the command is now
+    `python -m ark.install`, and its stdout is the same envelope.
+  - The settings file's header names `python -m ark.install`; a file the engine wrote before, with the old command
+    in its three header lines, is still in the engine's form (not a hand edit), and the removals still take it.
+- **Left as `pda.*`** (section 4): `python -m pda.settings`, `pda.upgrade`, `pda.gpu`, `pda.release`, which only the
+  own-data path and contributors type.
+- **Tested**: `pda/install/tests/test_ark_command.py` (the new command's help, the old command's one stderr line and
+  its unchanged envelope, the engine's printed commands, the old header read as the engine's form), and the
+  installer's suite with the commands its tests and guides hold.

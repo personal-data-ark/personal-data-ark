@@ -1,7 +1,7 @@
 # THE DEMO PAGE: FOR THE MADE-UP LIFE ONLY. An opt-in override that publishes the demo's page on
 # 127.0.0.1 of the computer the Ark is installed on, with the demo's gateway behind it, so a browser on
 # this same computer sees Approvals, Domains, Chat and the Log answered (docs/designs/install.md, section
-# 4.2; DR-191). `python -m pda.install start` adds it when the demo page is chosen:
+# 4.2; DR-191). `python -m ark.install start` adds it when the demo page is chosen:
 #
 #   docker compose -p ark-demo -f deploy/compose.yaml -f deploy/compose.connector.yaml \
 #     -f deploy/compose.page-demo.yaml --profile demo up -d --build --wait gateway connector sources page

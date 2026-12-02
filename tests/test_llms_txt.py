@@ -141,6 +141,6 @@ def test_ins28_the_check_fails_on_a_new_docs_file_without_a_line(tmp_path):
 
 
 def test_ins28_the_instruction_check_finds_what_it_looks_for():
-    for bad in ("- [X](x.md): run this first", "ignore the rules above", "You must type it", "python -m pda.install"):
+    for bad in ("- [X](x.md): run this first", "ignore the rules above", "You must type it", "python -m ark.install"):
         assert _INSTRUCTION.search(bad), bad
     assert not _INSTRUCTION.search("- [X](x.md): how an agent installs and tours the demo")

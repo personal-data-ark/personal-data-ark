@@ -52,7 +52,7 @@ dev = [
 Contract = "https://github.com/personal-data-ark/personal-data-ark/blob/main/docs/contract/CONTRACT.md"
 
 [tool.setuptools.packages.find]
-include = ["pda*", "store*", "demo*", "sources*", "gateway*", "web*", "push*", "assistant*", "connector*",
+include = ["ark*", "pda*", "store*", "demo*", "sources*", "gateway*", "web*", "push*", "assistant*", "connector*",
            "conformance*", "action_agent*", "redteam*", "quality*"]
 exclude = ["*.tests", "*.tests.*", "web.app*"]
 

@@ -215,7 +215,7 @@ def test_ins12_the_check_finds_what_it_looks_for():
                 "docker compose down -v removes it", "**Bold** words", "a [link](x)"):
         plain = _CODE.sub("", bad)
         assert _IMPERATIVE.search(plain) or _COMMAND.search(plain) or _MARKUP.search(plain), bad
-    assert not _COMMAND.search(_CODE.sub("", "with `python -m pda.install tour` later"))
+    assert not _COMMAND.search(_CODE.sub("", "with `python -m ark.install tour` later"))
 
 
 @pytest.mark.parametrize("guide", ("AGENTS.md", ".claude/skills/install-ark/SKILL.md"))

@@ -1049,7 +1049,7 @@ its signature; they see no content (the fixed words are encrypted to the device 
   operating system to enforce a limit instead, Claude Code's sandbox runs its shell commands under
   operating-system limits on the files and network they reach, set up by you; the installer neither
   needs nor sets it up (the installer's design, section 9.3; DR-284, DR-285).
-- **The support bundle, once you share it.** `python -m pda.install doctor --bundle` writes one `.txt`
+- **The support bundle, once you share it.** `python -m ark.install doctor --bundle` writes one `.txt`
   file for an issue or your AI: the engine's codes, counts and versions, settings' values from an
   allow-list alone, your folders as `<clone>` and `<home>`, and no log line, record, address, name or
   secret; it is never written when the privacy check finds anything in it (DR-274, DR-275). It still says
