@@ -377,7 +377,10 @@ guide's command (`by: agent`). A step whose needs this install does not have (th
 assistant) is passed over and said (`tour.needs`), with what it would show; `real-use` and `end` need nothing.
 The mock AI's steps name `python -m demo.mockai` (`mock_ai.window`: the mock AI's page, started once in the user's
 window; DR-332) and `python -m demo.narrate --last --json --step STEP` (`mock_ai.verdicts`, the guide's: it reads that
-step's verdicts and runs nothing); each step's `user_does` names the page's step and its buttons; the
+step's verdicts and runs nothing); each step's `user_does` names the page's step and its buttons; a step that
+shows something carries `pictures` (DR-380): each with its `image` in the clone (a diagram under `docs/images/`, or a
+screen under `docs/images/screens/`, which `scripts/screenshots.py` takes again against made-up values), one
+sentence `alt`, and a diagram's `text` for a terminal; the
 end step, with the mock AI chosen, names `python -m demo.narrate --sign-out` (`commands.sign_out`): [The mock
 AI](#the-mock-ai).
 

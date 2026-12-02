@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 296" width="660" height="296" role="img" aria-labelledby="t d">
+<title id="t">Levels: what an assistant sees</title>
+<desc id="d">Three levels of what one assistant sees of your email: at summary, counts such as 41 messages and 3 waiting on a reply; at basics, one line per record with people as placeholders; at full, the thread itself, with real names. You set a level per assistant and per kind of data, and beyond it the Ark asks you or never gives.</desc>
+<style>
+:root{--card:#ffffff;--edge:#e2e1db;--ink:#1b1b1a;--muted:#55554f;--box:#fbfbf9;--box-line:#c9c8c1;--dash:#8a8a82;--accent:#0f5e57;--soft:#e6f2f0}
+@media (prefers-color-scheme:dark){:root{--card:#1d2526;--edge:#3a4644;--ink:#e8ece9;--muted:#a9b4b2;--box:#263031;--box-line:#55625f;--dash:#8a9693;--accent:#5fb3ad;--soft:#24403d}}
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;fill:var(--ink)}
+.muted{fill:var(--muted)}
+.accent{fill:var(--accent)}
+.box{fill:var(--box);stroke:var(--box-line)}
+.on{fill:var(--soft);stroke:var(--accent)}
+.flow{stroke:var(--accent);stroke-width:2;fill:none}
+.line{stroke:var(--muted);stroke-width:1.6;fill:none}
+.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
+</style>
+<rect x="0.5" y="0.5" width="659" height="295" rx="10" style="fill:var(--card);stroke:var(--edge)"/>
+<text x="16" y="30" font-size="13" font-weight="600" class="muted">What one assistant sees of your email, at each level</text>
+<rect x="16" y="168" width="200" height="64" rx="8" class="on"/>
+<text x="30" y="190" font-size="14" font-weight="600">Summary</text>
+<text x="30" y="210" font-size="12" class="mono">41 messages;</text>
+<text x="30" y="225" font-size="12" class="mono">3 wait on a reply</text>
+<rect x="230" y="112" width="200" height="120" rx="8" class="box"/>
+<text x="244" y="134" font-size="14" font-weight="600">Basics</text>
+<text x="244" y="154" font-size="12" class="mono">Person A, Tuesday,</text>
+<text x="244" y="169" font-size="12" class="mono">no reply yet</text>
+<text x="244" y="190" font-size="11" class="muted">one line per record,</text>
+<text x="244" y="204" font-size="11" class="muted">people as placeholders</text>
+<rect x="444" y="56" width="200" height="176" rx="8" class="box"/>
+<text x="458" y="78" font-size="14" font-weight="600">Full</text>
+<text x="458" y="98" font-size="12" class="mono">the thread itself,</text>
+<text x="458" y="113" font-size="12" class="mono">with real names</text>
+<text x="458" y="134" font-size="11" class="muted">for an assistant you</text>
+<text x="458" y="148" font-size="11" class="muted">trust with everything</text>
+<text x="16" y="262" font-size="12" class="muted">You set a level per assistant and per kind of data, on the Domains page.</text>
+<text x="16" y="280" font-size="12" font-weight="600" class="accent">Beyond its level: ask me (a card on your phone) or never.</text>
+</svg>

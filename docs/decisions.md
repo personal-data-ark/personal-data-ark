@@ -10423,3 +10423,28 @@ one".
 - **Tested**: `pda/install/tests/test_orientation.py`: the orientation's picture names its PNG; every SVG in
   `docs/images/` has a PNG beside it carrying that SVG's digest, at twice its size; a changed SVG reads as stale and
   CRLF line endings do not. The guides' tests hold the new wording (no rule words outside the engine's list).
+## DR-380: Pictures for the orientation and the tour
+
+**Status:** accepted, 2026-12-02. The release's visuals (v0.1.0), part 1: the orientation's parts and the tour's
+steps carry pictures, as the first part has since DR-271. The PNG renders of `docs/images/*.svg` and the guides'
+words for showing them are DR-370 onward's.
+
+- **Four diagrams** in `docs/images/`, drawn like `ark-intro.svg` (the system's fonts, a dark theme, nothing
+  fetched): `levels-ladder.svg` (what one assistant sees of your email at summary, basics and full, README.md's own
+  examples; beyond the level, ask or never), `placeholders-tickets.svg` (a real name and phone in the Ark, Person A
+  and a placeholder with a ticket outside, a card on your phone), `outside-switch.svg` (one switch before every
+  outside AI; the Ark's own assistant not behind it) and `own-assistant.svg` (the Ark's own assistant on this
+  computer, outside AIs elsewhere). Each has its text for a terminal and one sentence (`tour.Picture`).
+- **The orientation**: "Why someone would want one" carries the levels, "The three rules at the line" the
+  placeholders and tickets; `plan`'s first step gives them as it gives the intro picture.
+- **The tour**: `tour.STEP_PICTURES` gives the sign-in, levels, ticket, ask, switch and chat steps their pictures, the
+  switch and the chat a diagram before the screen; `tour` hands them to the guide as the step's `pictures`, and the
+  wizard prints a diagram's text, or a screen's sentence.
+- **The screens** (`docs/images/screens/`: Domains, Approvals, Chat, the mock AI's page) are taken by
+  `scripts/screenshots.py` with Playwright's Chromium, against the page's own build and the mock AI's page, every
+  `/api` answered by the script with made-up values in the shapes of the page's own tests, the mock AI against the
+  tests' stand-in Ark; no Docker, no store, and a browser that cannot leave 127.0.0.1 (DR-333's proxy). They are
+  taken again whenever the page changes.
+- **Tested**: `pda/install/tests/test_pictures.py` (each diagram renders on GitHub as the intro's does and carries
+  its text and sentence; each screen is a PNG in the repository; each step's picture names a step and a file); the
+  orientation's test names the three parts with a picture.

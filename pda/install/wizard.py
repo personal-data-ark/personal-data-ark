@@ -364,6 +364,12 @@ def first_step(term: Terminal, dispatch: Dispatch, r) -> None:
     if env["exit"] == 0 and step:
         term.say(f"Step {step['number']} of {step['of']}: {step['title']}")
         term.say(step["explain"], indent="  ")
+        for pic in step.get("pictures") or []:           # a diagram's text as it is (DR-380); a screen, its sentence
+            term.say()
+            if pic["text"]:
+                term.say(pic["text"], indent="  ", wrap=False)
+            else:
+                term.say(f"(picture: {pic['alt']})", indent="  ")
         if step.get("user_does"):
             term.say("You: " + step["user_does"], indent="  ")
     r.data["next"] = f"{PERSON} tour"

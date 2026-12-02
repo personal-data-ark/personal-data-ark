@@ -169,7 +169,7 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
     root = Path(__file__).resolve().parents[3]
     first = agent(capsys, "plan")["data"]["steps"][0]
     what = first["parts"][0]
-    assert what["id"] == "what" and [p for p in first["parts"] if "picture" in p] == [what]
+    assert what["id"] == "what" and [p["id"] for p in first["parts"] if "picture" in p] == ["what", "why", "rules"]
     picture = what["picture"]
     assert picture == {"text": tour.INTRO_PICTURE.text, "image": "docs/images/ark-intro.svg",
                        "image_png": "docs/images/ark-intro.png", "alt": tour.INTRO_PICTURE.alt}

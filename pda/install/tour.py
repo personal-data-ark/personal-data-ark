@@ -97,6 +97,56 @@ INTRO_PICTURE = Picture(
         "answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT (untested).",
 )
 
+# The orientation's other pictures (DR-380): drawn like the intro's (docs/images/), each with its text for a terminal
+# or a chat and one sentence saying the same. The levels' examples are README.md's own ("Levels").
+LEVELS_PICTURE = Picture(
+    text="\n".join((
+        "What one assistant sees of your email, at each level:",
+        "  summary   41 messages; 3 wait on a reply",
+        "  basics    Person A, Tuesday, no reply yet",
+        "  full      the thread itself, with real names",
+        "Beyond its level: ask me (a card on your phone), or never.",
+    )),
+    image="docs/images/levels-ladder.svg",
+    alt="Three levels of what one assistant sees of your email: at summary, counts such as 41 messages and 3 waiting "
+        "on a reply; at basics, one line per record with people as placeholders; at full, the thread itself, with real "
+        "names, and beyond its level the Ark asks you or never gives.",
+)
+PLACEHOLDERS_PICTURE = Picture(
+    text="\n".join((
+        "In your Ark          What an outside AI gets     On your phone",
+        "a real name    -->   Person A              -->   Claude asks for a phone",
+        "555-0142             [phone of Person A]         [Send once] [Not now]",
+        "                     ticket t-7Q2...",
+    )),
+    image="docs/images/placeholders-tickets.svg",
+    alt="A record in your Ark holds a real name and a phone number, an outside AI gets Person A and a placeholder for "
+        "the phone with a ticket, and if it asks with the ticket a card on your phone asks you before the detail is "
+        "sent once.",
+)
+SWITCH_PICTURE = Picture(
+    text="\n".join((
+        "Claude, other AIs  -->  [ Outside access: On ]  -->  Your Ark",
+        "                                                     its own assistant (Chat):",
+        "                                                     not behind the switch",
+    )),
+    image="docs/images/outside-switch.svg",
+    alt="Outside AIs reach your Ark through one switch on the Domains page, outside access, which refuses and logs "
+        "every outside request while it is off, and the Ark's own assistant on your computer is not behind it.",
+)
+OWN_ASSISTANT_PICTURE = Picture(
+    text="\n".join((
+        "On your computer                   Elsewhere",
+        "The Ark's own assistant (Chat)     Outside AIs (Claude, others)",
+        "a local model: nothing leaves      through the connector, at your level",
+        "sees everything by default         placeholders, tickets, the switch",
+    )),
+    image="docs/images/own-assistant.svg",
+    alt="On your computer the Ark's own assistant answers in Chat with a local model and nothing leaves, while outside "
+        "AIs such as Claude sign in through the connector and get answers at the level you set, with placeholders and "
+        "tickets.",
+)
+
 ORIENTATION = Orientation(
     parts=(
         Part("what", "What an Ark is",
@@ -121,9 +171,9 @@ ORIENTATION = Orientation(
              "accounts) and host it yourself, on your own computer, so your data stays private and in your hands. "
              "The Ark then answers from there, at the level you choose for each assistant, and asks you before "
              "anything unapproved can leave.",
-             ("README.md#levels",)),
+             ("README.md#levels",), LEVELS_PICTURE),
         Part("rules", "The three rules at the line", THREE_RULES,
-             ("README.md#the-three-rules-at-the-line",)),
+             ("README.md#the-three-rules-at-the-line",), PLACEHOLDERS_PICTURE),
         Part("today", "What today is",
              "This installs a demo of the Ark, filled with a made-up person's mail, calendar and errands, so you can "
              "see how it works without connecting anything of yours. It takes about 20 minutes, and the tour shows "
@@ -390,6 +440,30 @@ STEPS: tuple[Step, ...] = (
         docs=("demo/README.md#what-you-will-be-able-to-do", "docs/threat-model.md"), topics=("demo", "threat-model"),
         funnel_reminder=True),
 )
+
+# The screens a step uses, taken by scripts/screenshots.py against made-up values (docs/images/screens/; DR-380),
+# and the two diagrams that say what a step shows; a guide that can show an image shows them with the step, else
+# their sentence. A screenshot has no text for a terminal: its sentence says it.
+def _screen(name: str, alt: str) -> Picture:
+    return Picture("", f"docs/images/screens/{name}.png", alt)
+
+
+_DOMAINS = _screen("domains", "The Domains page: the caller claude's level for email, calendar and errands, what "
+                              "happens beyond each level, the Ark's own assistant folded below, and outside access on.")
+_MOCK_AI = _screen("mockai", "The mock AI's page, signed in as claude: the tour step's question, the answer as the "
+                             "gateway gave it with its level and what crossed, and Ask again to compare.")
+STEP_PICTURES: dict[str, tuple[Picture, ...]] = {
+    "sign-in": (_MOCK_AI,),
+    "levels": (_DOMAINS,),
+    "ticket": (_screen("approvals", "The Approvals page: a card asking to release a phone number in errands to claude, "
+                                    "what would leave, why the caller asked, its ticket, and Send once or Not this "
+                                    "time."),),
+    "ask": (_MOCK_AI,),
+    "switch": (SWITCH_PICTURE, _DOMAINS),
+    "chat": (OWN_ASSISTANT_PICTURE, _screen("chat", "The Chat page: the Ark's own assistant answering who is waiting "
+                                                    "on a reply, with the figures the records gave, worked out by "
+                                                    "code.")),
+}
 
 BY_ID = {s.id: s for s in STEPS}
 STORY_STEPS = ("sign-in", "levels", "ticket", "switch", "log")   # each names its part in the request (INS-36)

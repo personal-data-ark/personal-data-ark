@@ -269,6 +269,8 @@ def given(step: tour.Step, chosen: dict, state: dict, addresses: dict, seen: Dem
         "story": step.story or None,
         "notes": [step.standin] if step.standin and chosen.get("machine.assistant") == "standin" else [],
         "docs": list(step.docs), "topics": list(step.topics),
+        "pictures": [{"text": pic.text, "image": pic.image, "alt": pic.alt}
+                     for pic in tour.STEP_PICTURES.get(step.id, ())],          # DR-380
         "mock_ai": None, "available": not lacking, "needs": list(step.needs),
         "missing": [tour.NEEDS[n] for n in lacking], "instead": None,
         "new": step.since > state["manifest"], "repeat": repeat,

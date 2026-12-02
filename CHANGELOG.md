@@ -17,6 +17,11 @@ here names the contract version a code release implements.
   fails when an SVG changes and its PNG is not rendered again.
 - **The guide shows the image**: the orientation's picture names its PNG (`image_png`), and the guides say to
   attach or open it, keep the fixed-width text for a chat that can show no image, and draw no picture of their own.
+### The release's pictures
+
+- **Pictures in the orientation and the tour** (DR-380): diagrams of the levels, placeholders and tickets, the outside
+  access switch and the Ark's own assistant beside outside AIs; screenshots of Domains, Approvals, Chat and the mock
+  AI's page with the steps that use them, taken again by `scripts/screenshots.py` against made-up values.
 
 ### The small GPU's model quality card
 

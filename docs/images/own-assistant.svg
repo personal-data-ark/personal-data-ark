@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 252" width="660" height="252" role="img" aria-labelledby="t d">
+<title id="t">Your own assistant and outside AIs</title>
+<desc id="d">On your computer, the Ark's own assistant answers in Chat with a local model, and nothing leaves. Elsewhere, outside AIs such as Claude sign in through the connector and get answers at the level you set, with placeholders and tickets, and what they get goes to their provider.</desc>
+<style>
+:root{--card:#ffffff;--edge:#e2e1db;--ink:#1b1b1a;--muted:#55554f;--box:#fbfbf9;--box-line:#c9c8c1;--dash:#8a8a82;--accent:#0f5e57;--soft:#e6f2f0}
+@media (prefers-color-scheme:dark){:root{--card:#1d2526;--edge:#3a4644;--ink:#e8ece9;--muted:#a9b4b2;--box:#263031;--box-line:#55625f;--dash:#8a9693;--accent:#5fb3ad;--soft:#24403d}}
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;fill:var(--ink)}
+.muted{fill:var(--muted)}
+.accent{fill:var(--accent)}
+.box{fill:var(--box);stroke:var(--box-line)}
+.on{fill:var(--soft);stroke:var(--accent)}
+.flow{stroke:var(--accent);stroke-width:2;fill:none}
+.line{stroke:var(--muted);stroke-width:1.6;fill:none}
+.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
+</style>
+<rect x="0.5" y="0.5" width="659" height="251" rx="10" style="fill:var(--card);stroke:var(--edge)"/>
+<rect x="16" y="20" width="300" height="186" rx="14" stroke-width="1.5" stroke-dasharray="6 5" style="fill:none;stroke:var(--dash)"/>
+<text x="30" y="46" font-size="13" font-weight="600" class="muted">On your computer</text>
+<rect x="30" y="60" width="272" height="132" rx="8" class="on"/>
+<text x="44" y="84" font-size="14" font-weight="600">The Ark's own assistant</text>
+<text x="44" y="106" font-size="12">Chat, on the Ark's page</text>
+<text x="44" y="124" font-size="12">a local model: nothing leaves</text>
+<text x="44" y="142" font-size="12">sees everything by default</text>
+<text x="44" y="166" font-size="11" class="muted">its level can be lowered too</text>
+<rect x="344" y="20" width="300" height="186" rx="14" class="box"/>
+<text x="358" y="46" font-size="13" font-weight="600" class="muted">Elsewhere</text>
+<rect x="358" y="60" width="272" height="132" rx="8" class="box"/>
+<text x="372" y="84" font-size="14" font-weight="600">Outside AIs (Claude, others)</text>
+<text x="372" y="106" font-size="12">through the connector, signed in</text>
+<text x="372" y="124" font-size="12">at the level you set for each</text>
+<text x="372" y="142" font-size="12">placeholders, tickets, the switch</text>
+<text x="372" y="166" font-size="11" class="muted">what they get goes to their provider</text>
+<text x="16" y="234" font-size="12" class="muted">Both answer from the same records, worked out by code; the difference is where the answer goes.</text>
+</svg>
