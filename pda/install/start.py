@@ -107,17 +107,43 @@ def compose_env(loaded: settings.Settings | None = None, chosen: dict | None = N
     return env
 
 
-def tied(clone: engine.Clone) -> tuple[record.View | None, str]:
+def tied(clone: engine.Clone, old_ok: bool = False) -> tuple[record.View | None, str]:
     """The tie (record.tie), refused as the preflight refuses it: `ark-demo` must be this install's now. Docker's view
-    and why, when it is."""
-    ours, why, seen = record.tie(clone.root)
+    and why, when it is. A demo installed as `pda`, before the rename, is refused (`install.renamed`, DR-361) but
+    where `old_ok` (the removals, which take it whole): then the tie is asked of `pda`."""
+    project = record.project_of(clone.root)
+    if project != PROJECT and not old_ok:
+        raise engine.Refusal("install.renamed", old=project)
+    ours, why, seen = record.tie(clone.root, project)
     if not ours:
         if why == "the tests' project":
             raise engine.Refusal("refused.test-project", project="ark-test")
         if why.startswith("cannot tell"):
-            raise engine.Refusal("install.unknown", project=PROJECT, why=why.removeprefix("cannot tell: "))
-        raise engine.Refusal("install.not-ours", project=PROJECT, why=why)
+            raise engine.Refusal("install.unknown", project=project, why=why.removeprefix("cannot tell: "))
+        raise engine.Refusal("install.not-ours", project=project, why=why)
     return seen, why
+
+
+def wake_old(clone: engine.Clone, env: dict, findings: list) -> None:
+    """`start` beside a demo installed as `pda` (DR-361): never `up`, never a build, never `ark-demo` beside it. When
+    its containers are there and stopped, compose starts them again as they are (`compose start`), so the removals can
+    read its gateway and its store; the gateway must then say demo, or they are stopped again. Then refused
+    (`install.renamed`): the fix is `remove --everything`."""
+    seen, _ = tied(clone, old_ok=True)
+    if seen is not None and seen.listed and not seen.running:
+        ln = Line(listed_files(seen), [], project=record.OLD_PROJECT)
+        done = record.docker(*ln.compose(), "start", cwd=clone.root, env=env, check=False, timeout=600)
+        if done.returncode != 0:
+            said = (done.stderr or "").strip().splitlines()
+            raise engine.Refusal("start.failed", exit=1, step="compose start (the old demo's containers)",
+                                 why=said[-1][:200] if said else f"exit {done.returncode}")
+        mode = health(clone, ln, env)
+        if mode != "demo":
+            record.docker(*ln.compose(), "stop", cwd=clone.root, env=env, check=False, timeout=600)
+            raise engine.Refusal("demo.health", project=record.OLD_PROJECT, mode=mode,
+                                 done="the engine stopped its containers again and refuses to go on")
+        findings.append(("start.old-woken", {"project": record.OLD_PROJECT}))
+    raise engine.Refusal("install.renamed", old=record.OLD_PROJECT)
 
 
 # What each published port is, by the service that publishes it (the preflight's and the start's words).
@@ -131,19 +157,20 @@ class Line:
     later: list[tuple[str, str]] = field(default_factory=list)    # (what, the part that builds it)
     refused: tuple[str, str] | None = None                         # (what, the part) when it cannot start yet
     publishes: dict[str, int] = field(default_factory=dict)       # service -> its host port on 127.0.0.1
+    project: str = PROJECT                                         # `pda` for a demo installed before the rename
 
     def addresses(self) -> dict[str, str | None]:
         """Each published service's address on this computer, None where it publishes nothing."""
         return {name: f"http://127.0.0.1:{self.publishes[name]}" if name in self.publishes else None
                 for name in ("connector", "page")}
 
-    def compose(self, project: str = PROJECT) -> list[str]:
-        return compose_of(self.files, project)
+    def compose(self, project: str | None = None) -> list[str]:
+        return compose_of(self.files, project or self.project)
 
-    def up(self, project: str = PROJECT) -> list[str]:
+    def up(self, project: str | None = None) -> list[str]:
         return [*self.compose(project), *UP, *self.services]
 
-    def shown(self, project: str = PROJECT) -> str:
+    def shown(self, project: str | None = None) -> str:
         return " ".join(["docker", *self.up(project)])
 
 

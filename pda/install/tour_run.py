@@ -176,6 +176,8 @@ class Demo:
 def demo(clone: engine.Clone, chosen: dict, loaded=None) -> Demo:
     """Docker's reads alone (INS-16, DR-204): the tie as `start` holds it (`record.tie`: the record, the compose
     files and every labelled volume), then `compose ps` of the line. Refusal when `ark-demo` is not this install's."""
+    if record.renamed(clone.root):
+        raise engine.Refusal("install.renamed", old=record.OLD_PROJECT)       # DR-361
     ours, why, seen = record.tie(clone.root)
     if seen is None and why.startswith("cannot tell"):
         return Demo(None, None, f"Docker could not be asked ({why.removeprefix('cannot tell: ')})")

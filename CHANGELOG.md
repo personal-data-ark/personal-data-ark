@@ -41,6 +41,10 @@ here names the contract version a code release implements.
   `ark-connector`, `ark-push` and `ark-assistant`; the tailnet names' defaults `ark-connector` and `ark-page`; the
   store's default user and roles `ark` and `ark_*`, the demo passwords `ark-demo-only` and the rest; the support
   bundle `ark-support-*`. Settings that name their own values keep them.
+- **A demo installed as `pda` is removed and installed again** (DR-361): `plan`, `check` and `doctor` say
+  `install.renamed` with its fix, `remove --everything`; `start` never makes `ark-demo` beside it; the removals take
+  it by its old names, and `remove --everything` carries the model's download into `ark-demo_ollama-models` for the
+  next start, so the model is not downloaded again.
 
 ### The demo's first install
 

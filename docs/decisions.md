@@ -10301,3 +10301,47 @@ documents (steps 4 and 5) follow in DR-361 to DR-363.
 - **Tested**: the suite with `-m "not model and not docker and not browser"` passes but for the tests that fail the
   same way on `main` on this computer (the `sh` script tests, whose `sh` finds no `python3`, and the page's own
   tests without npm).
+
+## DR-361: The rename, part 2: a demo installed as `pda` is removed and installed again, its model carried over
+
+**Status:** accepted, 2026-11-30. Builds section 7's step 3 of DR-311 (docs/designs/ark-rename.md, section 6) with
+the user's decision R3 (a), on DR-360's names.
+
+- **The change**:
+  - `record.OLD_PROJECT = "pda"`, known for one release: an install record, or after a `reset` a `kept.json`, that
+    names it for this clone is an old demo (`record.project_of`, `record.renamed`).
+  - `plan`, `check` (with or without `--containers`) and `doctor` say `install.renamed` (new): installed as `pda`,
+    remove it and install again, nothing in it is the user's, the model carried over; its fix is the agent's,
+    `remove --everything --dry-run`, then `--yes` on the user's typed yes. `tour` and every command that asks the
+    tie through `start.tied` refuse with it.
+  - `start` never makes `ark-demo` beside it. Where the design had it refuse, it refuses after one thing: when the
+    old demo's containers are there and stopped, it starts them again as they are (`compose -p pda ... start`, no
+    `up`, no build: `start.old-woken`, new), the gateway then held to demo (else stopped again, `demo.health`), so
+    that `remove --everything`, which removes volumes only beside a gateway that says demo and a store whose
+    own-data mark it can read, is not left without a way to run.
+  - `stop`, `remove`, `reset` and `remove --everything` take an old demo by its own names (`pda`, `pda_*`, its
+    built images `pda-*`), with every check they make today (the tie, the health, the store's own-data mark); the
+    plan names its project (`Plan.project`), and the read-again before the first step compares it too.
+  - **The model carried over** (section 6's optional part, built): `remove --everything` of an old demo copies
+    `pda_ollama-models` into `ark-demo_ollama-models` before it removes it, with two steps the dry run lists: `docker
+    volume create` with compose's project and volume labels, then `docker run --rm --network none --entrypoint sh`
+    of the Ollama image the old start pulled (by its digest), the old volume mounted read-only, `cp -a`. It then
+    writes `build/install/kept.json` naming the new volume and the record's pulled images, which it keeps rather
+    than removes, so the next first start takes them as it takes a reset's (DR-278) and downloads neither again.
+    The copy runs at the removal rather than at the next start, as the design had it: the same result, and the
+    old volume is gone when the removal ends (`docker volume ls` shows no `pda_` volume). Without the Ollama image
+    here, nothing is carried (`remove.kept` says so) and the start downloads the model. `pda_connector-tailscale`
+    is never carried: a Funnel node is set up again by its own step.
+  - An old demo whose containers are gone (an old `remove` before it) cannot have its store's own-data mark read:
+    `remove --everything` takes the rest and leaves `pda_store-data`, named, for the user to remove by hand.
+- **Codes**: `install.renamed`, `start.old-woken` (`pda/install/codes.py`, `docs/commands.md`, which also says the
+  whole path under "The install record").
+- **Not covered**: an Ark of the user's own in `pda` (never touched by the engine, as before); the by-hand check on
+  a computer holding an old demo (section 7) is the user's, as it needs a real old demo.
+- **Tested**: `pda/install/tests/test_renamed.py`, against the stand-in Docker (which learns `volume create`, `run`
+  and `compose start`): the three commands say `install.renamed` with its fix; `start` makes nothing beside the old
+  demo, and wakes its own stopped containers with `compose start` alone; `remove --everything`'s dry run lists the
+  copy before the old volumes' removal and the old images by their old names, and with `--yes` leaves no `pda_`
+  volume, the new model volume labelled for `ark-demo`, kept.json naming it and the pulled images, and a tie that
+  holds for the next start; without the Ollama image nothing is carried; with the old containers gone, the store's
+  volume is left and named.

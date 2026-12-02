@@ -128,6 +128,13 @@ REGISTRY: dict[str, Code] = {
     "install.unknown": Code("fail", "whether {project} is this install's cannot be told ({why}): refused (DR-129)",
                             ("user", "say", "start Docker, then run plan again"), _D + "the-install-record"),
     "install.tied": Code("pass", "{project}: {why}", None, _D + "the-install-record"),
+    "install.renamed": Code("fail", "this demo was installed as {old}, before the Ark's names changed: remove it and "
+                                    "install again. Nothing in it is yours (the made-up life), and the model's "
+                                    "download is carried over",
+                            ("agent", "run", f"{_I} remove --everything --dry-run"), _D + "the-install-record"),
+    "start.old-woken": Code("info", "{project}: the old demo's containers were started again as they were (no build), "
+                                    "so the removals can read its gateway and its store", None,
+                            _D + "the-install-record"),
     # --- the questions, the draft and the files (sections 5.1, 5.4, 5.7, 5.8) ------------------------------
     "answer.invalid": Code("fail", "{id}: {error}",
                            ("agent", "say", "ask the user again, within what explain {id} says"),

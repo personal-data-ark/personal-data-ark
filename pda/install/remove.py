@@ -115,12 +115,15 @@ class Plan:
     kept_volumes: dict = field(default_factory=dict)
     kept_images: list = field(default_factory=list)  # the record's pulled images, carried into kept.json by reset
     kept_made: list = field(default_factory=list)    # the folders the record says a start made, carried the same
+    project: str = record.PROJECT                    # `pda` for a demo installed before the rename (DR-361)
+    carried: dict = field(default_factory=dict)      # the old demo's model volume -> the new one it is copied into
 
     def same(self, other: Plan) -> bool:
         """Whether `other`, made again from the same reads, is this plan: the same steps, left, kept."""
         return ([s.shown() for s in self.steps], self.left, self.kept, self.kept_volumes, self.kept_images,
-                self.kept_made) == ([s.shown() for s in other.steps], other.left, other.kept, other.kept_volumes,
-                                    other.kept_images, other.kept_made)
+                self.kept_made, self.project, self.carried) == (
+            [s.shown() for s in other.steps], other.left, other.kept, other.kept_volumes, other.kept_images,
+            other.kept_made, other.project, other.carried)
 
 
 # --- what the compose files declare ----------------------------------------------------------------------------------
@@ -252,7 +255,12 @@ def _unlink(path: Path) -> None:
 
 # --- the plan ------------------------------------------------------------------------------------------------------
 
-STORE_VOLUME = f"{record.PROJECT}_store-data"
+STORE = "store-data"
+STORE_VOLUME = f"{record.PROJECT}_{STORE}"
+MODEL = "ollama-models"
+# The model's carry-over (DR-361): copied with the Ollama image the old demo's start pulled, run with no network and
+# `sh` for its entrypoint, the old volume mounted read-only.
+COPY = "cp -a /from/. /to/"
 # The store's own-data mark, read as store/initdb/20_roles.sh reads it (the database's own setting, never a
 # session's; PGOPTIONS unset so a session cannot hide it): `t` or `f`, a read alone (DR-293).
 MARK_READ = ('unset PGOPTIONS; psql -v ON_ERROR_STOP=1 -qtA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select exists '
@@ -260,11 +268,11 @@ MARK_READ = ('unset PGOPTIONS; psql -v ON_ERROR_STOP=1 -qtA -U "$POSTGRES_USER" 
              "current_database() and s.setrole = 0 and 'pda.own_data=on' = any(s.setconfig))\"")
 
 
-def store_mark(clone: engine.Clone, files: list[str], env: dict) -> str:
+def store_mark(clone: engine.Clone, files: list[str], env: dict, project: str = record.PROJECT) -> str:
     """The store's own-data mark (`pda.own_data`, DR-125) read from the store itself, through its running container
     (`compose ... exec -T store`): "on", "off", or why it could not be read."""
     try:
-        done = record.docker(*start.compose_of(files), "exec", "-T", "store", "sh", "-c", MARK_READ,
+        done = record.docker(*start.compose_of(files, project), "exec", "-T", "store", "sh", "-c", MARK_READ,
                              cwd=clone.root, env=env, check=False, timeout=60)
     except record.Unknown as exc:
         return f"Docker did not answer ({exc})"
@@ -276,15 +284,16 @@ def store_mark(clone: engine.Clone, files: list[str], env: dict) -> str:
     return "on" if said[-1].strip() == "t" else "off"
 
 
-def _demo_now(clone: engine.Clone, seen: record.View | None, files: list[str], env: dict, level: str) -> None:
+def _demo_now(clone: engine.Clone, seen: record.View | None, files: list[str], env: dict, level: str,
+              project: str = record.PROJECT) -> None:
     """Before any volume is removed: the gateway's health, read now, says demo (section 5.9)."""
     if seen is None or not seen.running:
         raise engine.Refusal("remove.needs-start", level=NAMES[level],
-                             why="compose lists no running ark-demo" if seen is None or not seen.listed
-                             else "compose lists ark-demo, not running")
-    mode = start.health(clone, start.Line(files, []), env)
+                             why=f"compose lists no running {project}" if seen is None or not seen.listed
+                             else f"compose lists {project}, not running")
+    mode = start.health(clone, start.Line(files, [], project=project), env)
     if mode != "demo":
-        raise engine.Refusal("demo.health", project=record.PROJECT, mode=mode, done="nothing was removed")
+        raise engine.Refusal("demo.health", project=project, mode=mode, done="nothing was removed")
 
 
 def _file(clone: engine.Clone, p: Plan, rel: str, what: str, folder: bool = False) -> None:
@@ -316,7 +325,7 @@ def _images(clone: engine.Clone, p: Plan, wanted: list[tuple[str, str | None]], 
         listed = record.docker("ps", "--all", "--filter", f"ancestor={found}", "--format", "json",
                                cwd=clone.root, env=env)
         users = [c for c in record._json_lines(listed.stdout) if isinstance(c, dict)
-                 and f"{record.LABEL}={record.PROJECT}" not in str(c.get("Labels") or "").split(",")]
+                 and f"{record.LABEL}={p.project}" not in str(c.get("Labels") or "").split(",")]
         if users:
             p.kept.append((f"the image {ref}", "a container outside the demo's project was made from it"))
             continue
@@ -328,81 +337,145 @@ def plan(level: str, clone: engine.Clone, draft: engine.Draft, current: engine.S
     --filter ancestor`, `volume inspect`); Refusal when it may not take any."""
     from pda.install import manifest
 
-    seen, _ = start.tied(clone)
+    seen, _ = start.tied(clone, old_ok=True)      # a demo installed as pda is taken as it was made (DR-361)
+    project = record.project_of(clone.root)
+    old = project == record.OLD_PROJECT
     chosen = engine.values(draft.answers, check.facts_cached() if draft.answers else manifest.Facts())
     env = start.compose_env(current.loaded, chosen)
     files = start.listed_files(seen)
     listed = bool(seen is not None and seen.listed)
-    p = Plan(level)
+    p = Plan(level, project=project)
     if level == "stop":
         if listed:
-            p.steps.append(Step("docker", "every container of ark-demo stopped", (*start.compose_of(files), "stop")))
+            p.steps.append(Step("docker", f"every container of {project} stopped",
+                                (*start.compose_of(files, project), "stop")))
         return p
     volumes = level in ("reset", "everything")
     rec = record.read(clone.root)
     kept = record.read_kept(clone.root) if rec is None else None
     # after a reset: kept.json alone, nothing listed; --everything takes what it names without a start (DR-294)
     after_reset = level == "everything" and rec is None and kept is not None and not listed
-    if volumes and not after_reset:
-        _demo_now(clone, seen, files, env, level)
+    if volumes and not after_reset and not (old and not listed):
+        # an old demo whose containers are gone: its store's volume is left to the user (`_volumes`)
+        _demo_now(clone, seen, files, env, level, project)
     if (clone.install / "mock-ai").is_dir():
         if leads_out(clone.root, clone.install / "mock-ai"):
             raise engine.Refusal("remove.link-out", path="build/install/mock-ai")
         p.steps.append(Step("sign-out", "the mock AI's sign-in (python -m demo.narrate --sign-out)"))
     if listed:
-        p.steps.append(Step("docker", "the containers and networks of ark-demo (its volumes kept by this step)",
-                            (*start.compose_of(files), "down", "--remove-orphans")))
+        p.steps.append(Step("docker", f"the containers and networks of {project} (its volumes kept by this step)",
+                            (*start.compose_of(files, project), "down", "--remove-orphans")))
     if volumes:
-        _volumes(clone, p, seen, files, env, level)
+        _volumes(clone, p, seen, files, env, level, listed)
     if after_reset:
         # the pulled images the reset carried in kept.json for this clone: still the install's (DR-279, DR-294)
-        _images(clone, p, [(ref, None) for ref in sorted(record.taken_back_images(clone.root))], env)
+        carried = "carried for the new install with the model's download (build/install/kept.json)"
+        _images(clone, p, [(ref, carried if p.carried else None)
+                           for ref in sorted(record.taken_back_images(clone.root, project))], env)
     if rec is not None:
         # no install record, no image of the installer's: a clone that never started made none (install-9 review, L2)
         p.kept_images = list(rec.images)
         p.kept_made = list(rec.made)
         tag_env = engine._env_values(clone.text(clone.env))
         built, pulled = images_of({"PDA_IMAGE_TAG": tag_env.get("PDA_IMAGE_TAG") or DEFAULT_TAG})
+        if old:
+            built = [record.OLD_PROJECT + b[len("ark"):] for b in built]       # its images were named pda-*
         wanted: list[tuple[str, str | None]] = [(b, None) for b in built]
         if level == "everything":
             for ref in sorted({r for r in map(digest_ref, pulled) if r}):
-                wanted.append((ref, None if ref in rec.images else
-                               "it was on this computer before the install: the install record does not show the "
-                               "install pulled it"))
+                if ref not in rec.images:
+                    keep = ("it was on this computer before the install: the install record does not show the "
+                            "install pulled it")
+                elif p.carried:
+                    keep = "carried for the new install with the model's download (build/install/kept.json)"
+                else:
+                    keep = None
+                wanted.append((ref, keep))
         _images(clone, p, wanted, env)
     if volumes:
         _files(clone, p, current, level)
+    if p.carried:
+        _carry(clone, p, env, rec)
     return p
 
 
-def _volumes(clone: engine.Clone, p: Plan, seen: record.View, files: list[str], env: dict, level: str) -> None:
+def _ollama(clone: engine.Clone, env: dict) -> str | None:
+    """The Ollama image the installer's compose files pull, by its digest reference, when Docker holds it."""
+    image = next((i for i in images_of({})[1] if i.split("/")[-1].startswith("ollama")), None)
+    ref = digest_ref(image) if image else None
+    return ref if ref is not None and image_id(clone, ref, env) is not None else None
+
+
+def _carry(clone: engine.Clone, p: Plan, env: dict, rec: record.Record | None) -> None:
+    """The old demo's model volume copied into the new project's before the old one is removed, and named in
+    kept.json for the new project, so the next first start takes it as it takes a reset's (DR-361): the model is not
+    downloaded again, nor the pulled images. Without the Ollama image here, nothing is carried: the start downloads
+    the model as a first start does."""
+    ref = _ollama(clone, env)
+    (old, new), = p.carried.items()
+    labels = (f"{record.LABEL}={record.PROJECT}", f"com.docker.compose.volume={MODEL}")
+    create = ("volume", "create", *[x for label in labels for x in ("--label", label)], new)
+    copy = ("run", "--rm", "--network", "none", "--entrypoint", "sh", "-v", f"{old}:/from:ro", "-v", f"{new}:/to",
+            ref, "-c", COPY)
+    # after the containers are down, before the old volumes go
+    at = next((i for i, s in enumerate(p.steps) if s.argv[:2] == ("volume", "rm")), len(p.steps))
+    p.steps[at:at] = [Step("docker", f"the volume {new}, made for the model's download", create),
+                      Step("docker", f"the model's download copied from {old} into {new}", copy)]
+    p.steps.append(Step("carried", f"build/install/kept.json, naming {new} and the pulled images for the next "
+                                   "first start", path="build/install/kept.json"))
+    p.kept_images = list(rec.images) if rec is not None else list(record.taken_back_images(clone.root, p.project))
+
+
+
+def _volumes(clone: engine.Clone, p: Plan, seen: record.View, files: list[str], env: dict, level: str,
+             listed: bool = True) -> None:
     rec = record.read(clone.root)
     kept = record.read_kept(clone.root) if rec is None else None
     held = rec.volumes if rec is not None else (kept.volumes if kept is not None else {})
-    declared = declared_volumes()
+    project = p.project
+    declared = declared_volumes(project=project)
+    at_reset = {f"{project}_{v}" for v in KEPT_AT_RESET}
     gone = []
     for name, created in sorted(seen.volumes.items()):
         if name not in declared:
             p.left.append((f"the volume {name}", "the demo's compose files declare no volume of that name"))
         elif held.get(name) != created:
             p.left.append((f"the volume {name}", "the install record does not hold it with its creation time"))
-        elif rec is None and name not in {f"{record.PROJECT}_{v}" for v in KEPT_AT_RESET}:
+        elif rec is None and name not in at_reset:
             p.left.append((f"the volume {name}", "kept.json may name only the two volumes a reset keeps"))
-        elif level == "reset" and name in {f"{record.PROJECT}_{v}" for v in KEPT_AT_RESET}:
+        elif level == "reset" and name in at_reset:
             p.kept_volumes[name] = created
         else:
             gone.append(name)
     for name in sorted(set(held) - set(seen.volumes)):
         done = record.docker("volume", "inspect", name, cwd=clone.root, env=env, check=False)
         if done.returncode == 0 and record._json_lines(done.stdout):
-            p.left.append((f"the volume {name}", "it is not labelled for ark-demo now: another project's, or made again"))
-    if STORE_VOLUME in gone:
+            p.left.append((f"the volume {name}", f"it is not labelled for {project} now: another project's, or made "
+                                                 "again"))
+    store = f"{project}_{STORE}"
+    if store in gone and project == record.OLD_PROJECT and not listed:
+        gone.remove(store)
+        p.left.append((f"the volume {store}", "the old demo's containers are gone, so its store's own-data mark "
+                                               f"cannot be read: yours to remove by hand (docker volume rm {store}) "
+                                               "once you know it holds nothing of yours"))
+    if store in gone:
         # the store's volume only when the store itself says it holds no data of the user's (DR-293)
-        mark = store_mark(clone, files, env)
+        mark = store_mark(clone, files, env, project)
         if mark == "on":
             raise engine.Refusal("demo.store-own", where="pda.own_data, set in the store's own database")
         if mark != "off":
             raise engine.Refusal("remove.mark-unread", level=NAMES[level], why=mark)
+    model = f"{project}_{MODEL}"
+    if level == "everything" and project == record.OLD_PROJECT and model in gone:
+        new = f"{record.PROJECT}_{MODEL}"
+        done = record.docker("volume", "inspect", new, cwd=clone.root, env=env, check=False)
+        if done.returncode == 0 and record._json_lines(done.stdout):
+            p.left.append((f"the volume {new}", "it is here already, so the model's download is not carried into it"))
+        elif _ollama(clone, env) is None:
+            p.kept.append(("the model's download", "not carried: the Ollama image is not here to copy it with, so "
+                                                   "the next start downloads it again"))
+        else:
+            p.carried[model] = new
     if gone:
         p.steps.append(Step("docker", f"the volumes {', '.join(gone)}", ("volume", "rm", *gone)))
 
@@ -490,9 +563,18 @@ def execute(p: Plan, clone: engine.Clone, env: dict, r) -> list[str]:
                 if os.path.lexists(path):
                     _remove_tree(path)
             elif step.kind == "kept":
-                record.write_kept(clone.root, record.Kept(record.PROJECT, str(Path(clone.root).resolve()),
+                record.write_kept(clone.root, record.Kept(p.project, str(Path(clone.root).resolve()),
                                                           dict(p.kept_volumes), list(p.kept_images),
                                                           list(p.kept_made)))
+            elif step.kind == "carried":
+                # the new project's model volume, with the creation time Docker gives it, for the next first start
+                (new,) = p.carried.values()
+                made = record.view(record.PROJECT).volumes
+                if new not in made:
+                    raise engine.Refusal("remove.failed", exit=1, step=step.what, why=f"{new} is not there",
+                                         done=done_so_far)
+                record.write_kept(clone.root, record.Kept(record.PROJECT, str(Path(clone.root).resolve()),
+                                                          {new: made[new]}, list(p.kept_images), []))
         except record.Unknown as exc:
             raise engine.Refusal("remove.failed", exit=1, step=step.what, why=str(exc), done=done_so_far) from None
         except narrate.Held as exc:
@@ -593,7 +675,7 @@ def run(level: str, args, clone: engine.Clone, r) -> None:
     chosen = engine.values(draft.answers, check.facts_cached())
     taken = execute(p, clone, start.compose_env(current.loaded, chosen), r)
     r.add("remove.done", level=name, said=f"{len(taken)} step(s) taken" if level != "stop" else "every container "
-          "of ark-demo is stopped; python -m pda.install start brings it back")
+          f"of {p.project} is stopped; python -m pda.install start brings it back")
     if level != "stop":
         r.add("remove.user-side")
     if level == "everything":

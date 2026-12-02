@@ -152,6 +152,19 @@ Docker reports. `pda` is this install's only when the record names it and this c
 lists it from this clone's compose files (or not at all), and every volume labelled for it is in the record with
 the same creation time. `pda-test` is refused by name.
 
+**A demo installed as `pda`**, before the Ark's names changed (DR-311, DR-361): a record (or, after a `reset`,
+`kept.json`) that names `pda` and this clone is an old demo. `plan`, `check` and `doctor` say `install.renamed`, whose
+fix is `remove --everything --dry-run`, then `--yes`: nothing in it is the user's, and the demo is installed again
+in `ark-demo`. `start` never makes `ark-demo` beside it: it starts the old demo's own stopped containers again, as
+they are (no build: `start.old-woken`), so that the removals can read its gateway and its store, and refuses. `stop`,
+`remove`, `reset` and `remove --everything` take it by its own names (`pda`, `pda_*`, `pda-*`), with every check
+they make of a demo. `remove --everything` carries the model's download over: before `pda_ollama-models` is removed,
+it is copied into `ark-demo_ollama-models` (one `docker run --rm --network none` of the Ollama image the old start
+pulled, the old volume read-only), which `build/install/kept.json` then names with the pulled images, so the next
+first start takes them as it takes a reset's and downloads neither again. Without the Ollama image, nothing is
+carried. When the old demo's containers are gone, its store's own-data mark cannot be read: its store's volume is
+left, named, for the user to remove by hand. The engine knows the old name for one release.
+
 ## Settings and files
 
 `answer` keeps valid answers in `build/install/draft.yaml`, but for the values of the user's own (the tailnet's
@@ -644,6 +657,8 @@ browser tab alone: never written to a file, logged or printed. The API never ret
 | `install.not-ours` | fail | {project} is not this install's: {why}. The engine never takes it down, recreates it or reads it | user |
 | `install.unknown` | fail | whether {project} is this install's cannot be told ({why}): refused (DR-129) | user |
 | `install.tied` | pass | {project}: {why} | - |
+| `install.renamed` | fail | this demo was installed as {old}, before the Ark's names changed: remove it and install again. Nothing in it is yours (the made-up life), and the model's download is carried over | agent |
+| `start.old-woken` | info | {project}: the old demo's containers were started again as they were (no build), so the removals can read its gateway and its store | - |
 | `answer.invalid` | fail | {id}: {error} | agent |
 | `answer.dropped` | info | {id}: its answer is dropped: {gate} no longer asks it | - |
 | `questions.unanswered` | info | {count} of the {stage} stage's questions are not answered yet: their defaults apply | agent |

@@ -508,6 +508,10 @@ def cmd_start(args, clone: engine.Clone, r: Result) -> None:
         if ln.refused:
             raise engine.Refusal("refused.not-built", command=ln.refused[0], part=ln.refused[1])
         return
+    if record.renamed(clone.root):
+        # a demo installed as pda (DR-361): its own containers started again at most, then refused
+        current, _ = check.settings_refusals(clone, draft)
+        start.wake_old(clone, start.compose_env(current.loaded, chosen), r.found)
     seen = check.preflight(clone, draft, r.found)
     current = engine.settings_file(clone, draft)
     problem = settings.demo_password_problem(current.loaded)

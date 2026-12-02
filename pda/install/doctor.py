@@ -253,7 +253,10 @@ def examine(clone: engine.Clone, draft: engine.Draft, containers: bool = False, 
     seen = None
     if docker_ok:
         project = loaded.get("compose.project")
-        if project != record.PROJECT:
+        if record.renamed(clone.root):
+            found.append(("install.renamed", {"old": record.OLD_PROJECT}))      # DR-361: removed and installed again
+            data["tied"] = False
+        elif project != record.PROJECT:
             found.append(("install.not-ours", {"project": project, "why": "the settings name another compose project "
                                                                           "than ark-demo, where the installer runs the demo"}))
         else:

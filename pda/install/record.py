@@ -43,6 +43,10 @@ from pathlib import Path
 FORMAT = "personal-data-ark/install-record/1"
 KEPT_FORMAT = "personal-data-ark/install-kept/1"
 PROJECT = "ark-demo"
+# The project the installer made its demo in before the rename (DR-311, DR-361): an install record or kept.json that
+# names it, for this clone, is an old demo, which the removals still take whole and `start` never runs beside a new
+# one. Known for one release.
+OLD_PROJECT = "pda"
 LABEL = "com.docker.compose.project"
 # The compose files a start line may name, relative to the clone: only these may hold the installer's `ark-demo`.
 FILE_FOLDERS = ("deploy", "assistant/tests")
@@ -183,6 +187,25 @@ def write_kept(root: Path, kept: Kept) -> None:
     path = kept_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     secret_files.write(path, kept.as_json(), own_folder=False, encoding="utf-8")
+
+
+def project_of(root: Path) -> str:
+    """The project this clone's install record (or, after a reset, kept.json) names when it is the old one
+    (`OLD_PROJECT`, for this clone's folder), else `PROJECT`. A record that cannot be read is `PROJECT`: the tie
+    then says it cannot tell."""
+    try:
+        rec = read(root)
+        named = rec if rec is not None else read_kept(root)
+    except Unknown:
+        return PROJECT
+    if named is not None and named.project == OLD_PROJECT and _same(named.folder, root):
+        return OLD_PROJECT
+    return PROJECT
+
+
+def renamed(root: Path) -> bool:
+    """Whether this clone's demo was installed under the old name (`project_of`)."""
+    return project_of(root) == OLD_PROJECT
 
 
 def _kept_ties(kept: Kept | None, root: Path, project: str, found: View) -> bool:

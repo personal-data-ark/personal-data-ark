@@ -221,6 +221,17 @@ elif args[:1] == ["ps"]:
                                         f"com.docker.compose.service={c.get('Service')}"}))
 elif args[:1] in (["stop"], ["rm"]):
     stop_or_rm(args[0], [service_of(a) for a in args[1:] if not a.startswith("-")])
+elif args[:2] == ["volume", "create"]:              # the model's carry-over (DR-361): labelled as compose would
+    labels = dict(v.split("=", 1) for v in flag_values("--label"))
+    world.setdefault("volumes", {})[args[-1]] = {"CreatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                                                 "project": labels.get("com.docker.compose.project")}
+    save()
+elif args[:1] == ["run"]:                            # a one-off container: the carry-over's copy (DR-361)
+    if world.get("run_fails"):
+        print("Error response from daemon: the copy failed", file=sys.stderr)
+        sys.exit(1)
+    world.setdefault("runs", []).append(args)
+    save()
 elif args[:2] == ["volume", "ls"]:
     label = next(a for a in args if a.startswith("label=")).split("=", 2)[2]
     for name, v in sorted(world.get("volumes", {}).items()):
@@ -277,6 +288,12 @@ elif args[:1] == ["compose"]:
                 for key in ("last_up", "ps", "removed", "stopped"):
                     world.pop(key, None)
             save()
+    elif "start" in args:                             # the project's own containers started again, as they are
+        world.pop("stopped", None)
+        for p in world.get("projects", []):
+            if p["Name"] == project:
+                p["Status"] = "running(4)"
+        save()
     elif "stop" in args or "rm" in args:
         verb = "stop" if "stop" in args else "rm"
         named = [a for a in args[args.index(verb) + 1:] if not a.startswith("-")]

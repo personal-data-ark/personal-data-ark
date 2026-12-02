@@ -428,6 +428,8 @@ def check(clone: engine.Clone, draft: engine.Draft, containers: bool, found: lis
         found.append(("release.refused", {"why": why}))
     else:
         found.append(("check.passed", {"check": "where it runs from", "said": "this clone, no release copy in use"}))
+    if record.renamed(clone.root):
+        found.append(("install.renamed", {"old": record.OLD_PROJECT}))          # DR-361, with or without --containers
     # 6. the running demo
     if containers:
         data["containers"] = _containers(clone, draft, chosen, current, found)
@@ -436,6 +438,8 @@ def check(clone: engine.Clone, draft: engine.Draft, containers: bool, found: lis
 
 def _containers(clone: engine.Clone, draft: engine.Draft, chosen: dict, current: engine.SettingsFile,
                 found: list) -> list:
+    if record.renamed(clone.root):
+        return []                                                                 # said once, above (DR-361)
     ours, why, seen = record.tie(clone.root)
     if not ours:
         code = "install.unknown" if why.startswith("cannot tell") else "install.not-ours"
