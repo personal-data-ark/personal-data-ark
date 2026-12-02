@@ -237,10 +237,10 @@ STEPS: tuple[Step, ...] = (
     Step(
         "sign-in", "The outside AI signs in", "domains", ("S1", "S5"), needs=("demo.page", "tour.mock_ai"),
         also=("approvals",), mock_ai="sign-in",
-        user_does="presses `Sign in` on the mock AI's page first, so the connector's sign-in page is open in the "
-                  "browser (until sign-ins are open it says `Not open for sign-ins`); then taps `Open sign-ins` under "
-                  "Outside access on the Domains page, reloads the sign-in page and types there the pairing code the "
-                  "Domains page shows; then on Approvals compares the card's codes and taps `Allow`",
+        user_does="taps `Open sign-ins` under Outside access on the Domains page; then, straight away, presses "
+                  "`Sign in` on the mock AI's page and types, in the connector's sign-in page that opens, the pairing "
+                  "code the Domains page shows; then on Approvals compares the card's codes and taps `Allow` (the "
+                  "order the mock AI's page gives)",
         explain="An outside AI signs in to the connector the way claude.ai does, and three things stand in its way, "
                 "all yours: a sign-in window you open on the page for five minutes, the pairing code the page shows, "
                 "which you type into the AI's sign-in page, and one consent card on Approvals that you compare and "

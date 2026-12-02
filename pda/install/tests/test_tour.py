@@ -944,10 +944,15 @@ def test_errands_come_after_the_requests_ticket_and_just_before_plate_which_read
     assert words.startswith("This list exists only inside the Ark") and "first app built on your own data" in words
 
 
-def test_the_sign_in_step_starts_the_ai_first_and_says_what_to_do_when_it_fails(running, capsys):
+def test_the_sign_in_step_is_in_the_pages_order_and_says_what_to_do_when_it_fails(running, capsys):
+    """The tour's words give the mock AI's page's own order (demo/mockai/index.html): Open sign-ins on Domains,
+    then Sign in on the page straight away, so the two never disagree; the page is already open, so the
+    five-minute window is not spent waiting for it."""
     step = agent(capsys, "tour", "--step", "sign-in")["data"]["step"]
-    assert step["user_does"].startswith("presses `Sign in` on the mock AI's page first")
-    assert step["user_does"].index("`Sign in`") < step["user_does"].index("Open sign-ins")
+    assert step["user_does"].startswith("taps `Open sign-ins`")
+    assert step["user_does"].index("Open sign-ins") < step["user_does"].index("`Sign in`")
+    page = (Path(__file__).resolve().parents[3] / "demo" / "mockai" / "index.html").read_text(encoding="utf-8")
+    assert page.index("Open sign-ins") < page.index("Press <strong>Sign in</strong>")
     fails = tour.SIGN_IN_FAILS
     assert fails in step["notes"]
     for outcome in ("That code did not match", "Not open for sign-ins", "This sign-in has ended", "access_denied"):
