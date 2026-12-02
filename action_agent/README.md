@@ -381,7 +381,7 @@ stand-in model is not for this), on the demo life first (`gateway.mode: demo`, `
    Then restart the host side (`.venv\Scripts\python -m action_agent host`): it must print `page approval key:
    fingerprint ...; pinned in secrets/page-approval.pub` the first time (later starts print the fingerprint
    alone), **the same fingerprint as the page's**, and `act link: the gateway's approved actions (compose
-   project pda) to the door`. If it says `THE PAGE NOW SHOWS ANOTHER KEY`, stop and tell the next session.
+   project ark) to the door`. If it says `THE PAGE NOW SHOWS ANOTHER KEY`, stop and tell the next session.
 3. **Rebuild the VM once, after step 2**, so its seed carries the gate, the test page and the page's public
    key: from the page (Domains, the action agent, Rebuild..., Rebuild now) or by hand as step 9 says; it
    must end with the network check passing (`passed: only the proxy answered`). A VM built or rebuilt

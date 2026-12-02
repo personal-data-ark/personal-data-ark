@@ -219,7 +219,7 @@ npm test               # the page's own tests (vitest, jsdom; no browser downloa
 npm run build          # -> web/app/dist, which the page's server serves
 ```
 
-The page's server runs in compose as the `page` service (image `pda-page:0.1-dev`: the pinned
+The page's server runs in compose as the `page` service (image `ark-page:0.1-dev`: the pinned
 Python image and `requirements.txt`; the code and `web/app/dist` are mounted read-only). It
 publishes no port; your phone reaches it through the sidecar: see
 [deploy/README.md](../deploy/README.md#the-page-on-your-phone).

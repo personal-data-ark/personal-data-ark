@@ -36,7 +36,7 @@ reads; the listener serves callers of kind `local` alone. One entry process is o
 With `--demo-only` (DR-235) the entry serves the made-up life alone: it asks the listener's health when it starts and
 before each call, refuses to start beside a gateway that serves the `own` or an `unmarked` store, and forwards no call
 unless the health has just said `demo`. The demo installer's line for Claude Code (`connect.local: stdio`, design
-section 4.4) carries it: `docker compose -p pda -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway
+section 4.4) carries it: `docker compose -p ark-demo -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway
 stdio --caller desktop --demo-only`, added by the user with `claude mcp add --transport stdio --scope local ark --
 <that line>` ([docs/commands.md](commands.md#the-local-entry)).
 

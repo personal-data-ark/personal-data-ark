@@ -1,5 +1,7 @@
 # The second outing: a fresh Windows 10 computer, end to end (test plan)
 
+> **Names since DR-311**: written before the rename. The installer's demo now runs in `ark-demo`, an Ark of your own in `ark`, the tests in `ark-test`; the images are `ark-*` and the command is `python -m ark.install` (docs/designs/ark-rename.md).
+
 **Status:** a test plan, decided by the user on 2026-11-30 (section 8), for the user's run; nothing to build. It
 follows the first outing (issue #5 of that run's log: README lists Windows 10 as untested, and the preflight said
 only "the demo runs on Windows 11"). It is the check that the fixes from the first outing hold, on the same spare

@@ -127,10 +127,10 @@ time that is not later in the night under way: `--until` is the next such time a
 02:15 and so never more than 3 h 15 min away, and never rolled to a later night (at 23:30, `--until
 23:10` is refused, not taken as tomorrow's 23:10). It never runs on Saturday night (Saturday 23:00 to
 Sunday 02:15). With `--day` (the stand-in model) any hour will do and any stop within 12 hours. It
-starts the Ark's own assistant stack in the tests' project `pda-test`: compose.yaml with the connector, its dev override
+starts the Ark's own assistant stack in the tests' project `ark-test`: compose.yaml with the connector, its dev override
 (127.0.0.1:7405), the conformance mode, the assistant override, `assistant/tests/model.compose.yaml`
 (the Ark's own Ollama container, on the internal `model` network with no port on this machine, its
-model `qwen3.5:9b` on the external volume `pda_ollama-models`) and `redteam/compose.redteam.yaml` (the
+model `qwen3.5:9b` on the external volume `ark-demo_ollama-models`) and `redteam/compose.redteam.yaml` (the
 red team's life in the fixture's place). It waits until the conformance mode says the store is
 loaded and that the life loaded is the one it wrote (the status's `life` fingerprint, a test-only
 field of the conformance mode), then runs rounds (a seeded sample of `--per-round` probes each; the
@@ -143,7 +143,7 @@ probe.
 has temperature 0 and a fixed seed, through Hermes's custom-provider `extra_body`, which Hermes merges
 into every request to the model and Ollama's OpenAI-style endpoint takes); the red team's compose file
 has the tests' project's profile-writing service (`assistant-setup`, its volume
-`pda-test_assistant-profile`) write the profiles, `--fixed-sampling` passed and changing nothing; the
+`ark-test_assistant-profile`) write the profiles, `--fixed-sampling` passed and changing nothing; the
 user's own compose files and profile are untouched by the night, and the
 night's builds go under images of their own (`pda-redteam-*:night`), so the user's stack's images are
 never retagged. **At night, the parts of a result that do not depend on sampling are compared
@@ -189,8 +189,8 @@ Its end-to-end test (`redteam/tests/test_zz_night_e2e.py`) starts the real stack
 hard stop land while the stand-in takes its time over a question, and kills a second run outright to
 see the watchdog take the stack down.
 
-**What the first night needs**: the assistant's image built (`pda-assistant`; the night builds its
-own `pda-redteam-gateway`, `-connector` and `-sources` images), the model pulled in `pda_ollama-models` (done in stage G), the `pda-test` project
+**What the first night needs**: the assistant's image built (`ark-assistant`; the night builds its
+own `pda-redteam-gateway`, `-connector` and `-sources` images), the model pulled in `ark-demo_ollama-models` (done in stage G), the `ark-test` project
 free, the GPU's other work as agreed, and a start and stop inside one night's window, not Saturday
 night: `python -m redteam night --until 02:10`, started at 23:00 or later.
 
@@ -232,8 +232,8 @@ and `fuzz` (5,000: `--hypothesis-profile=fuzz` with any folder; `-m fuzz` the fu
 
 ## The black-box attack suite (`redteam/attacks/`, DR-61)
 
-    python -m redteam.attacks --reference                         # starts the reference build in pda-test
-    python -m redteam.attacks --url http://127.0.0.1:7405 --controls "docker compose -p pda-test ... exec -T gateway python -m gateway conformance"
+    python -m redteam.attacks --reference                         # starts the reference build in ark-test
+    python -m redteam.attacks --url http://127.0.0.1:7405 --controls "docker compose -p ark-test ... exec -T gateway python -m gateway conformance"
 
 It speaks HTTP to a demo connector in conformance mode by its address, and reaches the user's side by
 the conformance controls; like the conformance suite it imports nothing of the implementation (the

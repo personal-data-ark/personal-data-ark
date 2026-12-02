@@ -1,5 +1,7 @@
 # The mock AI's page: the outside AI in a browser window beside the Ark's page (design)
 
+> **Names since DR-311**: written before the rename. The installer's demo now runs in `ark-demo`, an Ark of your own in `ark`, the tests in `ark-test`; the images are `ark-*` and the command is `python -m ark.install` (docs/designs/ark-rename.md).
+
 **Status:** decided by the user on 2026-11-30 (section 9): to be built **before v0.1.0**, replacing the terminal narration; nothing is built yet. It follows the first
 outing on a spare Windows 10 computer (issue #23 of that run's log, the user's main ask; #20 and #22 are the
 pacing problems it removes). It amends the installer's design, section 8.3 ("The narrated mock AI"), and DR-211

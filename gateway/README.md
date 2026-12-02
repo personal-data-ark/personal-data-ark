@@ -6,7 +6,7 @@ Where the rules are held, in code: callers, contracts, levels per caller and dom
 
 ## Run it
 
-The gateway runs in compose as the `gateway` service (image `pda-gateway:0.1-dev`, from
+The gateway runs in compose as the `gateway` service (image `ark-gateway:0.1-dev`, from
 `deploy/gateway.Dockerfile`: the pinned Python image and `requirements.txt`; the code is
 mounted read-only). It is on the internal `store` network alone, publishes no port and has no
 way out. For the made-up life:
@@ -33,13 +33,13 @@ gateway knows (from the settings' `callers`, or added by you later on the page) 
 other id is refused in fixed words (`caller-off`) and never added, so a client you switched off
 cannot come back under another id.
 
-The demo installer's line adds `--demo-only` and the project's name (`docker compose -p pda -f
+The demo installer's line adds `--demo-only` and the project's name (`docker compose -p ark-demo -f
 <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only`): the entry then
 serves a gateway whose health says `demo` alone, asked when it starts and before each call, so the line never reaches
 an Ark that holds your own data (DR-235; docs/commands.md, "The local entry"). Each call it sends says `demo_only`,
 and the local listener refuses such a call itself (409 `not-demo`) unless it serves the made-up life (DR-253).
 
-**The gateway's health**, inside its container: `docker compose -p pda -f deploy/compose.yaml exec -T gateway
+**The gateway's health**, inside its container: `docker compose -p ark-demo -f deploy/compose.yaml exec -T gateway
 python -m gateway health` prints one line, `{"ok": true, "mode": "demo"}` (the served database's mark: `demo`,
 `own` or `unmarked`), or `{"ok": false}` when the local listener does not answer. The demo installer reads it
 after a start and refuses anything but `demo` (docs/designs/install.md, section 5.5; DR-178).

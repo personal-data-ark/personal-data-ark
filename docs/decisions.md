@@ -10368,3 +10368,34 @@ the user's decision R2 (a).
 - **Tested**: `pda/install/tests/test_ark_command.py` (the new command's help, the old command's one stderr line and
   its unchanged envelope, the engine's printed commands, the old header read as the engine's form), and the
   installer's suite with the commands its tests and guides hold.
+
+## DR-363: The rename, part 4: the documents say Ark, and a test keeps them so
+
+**Status:** accepted, 2026-11-30. Builds section 7's steps 4 and 5 of DR-311 (docs/designs/ark-rename.md), on
+DR-360 to DR-362.
+
+- **The words**: README.md, AGENTS.md and the skill (already in DR-360 and DR-362), deploy/README.md,
+  docs/commands.md, docs/connector.md, docs/security-testing.md, docs/threat-model.md, CONTRIBUTING.md and the
+  components' READMEs name `ark-demo`, `ark-test`, `ark` for an Ark of your own, the `ark-*` images, the store user
+  `ark`. The old demo's paragraph (docs/commands.md, DR-361) keeps `pda`, as history.
+- **An Ark of your own**: deploy/README.md tells it to set `compose.project: ark` first (the example's `ark-demo` is
+  the demo's), adds `--project pda` for an upgrade of one made before, and gains "Moving to the name `ark`" (stop,
+  copy each volume with one `docker run`, set the project, start; the user's own step, never the installer's).
+- **Found on the way, and fixed**: deploy/README.md's bare lines (`docker compose -f deploy/compose.yaml ...`, no
+  `-p`) ran in compose's own `name:`, which DR-360 made `ark-demo`: an Ark of your own in `pda` would have started
+  an empty `ark-demo` beside its own. `env --write` now writes `COMPOSE_PROJECT_NAME` (`compose.project`, or with
+  `--test` `compose.test_project`) into `deploy/.env`, which compose reads before the file's `name:`; `-p`, which
+  every line of the engine, the scripts and the tests passes, still wins.
+- **The Linux group step's name**: the suggested group is `ark-secrets` (the group is found by its id, 10001, so a
+  `pda-secrets` made before still works).
+- **The designs**: records, not rewritten (section 5): each design that names `pda` gains one line under its title
+  saying the names changed in DR-311. The installer's design's section 4.2, which `explain` quotes to the user, and
+  two lines of its section 15 say the new names, as the design's step 4 asks of its current sections.
+- **The test** (section 7.5): `tests/test_user_words.py` scans the strings the engine prints (`tour.py`,
+  `codes.py`, `manifest.py`, `__main__.py`, every string constant but a docstring), AGENTS.md, GEMINI.md, the skill,
+  README.md and every document `llms.txt` lists outside "Optional", for `pda` as a word, `pda-` and `pda_`; it
+  allows section 5's list (the code's own names but `pda.install`, the own-data commands, `pda.own_data` and the
+  release marks, the scope and the footer, the images' insides, the action agent's and the nights' names), the old
+  command's one stderr note, `--project pda`, and the two history passages. The test is shown to find each kind.
+- **Tested**: the suite with `-m "not model and not docker and not browser"`, but for the tests that fail the same
+  way on `main` on this computer (DR-360).

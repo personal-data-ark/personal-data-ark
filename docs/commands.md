@@ -118,7 +118,7 @@ check included (INS-35).
 What `plan` reports and `start` asks first (design section 4.0), in order, stopping at the first refusal: the
 system, Python, git, Node.js (a warning), Docker running, on Linux a Docker Engine older than 28 (a warning:
 it forwards another machine's traffic to a port published on 127.0.0.1; DR-199) and Compose 2.24.4 or newer, on
-Linux whether this account reaches Docker, a release copy in use, the settings serving the made-up life alone, the project `pda`
+Linux whether this account reaches Docker, a release copy in use, the settings serving the made-up life alone, the project `ark-demo`
 tied to this install, the ports the options publish, and a settings file not in the engine's form (a warning).
 
 **Before the user's ready** (DR-326), `plan` gives the orientation and, beside it, the machine's own read-only
@@ -148,9 +148,9 @@ start the engine takes the project down (`down --remove-orphans`, never a volume
 
 `build/install/project.json`, written by the first `start` before compose creates anything: the project, this
 clone's folder, an install id, the first and the last start's times, and each volume with the creation time
-Docker reports. `pda` is this install's only when the record names it and this clone, `docker compose ls`
+Docker reports. `ark-demo` is this install's only when the record names it and this clone, `docker compose ls`
 lists it from this clone's compose files (or not at all), and every volume labelled for it is in the record with
-the same creation time. `pda-test` is refused by name.
+the same creation time. `ark-test` is refused by name.
 
 **A demo installed as `pda`**, before the Ark's names changed (DR-311, DR-361): a record (or, after a `reset`,
 `kept.json`) that names `pda` and this clone is an old demo. `plan`, `check` and `doctor` say `install.renamed`, whose
@@ -158,7 +158,7 @@ fix is `remove --everything --dry-run`, then `--yes`: nothing in it is the user'
 in `ark-demo`. `start` never makes `ark-demo` beside it: it starts the old demo's own stopped containers again, as
 they are (no build: `start.old-woken`), so that the removals can read its gateway and its store, and refuses. `stop`,
 `remove`, `reset` and `remove --everything` take it by its own names (`pda`, `pda_*`, `pda-*`), with every check
-they make of a demo. `remove --everything` carries the model's download over: before `pda_ollama-models` is removed,
+they make of a demo. `remove --everything` carries the model's download over: before `ark-demo_ollama-models` is removed,
 it is copied into `ark-demo_ollama-models` (one `docker run --rm --network none` of the Ollama image the old start
 pulled, the old volume read-only), which `build/install/kept.json` then names with the pulled images, so the next
 first start takes them as it takes a reset's and downloads neither again. Without the Ollama image, nothing is
@@ -209,17 +209,17 @@ amended). Whatever either replaces is kept first, beside it: `settings.yaml.befo
 
 ## Starting the demo
 
-`start --dry-run` prints the start line; `start` runs the demo scripts' steps in `pda` (design section 5.5):
+`start --dry-run` prints the start line; `start` runs the demo scripts' steps in `ark-demo` (design section 5.5):
 the page's mount, the page's build, the record, the model's pull with the local model, `up --wait`, the volumes
 into the record, and the gateway's health. The tie is asked again just before the pull and just before `up`, and
 only the volumes absent then are recorded; before the `down` that a failed health asks, it is asked again, and a
-`pda` no longer provably the install's is left as it is (DR-188). Compose gets a minimal environment, never a
+`ark-demo` no longer provably the install's is left as it is (DR-188). Compose gets a minimal environment, never a
 `PDA_*` of the shell (DR-189).
 
 While it runs, `start` says each long step on stderr, one line as each begins (`ark.install start: ...`): the page's
 build, the model's pull, compose's `up --build --wait` (the first start builds and pulls the images, often 10 minutes
 or more), the Funnel node, and the model's timed call; stdout still holds the one envelope, at the end (DR-344).
-`start --dry-run` says so in `data.while_it_runs`, with `docker compose -p pda ps` for a terminal of the user's own.
+`start --dry-run` says so in `data.while_it_runs`, with `docker compose -p ark-demo ps` for a terminal of the user's own.
 
 ## The check
 
@@ -235,9 +235,9 @@ Docker call it makes is a read or runs inside a running container (`docker exec`
 ## Restarting one service
 
 `python -m ark.install --agent restart SERVICE [--dry-run]` (DR-345) restarts one service of this install's running
-line with compose's own `restart` (`docker compose -p pda <the line's files> --profile demo restart SERVICE`), so the
+line with compose's own `restart` (`docker compose -p ark-demo <the line's files> --profile demo restart SERVICE`), so the
 code its container mounts (the connector's, the gateway's) is read again without the full `stop` and `start`. It is
-tied as `start` is (this install's `pda`, running: `restart.not-running` otherwise), the service must be one of the
+tied as `start` is (this install's `ark-demo`, running: `restart.not-running` otherwise), the service must be one of the
 running line's (`restart.refused`), and the Funnel node is refused: it comes up only through `start`, beside a
 gateway that has just said demo (INS-22). After the restart the gateway's health is held to demo as `start` holds it
 (anything else takes the project down, never a volume, and refuses). `--dry-run` says the line and restarts nothing;
@@ -256,7 +256,7 @@ It reads, in order: **the made-up life** from the files alone (settings serving 
 does not parse too, or a store marked as holding it, give `demo.not-demo` or `demo.store-own` and **nothing else is
 read**); **versions** (the commit, the manifest, Python, the system, Docker, Compose: `version.compose-old`); **the
 settings and files, the secret, the GPU and where it runs from**, as `check` says them; **the install record**
-(`install.tied`, or `install.not-ours`, after which nothing of that `pda` is read); **the containers** of the running
+(`install.tied`, or `install.not-ours`, after which nothing of that `ark-demo` is read); **the containers** of the running
 line (`containers.down`, `containers.unhealthy`, `containers.restarting`), their **logs** (`logs.unbounded` for a
 driver other than Docker's bounded `local`, `logs.errors`), their **published ports** (`ports.published` beyond
 127.0.0.1) and **the connector** (`connector.both` for both overrides in one line, `connector.funnel-on` with its days
@@ -284,7 +284,7 @@ manifest, the system and its release, Python, Docker, Compose, Desktop or Engine
 is the project's own address, yes or no); every **setting** of `settings.example.yaml`, its value only when the key is
 on `BUNDLE_SHOWN` (`assistant.*`, `gateway.mode`, `page.mode`, `compose.project`, `connector.clients` and the subnets)
 and the value is plain, every other key `default`, `changed` or `empty` (keys the example does not have counted, never
-named); **the draft's install-only answers**; **whether the install record ties `pda`** (yes or no); **doctor's
+named); **the draft's install-only answers**; **whether the install record ties `ark-demo`** (yes or no); **doctor's
 findings**, each message with only the values of the engine's own it may carry (a service, a count, a kind, a file),
 every other `<not shown>`; **recent errors** by service, kind and count, since the demo was last started, up to 7 days
 back, the window named; and each container's state, health, restarts and image tag. This clone's folder is written
@@ -314,10 +314,10 @@ remove and what it keeps before it does anything. They are an agent's safe undo,
 
 | Level | Removes | Keeps |
 |---|---|---|
-| `stop` | nothing: every container of `pda` stopped (`sources` and the made-up life's services among them) | everything; `start` brings it back |
-| `remove` | the mock AI's sign-in (signed out), the project's containers and networks (`down --remove-orphans`, every service of the line's `--profile demo` among them), the Ark's own built images at this clone's tag (`pda-*:<PDA_IMAGE_TAG>`) that no container outside the project was made from | every volume, `settings.yaml`, `deploy/.env`, the draft, the install record, the key's file, the images pulled from registries |
-| `reset` | what `remove` removes; `settings.yaml` when it is the engine's form (a hand edit is left, and named), `deploy/.env`, `deploy/services.local.yaml`, `build/install/` with the install record last; every volume of `pda` but two | `pda_ollama-models` (the model's download) and `pda_connector-tailscale` (the Funnel node's identity), named in `build/install/kept.json` so the next first start takes them; the key's file; the pulled images; the clone |
-| `remove --everything` | what `reset` removes, every volume of `pda`, `secrets/connector_ts_authkey`, the page's mount when it is the default `build/model-quality` and the install record says a start made it, and the pulled images (`postgres`, `python`, `ollama/ollama`, `tailscale/tailscale` at the pinned versions) that the install record shows the install pulled, by their digest reference, and no container outside the project was made from | the clone's folder (the engine runs from it; yours to delete, named), a pulled image that was here before the install (named), every `repo:tag` reference (`postgres:17.11-alpine` and the like: a pull of your own), `build/model-quality` when it was there before the installer's first start (the Model quality nights' cards, the red team's reports: named, `remove.kept`), anything outside Docker and the engine's own files |
+| `stop` | nothing: every container of `ark-demo` stopped (`sources` and the made-up life's services among them) | everything; `start` brings it back |
+| `remove` | the mock AI's sign-in (signed out), the project's containers and networks (`down --remove-orphans`, every service of the line's `--profile demo` among them), the Ark's own built images at this clone's tag (`ark-*:<PDA_IMAGE_TAG>`) that no container outside the project was made from | every volume, `settings.yaml`, `deploy/.env`, the draft, the install record, the key's file, the images pulled from registries |
+| `reset` | what `remove` removes; `settings.yaml` when it is the engine's form (a hand edit is left, and named), `deploy/.env`, `deploy/services.local.yaml`, `build/install/` with the install record last; every volume of `ark-demo` but two | `ark-demo_ollama-models` (the model's download) and `ark-demo_connector-tailscale` (the Funnel node's identity), named in `build/install/kept.json` so the next first start takes them; the key's file; the pulled images; the clone |
+| `remove --everything` | what `reset` removes, every volume of `ark-demo`, `secrets/connector_ts_authkey`, the page's mount when it is the default `build/model-quality` and the install record says a start made it, and the pulled images (`postgres`, `python`, `ollama/ollama`, `tailscale/tailscale` at the pinned versions) that the install record shows the install pulled, by their digest reference, and no container outside the project was made from | the clone's folder (the engine runs from it; yours to delete, named), a pulled image that was here before the install (named), every `repo:tag` reference (`postgres:17.11-alpine` and the like: a pull of your own), `build/model-quality` when it was there before the installer's first start (the Model quality nights' cards, the red team's reports: named, `remove.kept`), anything outside Docker and the engine's own files |
 
 The copies `adopt` and `restore` kept (`settings.yaml.before-*`) are kept by every level, and named: yours to delete.
 After `reset`, the installer begins again with the orientation; `remove --everything` alone needs neither it nor a
@@ -327,16 +327,16 @@ pulled images it carries, the page's mount when it says a start made it) and kep
 Every compose call that names the line passes the profile its `up` passed (`--profile demo`): a `stop` or `down`
 without it leaves `sources` and the made-up life's services running, their volumes in use (DR-291).
 
-**Only what the installer made.** `pda` must be this install's by its record, its compose files and its volumes, and
-the settings must serve the made-up life: a `pda` it did not make is refused whole (`install.not-ours`), `pda-test` by
+**Only what the installer made.** `ark-demo` must be this install's by its record, its compose files and its volumes, and
+the settings must serve the made-up life: an `ark-demo` it did not make is refused whole (`install.not-ours`), `ark-test` by
 name. Before a level removes a volume (`reset`, `--everything`), the gateway's health, read now, must say demo: a demo
 that is stopped or gone is `remove.needs-start` (the agent runs `start` on your yes, then the level), any other answer
 `demo.health`. Before the store's volume goes, its own-data mark (`pda.own_data`, which a `store migrate` with your
 own data sets and nothing unsets) is read from the store itself, through its container: set, the level is refused
 (`demo.store-own`); not read, it is refused too (`remove.mark-unread`), whatever the settings say (DR-293). A volume
-is removed only when it is labelled for `pda`, the record holds it with its creation time, and
+is removed only when it is labelled for `ark-demo`, the record holds it with its creation time, and
 its name is one the installer's compose files declare; any other is left and named as yours to remove by hand
-(`remove.left`). An image is removed only when the install record is there and no container outside `pda` was made
+(`remove.left`). An image is removed only when the install record is there and no container outside `ark-demo` was made
 from it (`remove.kept` otherwise): a clone that never started removes none. A pulled image is removed only by its
 digest reference, and only when the record shows the install pulled it (absent before a start, there after it); one
 that was here before is kept and named (`remove.kept`), and a `repo:tag` reference is never removed. A file or folder
@@ -366,8 +366,8 @@ its words from the tour manifest (`pda/install/tour.py`), where it stands kept i
 step names a page and what the user does there, says what happens and why from the documents it lists, and
 offers its topics for `explain`; every action on the page is the user's, and the tour waits. It never reads the
 page's API, the gateway or the store, and asks Docker reads alone (DR-204): the install's tie as `start` makes it
-(`compose ls`, `volume ls`, `volume inspect`; a `pda` with a volume the install record does not hold is
-`install.not-ours`), then `compose ps` of the line: whether every service of this install's `pda` is running
+(`compose ls`, `volume ls`, `volume inspect`; an `ark-demo` with a volume the install record does not hold is
+`install.not-ours`), then `compose ps` of the line: whether every service of this install's `ark-demo` is running
 (else `tour.demo-down`, exit 1, nothing changed) and whether Funnel is in its line. The end step says what was
 found (running on 127.0.0.1, running with Funnel, down, or not told) and names addresses only while it runs.
 While Funnel is on, or when that cannot be told, the `connect` and `end` steps and `tour --end` carry
@@ -424,13 +424,13 @@ for a key that is set (`secrets.replace`). On Windows `--open-window` opens that
 own (`secrets.window`, exit 1), whose output never reaches the agent. A key that is not locked is
 `secrets.unlocked` (`python -m action_agent secure-secrets`, the agent's on the user's yes), one of another shape
 `secrets.shape`, and on Linux one the node's group cannot read `secrets.group`: the one-time `sudo groupadd -g
-10001 pda-secrets && sudo usermod -aG pda-secrets "$USER"`, then signing out and in, the user's alone, named and
+10001 ark-secrets && sudo usermod -aG ark-secrets "$USER"`, then signing out and in, the user's alone, named and
 never run. A write that failed leaves no `.new` file beside the key's; one a crash left is `state: partial`
 (`secrets.partial`, exit 1, the user's: typing the key again replaces it; its contents never read; DR-233). Run by a
 person outside a terminal, it refuses (`secrets.no-terminal`, exit 2). With no option that needs a secret it says so
 (`secrets.not-needed`, exit 0), unless Docker shows the Funnel node running: then the key is still needed and
-`funnel.node-running` says so (DR-227); a node in a `pda` that is not this install's (the tie is asked first) is
-another `pda`'s, said so (`funnel.node-other`, the user's) and never this install's to keep a key for (DR-295);
+`funnel.node-running` says so (DR-227); a node in an `ark-demo` that is not this install's (the tie is asked first) is
+another `ark-demo`'s, said so (`funnel.node-other`, the user's) and never this install's to keep a key for (DR-295);
 when the tie cannot tell whose it is, it says that (`funnel.node-unknown`, the user's: DR-301).
 `apply`, with Funnel chosen and the key in place, runs
 `secure-secrets` too and says its lines (`secrets.secured`, this clone's folder shown as `<clone>`).
@@ -447,7 +447,7 @@ down, as for any start), and only then the node. A start whose connector overrid
 takes the project down first, its volumes kept (`start.switch`); a `down` that fails, or leaves anything in
 `compose ps --all`, stops it there (`start.failed`, exit 1, nothing brought up; DR-228). A start with Funnel already
 on stops the node before the rest is brought up, and brings it up last again (DR-229). Its output carries `funnel.on`, the leak scan for
-the agent to run (`funnel.leakscan`: `python -m deploy.leakscan --project pda` must end with `passed: only the
+the agent to run (`funnel.leakscan`: `python -m deploy.leakscan --project ark-demo` must end with `passed: only the
 gateway's connector port is reachable from the connector`), `secrets.revoke`, and `data.reminders` with the tour's
 words for the moment Funnel is set up (`FUNNEL_FOR_DEMO`, naming `connect --off funnel`). `check` says the key's
 state, and with `--containers` whether the node reads its key inside its container (`test -r`, never the key) and
@@ -479,7 +479,7 @@ line for the user's own terminal in this clone's folder (`connect.local-line`, i
 with the command and its arguments), with this clone's absolute path. On Linux it is sh's line:
 
 ```sh
-claude mcp add --transport stdio --scope local ark -- docker compose -p pda -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only
+claude mcp add --transport stdio --scope local ark -- docker compose -p ark-demo -f <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only
 ```
 
 On Windows the line is for PowerShell, Windows' own terminal (`data.client.shell`, and the finding says so):
@@ -489,7 +489,7 @@ for Git Bash is given beside it (`data.client.git_bash`, and in the finding's wo
 (DR-251, DR-252):
 
 ```powershell
-claude mcp add --transport stdio --scope local ark '--' docker compose -p pda -f C:\ark\deploy\compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only
+claude mcp add --transport stdio --scope local ark '--' docker compose -p ark-demo -f C:\ark\deploy\compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only
 ```
 
 **Without `claude`, and the Claude desktop app** (DR-320). The engine looks for `claude` on the PATH first: Claude
@@ -503,7 +503,7 @@ started with, so a full path keeps working when Docker came after the app. For e
 
 ```json
 {"mcpServers": {"ark": {"command": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe",
-  "args": ["compose", "-p", "pda", "-f", "C:\\ark\\deploy\\compose.yaml", "exec", "-T", "gateway", "python", "-m",
+  "args": ["compose", "-p", "ark-demo", "-f", "C:\\ark\\deploy\\compose.yaml", "exec", "-T", "gateway", "python", "-m",
            "gateway", "stdio", "--caller", "desktop", "--demo-only"]}}}
 ```
 
@@ -519,7 +519,7 @@ given (`connect.local-path`, exit 2): the clone is moved to a plain folder first
 
 It changes the client's settings, so it is the user's to run, never the agent's, and the engine never runs it. The
 local scope keeps the server in the user's own Claude Code file for this folder alone and writes nothing into the
-clone. The engine gives it only for this install's `pda` (the tie: a `pda` it cannot tie, or Docker that cannot be
+clone. The engine gives it only for this install's `ark-demo` (the tie: an `ark-demo` it cannot tie, or Docker that cannot be
 asked, is refused and nothing is kept) beside a gateway whose health says demo (`demo.health` otherwise, nothing
 kept): `answer` gives it while the demo runs; before the demo runs it keeps the answer and says `start` gives it
 (`connect.local-after-start`), and `start` does, after the health it holds to demo. The entry itself serves the
@@ -574,7 +574,7 @@ tokens it issued lapse there (the access token within an hour), or end at once w
 out** on the Domains page. `remove`, `reset` and `remove --everything` call it ([Removing the demo](#removing-the-demo)).
 
 It refuses (exit 2) as the engine does: settings or a store not on the made-up life, a release copy in use, the
-tests' project, a `pda` the install record does not tie to this clone (`install.not-ours`, `install.unknown`), the
+tests' project, an `ark-demo` the install record does not tie to this clone (`install.not-ours`, `install.unknown`), the
 demo without the mock AI's connector (`narrate.no-mock-ai`) or with Funnel (`narrate.funnel`), a gateway whose
 health is not `demo` (`demo.health`), and a connector publishing anything but one address on 127.0.0.1
 (`narrate.connector-address`: the address it asks is the running connector's, from `compose ps`, not the
@@ -593,7 +593,7 @@ page the user signs in (the same client, callback and tokens as above), sends ea
 calls, unchanged, each when the user presses its button) or a question of their own (`ask`, or `get_details` with a
 domain; the purpose is fixed), and sees each answer whole, under a line of what crossed, worked out by code from the
 gateway's footer. Nothing waits on a timer. It holds the one-at-a-time lock while it runs, as `page`: a narrated step
-is `narrate.running` meanwhile, and the page is refused while a step runs. It runs against the installer's `pda`
+is `narrate.running` meanwhile, and the page is refused while a step runs. It runs against the installer's `ark-demo`
 alone, through the same refusals, checked before it serves and again before each send.
 
 **Verdicts, per step.** Each send keeps that step's verdicts in `build/install/mock-ai/verdicts.json` (each answer's

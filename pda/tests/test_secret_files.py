@@ -45,7 +45,7 @@ def _groups(members=None):
     def getgrgid(gid):
         if members is None or gid != sf.READER_GID:
             raise KeyError(gid)
-        return SimpleNamespace(gr_name="pda-secrets", gr_mem=members)
+        return SimpleNamespace(gr_name="ark-secrets", gr_mem=members)
     return SimpleNamespace(getgrgid=getgrgid)
 
 

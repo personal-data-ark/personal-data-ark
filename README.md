@@ -180,8 +180,8 @@ powershell -ExecutionPolicy Bypass -File scripts\demo.ps1    # Windows
 It checks Docker, makes `.venv` with the pinned requirements (the hash-pinned lock on Linux and macOS with
 Python 3.12 or newer), builds the page, checks the settings and
 starts the data store with the made-up life, the sources, the page's server, the gateway and the
-connector (compose project `pda`). It is for a clone that serves the made-up life alone: it refuses to start
-when your settings say the Ark holds your own data, since in `pda` it would recreate your services without
+connector (compose project `ark-demo`). It is for a clone that serves the made-up life alone: it refuses to start
+when your settings say the Ark holds your own data, since there it would recreate your services without
 their tunnel, push and page sidecars. `--page-local` (`-PageLocal`) also puts the page on
 `http://127.0.0.1:7403`; `--assistant` adds the local assistant (it pulls the model once, about 6.6 GB;
 an NVIDIA GPU with 10-12 GB suits it, and on a smaller one it warns and goes on: see "A smaller GPU"
@@ -250,7 +250,7 @@ group step first).
 ## Testing
 
 Each part has its tests beside it (`<part>/tests`, run with pytest from the repository's `.venv`; the
-ones that need a database start the tests' own store in Docker, project `pda-test`, made-up rows
+ones that need a database start the tests' own store in Docker, project `ark-test`, made-up rows
 alone), and the page has its own (`npm test` in `web/app`). CONTRIBUTING.md says how to set up;
 `-m "not docker"` picks the tests that need no Docker Engine (the `docker` marker), as CI's tests job
 does. Beyond those:

@@ -814,7 +814,7 @@ the disk under the store.
 **The tests' project is never the live one** (DR-80): the tests' store, the conformance runner, the attack
 suite's reference run and the night runner take compose.test_project from the settings and refuse to run
 when it is the live project (which the settings also refuse, as they refuse the live project named
-`pda-test`); they take a project down with its volumes only after their own start brought it up.
+`ark-test`); they take a project down with its volumes only after their own start brought it up.
 
 ### T6b. The sources' credentials and the mail they read
 
@@ -952,7 +952,7 @@ its signature; they see no content (the fixed words are encrypted to the device 
 - **That an Ark is there.** The page's and the connector's HTTPS certificates
   (`<hostname>.<tailnet>.ts.net`) are published in the public Certificate Transparency
   logs, as every certificate is: anyone can list the installs that kept the default
-  names (`pda-page`, `pda-connector`), with their tailnet's name and the day each was
+  names (`ark-page`, `ark-connector`), with their tailnet's name and the day each was
   set up. No record, contact or secret is in a certificate; the page stays reachable
   on the tailnet alone. Names other than the defaults make the listing less telling
   (deploy/README.md, DR-136).

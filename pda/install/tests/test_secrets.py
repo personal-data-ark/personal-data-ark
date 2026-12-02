@@ -243,8 +243,8 @@ def test_the_group_step_is_the_users_named_and_never_run(clone, capsys, monkeypa
     env = agent(capsys, "secrets")
     assert env["exit"] == 1 and codes_of(env) == ["secrets.group"]
     finding = env["findings"][0]
-    assert finding["fix"]["by"] == "user" and "sudo groupadd -g 10001 pda-secrets" in finding["fix"]["say"]
-    assert "sudo usermod -aG pda-secrets" in env["user_steps"][0]["say"]
+    assert finding["fix"]["by"] == "user" and "sudo groupadd -g 10001 ark-secrets" in finding["fix"]["say"]
+    assert "sudo usermod -aG ark-secrets" in env["user_steps"][0]["say"]
     assert env["data"]["secrets"][0]["readable"] is False
 
 

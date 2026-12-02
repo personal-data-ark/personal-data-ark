@@ -29,7 +29,7 @@ python -m venv .venv
 The whole suite takes about a quarter of an hour. Markers pick parts of it:
 
 - `-m "not docker"`: the tests that need no Docker Engine (CI's tests job). A test marked `docker`
-  starts the tests' own compose project (`pda-test`, made-up rows alone) and tears it down; without
+  starts the tests' own compose project (`ark-test`, made-up rows alone) and tears it down; without
   Docker it is skipped, saying why. Compose tests build the images once (they download the pinned
   packages); the sources' TLS tests need `sh` and `openssl` (Git for Windows has both).
 - `-m model`: the tests with the real model on the GPU, only under the rule in deploy/README.md.
@@ -39,9 +39,9 @@ The whole suite takes about a quarter of an hour. Markers pick parts of it:
   saying why, until you install them: `.venv/Scripts/python -m pip install -r requirements-browser.txt`, then
   `.venv/Scripts/python -m playwright install chromium firefox` (no administrator rights needed).
 
-And the end-to-end runs, each in the `pda-test` project, one at a time: `python -m conformance.reference`
+And the end-to-end runs, each in the `ark-test` project, one at a time: `python -m conformance.reference`
 (the conformance suite), `python -m demo.walkthrough` (S1 to S6 with the stand-in model), `python -m
-redteam day`. A run refuses to start while `pda-test` has containers.
+redteam day`. A run refuses to start while `ark-test` has containers.
 
 ## CI
 

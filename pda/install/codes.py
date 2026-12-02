@@ -318,7 +318,7 @@ REGISTRY: dict[str, Code] = {
     "secrets.group": Code("fail", "{name} cannot be read by the Funnel node on Linux's Docker Engine: it reads its key "
                                   "as the group 10001, which this account is not in yet",
                           ("user", "say", "once, in a terminal of your own (never the agent's: it is elevated): sudo "
-                                          "groupadd -g 10001 pda-secrets && sudo usermod -aG pda-secrets \"$USER\", "
+                                          "groupadd -g 10001 ark-secrets && sudo usermod -aG ark-secrets \"$USER\", "
                                           "then sign out and in again, then python -m action_agent secure-secrets"),
                           _D + "the-secret"),
     "secrets.replace": Code("fail", "{name} is set; the new key is typed by you, never the agent: open a terminal "

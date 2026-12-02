@@ -1,5 +1,7 @@
 # Model quality: the Ark's own count of how well its assistant answers (design)
 
+> **Names since DR-311**: written before the rename. The installer's demo now runs in `ark-demo`, an Ark of your own in `ark`, the tests in `ark-test`; the images are `ark-*` and the command is `python -m ark.install` (docs/designs/ark-rename.md).
+
 **Status: a design; parts 1 to 6 and 7.1 built (the real pool of cases, 4.2, and the first real nights, 7.2, are the user's steps).** Written
 2026-11-18 on branch `design/model-quality`; the build steps (section 11) say what each part adds and when it
 is done, and section 14 what the parts as built changed. A stage of

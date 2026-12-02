@@ -47,6 +47,9 @@ here names the contract version a code release implements.
   next start, so the model is not downloaded again.
 - **The command is `python -m ark.install`** (DR-362): the installer, its agent mode and every command it prints;
   `python -m pda.install` still works for this release and says the new name on stderr.
+- **The documents say Ark** (DR-363), and a test keeps every user-facing text free of `pda` but what the design
+  keeps; deploy/README.md gains "Moving to the name `ark`" for an Ark of your own, and `env --write` puts the
+  project in `deploy/.env` (`COMPOSE_PROJECT_NAME`), so a bare `docker compose` line stays in your own project.
 
 ### The demo's first install
 

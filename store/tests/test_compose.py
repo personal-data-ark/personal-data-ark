@@ -323,6 +323,8 @@ def test_compose_defaults_are_the_example_settings():
     # A value with no default: compose stops with the message until the user sets it.
     required = set(re.findall(r"\$\{(PDA_[A-Z_]+):\?[^}]+\}", text))
     expected = settings.load(settings.EXAMPLE_FILE).compose_env(test=False)
+    # the project's name is compose's own variable, its default the compose file's `name:` (DR-363)
+    assert expected.pop("COMPOSE_PROJECT_NAME") == BASE["name"] == settings.DEFAULT_PROJECT
     assert required == {"PDA_PUSH_CONTACT"} and expected["PDA_PUSH_CONTACT"] == ""
     assert set(defaults) | required == set(expected) and not set(defaults) & required
     # The names file is the one value that depends on this machine (a names.yaml of your own, if

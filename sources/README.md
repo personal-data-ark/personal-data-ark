@@ -176,7 +176,7 @@ gateway) are never touched; a re-run's checksums prove it.
 ```
 
 The fake server and the client need nothing; the runner's tests use the tests' data store
-(`pda-test`, port 7402, made and torn down by `store/testing.py`); the compose test builds the
-sources image, brings the `demo` profile up in `pda-test` and checks that the sources container
+(`ark-test`, port 7402, made and torn down by `store/testing.py`); the compose test builds the
+sources image, brings the `demo` profile up in `ark-test` and checks that the sources container
 has no way out. The TLS tests make the demo's certificates with `sh` and `openssl` (skipped
 without them).

@@ -1,7 +1,7 @@
 # Deployment
 
 **The installer (`python -m ark.install`, AGENTS.md) is for the demo**: an Ark it installed holds the made-up
-life in `pda`. This guide is for an Ark of your own, and switching an installed demo to your own data is not
+life in a compose project of its own, `ark-demo`. This guide is for an Ark of your own, and switching an installed demo to your own data is not
 supported yet; if you do it anyway, run `python -m ark.install remove --everything` first (after a `reset` too: it
 then removes what the reset kept, without a start), while the Ark still holds the made-up life, so its store, its demo passwords and its made-up records do not carry over, then follow
 this guide from its start (the installer's design, section 9.4).
@@ -19,7 +19,7 @@ containers, and stage L the one-command start (`scripts/demo.sh`, `scripts/demo.
 
 | File | What it is |
 |---|---|
-| `compose.yaml` | the Ark (compose project `pda`): the data store (`store`), the page's server, the gateway, and in the `demo` profile the made-up life's generator and loader, its certificates, the fake IMAP server and the sources service |
+| `compose.yaml` | the Ark (compose project `compose.project`: `ark` for an Ark of your own, `ark-demo` for the demo): the data store (`store`), the page's server, the gateway, and in the `demo` profile the made-up life's generator and loader, its certificates, the fake IMAP server and the sources service |
 | `compose.dev.yaml` | **development and tests only**: publishes the data store on `127.0.0.1` |
 | `compose.real-sources.yaml` | **your own accounts only**: the `sources-real` service, the one with a way out (below) |
 | `compose.page-tailnet.yaml` | **the page on your phone**: the page's sidecar (`tailscale serve`, tailnet only), the threat model's exception 2 (below) |
@@ -49,11 +49,11 @@ docker compose -f deploy/compose.yaml --profile demo up -d    # and the made-up 
 ```
 
 Once your live stack runs from its release copy ("The live copy", below), run every `docker compose` line
-of this file from the copy's folder, never from a development checkout: the project `pda` is the copy's.
+of this file from the copy's folder, never from a development checkout: the live project (`ark`) is the copy's.
 
 Images are pinned by exact version and digest (`postgres:17.11-alpine`,
-`python:3.12.16-slim`, `tailscale/tailscale:v1.104.4`). The sources' image (`pda-sources:0.1-dev`)
-and the page server's (`pda-page:0.1-dev`) are built from the pinned Python image and the pinned
+`python:3.12.16-slim`, `tailscale/tailscale:v1.104.4`). The sources' image (`ark-sources:0.1-dev`)
+and the page server's (`ark-page:0.1-dev`) are built from the pinned Python image and the pinned
 packages of `requirements.txt`; building them downloads those, at build time only.
 
 **The images' packages** (the security review). The gateway's, the page server's and the sources'
@@ -165,7 +165,7 @@ and each of those services joins that group in its compose file (`group_add: ["1
 made readable by others. Your account may give a file a group only if it is in that group, so once:
 
 ```sh
-sudo groupadd -g 10001 pda-secrets && sudo usermod -aG pda-secrets "$USER"   # then sign out and in again
+sudo groupadd -g 10001 ark-secrets && sudo usermod -aG ark-secrets "$USER"   # then sign out and in again
 .venv/bin/python -m action_agent secure-secrets
 ```
 
@@ -260,7 +260,7 @@ pda.settings env --write` in the copy and start the stack again. `--dry-run` say
    `.venv/Scripts/python -m action_agent secure-secrets --check`.
 4. Stop the host side if it runs (its window, Ctrl+C). From the checkout: `scripts/upgrade-live.ps1
    v0.1.0` (or `.sh`). It builds, migrates (which marks the store as holding your own data, DR-125) and
-   restarts `pda` from the copy. `docker compose ls` then names the copy's compose files; check each
+   restarts the live project from the copy (`ark`; an Ark made before the rename adds `--project pda`, DR-363). `docker compose ls` then names the copy's compose files; check each
    container still reads its secrets (above, "Where to clone, and your secrets").
 5. **The host side runs from the copy now**: in the copy's folder, with the copy's `.venv`, start
    `.venv\Scripts\python -m action_agent host` (action_agent/README.md step 4), and run `register-prepare`
@@ -271,13 +271,13 @@ pda.settings env --write` in the copy and start the stack again. `--dry-run` say
    compare the fingerprint it prints with the page's, and rebuild the VM. Anything else you set up that
    names the checkout's folder for the live stack (a shortcut, your own scheduled start) names the copy now.
 
-**After the move, the checkout never runs the live Ark.** The project `pda`, its store and the host side
+**After the move, the checkout never runs the live Ark.** The live project, its store and the host side
 are the copy's: from the checkout (or any worktree of it) every command that touches the live Ark asks one
 shared check first and is refused, and says so (DR-130: `python -m store migrate`, `scripts/demo.sh` and
-`demo.ps1` in `pda`, `python -m pda.settings env` and `demo-only`, the host side's commands, `push keys`,
+`demo.ps1` in the live project, `python -m pda.settings env` and `demo-only`, the host side's commands, `push keys`,
 and the services' own `serve` and `run` outside their containers; the tests' `--test` alone is exempt).
 When whether a copy is in use cannot be told (git cannot read a folder, the record cannot be read,
-`PDA_RELEASE_DIR` names no copy), they refuse too, with git's own error and how to fix it (DR-129). The checkout keeps the tests' project (`pda-test`: `--test`,
+`PDA_RELEASE_DIR` names no copy), they refuse too, with git's own error and how to fix it (DR-129). The checkout keeps the tests' project (`ark-test`: `--test`,
 `--standin`, the conformance suite). Every `docker compose ... -f deploy/...` line in this file is run
 **from the copy's folder** (`cd` there first), never the checkout's. On the store's side, a store marked as
 yours refuses the example's demo passwords whatever settings a migrate reads.
@@ -306,7 +306,8 @@ there.
 
 Ports, paths, the tunnel, the callers' starting levels and the demo's seed live in one
 file: copy [`settings.example.yaml`](../settings.example.yaml) to `settings.yaml`
-(gitignored) and edit it; `python -m pda.settings check` validates it, and
+(gitignored) and edit it, setting `compose.project: ark` first (the example's `ark-demo` is the demo's project,
+and a demo's removal takes its volumes, DR-311); `python -m pda.settings check` validates it, and
 `python -m pda.settings env --write` writes the values the compose file reads into
 `deploy/.env`. Without a `.env`, the compose file uses the example values, which a test
 keeps equal to `settings.example.yaml`: **the made-up life** (`gateway.mode` and `page.mode`
@@ -371,7 +372,7 @@ Docker ranges).
 **Upgrading an install from before Part J3** (the user runs it once; the volumes are kept):
 
     cd <your release copy>                          # or this checkout, before the live copy
-    docker compose -p pda down
+    docker compose -p ark down                       # your project: compose.project
     python -m pda.settings env --write
     docker compose -f deploy/compose.yaml up -d      # with the overrides you use, as before
 
@@ -422,7 +423,7 @@ What you need, once (the Tailscale admin console is at `login.tailscale.com/admi
    its name (`<tunnel.page_hostname>.<your tailnet>.ts.net`) goes into the Certificate Transparency
    logs anyone can search, so the page's name, your tailnet's name and the day you set it up are
    listed there, though the page stays reachable on your tailnet alone (DR-136). Set
-   `tunnel.page_hostname` in `settings.yaml` to a name other than the default `pda-page` if you would
+   `tunnel.page_hostname` in `settings.yaml` to a name other than the default `ark-page` if you would
    rather not be found by it.
 2. **Your login in the settings**: in `settings.yaml`, `page.owner_login: you@example.org`,
    written exactly as the admin console's Users page shows your login. Then write the compose
@@ -441,9 +442,9 @@ What you need, once (the Tailscale admin console is at `login.tailscale.com/admi
    docker compose -f deploy/compose.yaml -f deploy/compose.page-tailnet.yaml up -d
    ```
 
-   The sidecar joins your tailnet as `tunnel.page_hostname` (`pda-page`, which must differ from
+   The sidecar joins your tailnet as `tunnel.page_hostname` (`ark-page`, which must differ from
    the page server's own name, `page`; the settings refuse it otherwise) and serves
-   `https://pda-page.<your tailnet>.ts.net`.
+   `https://ark-page.<your tailnet>.ts.net`.
 5. **On your phone**: open that address in the browser (Safari on an iPhone), signed in to the
    tailnet as yourself; your errands appear. Install it: Share, "Add to Home Screen" (iPhone), or
    the browser menu's "Install app" (Android). Open it from the home screen from then on (stage
@@ -515,7 +516,7 @@ It publishes the data store on `127.0.0.1` at `ports.store_dev` (7401 by default
 does not forward a published port into an internal network, so the override also puts the
 store on a second, ordinary network: **while it runs, the store has a route out**. Never
 run it for a store that holds your own data. The tests use it under their own project name
-(`pda-test`, port 7402) and tear it down.
+(`ark-test`, port 7402) and tear it down.
 
 **The page's dev override** (`compose.page-dev.yaml`) is for development only: it publishes the
 page's server on `127.0.0.1` at `ports.page_dev` (7403) and makes it trust any peer, so you send
@@ -550,7 +551,7 @@ nvidia-smi --query-gpu=memory.free --format=csv,noheader
 
 ```sh
 docker compose -f deploy/compose.yaml -f deploy/compose.assistant.yaml --profile model-pull run --rm ollama-pull
-docker network rm pda_model-pull-egress    # its way out, left by `run`; nothing else uses it
+docker network rm ark_model-pull-egress    # its way out (`<compose.project>_model-pull-egress`), left by `run`; nothing else uses it
 ```
 
 **Then start it** beside the rest (add `--profile demo` and `gateway.mode: demo`, `page.mode: demo`
@@ -635,7 +636,7 @@ docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml up -d
 # with worded answers too: add -f deploy/compose.assistant.yaml before the connector's file
 ```
 
-- **Its container** (`pda-connector:0.1-dev`) is on the internal `connector` network alone, which it
+- **Its container** (`ark-connector:0.1-dev`) is on the internal `connector` network alone, which it
   shares with the gateway alone; it runs as an unprivileged user with a read-only root, no
   capabilities, no new privileges, 256 MB and one CPU; its own state (enrolled clients, hashed
   tokens, a spike close) is in the `connector-state` volume. It holds no database credential and
@@ -653,7 +654,7 @@ docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml up -d
 - **Settings**: `connector.caller` (the outside caller a sign-in enrols, `claude` by default; the
   gateway's connector listener serves this caller alone), `connector.public_url` (the address
   callers reach it at: by default derived from the Funnel sidecar's name and `tunnel.tailnet`; until
-  that is set `https://pda-connector.invalid`, reachable from nowhere) and `connector.trusted_proxies`
+  that is set `https://ark-connector.invalid`, reachable from nowhere) and `connector.trusted_proxies`
   (the proxies whose `X-Forwarded-For` the rate limits believe; the Funnel override sets its own
   sidecar's address; empty by default, so the connection's own address counts), and `connector.clients`
   (which of the connector's fixed list may sign in: `[claude.ai]` by default; `chatgpt`, **untested**,
@@ -703,7 +704,7 @@ docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy
   refuses to start with an https address and no trusted proxy (the local test override's
   `http://127.0.0.1` and the `.invalid` placeholder excepted), and with a trusted proxy but the
   placeholder address (Funnel up, `tunnel.tailnet` unset).
-- **Settings**: `tunnel.connector_hostname` (the sidecar's machine name, `pda-connector`; it must
+- **Settings**: `tunnel.connector_hostname` (the sidecar's machine name, `ark-connector`; it must
   differ from the page sidecar's and from the connector's own names), `tunnel.tailnet` (your
   tailnet's DNS name; the connector's public address is derived from the two),
   `tunnel.connector_authkey_file` (`secrets/connector_ts_authkey`) and `tunnel.connector_subnet`.
@@ -721,8 +722,8 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
 
 1. **The tag and Funnel in your tailnet's policy.** In the admin console
    (login.tailscale.com/admin), Access controls: add a tag for the sidecar and allow Funnel for it,
-   for instance `"tagOwners": {"tag:pda-connector": ["autogroup:admin"]}` and
-   `"nodeAttrs": [{"target": ["tag:pda-connector"], "attr": ["funnel"]}]`. **Give the tag no
+   for instance `"tagOwners": {"tag:ark-connector": ["autogroup:admin"]}` and
+   `"nodeAttrs": [{"target": ["tag:ark-connector"], "attr": ["funnel"]}]`. **Give the tag no
    access to anything on your tailnet**: Funnel reaches the sidecar without any access rule, so the
    sidecar only ever receives connections, and a flaw in it reaches none of your devices. No rule
    in `acls` or `grants` may have the tag, `*` or `autogroup:tagged` as a source; the default policy's
@@ -735,7 +736,7 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
      {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]}
    ],
    "tests": [
-     {"src": "tag:pda-connector", "deny": ["<one of your devices>:22", "<one of your devices>:443"]}
+     {"src": "tag:ark-connector", "deny": ["<one of your devices>:22", "<one of your devices>:443"]}
    ]
    ```
 
@@ -743,7 +744,7 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    certificates on (Part D's step 1 did this for the page). Note the **tailnet DNS name** shown
    there (`<something>.ts.net`). The connector's certificate is published in the Certificate
    Transparency logs as the page's is (`<tunnel.connector_hostname>.<tailnet>.ts.net`, DR-136): set
-   `tunnel.connector_hostname` in `settings.yaml` to a name other than the default `pda-connector`
+   `tunnel.connector_hostname` in `settings.yaml` to a name other than the default `ark-connector`
    if you would rather it not say what it is.
 2. **The auth key.** Settings, Keys, "Generate auth key": reusable off, ephemeral off,
    **tagged** with that tag. Save it alone on one line in `secrets/connector_ts_authkey` (the folder
@@ -751,23 +752,23 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    `.venv/Scripts/python -m action_agent secure-secrets`, and once the override is up, the containers'
    check for `connector-sidecar` ([Where to clone, and your secrets](#where-to-clone-and-your-secrets)).
 3. **The settings.** In `settings.yaml`: `tunnel:` / `  tailnet: <your tailnet DNS name>` (and
-   `tunnel.connector_hostname` if `pda-connector` is taken on your tailnet). Then
+   `tunnel.connector_hostname` if `ark-connector` is taken on your tailnet). Then
    `python -m pda.settings check` and `python -m pda.settings env --write`; `deploy/.env` now gives
-   the connector `https://pda-connector.<your tailnet>`.
+   the connector `https://ark-connector.<your tailnet>`.
 4. **Start the override** (the command above, with `--profile demo` for the made-up life). If the
    project already runs with the connector (stage H's files, without this one), **take it down
    first** (`docker compose -f deploy/compose.yaml -f deploy/compose.connector.yaml ... down`, which
    keeps every volume): this file gives the `connector` network a fixed subnet, so compose makes it
    again, and a running gateway would be left off it (it stops, saying so). Then
    `docker compose ... logs connector-sidecar`: the sidecar signs in, gets its certificate (a few
-   seconds) and serves. In the admin console the machine `pda-connector` appears with its tag; if
-   Tailscale named it `pda-connector-1` (the name was taken), set `tunnel.connector_hostname` to a
+   seconds) and serves. In the admin console the machine `ark-connector` appears with its tag; if
+   Tailscale named it `ark-connector-1` (the name was taken), set `tunnel.connector_hostname` to a
    free name and start again. If the sidecar stops with a permission error under its hardening, note
    the line and see the recommendation in the notes of this stage. Check from any browser:
-   `https://pda-connector.<your tailnet>/.well-known/oauth-authorization-server` answers JSON, and
+   `https://ark-connector.<your tailnet>/.well-known/oauth-authorization-server` answers JSON, and
    any other path answers a bare 404.
 5. **The leak scan, with Funnel up** (P4): from the repository's root,
-   `python -m deploy.leakscan` (add `--project` if yours is not `pda`, and `--host-ports 445,3389` to
+   `python -m deploy.leakscan` (add `--project ark`, or your `compose.project`, and `--host-ports 445,3389` to
    try more of this machine's ports: it always tries the Ark's 7400-7499, Docker's API on 2375 and 2376,
    and 22, 80 and 443, never 5432 or 11434). It must end with
    `passed: only the gateway's connector port is reachable from the connector`, naming the Funnel
@@ -777,7 +778,7 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    the scan has not passed).
 6. **Connect Claude with the guide** (Part J2, DR-57): on your page, Domains, Outside access,
    **Connect an AI**, and follow its five steps. It shows the connector's public address
-   (`https://pda-connector.<your tailnet>/mcp`; if it says "not on the internet yet", step 3 of this
+   (`https://ark-connector.<your tailnet>/mcp`; if it says "not on the internet yet", step 3 of this
    checklist was missed) with a Copy button: in claude.ai, Settings, Connectors, "Add custom
    connector", paste it and save it (it follows your account into every Claude client), and do not
    press Connect yet.
@@ -808,11 +809,11 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
 data): start the tests' project with the conformance mode and Funnel,
 
 ```sh
-docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml \
+docker compose -p ark-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml \
   -f deploy/compose.conformance.yaml --profile demo up -d --build --wait gateway connector connector-sidecar sources
-python -m conformance --url https://pda-connector.<your tailnet> \
-  --controls "docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml -f deploy/compose.conformance.yaml exec -T gateway python -m gateway conformance"
-docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml \
+python -m conformance --url https://ark-connector.<your tailnet> \
+  --controls "docker compose -p ark-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml -f deploy/compose.conformance.yaml exec -T gateway python -m gateway conformance"
+docker compose -p ark-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.funnel.yaml \
   -f deploy/compose.conformance.yaml --profile demo down -v
 ```
 
@@ -864,6 +865,21 @@ until it is locked: DR-70; then check that the containers still read their secre
 [action_agent/README.md](../action_agent/README.md#s6-through-the-real-vm) step 2 says: DR-71), start the host side once (it pins the page's approval key), then rebuild the VM once (its seed carries the
 agent's gate, the made-up test page and the page's public key); S6 is in
 [action_agent/README.md](../action_agent/README.md#s6-through-the-real-vm).
+
+## Moving to the name `ark`
+
+An Ark of your own made before the rename (DR-311) runs in the compose project `pda`, its settings naming it
+(`compose.project: pda`), its store's users and its tailnet names; it keeps running so, with the new image names,
+after a rebuild, and `env --write` keeps bare `docker compose` lines in it (`COMPOSE_PROJECT_NAME` in `deploy/.env`).
+To move it to `ark`, which is your own step (the installer never runs it):
+
+1. Stop it: `docker compose -p pda -f deploy/compose.yaml <your overrides> down` (never `-v`).
+2. Copy each volume into its new name, one line each (the old volume read-only), for example the store's:
+   `docker volume create ark_store-data`, then `docker run --rm --network none -v pda_store-data:/from:ro -v
+   ark_store-data:/to alpine:3.20 sh -c "cp -a /from/. /to/"`. `docker volume ls --filter
+   label=com.docker.compose.project=pda` lists them.
+3. Set `compose.project: ark` in `settings.yaml`, then `python -m pda.settings env --write`.
+4. Start it as before, with `-p ark`; check it, then remove the `pda_*` volumes yourself once you are sure.
 
 ## The conformance suite
 

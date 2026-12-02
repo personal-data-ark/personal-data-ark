@@ -1093,6 +1093,10 @@ class Settings:
         """The variables deploy/compose.yaml reads; `test` gives the tests' port."""
         st, d, pg = self.data["store"], self.data["demo"], self.data["page"]
         return {
+            # The project a bare `docker compose -f deploy/compose.yaml ...` runs as, read by compose from
+            # deploy/.env before the compose file's own `name:` (the demo's): an Ark of your own stays in its own
+            # project, `ark` or the `pda` it was made in (DR-363). `-p` still wins, as every engine's line passes it.
+            "COMPOSE_PROJECT_NAME": self.data["compose"]["test_project" if test else "project"],
             "PDA_PAGE_OWNER": pg["owner_login"] or "",
             "PDA_PAGE_MODE": pg["mode"],
             "PDA_PAGE_TODAY": pg["today"].isoformat() if pg["today"] else "",

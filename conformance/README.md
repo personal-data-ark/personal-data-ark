@@ -18,8 +18,8 @@ From the repository's root, with Docker running and the repository's Python pack
 python -m conformance.reference [--report report.json]
 ```
 
-It starts the reference build from nothing in the tests' own compose project (`pda-test`, its own
-volumes: never your `pda` project or your data) with `deploy/compose.yaml`,
+It starts the reference build from nothing in the tests' own compose project (`ark-test`, its own
+volumes: never the demo's `ark-demo`, an Ark of your own, or your data) with `deploy/compose.yaml`,
 `compose.connector.yaml`, `compose.connector-dev.yaml` and `compose.conformance.yaml` and the demo
 profile: the fixture in place of the made-up life, the gateway in its conformance mode, the
 connector on `http://127.0.0.1:7405`. It runs the suite, prints the report and takes the project
@@ -30,11 +30,11 @@ and the suite paces itself below the rate limits. This is the command for CI (st
 By hand, the same in two steps:
 
 ```sh
-docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml \
+docker compose -p ark-test -f deploy/compose.yaml -f deploy/compose.connector.yaml \
   -f deploy/compose.connector-dev.yaml -f deploy/compose.conformance.yaml --profile demo \
   up -d --wait gateway connector sources
 python -m conformance --url http://127.0.0.1:7405 \
-  --controls "docker compose -p pda-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.connector-dev.yaml -f deploy/compose.conformance.yaml exec -T gateway python -m gateway conformance"
+  --controls "docker compose -p ark-test -f deploy/compose.yaml -f deploy/compose.connector.yaml -f deploy/compose.connector-dev.yaml -f deploy/compose.conformance.yaml exec -T gateway python -m gateway conformance"
 ```
 
 Load the fixture afresh before each run (`down -v` first): caller 2's budget (15 requests per 10

@@ -1,5 +1,7 @@
 # The installer: from a clone to a running demo you understand (design)
 
+> **Names since DR-311**: written before the rename. The installer's demo now runs in `ark-demo`, an Ark of your own in `ark`, the tests in `ark-test`; the images are `ark-*` and the command is `python -m ark.install` (docs/designs/ark-rename.md).
+
 **Status: Locked for build, 2026-11-19, the user's decisions in section 14. Built before v0.1.0.**
 **Amended 2026-11-19 by Part 0's spikes** ([the notes](install-spikes.md); DR-175, DR-176): sections 4.4,
 4.5, 10 (INS-33, INS-34) and 11 (Part 0, Part 1.1, Part 7.2) say what changed, each marked "(spikes)";
@@ -318,7 +320,7 @@ The engine says, before this stage's first question: "The demo is the Ark runnin
 one invented person, about forty invented contacts, a few hundred invented messages over eight weeks,
 a calendar and a dozen errands, the same every time. Nothing of yours is read, and nothing leaves this
 machine but the downloads, unless you choose to connect a remote AI at the end. This installs the Ark
-itself, filled with the made-up life, in its normal Docker project (`pda`). Only the demo is supported
+itself, filled with the made-up life, in a Docker project of its own (`ark-demo`). Only the demo is supported
 in this release: switching this Ark to your own data is possible by hand but not supported yet." Docs:
 `demo/README.md#the-made-up-life-built`.
 
@@ -357,9 +359,9 @@ demo page is:
 **`demo.seed`, `demo.anchor`, `demo.account`, `demo.timezone`**: kept (`KEPT`: "the made-up life's
 shape; the tests and the shipped model-quality card depend on the defaults").
 
-**The project**: not a question. The engine runs the demo in `compose.project` (`pda`), kept at the
-example's value (`KEPT`), and refuses `compose.test_project` (`pda-test`) by name whatever the settings
-say. Section 5.5 says how it knows a `pda` is its own.
+**The project**: not a question. The engine runs the demo in `compose.project` (`ark-demo`), kept at the
+example's value (`KEPT`), and refuses `compose.test_project` (`ark-test`) by name whatever the settings
+say. Section 5.5 says how it knows an `ark-demo` is its own.
 
 ### 4.3 The tour
 
@@ -2328,8 +2330,8 @@ the machine, which the tour takes up. **App stores** ([Umbrel](https://umbrel.co
   connected to real data. That design must decide, at least:
   - whether it extends this engine and its manifest (the first version of this document is a draft of
     that), or is a separate command;
-  - how the demo hands over: the installer's demo lives in `pda`, the project an Ark of one's own uses,
-    so that design must say how the made-up life's volumes, the store's demo passwords and the install
+  - how the demo hands over: the installer's demo lives in `ark-demo`, and an Ark of one's own in `ark`
+    (DR-311), so that design must say how the made-up life's volumes, the store's demo passwords and the install
     record are removed or replaced before any data of the user's goes in (until then the docs say: `remove
     --everything` first; section 9.4), and whether any answer (the GPU, the connect options) carries
     into the own-data install;
@@ -2414,7 +2416,7 @@ entry), for their own terminal. For Funnel, say first that it stays on until the
 them each admin-console step the engine names and wait; when the engine asks which AIs may sign in,
 say what "untested" means, in the engine's words, before they choose one; give them the `secrets`
 command for their own window and run `secrets` again to see `set`; then `start` and `python -m
-deploy.leakscan --project pda`; pass on the reminder the engine gives (close it when you finish, if it
+deploy.leakscan --project ark-demo`; pass on the reminder the engine gives (close it when you finish, if it
 is only for the demo); point them to the demo page's **Connect an AI** guide for the pairing.
 
 Whenever they say they are done, leaving or finished for now, in the tour or not, run `python -m

@@ -71,7 +71,7 @@ own file on its own volume.
 
 ```sh
 docker compose -f deploy/compose.yaml up -d          # the store, empty, on an internal network
-docker compose -f deploy/compose.yaml exec store psql -U pda -d store
+docker compose -f deploy/compose.yaml exec store psql -U ark -d store
 docker compose -f deploy/compose.yaml down           # stop (add -v to delete the data too)
 ```
 
@@ -87,7 +87,7 @@ own data (errands live nowhere else). Two non-destructive steps instead, each sa
 python -m store migrate                 # runs the schema files and the roles' script inside the store's own container
 #    (from the release copy once your live stack runs from one: a checkout is refused then, DR-125)
 # 2. A store made before stage D lacks the user's store mark; give it once (one line, no data touched):
-docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "comment on database store is 'personal-data-ark: the user''s own database'"
+docker compose -f deploy/compose.yaml exec store psql -U ark -d postgres -c "comment on database store is 'personal-data-ark: the user''s own database'"
 ```
 
 **A store that holds your own data is marked so** (DR-125): its database's setting `pda.own_data`, set by
@@ -130,6 +130,6 @@ adding its entry in the same change, or the test fails.
 .venv/Scripts/python -m pytest store/tests -q        # needs Docker; skipped, saying why, without it
 ```
 
-The tests use the compose project `pda-test` (settings `compose.test_project`) with its own
+The tests use the compose project `ark-test` (settings `compose.test_project`) with its own
 volumes and port (`ports.store_test`, 7402 by default), and tear it down at the end
-(`PDA_KEEP_TEST_STORE=1` keeps it up for a look). They never touch the `pda` project.
+(`PDA_KEEP_TEST_STORE=1` keeps it up for a look). They never touch the demo's `ark-demo` or an Ark of your own.

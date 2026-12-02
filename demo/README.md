@@ -32,12 +32,12 @@ refused. Put the mark on the **demo database only**, once, with this one stateme
 changes a comment, nothing else; never run it on your own `store`):
 
 ```sh
-docker compose -f deploy/compose.yaml exec store psql -U pda -d postgres -c "comment on database store_demo is 'personal-data-ark: the made-up life''s database'"
+docker compose -f deploy/compose.yaml exec store psql -U ark -d postgres -c "comment on database store_demo is 'personal-data-ark: the made-up life''s database'"
 ```
 
-That is with the default names (store user `pda`, demo database `store_demo`); if your
+That is with the default names (store user `ark`, demo database `store_demo`); if your
 settings name them otherwise, use yours. Do not reach for `down -v` here: it deletes the `store-data` volume, and with it your own
-database. (The tests' own project, `pda-test`, is made from nothing with `down -v`; that is
+database. (The tests' own project, `ark-test`, is made from nothing with `down -v`; that is
 safe because it holds no data of yours.)
 
 The conformance suite's fixture (`conformance/fixture/life.json`, stage H2) goes through the same
@@ -111,12 +111,12 @@ CI's Linux job checks it on every push; the action agent there, and macOS, come 
 build with a scripted stand-in model, the caller over MCP and your side through the page's own
 API, then S6 through the action agent's gate in-process (the VM is not in it), and says what each
 showed (DR-85); S4 is a stranger's bring-up from the README. It needs Docker and runs in the tests'
-project (`pda-test`).
+project (`ark-test`).
 
 ### With the installer
 
-`python -m ark.install` (or an AI agent following AGENTS.md) installs the same made-up life in the Ark's own
-project, `pda`, then tours it one step at a time: it names the page and what to do there, and leaves every action
+`python -m ark.install` (or an AI agent following AGENTS.md) installs the same made-up life in a Docker
+project of its own, `ark-demo`, then tours it one step at a time: it names the page and what to do there, and leaves every action
 on the page to you. A mock AI plays the outside caller on a page of its own beside the Ark's page (`python -m
 demo.mockai`, started once in a window of your own; `demo/mockai.py`), over the connector on 127.0.0.1: you send each
 step's questions when you are ready and see each answer as the gateway gave it, with what crossed; an agent guiding

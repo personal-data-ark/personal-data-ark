@@ -1,5 +1,7 @@
 # The installer's spikes: notes (Part 0)
 
+> **Names since DR-311**: written before the rename. The installer's demo now runs in `ark-demo`, an Ark of your own in `ark`, the tests in `ark-test`; the images are `ark-*` and the command is `python -m ark.install` (docs/designs/ark-rename.md).
+
 Notes for [the installer's design](install.md), section 11, Part 0. Written 2026-11-19 on branch
 `install-1`, from the code at `a57a1fa` and from public documents, each read on 2026-11-19 and named
 with its address. **Nothing here was tried against a running demo or a real client yet**: every step that

@@ -141,8 +141,8 @@ signed-out token, an unknown client, a callback off the list, `plain` or no PKCE
 refused; a signed-in caller gets the three tools as the caller it enrolled; rotation; a refresh
 after the sign-out with no MCP request between, a code from before it, a stale store the gateway
 catches; no token while off whatever the form carries; no code from an allowed card while shut; a
-reused code, a refresh race and a duplicate refresh seconds apart ending the sign-in, the `pda`
-scope; the sign-in registered with the gateway once, kept through a refresh, no code when the
+reused code, a refresh race and a duplicate refresh seconds apart ending the sign-in, the
+`pda` scope; the sign-in registered with the gateway once, kept through a refresh, no code when the
 gateway will not register it, a token it never registered refused and ended; the dev override's
 start check), `test_guard.py` (404s, Host and Origin, 413, 429,
 trusted proxies and IPv6 /64s, the capped table, a live token's own rates, the spike close and one

@@ -1,5 +1,7 @@
 # Shipping the first model quality card (design)
 
+> **Names since DR-311**: written before the rename. The installer's demo now runs in `ark-demo`, an Ark of your own in `ark`, the tests in `ark-test`; the images are `ark-*` and the command is `python -m ark.install` (docs/designs/ark-rename.md).
+
 **Status:** decided by the user on 2026-11-30 (section 7): both cards for v0.1.0 if two nights are free this week. Section 4's change is built (DR-350); no night has run. It
 follows the first outing (issue #25 of that run's log): the tour's Model quality step landed on a page that said no
 card ships yet. It is Part 7.2 of model quality's design ("the first real nights, the user's steps") with one

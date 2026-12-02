@@ -375,7 +375,7 @@ def unreadable(path: Path) -> str | None:
         return None
     return (f"on Linux's Docker Engine the container that mounts it cannot read it (group {st.st_gid}, mode "
             f"{stat.S_IMODE(st.st_mode):04o}; its readers are in the group {READER_GID}): once, `sudo groupadd -g "
-            f"{READER_GID} pda-secrets && sudo usermod -aG pda-secrets $USER` (then sign in again), or `sudo chgrp "
+            f"{READER_GID} ark-secrets && sudo usermod -aG ark-secrets $USER` (then sign in again), or `sudo chgrp "
             f"{READER_GID} {path.name}` in the secrets folder; then run `{FIX}` again. Never make it readable by "
             "others (deploy/README.md)")
 
