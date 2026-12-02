@@ -1,7 +1,7 @@
 # Personal Data Ark
 
 > **A reference implementation, not a hardened product.** This repository shows one
-> way to build the pattern, with tests, so others can study it, run it on made-up
+> way to build a personal data ark, with tests, so others can study it, run it on made-up
 > data and build their own. Read the [threat model](docs/threat-model.md) before
 > pointing it at anything real. Maintained on a best-effort basis.
 
@@ -13,18 +13,18 @@
 > are untested. Only the demo is supported in this release: switching it to your own data is not
 > supported yet.
 
-**Personal Data Ark** is a reference architecture for a **personal data agent**: a
-system on your own computer that holds your personal data (your mail, your
-calendar, your to-do list) and decides what outside AIs, such as Claude, may see of
+**Personal Data Ark** is a reference architecture for an agent-driven, access-gated, data store
+on your own computer that can hold any of your personal data (your mail, your
+calendar, to-do list, contacts, shopping) and decides what outside AIs, such as Claude or ChatGPT, may see of
 it. An outside AI asks through one door; the Ark answers within rules you set per
 AI and per domain (a summary, the basics, or the full records), puts placeholders
 where people's names would be, and logs every answer before it leaves. Anything
 beyond your rules waits on an **approval card** on your phone, and is released only
 once you approve it. The same Ark serves your own life directly: a local assistant
-answers your questions, keeps your errands, and can act for you through an action
-agent that sees only what a card you approved carries, for that one task. The **Personal Data Ark contract** says what any
+answers your questions and is flexible to build new functionality and workflows within your Ark 
+like a to-do list or grocery assistant. The **Personal Data Ark contract** says what any
 such system must do, so it can be built more than once; this repository is its
-reference implementation, and a conformance suite tests any build against it.
+reference implementation, and a quality benchmark tests any build against it.
 
 ![Your email and calendar services bring your data into your Ark on your computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT (untested).](docs/images/ark-intro.svg)
 
@@ -50,7 +50,7 @@ Everything in the design serves three rules about what crosses between your side
 2. **Outside parties work on placeholders.** People and personal places reach an
    outside AI as "Person A" or "Place B", stable for one session. Placeholders are
    turned back into real values only inside, on your own screen.
-3. **Outside content comes in as data, never as instructions.** A mail written by a
+3. **Outside content is sanitized, never read as instructions.** A mail written by a
    stranger, a web page, an outside AI's reply: each is quoted data. What the action
    agent wants to tell you arrives as fields that code words from fixed templates.
    Nothing a model reads or says can raise a level or skip a card.
