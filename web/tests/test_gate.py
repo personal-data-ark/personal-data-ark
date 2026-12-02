@@ -13,18 +13,18 @@ from web import server
 from web.__main__ import main as web_main
 from web.__main__ import page_hosts
 
-TAILNET = "pda-page.example-tailnet.ts.net"
+TAILNET = "ark-page.example-tailnet.ts.net"
 
 
 def test_a_request_to_another_host_is_refused_even_from_the_sidecar(make_page, theme):
-    client = make_page(theme, hosts=("pda-page.*.ts.net",))
+    client = make_page(theme, hosts=("ark-page.*.ts.net",))
     reply = client.get("/api/session", headers=[("Host", "rebound.example")])
     assert reply.status == 403 and reply.json["error"] == "not-this-host"
     # http.client sends Host 127.0.0.1:<port> by default: not the tailnet name either.
     assert client.get("/api/session").status == 403
     assert client.get("/api/session", headers=[("Host", TAILNET)]).status == 200
     assert client.get("/api/session", headers=[("Host", TAILNET + ":443")]).status == 200
-    assert client.get("/api/session", headers=[("Host", "pda-page.a.b.ts.net")]).status == 403, "one label only"
+    assert client.get("/api/session", headers=[("Host", "ark-page.a.b.ts.net")]).status == 403, "one label only"
     assert client.get("/api/session", headers=[("Host", "other.example-tailnet.ts.net")]).status == 403
 
 

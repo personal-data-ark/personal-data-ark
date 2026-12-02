@@ -1,4 +1,4 @@
-"""`start` in `pda`, the install record and the tie (docs/designs/install.md, section 5.5; Part 2.2), against a
+"""`start` in `ark-demo`, the install record and the tie (docs/designs/install.md, section 5.5; Part 2.2), against a
 stand-in Docker: the commands it would run, in their order, and what it refuses. Nothing is started here; the
 by-hand run on a machine with Docker is the build session's (Part 2.2's "Done when")."""
 
@@ -25,7 +25,7 @@ def _ups(docker) -> list[list[str]]:
 def test_a_first_start_writes_the_record_before_compose_and_its_volumes_after(clone, docker, capsys, monkeypatch):
     monkeypatch.setenv("FAKE_RECORD", str(clone / "build" / "install" / "project.json"))
     _applied(capsys, ALL)
-    docker.set(health="demo", up_volumes=["pda_store-data", "pda_demo-life"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data", "ark-demo_demo-life"])
     env = agent(capsys, "start")
     assert env["exit"] == 0 and env["ok"], env["findings"]
     assert docker.world["record_at_up"] is True
@@ -33,7 +33,7 @@ def test_a_first_start_writes_the_record_before_compose_and_its_volumes_after(cl
     assert rec["volumes"] == {n: v["CreatedAt"] for n, v in docker.world["volumes"].items()}
     assert rec["folder"] == str(clone.resolve())
     (up,) = _ups(docker)
-    assert up[:3] == ["compose", "-p", "pda"]
+    assert up[:3] == ["compose", "-p", "ark-demo"]
     files = [up[i + 1] for i, a in enumerate(up) if a == "-f"]
     assert files == ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.assistant.yaml",
                      "assistant/tests/standin.compose.yaml", "deploy/compose.page-demo.yaml",
@@ -59,7 +59,7 @@ def test_a_first_start_writes_the_record_before_compose_and_its_volumes_after(cl
 
 def test_a_later_start_with_its_record_goes_on_and_keeps_its_first_start(clone, docker, capsys):
     _applied(capsys, ALL)
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     assert agent(capsys, "start")["exit"] == 0
     first = json.loads((clone / "build" / "install" / "project.json").read_text(encoding="utf-8"))
     again = agent(capsys, "start")
@@ -77,7 +77,7 @@ def test_the_local_model_pulls_once_with_the_settings_model_and_removes_the_pull
     calls = docker.calls()
     pull = next(c for c in calls if "ollama-pull" in c)
     assert pull[-4:] == ["model-pull", "run", "--rm", "ollama-pull"]
-    assert ["network", "rm", "pda_model-pull-egress"] in calls
+    assert ["network", "rm", "ark-demo_model-pull-egress"] in calls
     assert calls.index(pull) < calls.index(_ups(docker)[0])
     log = [json.loads(line) for line in docker.log.read_text(encoding="utf-8").splitlines()]
     assert {e["model"] for e in log if "ollama-pull" in e["args"] or "up" in e["args"]} == {"qwen3.5:4b"}
@@ -92,7 +92,7 @@ def test_no_assistant_and_no_mock_ai_make_the_scripts_own_line(clone, docker, ca
     docker.set(health="demo")
     dry = agent(capsys, "start", "--dry-run")
     assert dry["exit"] == 0 and docker.calls() == []
-    assert dry["data"]["line"] == ("docker compose -p pda -f deploy/compose.yaml -f deploy/compose.connector.yaml "
+    assert dry["data"]["line"] == ("docker compose -p ark-demo -f deploy/compose.yaml -f deploy/compose.connector.yaml "
                                    "--profile demo up -d --build --wait --wait-timeout 600 gateway connector "
                                    "sources page")
     assert dry["data"]["publishes"] == []
@@ -197,7 +197,7 @@ def test_every_command_is_run_without_stdin(clone, docker, capsys, monkeypatch):
 def test_the_standin_is_in_pda_only_by_the_installer(assistant):
     ln = start.line({"machine.assistant": assistant, "tour.mock_ai": True})
     assert (start.STANDIN in ln.files) == (assistant == "standin")
-    assert ln.compose()[:3] == ["compose", "-p", "pda"]
+    assert ln.compose()[:3] == ["compose", "-p", "ark-demo"]
 
 
 # --- the review of Part 2: Docker that does not answer, the tie again, compose's environment ---------------------
@@ -210,15 +210,15 @@ def test_an_up_that_never_answers_is_an_envelope_its_volumes_recorded_and_a_reru
                                                                                            monkeypatch):
     monkeypatch.setattr(start, "UP_TIMEOUT", 8)
     _applied(capsys, ALL)
-    docker.set(health="demo", up_volumes=["pda_store-data", "pda_demo-life"], up_hangs=True)
+    docker.set(health="demo", up_volumes=["ark-demo_store-data", "ark-demo_demo-life"], up_hangs=True)
     env = agent(capsys, "start")
     assert env["exit"] == 1 and codes_of(env)[-1] == "start.unanswered", env["findings"]
     said = env["findings"][-1]
     assert "docker compose up" in said["message"] and "TimeoutExpired" in said["message"]
-    assert "pda_demo-life, pda_store-data" in said["message"] and said["fix"]["by"] == "user"
-    assert set(_record_of(clone)["volumes"]) == {"pda_store-data", "pda_demo-life"}
+    assert "ark-demo_demo-life, ark-demo_store-data" in said["message"] and said["fix"]["by"] == "user"
+    assert set(_record_of(clone)["volumes"]) == {"ark-demo_store-data", "ark-demo_demo-life"}
     assert not [c for c in docker.calls() if "down" in c]
-    # the rerun: Docker answers again, and pda is the install's own
+    # the rerun: Docker answers again, and ark-demo is the install's own
     docker.set(up_hangs=False)
     for argv in (["plan"], ["check", "--containers"]):
         again = agent(capsys, *argv)
@@ -245,10 +245,10 @@ def test_docker_that_cannot_be_asked_anywhere_else_is_an_envelope_not_a_tracebac
 
 def test_a_foreign_volume_made_between_the_preflight_and_up_is_refused_before_up(clone, docker, capsys, monkeypatch):
     _applied(capsys, ALL)
-    docker.set(health="demo", up_volumes=["pda_store-data"])
-    foreign = {"pda_store-data": {"CreatedAt": "2026-11-19T10:00:00Z", "project": "pda"}}
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
+    foreign = {"ark-demo_store-data": {"CreatedAt": "2026-11-19T10:00:00Z", "project": "ark-demo"}}
 
-    def build(argv, cwd, timeout):             # the page's build, while someone else makes a pda volume
+    def build(argv, cwd, timeout):             # the page's build, while someone else makes an ark-demo volume
         docker.set(volumes=foreign)
         return 0, ""
 
@@ -256,45 +256,45 @@ def test_a_foreign_volume_made_between_the_preflight_and_up_is_refused_before_up
     monkeypatch.setattr(start, "_run", build)
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "install.not-ours", env["findings"]
-    assert "pda_store-data" in env["findings"][-1]["message"]
+    assert "ark-demo_store-data" in env["findings"][-1]["message"]
     assert _ups(docker) == [] and _record_of(clone)["volumes"] == {}
 
 
 def test_a_volume_there_before_up_is_never_adopted(clone, docker):
     from pda.install import engine, record
 
-    docker.set(volumes={"pda_foreign": {"CreatedAt": "2026-11-19T10:00:00Z", "project": "pda"}},
-               up_volumes=["pda_store-data"])
+    docker.set(volumes={"ark-demo_foreign": {"CreatedAt": "2026-11-19T10:00:00Z", "project": "ark-demo"}},
+               up_volumes=["ark-demo_store-data"])
     rec = record.new(clone)
     before = record.view()
     docker.set(volumes={**docker.world["volumes"],
-                        "pda_store-data": {"CreatedAt": "2026-11-19T11:00:00Z", "project": "pda"}})
+                        "ark-demo_store-data": {"CreatedAt": "2026-11-19T11:00:00Z", "project": "ark-demo"}})
     made = start._adopt(engine.Clone(clone), rec, before)
-    assert made == ["pda_store-data"] and set(_record_of(clone)["volumes"]) == {"pda_store-data"}
+    assert made == ["ark-demo_store-data"] and set(_record_of(clone)["volumes"]) == {"ark-demo_store-data"}
 
 
 def test_a_failed_health_takes_nothing_down_once_pda_is_no_longer_provably_the_installs(clone, docker, capsys,
                                                                                         monkeypatch):
     _applied(capsys, ALL)
-    docker.set(health="own", up_volumes=["pda_store-data"])
+    docker.set(health="own", up_volumes=["ark-demo_store-data"])
     real = start.health
 
     def health(clone_, ln, env=None):           # someone else's volume lands while the gateway is read
         docker.set(volumes={**docker.world["volumes"],
-                            "pda_other": {"CreatedAt": "2026-11-19T12:00:00Z", "project": "pda"}})
+                            "ark-demo_other": {"CreatedAt": "2026-11-19T12:00:00Z", "project": "ark-demo"}})
         return real(clone_, ln, env)
 
     monkeypatch.setattr(start, "health", health)
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health", env["findings"]
     assert "did not take it down" in env["findings"][-1]["message"]
-    assert "pda_other" in env["findings"][-1]["message"]
+    assert "ark-demo_other" in env["findings"][-1]["message"]
     assert not [c for c in docker.calls() if "down" in c]
 
 
 def test_a_failed_health_on_the_installs_own_pda_takes_it_down(clone, docker, capsys):
     _applied(capsys, ALL)
-    docker.set(health="own", up_volumes=["pda_store-data"])
+    docker.set(health="own", up_volumes=["ark-demo_store-data"])
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health"
     assert "took the project down" in env["findings"][-1]["message"]
@@ -377,5 +377,5 @@ def test_a_start_without_the_model_or_the_page_says_the_up_alone(clone, docker, 
 def test_the_dry_run_says_what_shows_the_start_while_it_runs(clone, docker, capsys):
     _applied(capsys, {**ALL, "machine.assistant": "none", "tour.mock_ai": False, "demo.page": False})
     dry = agent(capsys, "start", "--dry-run")
-    assert dry["data"]["while_it_runs"] == start.WHILE_IT_RUNS and "docker compose -p pda ps" in start.WHILE_IT_RUNS
+    assert dry["data"]["while_it_runs"] == start.WHILE_IT_RUNS and "docker compose -p ark-demo ps" in start.WHILE_IT_RUNS
     assert dry["stderr"] == "" and docker.calls() == []

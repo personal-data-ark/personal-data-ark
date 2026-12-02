@@ -115,7 +115,7 @@ def test_another_host_is_refused(demo_page):
     port = client.port
     assert client.get("/api/session", login=None, headers=[("Host", f"localhost:{port}")]).status == 200
     for host in ("rebound.example", f"rebound.example:{port}", "127.0.0.1:1", f"127.0.0.2:{port}",
-                 f"pda-page.example-tailnet.ts.net:{port}", ""):
+                 f"ark-page.example-tailnet.ts.net:{port}", ""):
         reply = client.get("/api/domains", login=None, headers=[("Host", host)])
         assert reply.status == 403 and reply.json["error"] == "not-this-host", host
     reply = client.get("/api/domains", login=None, headers=[("Host", "rebound.example"),

@@ -42,7 +42,7 @@ def free_project():
     reason = testing.docker_unavailable()
     if reason:
         pytest.skip(reason)
-    if subprocess.run(["docker", "image", "inspect", "pda-assistant:0.1-dev"], capture_output=True).returncode != 0:
+    if subprocess.run(["docker", "image", "inspect", "ark-assistant:0.1-dev"], capture_output=True).returncode != 0:
         pytest.skip("the assistant's image is not built (docker compose ... build assistant)")
     if containers():
         testing.TestStore().down()

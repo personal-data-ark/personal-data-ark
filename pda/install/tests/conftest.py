@@ -60,7 +60,7 @@ class Docker:
 
 @pytest.fixture(autouse=True)
 def no_real_scan_nor_docker(tmp_path, monkeypatch):
-    """No test runs the real leak scan, nor the real docker against `pda` (install-6 review, L4): the scan is a stand-in
+    """No test runs the real leak scan, nor the real docker against `ark-demo` (install-6 review, L4): the scan is a stand-in
     that fails the test unless the test replaces it (test_connect.py's `scans`), and Docker is the stand-in
     (fake_docker.py, the `docker` fixture) or else a command that is not there, which the engine reads as Docker
     that cannot be asked; the leak scan's own module, run in process, the same."""

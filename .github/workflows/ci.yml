@@ -227,11 +227,11 @@ jobs:
       - name: The demo from the README's script, the assistant on the stand-in model (no GPU, no model download)
         run: sh scripts/demo.sh --standin
       - name: Leak scan, every container (this machine and the internet unreachable but the named exceptions)
-        run: .venv/bin/python -m deploy.leakscan --each --project pda-test --report leakscan-each.json
+        run: .venv/bin/python -m deploy.leakscan --each --project ark-test --report leakscan-each.json
       - name: Leak scan, the connector (only the gateway's connector port)
-        run: .venv/bin/python -m deploy.leakscan --project pda-test --report leakscan-connector.json
+        run: .venv/bin/python -m deploy.leakscan --project ark-test --report leakscan-connector.json
       - name: One made-up question through the gateway (ask, worded by the stand-in model)
-        run: .venv/bin/python -m demo.walkthrough --question pda-test
+        run: .venv/bin/python -m demo.walkthrough --question ark-test
       - name: Install Trivy (pinned)
         run: |
           curl -sSfL -o "$RUNNER_TEMP/trivy.tgz" \
@@ -240,14 +240,14 @@ jobs:
           tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
       - name: Trivy over the Ark's images (fails at HIGH or CRITICAL with a fix)
         run: |
-          for image in pda-gateway:0.1-dev pda-page:0.1-dev pda-sources:0.1-dev pda-connector:0.1-dev; do
+          for image in ark-gateway:0.1-dev ark-page:0.1-dev ark-sources:0.1-dev ark-connector:0.1-dev; do
             "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
               --exit-code 1 --ignorefile .trivyignore "$image"
           done
       - name: Trivy over the assistant's image (reported, not failing; DR-73)
         run: >
           "$RUNNER_TEMP/trivy" image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 0
-          --format table pda-assistant:0.1-dev
+          --format table ark-assistant:0.1-dev
       - name: The demo down
         if: always()
         run: sh scripts/demo.sh --standin --down --wipe
@@ -260,7 +260,7 @@ jobs:
       - name: Trivy over the push sender's image (fails at HIGH or CRITICAL with a fix)
         run: >
           "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed
-          --exit-code 1 --ignorefile .trivyignore pda-push:0.1-dev
+          --exit-code 1 --ignorefile .trivyignore ark-push:0.1-dev
       - name: The reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

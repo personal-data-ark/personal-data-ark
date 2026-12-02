@@ -24,17 +24,17 @@ def user_file(tmp_path, text):
 
 def test_the_example_values_load():
     s = settings.load(settings.EXAMPLE_FILE)
-    assert s.get("compose.project") == "pda"
+    assert s.get("compose.project") == "ark-demo"
     assert s.get("store.demo_database") == "store_demo"
     assert s.get("demo.anchor") == dt.date(2026, 10, 5)
     assert s.path("names") is None
     assert s.path("demo_life") == REPO / "demo" / "life"
 
 
-OWN_ROLES = ("  roles:\n    sources: {user: pda_sources, password: my-own-sources-1}\n"
-             "    page: {user: pda_page, password: my-own-page-1}\n"
-             "    gateway: {user: pda_gateway, password: my-own-gateway-1}\n"
-             "    page_dev: {user: pda_page_dev, password: my-own-page-dev-1}\n")
+OWN_ROLES = ("  roles:\n    sources: {user: ark_sources, password: my-own-sources-1}\n"
+             "    page: {user: ark_page, password: my-own-page-1}\n"
+             "    gateway: {user: ark_gateway, password: my-own-gateway-1}\n"
+             "    page_dev: {user: ark_page_dev, password: my-own-page-dev-1}\n")
 DEMO_MODES = "gateway:\n  mode: demo\npage:\n  mode: demo\n"
 OWN_MODES = "gateway:\n  mode: own\npage:\n  mode: own\n"
 
@@ -43,7 +43,7 @@ def test_a_users_file_overrides_key_by_key(tmp_path):
     s = settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + OWN_ROLES
                                 + "ports:\n  store_dev: 7450\n"))
     assert s.get("store.password") == "my-own-password-1"
-    assert s.get("store.user") == "pda"                      # left out: the example's
+    assert s.get("store.user") == "ark"                      # left out: the example's
     assert s.get("ports.store_dev") == 7450 and s.get("ports.store_test") == 7402
     assert s.source == "settings.yaml"
     assert s.compose_env()["PDA_STORE_PORT"] == "7450"
@@ -91,10 +91,10 @@ def test_callers_starting_levels(tmp_path):
     ("compose:\n  test_project: pda\n", "compose.test_project"),
     # (Round 1 review, infrastructure M2) the live project never takes the tests' default name, which the
     # tests' runners take down with its volumes, nor the tests' project the live one's default
-    ("compose:\n  project: pda-test\n  test_project: pda-tests\n", "compose.project"),
+    ("compose:\n  project: ark-test\n  test_project: pda-tests\n", "compose.project"),
     ("compose:\n  project: my-ark\n  test_project: pda\n", "compose.test_project"),
     ("compose:\n  project: my-ark\n  test_project: my-ark\n", "compose.test_project"),
-    ("tunnel:\n  page_hostname: pda-connector\n", "tunnel.page_hostname"),
+    ("tunnel:\n  page_hostname: ark-connector\n", "tunnel.page_hostname"),
     ("connector:\n  trusted_proxies: [not-an-address]\n", "connector.trusted_proxies"),
     ("connector:\n  trusted_proxies: 172.30.0.5\n", "connector.trusted_proxies"),
     ("callers:\n  claude:\n    mail: {level: everything}\n", "callers.claude.mail.level"),
@@ -104,12 +104,12 @@ def test_callers_starting_levels(tmp_path):
     ("demo:\n  anchor: someday\n", "demo.anchor"),
     ("demo:\n  seed: -1\n", "demo.seed"),
     ("store: plain\n", "store"),
-    ("store:\n  roles:\n    page: {user: pda, password: my-own-page-password}\n", "store.roles"),
-    ("store:\n  roles:\n    page: {user: pda_sources, password: my-own-page-password}\n", "store.roles"),
-    ("store:\n  roles:\n    page: {user: pda_page, password: pda-demo-only}\n", "store.roles"),
-    ("store:\n  roles:\n    gateway: {user: pda_gateway, password: pda-page-demo-only}\n", "store.roles"),
+    ("store:\n  roles:\n    page: {user: ark, password: my-own-page-password}\n", "store.roles"),
+    ("store:\n  roles:\n    page: {user: ark_sources, password: my-own-page-password}\n", "store.roles"),
+    ("store:\n  roles:\n    page: {user: ark_page, password: ark-demo-only}\n", "store.roles"),
+    ("store:\n  roles:\n    gateway: {user: ark_gateway, password: ark-page-demo-only}\n", "store.roles"),
     ("store:\n  roles:\n    page: {user: Page, password: my-own-page-password}\n", "store.roles.page.user"),
-    ("store:\n  roles:\n    page: {user: pda_page, password: short}\n", "store.roles.page.password"),
+    ("store:\n  roles:\n    page: {user: ark_page, password: short}\n", "store.roles.page.password"),
     ("store:\n  roles:\n    push: {user: pda_push, password: my-own-push-password}\n", "store.roles.push"),
     ("gateway:\n  named_organisations:\n    Not A Domain: Lamps\n", "gateway.named_organisations"),
     ("gateway:\n  named_organisations:\n    lamps.example: \"\"\n", "gateway.named_organisations"),
@@ -251,7 +251,7 @@ def test_the_page_settings_and_what_compose_reads_of_them(tmp_path):
                                           "paths:\n  names: themes/mine.yaml\n"))
     env = s.compose_env()
     assert (env["PDA_PAGE_OWNER"], env["PDA_PAGE_MODE"], env["PDA_PAGE_TODAY"]) == ("Me@Example.org", "demo", "2026-10-05")
-    assert env["PDA_NAMES_FILE"] == "../themes/mine.yaml" and env["PDA_PAGE_HOSTNAME"] == "pda-page"
+    assert env["PDA_NAMES_FILE"] == "../themes/mine.yaml" and env["PDA_PAGE_HOSTNAME"] == "ark-page"
     assert settings.load(user_file(tmp_path, "page:\n  owner_login: someone@github\n")).get("page.owner_login")
 
 
@@ -261,7 +261,7 @@ def test_the_page_settings_and_what_compose_reads_of_them(tmp_path):
     ("page:\n  owner_login: \"a@b\nc\"\n", "page.owner_login"),
     ("page:\n  owner_login: 42\n", "page.owner_login"),
     ("page:\n  owner_login: \"\\u212aim@example.org\"\n", "page.owner_login"),   # not ASCII (a Kelvin sign)
-    ("page:\n  hosts: pda-page.example.ts.net\n", "page.hosts"),
+    ("page:\n  hosts: ark-page.example.ts.net\n", "page.hosts"),
     ("page:\n  hosts: ['Rebound Example']\n", "page.hosts"),
     ("page:\n  hosts: ['a..b']\n", "page.hosts"),
     ("page:\n  mode: mine\n", "page.mode"),
@@ -313,7 +313,7 @@ def test_the_services_are_handed_the_settings_without_a_password(tmp_path):
     assert settings.load(settings.EXAMPLE_FILE).file_for_compose() == "../settings.example.yaml"
     env = s.compose_env()
     assert env["PDA_STORE_PAGE_USER"] == "my_page" and env["PDA_STORE_PAGE_PASSWORD"] == "my-own-page-pw"
-    assert env["PDA_STORE_SOURCES_USER"] == "pda_sources"
+    assert env["PDA_STORE_SOURCES_USER"] == "ark_sources"
 
 
 def test_a_store_password_of_your_own_refuses_the_example_role_passwords(tmp_path):
@@ -321,7 +321,7 @@ def test_a_store_password_of_your_own_refuses_the_example_role_passwords(tmp_pat
     clone knows: now each role left at its example password is refused by name."""
     for role in ("sources", "page", "gateway", "page_dev"):
         word = role.replace("_", "-")
-        kept = OWN_ROLES.replace(f"password: my-own-{word}-1", f"password: pda-{word}-demo-only")
+        kept = OWN_ROLES.replace(f"password: my-own-{word}-1", f"password: ark-{word}-demo-only")
         assert kept != OWN_ROLES
         with pytest.raises(settings.SettingsError, match=f"store[.]roles[.]{role}[.]password is still the example"):
             settings.load(user_file(tmp_path, "store:\n  password: my-own-password-1\n" + kept))
@@ -363,16 +363,16 @@ def test_demo_only_says_whether_the_settings_serve_the_made_up_life_alone(tmp_pa
 
 def test_the_example_passwords_swapped_between_roles_are_still_the_examples(tmp_path):
     swapped = ("store:\n  password: my-own-store-pass-1\n  roles:\n"
-               "    sources: {password: pda-page-demo-only}\n    page: {password: pda-gateway-demo-only}\n"
-               "    gateway: {password: pda-page-dev-demo-only}\n    page_dev: {password: pda-sources-demo-only}\n")
+               "    sources: {password: ark-page-demo-only}\n    page: {password: ark-gateway-demo-only}\n"
+               "    gateway: {password: ark-page-dev-demo-only}\n    page_dev: {password: ark-sources-demo-only}\n")
     with pytest.raises(settings.SettingsError, match="still the example"):
         settings.load(user_file(tmp_path, swapped))
-    one = ("store:\n  password: pda-gateway-demo-only\n  roles:\n    gateway: {password: pda-demo-only}\n"
+    one = ("store:\n  password: ark-gateway-demo-only\n  roles:\n    gateway: {password: ark-demo-only}\n"
            + OWN_MODES)
     problem = settings.demo_password_problem(settings.load(user_file(tmp_path, one)))
     assert "store.password" in problem and "store.roles.gateway.password" in problem
-    assert settings.example_passwords() == {"pda-demo-only", "pda-sources-demo-only", "pda-page-demo-only",
-                                            "pda-gateway-demo-only", "pda-page-dev-demo-only"}
+    assert settings.example_passwords() == {"ark-demo-only", "ark-sources-demo-only", "ark-page-demo-only",
+                                            "ark-gateway-demo-only", "ark-page-dev-demo-only"}
 
 
 def test_a_service_refuses_your_own_store_with_an_example_password(monkeypatch):
@@ -525,17 +525,17 @@ def test_the_compose_projects_are_read_and_checked_apart_from_the_rest(tmp_path,
     """The runners' own read (round 1 review, infrastructure M2): the compose rules alone, so another
     key's problem does not hide them, and a file that cannot be used is refused, never the example's."""
     monkeypatch.delenv(settings.PATH_VARIABLE, raising=False)
-    assert settings.compose_projects(settings.EXAMPLE_FILE) == ("pda", "pda-test")
+    assert settings.compose_projects(settings.EXAMPLE_FILE) == ("ark-demo", "ark-test")
     other = user_file(tmp_path, "compose:\n  project: my-ark\n  test_project: my-ark-tests\nports:\n  store_dev: 80\n")
     assert settings.compose_projects(other) == ("my-ark", "my-ark-tests")
     assert settings.test_project(other) == "my-ark-tests"
-    for text in ("compose:\n  project: pda-test\n  test_project: pda-tests\n",
-                 "compose:\n  project: pda-test\n", "compose: [pda]\n", "compose:\n  other: x\n", "[unclosed\n"):
+    for text in ("compose:\n  project: ark-test\n  test_project: pda-tests\n",
+                 "compose:\n  project: ark-test\n", "compose: [pda]\n", "compose:\n  other: x\n", "[unclosed\n"):
         with pytest.raises(settings.SettingsError):
             settings.test_project(user_file(tmp_path, text))
     with pytest.raises(settings.SettingsError):
         settings.test_project(tmp_path / "missing.yaml")
-    monkeypatch.setenv(settings.PATH_VARIABLE, str(user_file(tmp_path, "compose:\n  project: pda-test\n")))
+    monkeypatch.setenv(settings.PATH_VARIABLE, str(user_file(tmp_path, "compose:\n  project: ark-test\n")))
     with pytest.raises(settings.SettingsError):
         settings.test_project()
 
@@ -547,7 +547,7 @@ def test_the_projects_command_prints_both_or_refuses(tmp_path):
                                       env={**env, settings.PATH_VARIABLE: str(path)})
     done = run(user_file(tmp_path, "compose:\n  project: my-ark\n  test_project: my-ark-tests\n"))
     assert done.returncode == 0 and done.stdout.splitlines() == ["project=my-ark", "test_project=my-ark-tests"]
-    done = run(user_file(tmp_path, "compose:\n  project: pda-test\n  test_project: pda-tests\n"))
+    done = run(user_file(tmp_path, "compose:\n  project: ark-test\n  test_project: pda-tests\n"))
     assert done.returncode == 2 and done.stdout == "" and "compose.project" in done.stderr
 
 

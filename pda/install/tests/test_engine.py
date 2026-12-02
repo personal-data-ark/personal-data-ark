@@ -91,7 +91,7 @@ def test_a_question_not_asked_keeps_the_examples_value():
 
 
 @pytest.mark.parametrize("answers,qid,words", [
-    ({"connect.funnel": True, "tunnel.connector_hostname": "pda-page"}, "tunnel.connector_hostname", "must differ"),
+    ({"connect.funnel": True, "tunnel.connector_hostname": "ark-page"}, "tunnel.connector_hostname", "must differ"),
     ({"connect.funnel": True, "tunnel.tailnet": "not a tailnet"}, "tunnel.tailnet", "tailnet"),
     ({"machine.assistant": "model", "assistant.num_ctx": 1024}, "assistant.num_ctx", "assistant.num_ctx"),
     ({"connect.funnel": True, "connect.clients": ["chatgpt"]}, "connect.clients", "must start with claude.ai"),

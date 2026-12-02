@@ -37,14 +37,14 @@ card; the code is exchanged at `/token`, once (never sent again after a dropped 
 each request an access token within REFRESH_S of its lapse is refreshed, once, and the new pair kept. It opens no
 connection but to 127.0.0.1 (INS-19).
 
-**It runs against the installer's `pda` alone** (INS-18), refusing (exit 2) unless the engine's own checks pass:
+**It runs against the installer's `ark-demo` alone** (INS-18), refusing (exit 2) unless the engine's own checks pass:
 the settings serve the made-up life (as `python -m pda.settings demo-only`), the store carries no own-data mark,
-no release copy is in use, the settings' project is `pda` and not the tests' (`pda-test` is refused by name), the
-install record ties `pda` to this clone (`record.tie`: the record, `docker compose ls` listing `pda` from this
+no release copy is in use, the settings' project is `ark-demo` and not the tests' (`ark-test` is refused by name), the
+install record ties `ark-demo` to this clone (`record.tie`: the record, `docker compose ls` listing `ark-demo` from this
 clone's compose files, every volume's creation time), the line running holds the dev connector and not Funnel
 (Funnel replaces the mock AI's connector: `narrate.funnel`), the gateway's health, read through `docker compose
--p pda ... exec -T gateway`, says `"mode": "demo"`, and the running connector publishes one address, on 127.0.0.1
-(`docker compose -p pda ... ps`: the address it asks; `narrate.connector-address` otherwise). Its Docker calls are
+-p ark-demo ... exec -T gateway`, says `"mode": "demo"`, and the running connector publishes one address, on 127.0.0.1
+(`docker compose -p ark-demo ... ps`: the address it asks; `narrate.connector-address` otherwise). Its Docker calls are
 those reads alone. It never builds, starts,
 stops or removes anything, never drives the page, never answers a card and never uses the conformance controls: the
 user's side is the user's.
@@ -181,10 +181,10 @@ def ready(clone) -> str:
     from pda.install import check, engine, record, start, tour_run
 
     draft = engine.read_draft(clone)
-    current, _ = check.settings_refusals(clone, draft)       # the made-up life, the mark, the copy, pda not pda-test
-    seen, _ = start.tied(clone)                              # this install's pda (pda-test refused by name)
+    current, _ = check.settings_refusals(clone, draft)       # the made-up life, the mark, the copy, ark-demo not ark-test
+    seen, _ = start.tied(clone)                              # this install's ark-demo (ark-test refused by name)
     if seen is None or not seen.listed:
-        raise engine.Refusal("narrate.demo-down", exit=1, why="compose lists no pda")
+        raise engine.Refusal("narrate.demo-down", exit=1, why="compose lists no ark-demo")
     files = {Path(f).name for f in record._config_files(seen.listed)}
     chosen = tour_run.chosen_of(draft)
     if Path(start.FUNNEL).name in files or chosen.get("connect.funnel"):
@@ -192,7 +192,7 @@ def ready(clone) -> str:
     if Path(start.CONNECTOR_DEV).name not in files or not chosen.get("tour.mock_ai"):
         raise engine.Refusal("narrate.no-mock-ai")
     if not seen.running:
-        raise engine.Refusal("narrate.demo-down", exit=1, why=f"compose lists pda as {seen.listed.get('Status')}")
+        raise engine.Refusal("narrate.demo-down", exit=1, why=f"compose lists ark-demo as {seen.listed.get('Status')}")
     ln = start.line(chosen, current.loaded)
     mode = start.health(clone, ln)
     if mode != "demo":

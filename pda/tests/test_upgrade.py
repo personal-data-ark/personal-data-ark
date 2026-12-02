@@ -32,7 +32,7 @@ if os.environ.get("FAKE_SEEN"):          # what the copy and the folder built fr
 if args[:2] == ["compose", "ls"] and not os.environ.get("FAKE_CONFIG_FILES"):
     print("[]")
 elif args[:2] == ["compose", "ls"]:
-    print(json.dumps([{"Name": "pda", "Status": "running(9)",
+    print(json.dumps([{"Name": "ark", "Status": "running(9)",
                        "ConfigFiles": os.environ["FAKE_CONFIG_FILES"]}]))
 elif "up" in args:
     time.sleep(float(os.environ.get("FAKE_UP_SLEEP", "0")))
@@ -42,7 +42,7 @@ elif "up" in args:
         sys.exit(1 if left else 0)
 elif "config" in args and "--images" in args:
     tag = os.environ.get("PDA_IMAGE_TAG", "")
-    print(f"pda-gateway:{tag}\\npda-page:{tag}\\npostgres:17-alpine")
+    print(f"ark-gateway:{tag}\\nark-page:{tag}\\npostgres:17-alpine")
 elif "build" in args and os.environ.get("FAKE_BUILD_FAIL") == "1":
     sys.exit(1)
 '''
@@ -279,11 +279,11 @@ def test_the_first_upgrade_makes_the_copy_at_the_tag_and_runs_the_steps_in_order
     assert _steps(entries) == ["json", "build", "--images", "migrate", "tag", "tag", "600"], entries
     build, images, migrate, tags, up = entries[1], entries[2], entries[3], entries[4:6], entries[6]
     assert Path(migrate[1]) == world.release and migrate[2] == "0.1.0", "migrate ran the copy's own code"
-    assert up[-7:-1] == UP_TAIL and build[3] == "pda", "the images before migrate; up recreates and waits"
-    assert build[-1] == images[-1] == "tag=pda-next" and up[-1] == "tag=pda-live", \
+    assert up[-7:-1] == UP_TAIL and build[3] == "ark", "the images before migrate; up recreates and waits"
+    assert build[-1] == images[-1] == "tag=ark-next" and up[-1] == "tag=ark-live", \
         "built under a tag of their own, beside what the live project runs"
-    assert [t[2:4] for t in tags] == [["pda-gateway:pda-next", "pda-gateway:pda-live"],
-                                      ["pda-page:pda-next", "pda-page:pda-live"]], "only the Ark's own images re-tagged"
+    assert [t[2:4] for t in tags] == [["ark-gateway:ark-next", "ark-gateway:ark-live"],
+                                      ["ark-page:ark-next", "ark-page:ark-live"]], "only the Ark's own images re-tagged"
     stage = world.release / upgrade.STAGE
     files = [Path(build[i + 1]) for i, a in enumerate(build) if a == "-f"]
     assert files == [stage / "deploy" / "compose.yaml", stage / "deploy" / "compose.push.yaml"], \
@@ -468,7 +468,7 @@ def test_never_a_development_checkout_nor_the_tests_project(world, tmp_path):
     with pytest.raises(upgrade.Refused, match="not made by this command"):
         upgrade.upgrade("v0.1.0", other, repo=world.work, say=world.said.append, prepare=True)
     with pytest.raises(upgrade.Refused, match="tests' project"):
-        world.run("v0.1.0", project="pda-test")
+        world.run("v0.1.0", project="ark-test")
     assert world.entries() == []
 
 

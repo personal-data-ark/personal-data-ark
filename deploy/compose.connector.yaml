@@ -41,12 +41,12 @@ services:
     build:
       context: ..
       dockerfile: deploy/connector.Dockerfile
-    image: pda-connector:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-connector:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on:
       gateway: {condition: service_healthy}
     command: ["python", "-m", "connector", "serve",
-              "--public-url", "${PDA_CONNECTOR_PUBLIC_URL:-https://pda-connector.invalid}",
+              "--public-url", "${PDA_CONNECTOR_PUBLIC_URL:-https://ark-connector.invalid}",
               "--caller", "${PDA_CONNECTOR_CALLER:-claude}",
               "--gateway", "http://gateway-for-connector:7414"]
     environment:

@@ -55,7 +55,7 @@ class PushServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     server: PushServer
-    server_version = "pda-push"
+    server_version = "ark-push"
     sys_version = ""
     timeout = 30
 

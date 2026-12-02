@@ -2,14 +2,14 @@
 # scripts/demo.sh is the same for sh. Made-up life only: nothing of yours is read.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\demo.ps1              the data store, the made-up life,
-#                                                    the page's server, the gateway and the connector (project pda; refused unless the settings say made-up life alone)
+#                                                    the page's server, the gateway and the connector (project ark-demo; refused unless the settings say made-up life alone)
 #   ... -File scripts\demo.ps1 -PageLocal            and the page on http://127.0.0.1:7403
 #   ... -File scripts\demo.ps1 -Assistant            and the assistant on the Ark's own Ollama: pulls the model
 #                                                    once (about 6.6 GB); an NVIDIA GPU with 10-12 GB suits it. On
 #                                                    less (8 GB) it warns and goes on, slower; settings.yaml's
 #                                                    assistant.small_gpu makes it smaller (DR-143, DR-144)
 #   ... -File scripts\demo.ps1 -Standin              the assistant on the stand-in model instead (no GPU, no
-#                                                    download): scripted answers; the tests' project (pda-test)
+#                                                    download): scripted answers; the tests' project (ark-test)
 #   ... -File scripts\demo.ps1 -Down                 take it down (every volume stays)
 #   ... -File scripts\demo.ps1 -Down -Wipe           and remove the made-up life's own volumes (demo-life, demo-ca,
 #                                                    demo-tls) alone, never the store's data or another volume of
@@ -52,15 +52,15 @@ function Invoke-Quiet {
 }
 
 if ($Assistant -and $Standin) { throw 'demo: -Assistant and -Standin are two ways to run the assistant: pick one' }
-# The made-up life's own volumes in `pda`: what -Down -Wipe removes there, and nothing else (the store's data,
+# The made-up life's own volumes in `ark-demo`: what -Down -Wipe removes there, and nothing else (the store's data,
 # the page's approval key, the connector's state and the rest are the Ark's, whatever it holds).
 $demoVolumes = @('demo-life', 'demo-ca', 'demo-tls')
-$project = 'pda'
+$project = 'ark-demo'
 $files = @('-f', 'deploy/compose.yaml', '-f', 'deploy/compose.connector.yaml')
 if ($PageLocal) { $files += @('-f', 'deploy/compose.page-dev.yaml') }
 if ($Assistant) { $files += @('-f', 'deploy/compose.assistant.yaml') }
 if ($Standin) {
-    $project = 'pda-test'
+    $project = 'ark-test'
     $files += @('-f', 'deploy/compose.assistant.yaml', '-f', 'assistant/tests/standin.compose.yaml')
 }
 
@@ -79,10 +79,10 @@ if (-not (Test-Path -LiteralPath $py)) {
     if ($LASTEXITCODE -ne 0) { throw 'demo: Python 3.10 or newer is needed' }
 }
 
-# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
+# A checkout while the live Ark runs from its release copy (DR-118): the Ark is the copy's alone, so the
 # demo neither starts, recreates nor takes it down from here (DR-125); -Standin (the tests' project) still runs.
 # Asked before anything is made here, a .venv included (the check needs no package: DR-134).
-if ($project -eq 'pda') {
+if ($project -eq 'ark-demo') {
     $checker = if ($base) { $base.Source } else { $py }
     & $checker -m pda.release check demo
     if ($LASTEXITCODE -ne 0) { throw 'demo: refused here: the live Ark runs from its release copy (above)' }
@@ -98,9 +98,9 @@ if ($base) {
 
 $envArgs = @()
 $envFile = $null
-if ($project -eq 'pda-test') {
+if ($project -eq 'ark-test') {
     # The tests' project on its own store subnet (DR-63), as the conformance suite runs it.
-    $envFile = Join-Path ([IO.Path]::GetTempPath()) ("pda-demo-" + [guid]::NewGuid().ToString('N') + '.env')
+    $envFile = Join-Path ([IO.Path]::GetTempPath()) ("ark-demo-" + [guid]::NewGuid().ToString('N') + '.env')
     $lines = & $py -m pda.settings env --test | Where-Object { $_ -match '^PDA_STORE_(SUBNET|GATEWAY)=' }
     [IO.File]::WriteAllLines($envFile, [string[]]$lines)
     $envArgs = @('--env-file', $envFile)
@@ -111,10 +111,10 @@ try {
     if ($Down) {
         if (-not $Wipe) {
             Invoke-Checked docker ($compose + @('down', '--remove-orphans'))
-        } elseif ($project -eq 'pda-test') {
+        } elseif ($project -eq 'ark-test') {
             Invoke-Checked docker ($compose + @('down', '-v', '--remove-orphans'))   # the tests' own volumes
         } else {
-            # `pda` is the Ark's own project too: its volumes may hold your data, so the made-up life's alone go.
+            # Your own data in `ark-demo` is refused by the settings; were it there anyway, the made-up life's alone go.
             & $py -m pda.settings demo-only
             if ($LASTEXITCODE -ne 0) {
                 throw ('demo: -Wipe refused: these settings say this Ark holds your own data (or could not be ' +
@@ -132,8 +132,8 @@ try {
 
     # Windows: the pins (requirements.lock is resolved for the Linux images, without Windows' pywin32 and colorama).
     $install = @('-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', 'requirements.txt')
-    if ($project -eq 'pda') {
-        # `pda` is the Ark's own project too (round 2 review, infrastructure L1): on an Ark that holds your own
+    if ($project -eq 'ark-demo') {
+        # `ark-demo` is the demo's project (round 2 review, infrastructure L1): on an Ark that holds your own
         # data the demo's start would recreate its services from deploy/.env with compose.yaml and the connector
         # alone (no tunnel, push or page sidecar), so it starts only where the settings serve the made-up life alone.
         Invoke-Quiet $py @('-c', 'import yaml')
@@ -141,7 +141,7 @@ try {
         & $py -m pda.settings demo-only
         if ($LASTEXITCODE -ne 0) {
             throw ('demo: refused: these settings say this Ark holds your own data (or could not be read), and the ' +
-                   'demo starts in the compose project pda, which would recreate your services without their tunnel, ' +
+                   'demo starts in the compose project ark-demo, which would recreate your services without their tunnel, ' +
                    'push and page sidecars; start your Ark as deploy/README.md says (or -Standin, the tests'' project)')
         }
     }

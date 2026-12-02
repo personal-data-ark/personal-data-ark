@@ -1,5 +1,5 @@
 {
-  "name": "pda-page",
+  "name": "ark-page",
   "version": "0.1.0",
   "private": true,
   "description": "The Personal Data Ark's web page: the user's own page, installable on a phone.",

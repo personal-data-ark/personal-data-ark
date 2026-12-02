@@ -3,7 +3,7 @@ mock AI's steps narrated over the gateway's own answers for the demo's made-up l
 gateway's fixtures in gateway/tests/conftest.py): every answer's text is in the narration byte for byte, and at
 `summary` and `basics` the narration holds no name, address or number of `walkthrough.made_up_people()`. The
 user's change on the Domains page is played by the stand-in session answering as a caller at `basics` from then on.
-Needs Docker (the tests' store): marked `docker` by the root conftest, run in `pda-test`."""
+Needs Docker (the tests' store): marked `docker` by the root conftest, run in `ark-test`."""
 
 from __future__ import annotations
 

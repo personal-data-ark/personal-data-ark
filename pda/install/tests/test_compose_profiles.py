@@ -4,10 +4,10 @@ The start's `up` passes `--profile demo` (`sources`, `fake-imap` and the made-up
 [demo]`); Compose acts on a profiled service only when the call enables its profile, so a `stop` or `down` without it
 leaves that service running and its network in use. This holds the engine's compose calls (`start.compose_of`, the
 same function `stop`, `remove`, `reset`, `demo_or_down` and `switch_down` build theirs with) and the stand-in
-(fake_docker.py) to the real thing, in the tests' project (`pda-test`) with a compose file of the test's own: two
-`alpine:3.20` services (already pulled: `pull_policy: never`, nothing is pulled), one in the profile. Never `pda`.
+(fake_docker.py) to the real thing, in the tests' project (`ark-test`) with a compose file of the test's own: two
+`alpine:3.20` services (already pulled: `pull_policy: never`, nothing is pulled), one in the profile. Never `ark-demo`.
 
-It refuses to run beside anything already in `pda-test` (another Docker test's store): its `down --remove-orphans`
+It refuses to run beside anything already in `ark-test` (another Docker test's store): its `down --remove-orphans`
 would take that too. Marked `docker`: never run without the Docker Engine."""
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from store import testing
 
 pytestmark = pytest.mark.docker
 
-PROJECT = "pda-test"
+PROJECT = "ark-test"
 COMPOSE = """services:
   plain:
     image: alpine:3.20

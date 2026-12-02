@@ -77,15 +77,15 @@ def test_a_preflight_that_refuses_stops_the_wizard_before_any_question(clone, do
 
 def test_a_whole_run_ends_with_the_tours_first_step_and_the_command_for_the_next(clone, docker, capsys):
     _applied(capsys)
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     assert agent(capsys, "start")["exit"] == 0
-    # this install's pda, running: as compose lists it after the first start
-    docker.set(projects=[{"Name": "pda", "Status": "running(6)",
+    # this install's ark-demo, running: as compose lists it after the first start
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(6)",
                           "ConfigFiles": ",".join(str((clone / f).resolve()) for f in BASE)}],
                ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []} for s in SERVICES])
     code, out, _ = wizard(capsys, ["ready", "", *KEEP_ALL, "y", "y"])
     assert code == 0, out
-    assert "Start the demo now?" in out and "pass: pda is up" in out
+    assert "Start the demo now?" in out and "pass: ark-demo is up" in out
     welcome = tour.STEPS[0]
     assert f"Step 1 of {len(tour.STEPS)}: {welcome.title}" in out
     assert out.rstrip().endswith("For the next step: python -m pda.install tour")

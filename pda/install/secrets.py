@@ -183,9 +183,9 @@ def personal(draft: engine.Draft) -> list[dict]:
 
 
 def _node_runs(clone: engine.Clone) -> tuple[bool, str]:
-    """Whether Docker shows the Funnel node running in `pda` (start.running_nodes: compose's labels, a read), and
-    when it does, why `pda` is not this install's ("" when it is). The tie is asked first, so another install's
-    `pda` is said as another's, never as this one's (final review, installer L4; DR-295). Not running when Docker
+    """Whether Docker shows the Funnel node running in `ark-demo` (start.running_nodes: compose's labels, a read), and
+    when it does, why `ark-demo` is not this install's ("" when it is). The tie is asked first, so another install's
+    `ark-demo` is said as another's, never as this one's (final review, installer L4; DR-295). Not running when Docker
     cannot be asked, where the answers alone say what is needed."""
     from pda.install import start
 
@@ -221,10 +221,10 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
     names = [replace] if replace else needed(draft)
     runs, other = _node_runs(clone) if not names else (False, "")
     if runs and other.startswith("cannot tell"):
-        # whose pda it is cannot be told: said so, never as another's (DR-301)
+        # whose ark-demo it is cannot be told: said so, never as another's (DR-301)
         r.add("funnel.node-unknown", state="running", project=record.PROJECT, why=other.removeprefix("cannot tell: "))
     elif runs and other:
-        # another pda's node: not this install's to keep a key for, nor to take off (DR-295)
+        # another ark-demo's node: not this install's to keep a key for, nor to take off (DR-295)
         r.add("funnel.node-other", state="running", project=record.PROJECT, why=other)
     elif runs:
         # the answers say Funnel is off, and Docker shows its node running: its key is still needed (DR-227)

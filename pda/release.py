@@ -1,6 +1,6 @@
 """Where the live Ark runs from (DR-118, DR-125, DR-129): its release copy, and whether this folder is it.
 
-After the move onto a release copy, the compose project `pda`, its store and the host side belong to
+After the move onto a release copy, the live compose project (`compose.project`), its store and the host side belong to
 the copy alone. A development checkout (or a worktree of it) that ran them again would hand the live
 store the example's passwords (`python -m store migrate` reads the example settings there), recreate
 the live services on the made-up life's defaults, or make the host side's secrets afresh. Every command
@@ -395,10 +395,10 @@ COMMANDS: dict[str, dict[str, Rule]] = {
         "rotate-secrets": _live("makes the assistant's profiles' tokens and keys anew"),
     },
     "pda.release": {
-        "check": _live("the check itself: scripts/demo.sh and demo.ps1 ask it before -p pda"),
+        "check": _live("the check itself: scripts/demo.sh and demo.ps1 ask it before -p ark-demo"),
     },
     # The demo installer (docs/designs/install.md, section 5.3): what reads only is allowed; what writes this
-    # clone's files or starts containers in `pda` is refused while this clone's Ark runs from a release copy.
+    # clone's files or starts containers in `ark-demo` is refused while this clone's Ark runs from a release copy.
     "pda.install": {
         "plan": _allowed("read-only: the preflight and what the engine will and will not touch"),
         "questions": _allowed("read-only: the manifest's questions and the draft's answers"),
@@ -413,15 +413,15 @@ COMMANDS: dict[str, dict[str, Rule]] = {
         "prepare": _live("makes this clone's .venv for the installer, which a release copy's Ark does not use"),
         "answer": _live("writes the installer's draft, the first step to the demo's settings"),
         "apply": _live("writes settings.yaml, deploy/.env and deploy/services.local.yaml"),
-        "start": _live("starts the demo in the compose project pda, which a release copy's Ark owns"),
-        "connect": _live("stops and starts the demo's connector or its Funnel node in pda"),
+        "start": _live("starts the demo in the compose project ark-demo, on the ports a release copy's Ark holds"),
+        "connect": _live("stops and starts the demo's connector or its Funnel node in ark-demo"),
         "secrets": _live("writes secrets/connector_ts_authkey, the live stack's secrets folder"),
         "change": _live("answers one question, then apply and start"),
         "adopt": _live("writes settings.yaml in the engine's form"),
         "restore": _live("writes the engine's settings.yaml back over a hand edit"),
-        "stop": _live("stops the containers of pda"),
-        "restart": _live("restarts one container of pda"),
-        "remove": _live("removes the containers, images and with --everything the volumes of pda"),
+        "stop": _live("stops the containers of ark-demo"),
+        "restart": _live("restarts one container of ark-demo"),
+        "remove": _live("removes the containers, images and with --everything the volumes of ark-demo"),
         "reset": _live("removes the demo's configuration and its volumes but two"),
     },
     "pda.gpu": {
@@ -502,7 +502,7 @@ def gate(module: str, command: str, args=None, repo: Path | None = None, what: s
 
 
 @functools.lru_cache(maxsize=8)
-def image_tag(repo: Path = REPO, project: str = "pda") -> str | None:
+def image_tag(repo: Path = REPO, project: str = "ark") -> str | None:
     """The live images' own tag when `repo` is a release copy (`<project>-live`), else None: builds in a
     checkout (the demo, the tests, the conformance suite) never re-tag what the live project runs. Unknown
     when that cannot be told: never the checkout's tag for what may be the copy (DR-129)."""
@@ -512,7 +512,7 @@ def image_tag(repo: Path = REPO, project: str = "pda") -> str | None:
 def main(argv: list[str] | None = None) -> int:
     """`python -m pda.release check [WHAT]`: exit 0 when this folder may run the live project, 1 (and why)
     when a release copy is in use and this is not it, or that cannot be told (scripts/demo.sh and demo.ps1
-    ask before `-p pda`)."""
+    ask before `-p ark-demo`)."""
     import argparse
     import sys
 

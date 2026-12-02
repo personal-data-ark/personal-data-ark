@@ -3,8 +3,8 @@
     python -m demo.walkthrough [--keep] [--only S1,S5] [--report FILE]
 
 It does what the walk-through in demo/README.md asks of a person, the way the conformance suite does it
-(H2): it starts the reference build from nothing in the tests' own compose project (`pda-test`, made-up
-rows alone, never `pda`), the suite's fixture life loaded and its first caller served (the conformance
+(H2): it starts the reference build from nothing in the tests' own compose project (`ark-test`, made-up
+rows alone, never `ark-demo`), the suite's fixture life loaded and its first caller served (the conformance
 override), with the assistant on the stand-in model (assistant/tests/standin.py: no GPU, no model
 download) and the page's server behind a stand-in for its sidecar (web/tests/probe.compose.yaml). The
 caller's side is MCP over the connector, as Claude's would be; the user's side is the page's own API
@@ -51,16 +51,16 @@ from demo import script
 from demo.script import ERRAND, PURPOSE, S1_QUESTION  # noqa: F401 (named here since stage L; demo/script.py's now)
 
 REPO = Path(__file__).resolve().parents[1]
-# The tests' compose project: the settings' compose.test_project (`pda-test` by default), never the live one;
+# The tests' compose project: the settings' compose.test_project (`ark-test` by default), never the live one;
 # main() reads it through the reference runner's own check before anything starts (round 1 review, DR-80).
-PROJECT = "pda-test"
+PROJECT = "ark-test"
 FILES = ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.connector-dev.yaml",
          "deploy/compose.conformance.yaml", "deploy/compose.assistant.yaml", "assistant/tests/standin.compose.yaml",
          "web/tests/probe.compose.yaml"]
 SERVICES = ["gateway", "connector", "sources", "page", "page-sidecar", "assistant-ask"]
 URL = reference.URL
 OWNER = "owner@example.org"
-HEAD = {"Host": "pda-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
+HEAD = {"Host": "ark-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
 WRITE = {**HEAD, "Content-Type": "application/json", "X-Ark-Request": "page"}
 S6_TEST = "gateway/tests/test_actions.py::test_s6_end_to_end_from_a_chat_request_to_the_report"
 SCENARIOS = ("S1", "S2", "S3", "S4", "S5", "S6")
@@ -410,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"walk-through: {exc}", file=sys.stderr)
         return 2
     if args.question is not None and args.question != PROJECT:
-        # The stand-in model answers in the tests' project alone; `pda` is the Ark's own, and may hold your data.
+        # The stand-in model answers in the tests' project alone: never in the demo's `ark-demo`, nor an Ark of your own.
         print(f"question: only the tests' project ({PROJECT}) is asked, never {args.question!r}", file=sys.stderr)
         return 2
     if args.question:

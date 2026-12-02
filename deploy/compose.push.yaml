@@ -26,7 +26,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/push.Dockerfile
-    image: pda-push:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-push:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     environment:
       PDA_PUSH_CONTACT: ${PDA_PUSH_CONTACT:?set push.contact in settings.yaml, then run python -m pda.settings env --write}

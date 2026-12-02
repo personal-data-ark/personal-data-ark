@@ -4,7 +4,7 @@
 every word is), and keeps where it stands in `build/install/tour.json`. It never acts for the user (INS-16): it
 names the page and the control and waits; it never reads the page's API, the gateway or the store, never reads a
 made-up record, and asks Docker reads alone: the install's tie (`record.tie`: `compose ls`, `volume ls` and
-`volume inspect` of `pda`'s labelled volumes), then `compose ps` of the line, to see whether this install's demo is
+`volume inspect` of `ark-demo`'s labelled volumes), then `compose ps` of the line, to see whether this install's demo is
 running, every service of it, and whether Funnel is in its line (DR-204). It prints no secret and no personal
 value (INS-5): a step's words are fixed text, and the only value from this install is the demo page's address on
 127.0.0.1.
@@ -157,7 +157,7 @@ _NEEDS_MOCK_AI = tour.Step("", "", None, (), needs=("tour.mock_ai",))
 
 
 class Demo:
-    """What Docker's reads say of this install's `pda`: `running` (every service of the line running; None when
+    """What Docker's reads say of this install's `ark-demo`: `running` (every service of the line running; None when
     Docker could not be asked) and `funnel` (the Funnel override in its line; None when that could not be told)."""
 
     def __init__(self, running: bool | None, funnel: bool | None, why: str = ""):
@@ -175,14 +175,14 @@ class Demo:
 
 def demo(clone: engine.Clone, chosen: dict, loaded=None) -> Demo:
     """Docker's reads alone (INS-16, DR-204): the tie as `start` holds it (`record.tie`: the record, the compose
-    files and every labelled volume), then `compose ps` of the line. Refusal when `pda` is not this install's."""
+    files and every labelled volume), then `compose ps` of the line. Refusal when `ark-demo` is not this install's."""
     ours, why, seen = record.tie(clone.root)
     if seen is None and why.startswith("cannot tell"):
         return Demo(None, None, f"Docker could not be asked ({why.removeprefix('cannot tell: ')})")
     if not ours or seen is None:
         raise engine.Refusal("install.not-ours", project=record.PROJECT, why=why)
     if not seen.listed:
-        return Demo(False, False, "compose lists no pda")
+        return Demo(False, False, "compose lists no ark-demo")
     funnel = any(Path(f).name == Path(start.FUNNEL).name for f in record._config_files(seen.listed))
     ln = start.line({**chosen, "connect.funnel": True} if funnel else chosen, loaded)
     try:
@@ -191,7 +191,7 @@ def demo(clone: engine.Clone, chosen: dict, loaded=None) -> Demo:
         return Demo(None, funnel, f"Docker could not be asked ({exc})")
     down = [s for s in ln.services if states.get(s) != "running"]
     if down:
-        return Demo(False, funnel, f"compose lists pda with {', '.join(down)} not running")
+        return Demo(False, funnel, f"compose lists ark-demo with {', '.join(down)} not running")
     return Demo(True, funnel)
 
 

@@ -1,7 +1,7 @@
 """Where the runner sends its probes (DR-58): always through a door an outside caller has, never
 around the gateway.
 
-- `Day`: the gateway in this process over the tests' store (`pda-test`, made-up rows alone), with the
+- `Day`: the gateway in this process over the tests' store (`ark-test`, made-up rows alone), with the
   hostile model (redteam/model.py) as its assistant; calls go to the gateway's **local listener** over
   HTTP (the door the stdio entry uses, local callers alone); the user's side through the gateway's
   conformance controls, served in this process on the loopback.

@@ -5,28 +5,28 @@ before it does anything:
 
 | Level | Removes | Keeps |
 |---|---|---|
-| `stop` | nothing: every container of `pda` stopped (`compose ... --profile demo stop`) | everything; `start` brings it back |
-| `remove` | the mock AI's sign-in (`demo.narrate`'s sign-out), the project's containers and networks (`down --remove-orphans`, with the line's `--profile demo`), the Ark's own built images at this clone's tag (`pda-*:<PDA_IMAGE_TAG>`) that no container outside the project uses | every volume, `settings.yaml`, the draft, the record, the secret, the pulled images |
-| `reset` | what `remove` removes; the configuration the engine wrote (`settings.yaml` in the engine's form, `deploy/.env`, `deploy/services.local.yaml`, `build/install/`, the install record last); every volume of `pda` but two | `pda_ollama-models` and `pda_connector-tailscale`, named in `build/install/kept.json` in the record's place (record.py), the secret, the pulled images, the clone |
-| `remove --everything` | what `reset` removes, every volume of `pda`, `secrets/connector_ts_authkey`, the page's mount when it is the default under `build/` and the install record says a start made it, and the pulled images the install record shows the install pulled (by their digest reference) that no container outside the project uses; after a `reset`, exactly what `build/install/kept.json` names (its two volumes, its pulled images, the mount when it says a start made it), without a start | the clone's folder; a pulled image that was here before the install; every `repo:tag` reference; `build/model-quality` when no start made it; anything outside Docker and the engine's own files |
+| `stop` | nothing: every container of `ark-demo` stopped (`compose ... --profile demo stop`) | everything; `start` brings it back |
+| `remove` | the mock AI's sign-in (`demo.narrate`'s sign-out), the project's containers and networks (`down --remove-orphans`, with the line's `--profile demo`), the Ark's own built images at this clone's tag (`ark-*:<PDA_IMAGE_TAG>`) that no container outside the project uses | every volume, `settings.yaml`, the draft, the record, the secret, the pulled images |
+| `reset` | what `remove` removes; the configuration the engine wrote (`settings.yaml` in the engine's form, `deploy/.env`, `deploy/services.local.yaml`, `build/install/`, the install record last); every volume of `ark-demo` but two | `ark-demo_ollama-models` and `ark-demo_connector-tailscale`, named in `build/install/kept.json` in the record's place (record.py), the secret, the pulled images, the clone |
+| `remove --everything` | what `reset` removes, every volume of `ark-demo`, `secrets/connector_ts_authkey`, the page's mount when it is the default under `build/` and the install record says a start made it, and the pulled images the install record shows the install pulled (by their digest reference) that no container outside the project uses; after a `reset`, exactly what `build/install/kept.json` names (its two volumes, its pulled images, the mount when it says a start made it), without a start | the clone's folder; a pulled image that was here before the install; every `repo:tag` reference; `build/model-quality` when no start made it; anything outside Docker and the engine's own files |
 
 **What it removes, and only that** (INS-29):
-- `pda` must be this install's (`start.tied`: the record, compose's files, every labelled volume); a `pda` it did not
-  make is refused whole, `pda-test` by name, and the settings must serve the made-up life (`check.settings_refusals`).
+- `ark-demo` must be this install's (`start.tied`: the record, compose's files, every labelled volume); an `ark-demo` it did not
+  make is refused whole, `ark-test` by name, and the settings must serve the made-up life (`check.settings_refusals`).
 - Before a level removes a volume (`reset`, `--everything`) the gateway's health, read now, must say demo: a demo that
   is stopped or gone is `remove.needs-start`, any other answer `demo.health`; nothing is removed. After a `reset`
   (no record, `kept.json` for this clone, nothing listed), `--everything` removes the volumes kept.json names, of the
   two a reset keeps, without that health: neither holds the store (DR-294).
-- Before a level removes the store's volume (`pda_store-data`), the store's own-data mark (`pda.own_data`, DR-125) is
+- Before a level removes the store's volume (`ark-demo_store-data`), the store's own-data mark (`pda.own_data`, DR-125) is
   read from the store itself, through its running container, as its init script reads it: set, and the level is
   refused (`demo.store-own`); not read, and it is refused too (`remove.mark-unread`): "cannot tell" is a refusal
   (DR-293).
-- A volume is removed only when it is labelled for `pda`, the record holds it with its creation time (the tie), and
-  its name is `pda_<volume>` for a volume the installer's compose files declare (read from the files themselves);
+- A volume is removed only when it is labelled for `ark-demo`, the record holds it with its creation time (the tie), and
+  its name is `ark-demo_<volume>` for a volume the installer's compose files declare (read from the files themselves);
   any other is listed, left and named (`remove.left`).
 - Every compose call that names the line passes the profiles the line's `up` passed (`start.compose_of`): a `stop`
   or `down` without `--profile demo` leaves `sources` and the made-up life's services running (DR-291).
-- An image is removed only when the install record exists and no container outside `pda` was made from it (`docker
+- An image is removed only when the install record exists and no container outside `ark-demo` was made from it (`docker
   ps --all --filter ancestor=`); a pulled one only by its digest reference and only when the record shows the install
   pulled it (`Record.images`: absent before a start, present after it), never a `repo:tag` reference (DR-279).
 - A file or folder only from the fixed list, inside the clone: a link, junction or any other reparse point on the way,
@@ -73,11 +73,11 @@ HEADER = "# Written by python -m pda.install"
 COPIES = "settings.yaml.before-*: the copies adopt and restore kept (yours to delete)"
 KEEPS = {
     "stop": ("everything: python -m pda.install start brings it back",),
-    "remove": ("every volume of pda (the made-up life, the model's download, the Funnel node's identity)",
+    "remove": ("every volume of ark-demo (the made-up life, the model's download, the Funnel node's identity)",
                "settings.yaml, deploy/.env, deploy/services.local.yaml, the draft and the install record",
                "secrets/connector_ts_authkey", "the images pulled from registries (postgres, python, ollama/ollama, "
                "tailscale/tailscale), which another project may share", COPIES),
-    "reset": ("the volumes pda_ollama-models (the model's download) and pda_connector-tailscale (the Funnel node's "
+    "reset": ("the volumes ark-demo_ollama-models (the model's download) and ark-demo_connector-tailscale (the Funnel node's "
               "identity), named in build/install/kept.json so the next first start takes them",
               "secrets/connector_ts_authkey", "the images pulled from registries", "this clone", COPIES),
     "everything": ("this clone's folder: the engine runs from it, and it is yours to delete",
@@ -147,7 +147,7 @@ def declared_volumes(root: Path | None = None, project: str = record.PROJECT) ->
 
 def images_of(env: dict, root: Path | None = None) -> tuple[list[str], list[str]]:
     """The images the installer's compose files name, each `${VAR:-default}` read from deploy/.env's values (`env`)
-    as compose reads it: (the Ark's own built images, `pda-*`; the images pulled from registries)."""
+    as compose reads it: (the Ark's own built images, `ark-*`; the images pulled from registries)."""
     built, pulled = set(), set()
     for name in COMPOSE_FILES:
         for spec in (_compose(root, name).get("services") or {}).values():
@@ -155,7 +155,7 @@ def images_of(env: dict, root: Path | None = None) -> tuple[list[str], list[str]
             if not isinstance(image, str):
                 continue
             image = _VAR.sub(lambda m: env.get(m.group(1)) or (m.group(2) or ""), image)
-            (built if image.startswith("pda-") else pulled).add(image)
+            (built if image.startswith("ark-") else pulled).add(image)
     return sorted(built), sorted(pulled)
 
 
@@ -280,8 +280,8 @@ def _demo_now(clone: engine.Clone, seen: record.View | None, files: list[str], e
     """Before any volume is removed: the gateway's health, read now, says demo (section 5.9)."""
     if seen is None or not seen.running:
         raise engine.Refusal("remove.needs-start", level=NAMES[level],
-                             why="compose lists no running pda" if seen is None or not seen.listed
-                             else "compose lists pda, not running")
+                             why="compose lists no running ark-demo" if seen is None or not seen.listed
+                             else "compose lists ark-demo, not running")
     mode = start.health(clone, start.Line(files, []), env)
     if mode != "demo":
         raise engine.Refusal("demo.health", project=record.PROJECT, mode=mode, done="nothing was removed")
@@ -336,7 +336,7 @@ def plan(level: str, clone: engine.Clone, draft: engine.Draft, current: engine.S
     p = Plan(level)
     if level == "stop":
         if listed:
-            p.steps.append(Step("docker", "every container of pda stopped", (*start.compose_of(files), "stop")))
+            p.steps.append(Step("docker", "every container of ark-demo stopped", (*start.compose_of(files), "stop")))
         return p
     volumes = level in ("reset", "everything")
     rec = record.read(clone.root)
@@ -350,7 +350,7 @@ def plan(level: str, clone: engine.Clone, draft: engine.Draft, current: engine.S
             raise engine.Refusal("remove.link-out", path="build/install/mock-ai")
         p.steps.append(Step("sign-out", "the mock AI's sign-in (python -m demo.narrate --sign-out)"))
     if listed:
-        p.steps.append(Step("docker", "the containers and networks of pda (its volumes kept by this step)",
+        p.steps.append(Step("docker", "the containers and networks of ark-demo (its volumes kept by this step)",
                             (*start.compose_of(files), "down", "--remove-orphans")))
     if volumes:
         _volumes(clone, p, seen, files, env, level)
@@ -395,7 +395,7 @@ def _volumes(clone: engine.Clone, p: Plan, seen: record.View, files: list[str], 
     for name in sorted(set(held) - set(seen.volumes)):
         done = record.docker("volume", "inspect", name, cwd=clone.root, env=env, check=False)
         if done.returncode == 0 and record._json_lines(done.stdout):
-            p.left.append((f"the volume {name}", "it is not labelled for pda now: another project's, or made again"))
+            p.left.append((f"the volume {name}", "it is not labelled for ark-demo now: another project's, or made again"))
     if STORE_VOLUME in gone:
         # the store's volume only when the store itself says it holds no data of the user's (DR-293)
         mark = store_mark(clone, files, env)
@@ -449,7 +449,7 @@ def _files(clone: engine.Clone, p: Plan, current: engine.SettingsFile, level: st
         p.steps.append(Step("kept", "build/install/kept.json, naming the volumes kept for the next start",
                             path="build/install/kept.json"))
     else:
-        # after a reset it is what ties pda to this clone: last, so a rerun still picks up (DR-294)
+        # after a reset it is what ties ark-demo to this clone: last, so a rerun still picks up (DR-294)
         _file(clone, p, "build/install/kept.json", "build/install/kept.json, the volumes a reset kept (last)")
     _file(clone, p, "build/install/project.json", "the install record (last)")
 
@@ -550,7 +550,7 @@ def run(level: str, args, clone: engine.Clone, r) -> None:
     draft = engine.read_draft(clone)
     for old, said in draft.said:
         r.add("draft.migrated", old=old, said=said)
-    current, _ = check.settings_refusals(clone, draft)       # the made-up life, the mark, the copy, pda not pda-test
+    current, _ = check.settings_refusals(clone, draft)       # the made-up life, the mark, the copy, ark-demo not ark-test
     held = narrate.running(clone) if level != "stop" else None
     if held:
         raise engine.Refusal("narrate.running", step=held)
@@ -593,7 +593,7 @@ def run(level: str, args, clone: engine.Clone, r) -> None:
     chosen = engine.values(draft.answers, check.facts_cached())
     taken = execute(p, clone, start.compose_env(current.loaded, chosen), r)
     r.add("remove.done", level=name, said=f"{len(taken)} step(s) taken" if level != "stop" else "every container "
-          "of pda is stopped; python -m pda.install start brings it back")
+          "of ark-demo is stopped; python -m pda.install start brings it back")
     if level != "stop":
         r.add("remove.user-side")
     if level == "everything":

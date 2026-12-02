@@ -3,10 +3,10 @@ PDA_INSTALL_TEST=1), after redteam/tests/fake_docker.py: it runs nothing, writes
 folder it was run in) to FAKE_DOCKER_LOG, and keeps "Docker's world" in the JSON file FAKE_DOCKER_WORLD:
 
     {"engine": true, "compose": "2.29.1", "info": "27.0.0|Docker Desktop" (docker info's version|system),
-     "projects": [{"Name": "pda", "Status": "running(4)", "ConfigFiles": "<absolute paths, comma-separated>"}],
-     "volumes": {"pda_store-data": {"CreatedAt": "...", "project": "pda"}},
+     "projects": [{"Name": "ark-demo", "Status": "running(4)", "ConfigFiles": "<absolute paths, comma-separated>"}],
+     "volumes": {"ark-demo_store-data": {"CreatedAt": "...", "project": "ark-demo"}},
      "health": "demo" | "own" | "unmarked" | null (no answer),
-     "up_volumes": ["pda_store-data", ...],
+     "up_volumes": ["ark-demo_store-data", ...],
      "up_hangs": true (up makes its volumes, then never answers: the engine's timeout ends it),
      "sidecar_reads": "readable" (what `exec ... connector-sidecar ... test -r` prints; "" for not readable),
      "stop_fails": true (`stop` exits 1), "rm_fails": true (`rm` exits 1), "node_stays": true (`stop` and `rm` of
@@ -29,7 +29,7 @@ enables a service it is asked for by name): a `stop` without the profile leaves 
 says its network is still in use, answering 0, as Compose v5 does. `up` enables what it names.
 Part 9 (doctor and the removals) adds, each a read but the last three:
      "inspect": {service: {"RestartCount": 3, "Health": "unhealthy", "LogType": "json-file", "Created": "...",
-                 "StartedAt": "...", "ExitCode": 1, "Image": "pda-gateway:0.1-dev"}} (`docker inspect NAME...`),
+                 "StartedAt": "...", "ExitCode": 1, "Image": "ark-gateway:0.1-dev"}} (`docker inspect NAME...`),
      "logs": {service: "<lines, each with its timestamp>"} (`compose ... logs ... SERVICE`),
      "own_mark": "f" | "t" | "fails" (what the store's own-data mark, `pda.own_data` (DR-125), reads through
      `compose ... exec -T store ...`; "f" when the world says nothing; "fails" exits 1; DR-293),
@@ -130,8 +130,8 @@ def listed(files: list[str] | None = None) -> list[dict]:
 
 
 def service_of(name: str) -> str:
-    """`pda-connector-sidecar-1` -> `connector-sidecar`."""
-    return name.split("-", 1)[-1].rsplit("-", 1)[0]
+    """`ark-demo-connector-sidecar-1` -> `connector-sidecar`."""
+    return name.removeprefix("ark-demo-").rsplit("-", 1)[0]
 
 
 def stop_or_rm(verb: str, services: list[str]) -> None:
@@ -197,7 +197,7 @@ elif args[:1] == ["inspect"]:
                     "State": {"Status": state.get("State", "running"), "ExitCode": mine.get("ExitCode", 0),
                               "StartedAt": mine.get("StartedAt", "2026-11-19T10:00:00Z")},
                     "HostConfig": {"LogConfig": {"Type": mine.get("LogType", "local")}},
-                    "Config": {"Image": mine.get("Image", f"pda-{service}:0.1-dev")}})
+                    "Config": {"Image": mine.get("Image", f"ark-{service}:0.1-dev")}})
     print(json.dumps(out))
 elif args[:2] == ["network", "ls"]:
     for n in world.get("networks", []):

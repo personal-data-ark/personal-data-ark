@@ -1,11 +1,11 @@
-"""Docker's own answers to the reads doctor and the removals make, against the tests' project (`pda-test`): run in
-`pda-test` with the Docker Engine (marked `docker` by the `test_store` fixture; never run without it). Every call here
+"""Docker's own answers to the reads doctor and the removals make, against the tests' project (`ark-test`): run in
+`ark-test` with the Docker Engine (marked `docker` by the `test_store` fixture; never run without it). Every call here
 is a read: nothing is started, stopped or removed by these tests but the tests' own store, which the shared fixture
-(store/testing.py) brings up and takes down in `pda-test` as every Docker test does. They hold the stand-in
+(store/testing.py) brings up and takes down in `ark-test` as every Docker test does. They hold the stand-in
 (fake_docker.py) to the real thing where the engine parses what Docker says (Part 9, DR-272, DR-273, DR-279).
 
-The design's two checks on a real demo (doctor on the demo's running project has no fail; on a `pda` the engine made,
-each level leaves what the table says) run in `pda` through the engine, which never touches `pda-test`: they are
+The design's two checks on a real demo (doctor on the demo's running project has no fail; on an `ark-demo` the engine made,
+each level leaves what the table says) run in `ark-demo` through the engine, which never touches `ark-test`: they are
 by-hand steps (docs/designs/install.md, section 11, Part 9 as built)."""
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pytest
 from pda.install import doctor, record, remove
 from store import testing
 
-pytestmark = pytest.mark.docker      # the Docker Engine, in pda-test: never run without it
+pytestmark = pytest.mark.docker      # the Docker Engine, in ark-test: never run without it
 
 
 @pytest.fixture(scope="module")
@@ -67,7 +67,7 @@ def test_compose_logs_lines_carry_the_timestamp_doctor_counts_by(test_store, rea
 def test_a_pinned_pulled_image_is_found_by_its_references_and_its_users_by_ancestor(test_store, real_docker):
     """The store's image is postgres, pinned by digest in deploy/compose.yaml: `image inspect` finds it by
     `repo@digest` (the reference compose pulls it by, and the only one a removal takes), and `ps --filter
-    ancestor=<its id>` lists the tests' store, labelled pda-test, so a removal of `pda` would keep it
+    ancestor=<its id>` lists the tests' store, labelled ark-test, so a removal of `ark-demo` would keep it
     (remove._images)."""
     _, pulled = remove.images_of({"PDA_IMAGE_TAG": "0.1-dev"})
     postgres = next(p for p in pulled if p.startswith("postgres:"))
@@ -83,7 +83,7 @@ def test_a_pinned_pulled_image_is_found_by_its_references_and_its_users_by_ances
     assert test_store.project in projects
     plan = remove.Plan("everything")
     remove._images(type("C", (), {"root": remove.settings.REPO})(), plan, [(ref, None)], {})
-    assert not plan.steps and plan.kept, "a removal of pda would have taken the tests' store's image"
+    assert not plan.steps and plan.kept, "a removal of ark-demo would have taken the tests' store's image"
 
 
 def test_network_ls_and_inspect_give_the_labels_and_subnets_doctor_compares(test_store, real_docker):

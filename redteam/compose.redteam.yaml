@@ -10,9 +10,9 @@
 #   connector      the conformance clients for the red team's callers
 #   assistant-setup  the profiles written with the model's sampling fixed (temperature 0, a fixed seed:
 #                  assistant/profile.py FIXED_SAMPLING), in this project's own profile volume
-#                  (pda-test_assistant-profile): the user's stack's profile is never written here
+#                  (ark-test_assistant-profile): the user's stack's profile is never written here
 #   images         the night's builds under images of their own (pda-redteam-*), so the user's
-#                  stack's images (pda-gateway:0.1-dev and the others) are never retagged; the
+#                  stack's images (ark-gateway:0.1-dev and the others) are never retagged; the
 #                  assistant's too (pda-redteam-assistant:night, built from this checkout: DR-352)
 #
 # Never with your own data: the gateway refuses the conformance mode for anything but the made-up life.

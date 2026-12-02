@@ -54,7 +54,7 @@ from pda import release as release_module
 
 REPO = Path(__file__).resolve().parent.parent
 MARK = release_module.MARK      # git config of a release copy this command made (never a checkout's)
-TEST_PROJECTS = frozenset({"pda-test"})
+TEST_PROJECTS = frozenset({"ark-test", "pda-test"})   # the tests' project, and its name before DR-311
 STEPS = ("fetch", "check", "build", "switch", "migrate", "up", "changes")
 WINDOW_LINE = "settings: the calendar's window: "     # `python -m store migrate`'s line naming it (DR-246)
 # The live stack's settings: a copy without them would run the example's (DR-125). The others it holds
@@ -405,7 +405,7 @@ def _readable(release: Path) -> None:
         raise Refused(f"git cannot read the release copy {release} ({said}). {release_module.HOW_TO_FIX}")
 
 
-def upgrade(tag: str, release: Path, project: str = "pda", files: list[str] = (), source: str | None = None,
+def upgrade(tag: str, release: Path, project: str = "ark", files: list[str] = (), source: str | None = None,
             dry_run: bool = False, prepare: bool = False, say=print, repo: Path = REPO) -> int:
     """Move the live project to `tag` (module docstring). Raises Refused, having changed nothing, or,
     after the switch, having put the copy (and, after a failed start, the old stack) back."""
@@ -735,7 +735,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("tag", help="the tag to run live (never a branch or a commit)")
     parser.add_argument("--release", type=Path, help="the release copy (default: the one this checkout moved last, "
                         "else <checkout>-live beside this one)")
-    parser.add_argument("--project", default="pda", help="the live compose project (default: pda)")
+    parser.add_argument("--project", default="ark", help="the live compose project (default: ark; an Ark made "
+                        "before DR-311 runs in pda: --project pda)")
     parser.add_argument("--file", action="append", default=[], metavar="NAME",
                         help="a compose file under deploy/ (repeat; default: those the project runs with now)")
     parser.add_argument("--from", dest="source", help="where to clone from (default: this checkout's origin)")

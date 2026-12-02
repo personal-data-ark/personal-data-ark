@@ -15,7 +15,7 @@ listener's health (`/v1/health`, the served database's mark) when it starts and 
 gateway that says anything but `demo`. At the start it exits (2) when the gateway says `own` or `unmarked`; a call is
 never forwarded unless the health has just said `demo`, and is answered as unavailable otherwise. Each call it sends
 says `demo_only`, and the local listener refuses such a call itself (409 `not-demo`) unless it serves the made-up
-life, so the check holds at the gateway too, whichever `pda` the line reached (DR-253). The token never leaves the
+life, so the check holds at the gateway too, whichever project the line reached (DR-253). The token never leaves the
 container: the client is handed the protocol's answers alone.
 """
 

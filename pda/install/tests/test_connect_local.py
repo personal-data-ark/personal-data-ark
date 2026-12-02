@@ -2,7 +2,7 @@
 the line the engine gives for the user's own client, SP-1's, and what it holds to. Nothing is started, no client's
 settings exist here, and `claude` is never run: the tests read the printed line alone.
 
-The local entry must reach only this install's `pda` (the tie), run as the caller `desktop` with its levels, hand the
+The local entry must reach only this install's `ark-demo` (the tie), run as the caller `desktop` with its levels, hand the
 client no token or secret, and refuse a gateway not serving the made-up life (here at the engine; at the entry
 itself, `gateway/tests/test_stdio_demo_only.py`). INS-21's ack holds for it as Part 6 bound it (DR-232)."""
 
@@ -33,10 +33,10 @@ def _pairs(answers: dict) -> list[str]:
 
 
 def _running(clone: Path, docker, health="demo", with_record: bool = True) -> None:
-    """This install's pda running, as compose lists it after a start, its gateway's health as given."""
+    """This install's ark-demo running, as compose lists it after a start, its gateway's health as given."""
     if with_record:
         record.write(clone, record.new(clone))
-    docker.set(projects=[{"Name": "pda", "Status": "running(6)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(6)",
                           "ConfigFiles": ",".join(str((clone / f).resolve()) for f in FILES)}],
                ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []}
                    for s in ("gateway", "connector", "sources", "page", "assistant", "assistant-ask")],
@@ -56,8 +56,8 @@ def _execs(docker) -> list[list[str]]:
 def test_the_line_is_sp1s_on_linux():
     setup = connect.client("/srv/demo/personal-data-ark", windows=False)
     assert setup["command"] == "docker"
-    assert setup["args"] == ["compose", "-p", "pda", "-f", "/srv/demo/personal-data-ark/deploy/compose.yaml", *ENTRY]
-    assert setup["add"] == ("claude mcp add --transport stdio --scope local ark -- docker compose -p pda -f "
+    assert setup["args"] == ["compose", "-p", "ark-demo", "-f", "/srv/demo/personal-data-ark/deploy/compose.yaml", *ENTRY]
+    assert setup["add"] == ("claude mcp add --transport stdio --scope local ark -- docker compose -p ark-demo -f "
                             "/srv/demo/personal-data-ark/deploy/compose.yaml exec -T gateway python -m gateway stdio "
                             "--caller desktop --demo-only")
     assert setup["remove"] == "claude mcp remove --scope local ark"
@@ -68,12 +68,12 @@ def test_the_line_is_sp1s_on_linux():
 def test_the_line_is_sp1s_on_windows_with_backslashes_and_no_cmd_wrapper():
     setup = connect.client(r"C:\demo\personal-data-ark", windows=True)
     assert setup["args"][4] == r"C:\demo\personal-data-ark\deploy\compose.yaml"
-    assert setup["add"] == (r"claude mcp add --transport stdio --scope local ark '--' docker compose -p pda -f "
+    assert setup["add"] == (r"claude mcp add --transport stdio --scope local ark '--' docker compose -p ark-demo -f "
                             r"C:\demo\personal-data-ark\deploy\compose.yaml exec -T gateway python -m gateway "
                             r"stdio --caller desktop --demo-only")
     assert "cmd" not in setup["args"] and "/c" not in setup["args"]
     assert setup["shell"] == "PowerShell", "the line says which shell it is for"
-    assert setup["git_bash"] == ("claude mcp add --transport stdio --scope local ark -- docker compose -p pda -f "
+    assert setup["git_bash"] == ("claude mcp add --transport stdio --scope local ark -- docker compose -p ark-demo -f "
                                  "C:/demo/personal-data-ark/deploy/compose.yaml exec -T gateway python -m gateway "
                                  "stdio --caller desktop --demo-only")
 
@@ -90,7 +90,7 @@ def test_a_folder_with_a_space_is_quoted_for_the_users_own_shell():
 
 
 def test_the_line_names_the_install_records_project_and_this_clones_compose_file_alone(tmp_path):
-    """The project is the install record's own (`pda`), and the one file is this clone's deploy/compose.yaml: a file
+    """The project is the install record's own (`ark-demo`), and the one file is this clone's deploy/compose.yaml: a file
     the tie counts as this install's (record.FILE_FOLDERS). `exec` needs it alone (SP-1). What it reaches once the
     client runs it is held at the entry and at the gateway's listener (`--demo-only`, `demo_only`: DR-253), in
     gateway/tests/test_stdio_demo_only.py."""
@@ -98,7 +98,7 @@ def test_the_line_names_the_install_records_project_and_this_clones_compose_file
     args = setup["args"]
     assert args[:3] == ["compose", "-p", record.PROJECT] and args.count("-f") == 1 and args.count("-p") == 1
     assert record._ours_file(args[4], tmp_path) and Path(args[4]) == tmp_path / "deploy" / "compose.yaml"
-    assert "pda-test" not in json.dumps(setup)
+    assert "ark-test" not in json.dumps(setup)
 
 
 def test_the_entry_runs_as_desktop_a_local_caller_with_its_levels(clone, capsys):
@@ -167,7 +167,7 @@ def test_start_gives_the_line_after_the_health_says_demo(clone, docker, capsys):
     assert agent(capsys, "answer", *_pairs({**ALL, "connect.local": "stdio"}), "--ack",
                  ack(capsys, "connect.local"))["exit"] == 0
     assert agent(capsys, "apply")["exit"] == 0
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     env = agent(capsys, "start")
     assert env["exit"] == 0, env["findings"]
     assert env["data"]["client"] == connect.client(clone) and "connect.local-line" in codes_of(env)
@@ -182,12 +182,12 @@ def test_start_gives_the_line_after_the_health_says_demo(clone, docker, capsys):
 def test_start_without_the_option_gives_no_line(clone, docker, capsys):
     assert agent(capsys, "answer", *_pairs(ALL))["exit"] == 0
     assert agent(capsys, "apply")["exit"] == 0
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     env = agent(capsys, "start")
     assert env["exit"] == 0 and env["data"]["client"] is None and "connect.local-line" not in codes_of(env)
 
 
-# --- refused: not this install's pda, or a gateway not on the made-up life ----------------------------------------------
+# --- refused: not this install's ark-demo, or a gateway not on the made-up life ----------------------------------------------
 
 def test_a_pda_that_is_not_this_installs_is_refused_and_nothing_is_kept(clone, docker, capsys):
     _running(clone, docker, with_record=False)
@@ -200,7 +200,7 @@ def test_a_pda_that_is_not_this_installs_is_refused_and_nothing_is_kept(clone, d
 def test_a_pda_listed_from_another_clone_is_refused(clone, docker, capsys, tmp_path):
     record.write(clone, record.new(clone))
     other = tmp_path / "other"
-    docker.set(projects=[{"Name": "pda", "Status": "running(6)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(6)",
                           "ConfigFiles": ",".join(str((other / f).resolve()) for f in FILES)}], health="demo")
     env = _on(capsys)
     assert env["exit"] == 2 and codes_of(env) == ["install.not-ours"] and _execs(docker) == []
@@ -234,7 +234,7 @@ def test_start_beside_a_gateway_that_is_not_demo_gives_no_line(clone, docker, ca
     assert agent(capsys, "answer", *_pairs({**ALL, "connect.local": "stdio"}), "--ack",
                  ack(capsys, "connect.local"))["exit"] == 0
     assert agent(capsys, "apply")["exit"] == 0
-    docker.set(health="own", up_volumes=["pda_store-data"])
+    docker.set(health="own", up_volumes=["ark-demo_store-data"])
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health"
     assert "client" not in env["data"] and "connect.local-line" not in codes_of(env)
@@ -497,7 +497,7 @@ def test_start_in_a_clone_whose_path_is_refused_starts_nothing(clone, docker, ca
     assert agent(capsys, "answer", *_pairs({**ALL, "connect.local": "stdio"}), "--ack",
                  ack(capsys, "connect.local"))["exit"] == 0
     assert agent(capsys, "apply")["exit"] == 0
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     monkeypatch.setattr(connect, "path_safe", lambda root: False)
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "connect.local-path", env["findings"]
@@ -580,7 +580,7 @@ def test_the_desktop_entry_is_the_lines_own_command_ready_to_merge(clone, docker
     entry = json.loads(finding["fix"]["say"])
     assert entry == setup["desktop"] == {"mcpServers": {"ark": {"command": entry["mcpServers"]["ark"]["command"],
                                                                 "args": setup["args"]}}}
-    assert entry["mcpServers"]["ark"]["args"][:4] == ["compose", "-p", "pda", "-f"]
+    assert entry["mcpServers"]["ark"]["args"][:4] == ["compose", "-p", "ark-demo", "-f"]
     assert entry["mcpServers"]["ark"]["args"][5:] == ENTRY
     assert entry["mcpServers"]["ark"]["args"][4] == str(Path(clone).resolve() / "deploy" / "compose.yaml")
     words = finding["message"]

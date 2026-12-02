@@ -441,5 +441,5 @@ def test_the_dev_overrides_connector_starts_beside_a_gateway_serving_the_made_up
     from connector.link import PUBLIC_HEADER
 
     # the connector's public address on every request: a gateway serving the user's own store checks it
-    assert GatewayLink("http://x", secret, public="https://pda-connector.example")._headers()[PUBLIC_HEADER] == \
-        "https://pda-connector.example"
+    assert GatewayLink("http://x", secret, public="https://ark-connector.example")._headers()[PUBLIC_HEADER] == \
+        "https://ark-connector.example"

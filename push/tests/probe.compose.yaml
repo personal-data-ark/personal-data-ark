@@ -1,5 +1,5 @@
 # The push sender's container test (push/tests/test_compose_push.py), in the tests' project only,
-# never in `pda`. Added after deploy/compose.yaml and deploy/compose.push.yaml, it makes three
+# never in `ark-demo`. Added after deploy/compose.yaml and deploy/compose.push.yaml, it makes three
 # changes and adds two services (paths are relative to deploy/, the first file's folder):
 #  - the push sender loses its way out (`push-egress`): in the tests it reaches the fake push
 #    service alone, on the internal `push` network, and is told that one service's address
@@ -21,7 +21,7 @@ x-logging: &logging
 services:
   push-keys:
     profiles: [push-probe]
-    image: pda-push:0.1-dev
+    image: ark-push:0.1-dev
     logging: *logging
     user: "0"
     network_mode: none
@@ -79,7 +79,7 @@ services:
 
   push-egress-probe:
     profiles: [push-egress-probe]
-    image: pda-push:0.1-dev
+    image: ark-push:0.1-dev
     logging: *logging
     entrypoint: ["python"]
     extra_hosts:

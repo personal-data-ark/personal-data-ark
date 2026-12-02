@@ -195,11 +195,11 @@ def settings_refusals(clone: engine.Clone, draft: engine.Draft) -> tuple[engine.
     if mark:
         raise engine.Refusal("demo.store-own", where=mark)
     project = current.loaded.get("compose.project")
-    if project in ("pda-test", current.loaded.get("compose.test_project")):
+    if project in ("ark-test", current.loaded.get("compose.test_project")):
         raise engine.Refusal("refused.test-project", project=project)
     if project != record.PROJECT:
         raise engine.Refusal("install.not-ours", project=project,
-                             why="the settings name a compose project other than pda, where the installer runs the demo")
+                             why="the settings name a compose project other than ark-demo, where the installer runs the demo")
     found = []
     if current.hand_edit:
         keys = [k["key"] for k in engine.difference(current.expected, current.text)["keys"]]
@@ -328,7 +328,7 @@ def machine(found: list) -> None:
 
 def preflight(clone: engine.Clone, draft: engine.Draft, found: list) -> record.View | None:
     """Section 4.0, in order; each finding appended to `found`; Refusal on the first that refuses. Returns
-    Docker's view of `pda` when the tie holds."""
+    Docker's view of `ark-demo` when the tie holds."""
     machine(found)
     current, warned = settings_refusals(clone, draft)
     found.append(("preflight.passed", {"check": "the release copy", "said": "none in use"}))
@@ -495,7 +495,7 @@ LEAK_PASSED = "passed: only the gateway's connector port is reachable from the c
 
 
 def leakscan(root: Path, env: dict) -> tuple[int, str]:
-    """`python -m deploy.leakscan --project pda`, its exit and its last line: the connector's own scan alone (a
+    """`python -m deploy.leakscan --project ark-demo`, its exit and its last line: the connector's own scan alone (a
     probe run inside the running connector by `docker exec`, and Docker's reads), never `--each`, whose throwaway
     containers (`docker run --rm`) a read-only command does not make (DR-231). It gets compose's minimal environment
     (`env`, DR-189), and so the engine's docker: the scan honours the tests' stand-in as `record.docker_command`

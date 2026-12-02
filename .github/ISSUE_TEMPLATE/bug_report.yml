@@ -26,7 +26,7 @@ body:
     id: bundle
     attributes:
       label: The support bundle
-      description: Drag the `pda-support-<date>.txt` file here, or paste its JSON block.
+      description: Drag the `ark-support-<date>.txt` file here, or paste its JSON block.
     validations:
       required: false
   - type: input

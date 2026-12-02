@@ -1,7 +1,7 @@
 """The support bundle: one `.txt` file with one JSON block, holding nothing private (docs/designs/install.md, section
 5.7; Part 9.2, DR-274, DR-275).
 
-`python -m pda.install doctor --bundle [--out FOLDER]` writes `build/install/pda-support-<UTC time>.txt` (or the
+`python -m pda.install doctor --bundle [--out FOLDER]` writes `build/install/ark-support-<UTC time>.txt` (or the
 same name in FOLDER, which must exist): a few lines of plain text and one JSON block, for a user to read and then
 attach to a GitHub issue or give their AI. It holds:
 
@@ -11,7 +11,7 @@ attach to a GitHub issue or give their AI. It holds:
   value is a plain one-line scalar (or a list of short names), every other key `default`, `changed` or `empty`; keys
   the example does not have are counted, never named;
 - **the draft's install-only answers** (a value of the user's own said `given`);
-- **whether the install record ties `pda`** (yes or no, never its id or folder);
+- **whether the install record ties `ark-demo`** (yes or no, never its id or folder);
 - **doctor's findings**, each a code, its level and its message with only the values `SAFE_VALUES` names (a service,
   a count, a kind, a file of the engine's...), every other value `<not shown>`;
 - **recent errors** by service, kind and count, since the demo was last started, up to seven days back (the window
@@ -49,7 +49,7 @@ from pda.lazy_yaml import yaml
 from pda.install import check, codes, doctor, engine, manifest, start
 
 FORMAT = "personal-data-ark/support-bundle/1"
-PREFIX = "pda-support-"
+PREFIX = "ark-support-"
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "privacy_check.py"
 # The settings whose values the bundle shows (section 5.7): a key equal to one, or under one ending in a dot.
 BUNDLE_SHOWN = ("assistant.", "gateway.mode", "page.mode", "compose.project", "connector.clients", "store.subnet",

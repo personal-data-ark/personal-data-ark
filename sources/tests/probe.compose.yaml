@@ -1,5 +1,5 @@
 # The tests' own probe (sources/tests/test_compose_demo.py), added to the tests' project only, never
-# to `pda`: a container on the data store's internal network alone, outside the sources' network,
+# to `ark-demo`: a container on the data store's internal network alone, outside the sources' network,
 # to show from inside that the fake mail server is out of its reach. It is run once and removed.
 # Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
 # (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a

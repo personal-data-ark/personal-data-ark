@@ -3,7 +3,7 @@
 // answer of the API (errands are always fetched fresh from the page's server) and never a
 // refused answer. Web push (stage F): a push shows its fixed words; a tap on it opens the page at
 // its card (an iPhone's web-app notification has no buttons, so the answer is given on the page).
-const CACHE = 'pda-page-v1';
+const CACHE = 'ark-page-v1';
 const CARD = /^c-[A-Za-z0-9_-]{16,40}$/;
 
 /** The page's own address of a card: only `/#/approvals/<card>` on this origin, whatever the push

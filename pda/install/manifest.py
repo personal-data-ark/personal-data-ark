@@ -129,7 +129,7 @@ STAGES = (
                 "same every time. Nothing of yours is read, and nothing leaves this machine but the downloads "
                 "until you connect an AI at the end: then what the Ark answers it goes to that AI's provider, as "
                 "anything typed into its chat does, through the local entry too. This installs the Ark itself, "
-                "filled with the made-up life, in its normal Docker project (`pda`). Only the demo is supported in "
+                "filled with the made-up life, in a Docker project of its own (`ark-demo`). Only the demo is supported in "
                 "this release: switching this Ark to your own data is possible by hand but not supported yet.",
           docs=("demo/README.md#the-made-up-life-built",)),
     Stage("tour", "The tour", docs=("demo/README.md#what-you-will-be-able-to-do",)),
@@ -285,7 +285,7 @@ QUESTIONS = (
         explain="The connector's machine name in your tailnet. Its HTTPS certificate is public: its whole name, "
                 "`<this name>.<your tailnet>.ts.net`, goes into the Certificate Transparency logs anyone can "
                 "search, with the day you set it up. The demo uses the neutral `demo-mcp`, which says less than "
-                "`pda-connector` ('a Personal Data Ark is here'); you may choose another, different from the "
+                "`ark-connector` ('a Personal Data Ark is here'); you may choose another, different from the "
                 "page's. Your tailnet's name is in it too: check what it says before you turn this on (DR-136; "
                 "the threat model's section 4, 'That an Ark is there').",
         docs=("docs/threat-model.md#4-what-it-does-not-defend-against",),
@@ -326,7 +326,7 @@ _CALLERS = "starting values the gateway copies once; the tour changes levels on 
 _AGENT = "the VM is Windows 11 Pro's, elevated, and not in the demo (S6 is explained, not run)"
 _QUALITY = "for someone who runs quality nights; the demo page shows the card the demo ships"
 _PLUMBING = ("published only by development and demo overrides at their defaults; the demo runs in "
-             "`compose.project` (`pda`) at its default; the tests' project must never be the demo's")
+             "`compose.project` (`ark-demo`) at its default; the tests' project must never be the demo's")
 _LIFE = "the made-up life's shape; the tests and the shipped model-quality card depend on the defaults"
 _VERSION = "the settings file's format, not a choice"
 
@@ -376,10 +376,10 @@ RULES = (
     "yes. Will touch: this clone's `.venv`, `build/install/`, `settings.yaml` (and the `settings.yaml.before-*` "
     "copies `adopt` and `restore` keep), `deploy/.env` and `deploy/services.local.yaml` through the engine; in "
     "`secrets/`, the Funnel node's key and the user's own values the answers give (`install-personal.yaml`); "
-    "`build/model-quality`, the page's folder, when a start makes it; and the Ark in the project `pda` that the "
+    "`build/model-quality`, the page's folder, when a start makes it; and the Ark in the project `ark-demo` that the "
     "engine makes and records (the made-up life), with the images its start builds and pulls, which the removals "
-    "delete. Will not "
-    "touch: any other folder, project or container (a `pda` the engine did not make and `pda-test` among them); "
+    "delete. Will not touch: any other folder, project or container (an `ark-demo` the engine did not make, an "
+    "Ark of the user's own and `ark-test` among them); "
     "Tailscale; the Tailscale admin console; claude.ai or any AI's settings; the user's mail, calendars or files; "
     "any system setting.",
     "Never sees or types a secret. It never asks for one in chat; if the user pastes one anyway, it does not use "

@@ -111,7 +111,7 @@ def _tests_temp_is_no_system_folder(tmp_path_factory, monkeypatch):
 @pytest.fixture(autouse=True)
 def _night_locks_of_the_tests_own(tmp_path_factory, monkeypatch):
     """No test, nor a test's child process, ever writes the user's own night locks (round 12: a full Docker run
-    left a stale `pda-test.lock` there, from a test's `python -m quality night`): every test's nights lock in the
+    left a stale `ark-test.lock` there, from a test's `python -m quality night`): every test's nights lock in the
     tests' temporary folder (PDA_REDTEAM_LOCKS, honoured with PDA_REDTEAM_TEST=1). A test of the user's folder
     unsets the flag and names a home of its own."""
     monkeypatch.setenv("PDA_REDTEAM_TEST", "1")

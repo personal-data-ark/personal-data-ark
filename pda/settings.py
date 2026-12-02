@@ -68,9 +68,13 @@ RESERVED_DATABASES = ("postgres", "template0", "template1")
 _PROJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 # The example's two project names: the live project may never take the tests' (the tests' runners take
 # their project down with its volumes), nor the tests' project the live one's default (round 1 review,
-# infrastructure M2).
-DEFAULT_PROJECT = "pda"
-DEFAULT_TEST_PROJECT = "pda-test"
+# infrastructure M2). The example's project is the demo's, `ark-demo`; an Ark of your own runs in `ark`
+# (deploy/README.md), or in the `pda` it was made in before the rename (DR-311, DR-360).
+DEFAULT_PROJECT = "ark-demo"
+DEFAULT_TEST_PROJECT = "ark-test"
+OWN_PROJECT = "ark"
+LIVE_PROJECTS = (DEFAULT_PROJECT, OWN_PROJECT, "pda")     # never the tests' project, which the tests take down
+TEST_PROJECTS = (DEFAULT_TEST_PROJECT, "pda-test")        # never a live one
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _CALLER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -231,7 +235,7 @@ def demo_password_problem(settings: "Settings") -> str | None:
             "gateway.mode and page.mode to demo")
 
 
-NO_PUBLIC_URL = "https://pda-connector.invalid"   # connector.public_url null: an address no one reaches
+NO_PUBLIC_URL = "https://ark-connector.invalid"   # connector.public_url null: an address no one reaches
 
 SERVICE_VARIABLE = "PDA_SETTINGS_SERVICE"  # set by compose for a container that mounts the settings
 
@@ -256,11 +260,12 @@ def _validate_compose(c: dict) -> None:
         _need(isinstance(c[key], str) and bool(_PROJECT.match(c[key])), f"compose.{key}",
               "must be lower-case letters, digits, '-' or '_'")
     _need(c["project"] != c["test_project"], "compose.test_project", "must differ from compose.project")
-    _need(c["project"] != DEFAULT_TEST_PROJECT, "compose.project",
-          f"must not be {DEFAULT_TEST_PROJECT}, the tests' project's default name: the tests take it down with "
+    _need(c["project"] not in TEST_PROJECTS, "compose.project",
+          f"must not be {c['project']}, the tests' project's default name: the tests take it down with "
           "its volumes")
-    _need(c["test_project"] != DEFAULT_PROJECT, "compose.test_project",
-          f"must not be {DEFAULT_PROJECT}, the live project's default name")
+    _need(c["test_project"] not in LIVE_PROJECTS, "compose.test_project",
+          f"must not be {c['test_project']}, a live project's name (the demo's {DEFAULT_PROJECT}, an Ark of your "
+          f"own's {OWN_PROJECT}, or pda before the rename)")
 
 
 def compose_projects(path: str | os.PathLike | None = None) -> tuple[str, str]:

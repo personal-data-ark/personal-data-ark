@@ -10258,3 +10258,46 @@ note ("its Hermes label needs one rebuild of that image").
   folder, which on Windows is under AppData: a system folder the settings refuse for the page's mount (round 11),
   and since DR-350 the red team's night reads the whole settings, so the night refused on every Windows machine.
   Its cards folder is now one in this checkout's `build/` (accepted wherever the checkout lies), removed after.
+## DR-360: The rename, part 1: the projects, images and names say Ark (built from DR-311)
+
+**Status:** accepted, 2026-11-30. Builds section 7's step 1 of DR-311 (docs/designs/ark-rename.md) with the user's
+decisions R1 (a) and R4 as listed: the installer's demo runs in `ark-demo`, an Ark of your own in `ark`, the tests in
+`ark-test`. The old demo's removal and the model's carry-over (step 3), the `ark.install` command (step 2) and the
+documents (steps 4 and 5) follow in DR-361 to DR-363.
+
+- **The names**:
+  - the compose projects: `record.PROJECT` and the example's `compose.project` are `ark-demo`, `compose.test_project`
+    `ark-test` (`pda/settings.py`'s `DEFAULT_PROJECT`, `DEFAULT_TEST_PROJECT`, new `OWN_PROJECT = "ark"`); compose's
+    own `name:` is `ark-demo`; volumes, networks and containers follow (`ark-demo_store-data`, `ark-demo-gateway-1`);
+  - the images `ark-gateway`, `ark-page`, `ark-sources`, `ark-connector`, `ark-push`, `ark-assistant` (the removals
+    take the Ark's own built images by the `ark-` prefix);
+  - the tailnet machine names' defaults `ark-connector` and `ark-page`; the placeholder address
+    `https://ark-connector.invalid`;
+  - the store's default superuser `ark`, roles `ark_sources`, `ark_page`, `ark_gateway`, `ark_page_dev`, and the
+    demo passwords `ark-demo-only` and the rest (the example and compose's defaults);
+  - the page's `Server` header, service-worker cache and package name `ark-page`; `doctor --bundle`'s file
+    `ark-support-*`; the CI workflow's projects and images; `scripts/demo.sh` and `demo.ps1` (`ark-demo`, the
+    stand-in in `ark-test`);
+  - the code's words that name the installer's project (the codes' messages and fixes, the manifest's will touch
+    and will not touch, rule 1 carried word for word by AGENTS.md and the skill).
+- **One question the design left open, decided here**: where the demo's project comes from. The installer writes no
+  `compose.project` (a demo whose every answer is the default has no `settings.yaml`), so the example's value is the
+  demo's: the example names `ark-demo`, as every other value of it is the made-up life's. An Ark of your own sets
+  `compose.project: ark` (deploy/README.md, DR-363). A refusal of your own data in `ark-demo` was tried and left out:
+  every fixture that serves own data over the example would have to name a project, and the tie and the store's
+  own-data mark already keep a demo's removal off a store that holds your data. The tests' project may not be
+  `ark-demo`, `ark` or `pda`, nor the live one `ark-test` or `pda-test`; `pda.upgrade`'s default project is `ark`
+  (an Ark made before the rename passes `--project pda`), and a release copy's images are tagged `<project>-live`.
+- **What stays `pda`**: section 5's list (the package, the `PDA_*` variables, the contract's ids, the OAuth scope and
+  the answers' footer, the own-data and release marks, the images' insides, the action agent's names, the
+  contributors' tools), and the quality and red-team nights' own image names (`pda-quality-*`, `pda-redteam-*`),
+  which a demo user does not see.
+- **Not covered here**: an installer-made demo still named `pda` (DR-361); the user's own stacks are untouched.
+- **Settings that keep a value**: an existing `settings.yaml` that names its project, store user or passwords keeps
+  them (they are settings); one that leaves them out takes the new example's.
+- **Not run here**: the `docker`-marked compose tests (CI runs them, in `ark-test`); the model tests read the model
+  from `ark-demo_ollama-models` now, which a computer that ran only the old `pda` demo does not have until DR-361's
+  carry-over.
+- **Tested**: the suite with `-m "not model and not docker and not browser"` passes but for the tests that fail the
+  same way on `main` on this computer (the `sh` script tests, whose `sh` finds no `python3`, and the page's own
+  tests without npm).

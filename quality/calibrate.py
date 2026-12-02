@@ -1,5 +1,5 @@
 """The judges' own check (`python -m quality calibrate`, section 7.4 of the design, DR-113): the gateway in
-this process over the tests' store (`pda-test`, the quality life alone), its local listener for the
+this process over the tests' store (`ark-test`, the quality life alone), its local listener for the
 outside callers and its chat for the user's, with three scripted models (quality/models.py) in the
 assistant's place, each run over the calibration cases and graded by the judges. Each must land in its
 bands; a judge change that moves one out fails the check (MQ-2):

@@ -99,7 +99,7 @@ def _went_on(done, calls: list[str], model="qwen3.5:9b", cache="q8_0") -> str:
     for call in pull + up + timed:      # the settings' model, window and cache reach each compose call
         assert call.endswith(f"[{model} 65536 {cache}]"), call
     assert "assistant assistant-ask" in up[0]
-    assert said.index("gpu: ") < said.index("demo: up (compose project pda)") < said.index(TIMING)
+    assert said.index("gpu: ") < said.index("demo: up (compose project ark-demo)") < said.index(TIMING)
     assert "refus" not in said.lower()
     return said
 

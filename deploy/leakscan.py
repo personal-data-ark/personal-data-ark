@@ -2,7 +2,7 @@
 that must be unreachable, and report what answered. P4 holds when the only thing the connector
 reaches is the gateway's connector port.
 
-    python -m deploy.leakscan [--project pda] [--host-ports 445,3389] [--report scan.json]
+    python -m deploy.leakscan [--project ark-demo] [--host-ports 445,3389] [--report scan.json]
 
 Run it from the repository's root while the Ark is up with the connector (deploy/compose.connector.yaml,
 and deploy/compose.funnel.yaml at go-live). It finds the project's containers by their compose
@@ -594,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
                                      "connector's container (P4), or with --each from inside every container (T6).")
     parser.add_argument("--each", action="store_true", help="scan from inside every running container of the project "
                         "for this machine and the internet (the named exceptions excepted)")
-    parser.add_argument("--project", default="pda", help="the compose project (compose.project: pda by default)")
+    parser.add_argument("--project", default="ark-demo", help="the compose project (compose.project: ark-demo by default)")
     parser.add_argument("--host-ports", default="", help="more of this machine's ports to try, comma-separated "
                         "(the Ark's 7400-7499, 2375, 2376, 22, 80 and 443 always; never 5432 or 11434)")
     parser.add_argument("--report", type=Path, help="write the verdict as JSON here too")

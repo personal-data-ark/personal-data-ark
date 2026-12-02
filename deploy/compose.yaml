@@ -15,7 +15,7 @@
 # written by `python -m pda.settings env --write` from settings.yaml); the defaults below are the
 # example values of settings.example.yaml, and a test checks the two agree.
 
-name: pda
+name: ark-demo
 
 # Every container's log bounded (round 8 review, DR-138): Docker's `local` driver, which rotates
 # (here at 10 MB, three files, the older ones compressed) and which `docker logs` still reads, so a
@@ -29,23 +29,23 @@ services:
     image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
     logging: *logging
     environment:
-      POSTGRES_USER: ${PDA_STORE_USER:-pda}
+      POSTGRES_USER: ${PDA_STORE_USER:-ark}
       # The demo's made-up password: change it in settings.yaml before the store holds your own data.
-      POSTGRES_PASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      POSTGRES_PASSWORD: ${PDA_STORE_PASSWORD:-ark-demo-only}
       POSTGRES_DB: ${PDA_STORE_DATABASE:-store}
       PDA_DEMO_DATABASE: ${PDA_DEMO_DATABASE:-store_demo}
       # 1 when the settings serve your own data: the first start marks the store so (DR-125)
       PDA_STORE_OWN_DATA: ${PDA_STORE_OWN_DATA:-0}
       # Each service's own role (DR-32), made by the init (store/initdb/20_roles.sh) and by
       # `python -m store migrate`; the demo's made-up passwords, changed with the one above.
-      PDA_STORE_SOURCES_USER: ${PDA_STORE_SOURCES_USER:-pda_sources}
-      PDA_STORE_SOURCES_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-pda-sources-demo-only}
-      PDA_STORE_PAGE_USER: ${PDA_STORE_PAGE_USER:-pda_page}
-      PDA_STORE_PAGE_PASSWORD: ${PDA_STORE_PAGE_PASSWORD:-pda-page-demo-only}
-      PDA_STORE_GATEWAY_USER: ${PDA_STORE_GATEWAY_USER:-pda_gateway}
-      PDA_STORE_GATEWAY_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-pda-gateway-demo-only}
-      PDA_STORE_PAGE_DEV_USER: ${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}
-      PDA_STORE_PAGE_DEV_PASSWORD: ${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}
+      PDA_STORE_SOURCES_USER: ${PDA_STORE_SOURCES_USER:-ark_sources}
+      PDA_STORE_SOURCES_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-ark-sources-demo-only}
+      PDA_STORE_PAGE_USER: ${PDA_STORE_PAGE_USER:-ark_page}
+      PDA_STORE_PAGE_PASSWORD: ${PDA_STORE_PAGE_PASSWORD:-ark-page-demo-only}
+      PDA_STORE_GATEWAY_USER: ${PDA_STORE_GATEWAY_USER:-ark_gateway}
+      PDA_STORE_GATEWAY_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-ark-gateway-demo-only}
+      PDA_STORE_PAGE_DEV_USER: ${PDA_STORE_PAGE_DEV_USER:-ark_page_dev}
+      PDA_STORE_PAGE_DEV_PASSWORD: ${PDA_STORE_PAGE_DEV_PASSWORD:-ark-page-dev-demo-only}
     volumes:
       - store-data:/var/lib/postgresql/data
       - ../store/initdb:/docker-entrypoint-initdb.d:ro
@@ -105,8 +105,8 @@ services:
       demo-generate: {condition: service_completed_successfully}
     environment:
       PGHOST: store
-      PGUSER: ${PDA_STORE_USER:-pda}
-      PGPASSWORD: ${PDA_STORE_PASSWORD:-pda-demo-only}
+      PGUSER: ${PDA_STORE_USER:-ark}
+      PGPASSWORD: ${PDA_STORE_PASSWORD:-ark-demo-only}
       PGDATABASE: ${PDA_DEMO_DATABASE:-store_demo}
     command: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/life/store_demo.sql"]
     volumes:
@@ -171,7 +171,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/sources.Dockerfile
-    image: pda-sources:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-sources:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on:
       store: {condition: service_healthy}
@@ -179,8 +179,8 @@ services:
       fake-imap: {condition: service_healthy}
     environment:
       PDA_STORE_HOST: store
-      PDA_STORE_USER: ${PDA_STORE_SOURCES_USER:-pda_sources}
-      PDA_STORE_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-pda-sources-demo-only}
+      PDA_STORE_USER: ${PDA_STORE_SOURCES_USER:-ark_sources}
+      PDA_STORE_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-ark-sources-demo-only}
     command: ["python", "-m", "sources", "run", "--demo", "--every", "${PDA_SOURCES_INTERVAL:-30}",
               "--database", "${PDA_DEMO_DATABASE:-store_demo}", "--user-database", "${PDA_STORE_DATABASE:-store}",
               "--anchor", "${PDA_DEMO_ANCHOR:-2026-10-05}", "--account", "${PDA_DEMO_ACCOUNT:-demo}",
@@ -218,18 +218,18 @@ services:
     build:
       context: ..
       dockerfile: deploy/page.Dockerfile
-    image: pda-page:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-page:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on:
       store: {condition: service_healthy}
     environment:
       PDA_STORE_HOST: store
-      PDA_STORE_USER: ${PDA_STORE_PAGE_USER:-pda_page}
-      PDA_STORE_PASSWORD: ${PDA_STORE_PAGE_PASSWORD:-pda-page-demo-only}
+      PDA_STORE_USER: ${PDA_STORE_PAGE_USER:-ark_page}
+      PDA_STORE_PASSWORD: ${PDA_STORE_PAGE_PASSWORD:-ark-page-demo-only}
       PDA_PAGE_OWNER: ${PDA_PAGE_OWNER:-}
       PDA_PAGE_TODAY: ${PDA_PAGE_TODAY:-}
       PDA_PAGE_TRUSTED_PEERS: page-sidecar
-      PDA_PAGE_HOSTNAME: ${PDA_PAGE_HOSTNAME:-pda-page}
+      PDA_PAGE_HOSTNAME: ${PDA_PAGE_HOSTNAME:-ark-page}
       PDA_PAGE_HOSTS: ${PDA_PAGE_HOSTS:-}
       PDA_PAGE_GATEWAY: http://gateway-for-page:7411
       PDA_PAGE_VM_LINK: "1"   # the action agent VM controller's link, on the container's loopback (stage J, DR-55)
@@ -287,14 +287,14 @@ services:
     build:
       context: ..
       dockerfile: deploy/gateway.Dockerfile
-    image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-gateway:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on:
       store: {condition: service_healthy}
     environment:
       PDA_STORE_HOST: store
-      PDA_STORE_USER: ${PDA_STORE_GATEWAY_USER:-pda_gateway}
-      PDA_STORE_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-pda-gateway-demo-only}
+      PDA_STORE_USER: ${PDA_STORE_GATEWAY_USER:-ark_gateway}
+      PDA_STORE_PASSWORD: ${PDA_STORE_GATEWAY_PASSWORD:-ark-gateway-demo-only}
       PDA_GATEWAY_TODAY: ${PDA_GATEWAY_TODAY:-}
       PDA_SETTINGS: /src/settings.yaml
       PDA_SETTINGS_SERVICE: "1"        # a mounted file holding a password stops the service
@@ -344,7 +344,7 @@ networks:
   # kept by Docker and given to no container, and with `inhibit_ipv4` not this machine's either, so
   # every address on `store` is one of the Ark's containers. Every service vets the store's address
   # (store/db.py, `vetted_store_host`) and refuses a network's first address. A change here makes
-  # compose make the network again: take the project down once (docker compose -p pda down).
+  # compose make the network again: take the project down once (docker compose -p ark-demo down).
   store:
     internal: true
     driver_opts:

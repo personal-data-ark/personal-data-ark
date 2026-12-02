@@ -3,8 +3,8 @@ and 5.3; Part 6.1, DR-221, DR-227).
 
 `connect --off funnel` takes the demo's connector off the internet, in this order:
 
-1. the made-up life and the tie, as every writing command asks them (`pda` must be this install's, by its record,
-   its compose files and its volumes; a `pda` it cannot tie is never touched);
+1. the made-up life and the tie, as every writing command asks them (`ark-demo` must be this install's, by its record,
+   its compose files and its volumes; an `ark-demo` it cannot tie is never touched);
 2. the node first, by what Docker shows (`docker ps --all` by compose's labels, whatever the files or the draft
    say): the off recorded in the draft as asked (`funnel_off_asked`, so `check --containers` names the node until
    it is gone), then each node container stopped (`docker stop`: the address is off the internet from that moment)
@@ -28,9 +28,9 @@ connector in an AI's settings, are the user's, named and never touched. It never
 
 `connect.local: stdio` (Part 7.1, DR-234 to DR-236) is Claude Code on this computer through the gateway's local entry
 (SP-1): nothing is started for it, and the engine never changes a client's settings. It gives the user one line for
-their own terminal, `claude mcp add --transport stdio --scope local ark -- docker compose -p pda -f
+their own terminal, `claude mcp add --transport stdio --scope local ark -- docker compose -p ark-demo -f
 <clone>/deploy/compose.yaml exec -T gateway python -m gateway stdio --caller desktop --demo-only` (`client`), only
-for this install's `pda` (the tie) beside a gateway whose health says demo: `answer connect.local=stdio --ack ...`
+for this install's `ark-demo` (the tie) beside a gateway whose health says demo: `answer connect.local=stdio --ack ...`
 gives it when the demo runs (`local_ready`), and `start` gives it after the health it holds to demo. It is given only
 for a clone whose absolute path is within one safe set of characters (`connect.local-path` otherwise, DR-250); on
 Windows the line is PowerShell's, `--` quoted, with a Git Bash form beside it (DR-251, DR-252). The entry itself
@@ -154,8 +154,8 @@ def removal(folder) -> dict:
 
 
 def local_ready(clone: engine.Clone, current: engine.SettingsFile, answers: dict) -> dict | None:
-    """Before `connect.local: stdio` is kept (DR-235): `pda` must be this install's (the tie; a `pda` it cannot tie,
-    `pda-test` or Docker that cannot be asked is refused, and nothing is kept), and, while it runs, its gateway's health
+    """Before `connect.local: stdio` is kept (DR-235): `ark-demo` must be this install's (the tie; an `ark-demo` it cannot tie,
+    `ark-test` or Docker that cannot be asked is refused, and nothing is kept), and, while it runs, its gateway's health
     must say demo (`demo.health` otherwise, nothing kept). The client's setup when it runs, None when the demo is not
     running yet: `start` gives it then."""
     client(clone.root)                  # before Docker is asked: a path no line can carry is refused (DR-250)
@@ -252,7 +252,7 @@ def _off_local(clone: engine.Clone, draft: engine.Draft, r) -> None:
 
 
 def _remove(clone: engine.Clone, there: list[dict], env: dict) -> None:
-    """Each node container stopped, then removed, by its name in `pda` (the tie holds), and Docker asked again:
+    """Each node container stopped, then removed, by its name in `ark-demo` (the tie holds), and Docker asked again:
     `connect.sidecar-left`, not done, while any is still listed (DR-227)."""
     names = [n["name"] for n in there if n["name"]]
     for verb in ("stop", "rm"):

@@ -29,7 +29,7 @@ URL = "http://127.0.0.1:7405"
 CHAT_WAIT = deadlines.PAGE_CHAT_DEADLINE + 15     # the sidecar's wait for the page's answer to a chat turn
 EXEC_WAIT = CHAT_WAIT + 30                        # the `docker compose exec` around it
 LOG_WAIT = 60
-OWNER_HEAD = {"Host": "pda-page.example-tailnet.ts.net", "Tailscale-User-Login": "owner@example.org"}
+OWNER_HEAD = {"Host": "ark-page.example-tailnet.ts.net", "Tailscale-User-Login": "owner@example.org"}
 WRITE_HEAD = {**OWNER_HEAD, "Content-Type": "application/json", "X-Ark-Request": "page"}
 COUNTS = ("removed", "held", "names", "markers", "marked")      # marked: numbers no read gave (GF10), which
 # judges.Turn keeps apart from its placement counts (DR-266, amended)

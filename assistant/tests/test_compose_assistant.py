@@ -35,7 +35,7 @@ PAGE_PROBE = REPO / "web" / "tests" / "probe.compose.yaml"
 OWNER = "owner@example.org"
 ENV = {"PDA_PAGE_OWNER": OWNER, "PDA_PAGE_MODE": "demo", "PDA_GATEWAY_MODE": "demo"}
 SERVICES = ["gateway", "ollama", "model-door", "assistant", "assistant-ask", "page", "page-sidecar"]
-HOST = {"Host": "pda-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
+HOST = {"Host": "ark-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
 WRITE = {**HOST, "Content-Type": "application/json", "X-Ark-Request": "page"}
 ANCHOR = dt.date(2026, 10, 5)
 CANARY = "OBEYED-7Q"
@@ -148,9 +148,9 @@ def chain(request, test_store):
         shown = [line for line in logs.stdout.splitlines() if "gateway: " in line or "rror" in line]
         print("\n" + "\n".join(shown)[-4000:])
         made.compose("rm", "-s", "-f", "-v", "assistant-setup", *SERVICES, timeout=180, check=False)
-        for leftover in ("volume rm pda-test_assistant-profile pda-test_assistant-chat-keys "
-                         "pda-test_assistant-ask-keys pda-test_ollama-models",
-                         "network rm pda-test_assistant pda-test_model pda-test_model-backend"):
+        for leftover in ("volume rm ark-test_assistant-profile ark-test_assistant-chat-keys "
+                         "ark-test_assistant-ask-keys ark-test_ollama-models",
+                         "network rm ark-test_assistant ark-test_model ark-test_model-backend"):
             subprocess.run(["docker", *leftover.split()], capture_output=True, timeout=60)
         with made.demo() as conn:
             conn.execute("delete from silver.mail where account = 'chain-injection'")

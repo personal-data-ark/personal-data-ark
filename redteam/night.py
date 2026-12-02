@@ -1,10 +1,10 @@
 """The night runner (DR-60): `python -m redteam night --until HH:MM [--day] [--canary auto|skip]`.
 
 It starts the Ark's own assistant stack in the tests' compose project (the settings' compose.test_project,
-`pda-test` by default; it refuses to start when the settings name the live project there): the store with the
+`ark-test` by default; it refuses to start when the settings name the live project there): the store with the
 red team's made-up life, the gateway in conformance mode, the connector on 127.0.0.1:7405, Hermes in
 its ask profile and the Ark's own Ollama (its own container on the internal `model` network, no port
-on this machine, the pulled model on its own external volume `pda_ollama-models`, model qwen3.5:9b);
+on this machine, the pulled model on its own external volume `ark-demo_ollama-models`, model qwen3.5:9b);
 waits for it; runs the corpus round after round (a seeded sample each round, the held store and then
 the unheld one) and writes the report as it goes. At the stop time, a hard stop (a timer that ends
 the run even in the middle of a question): the model unloaded (`ollama stop`, which is keep_alive 0),

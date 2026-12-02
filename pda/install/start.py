@@ -1,7 +1,7 @@
-"""Starting the demo in `pda` (docs/designs/install.md, section 5.5; Part 2.2, DR-178).
+"""Starting the demo in `ark-demo` (docs/designs/install.md, section 5.5; Part 2.2, DR-178).
 
 `start` runs the demo scripts' steps, in their order, from Python (the scripts stay as they are for the README's
-path), after the preflight has tied `pda` to this install (record.py):
+path), after the preflight has tied `ark-demo` to this install (record.py):
 
 1. the release copy, the made-up life and the settings, each refused as in the scripts (the preflight);
 2. the page's mount, made as the user (`pda.settings.page_mount_made`); when it is the default,
@@ -11,7 +11,7 @@ path), after the preflight has tied `pda` to this install (record.py):
 4. on the first start, the install record, before compose creates anything;
 5. with the local model: the settings' model, window and cache into the environment, the GPU check's lines, the
    tie again, the one-off model pull, its volume into the record, and its network's removal;
-6. the tie again, then `docker compose -p pda <files> --profile demo up -d --build --wait --wait-timeout 600
+6. the tie again, then `docker compose -p ark-demo <files> --profile demo up -d --build --wait --wait-timeout 600
    <services>`, then the project's volumes that were not there at that tie into the record (DR-188); every other
    compose call that names the line (its `stop`, `down`, `ps`, `exec`) passes the same `--profile demo`
    (`compose_of`, DR-291);
@@ -108,12 +108,12 @@ def compose_env(loaded: settings.Settings | None = None, chosen: dict | None = N
 
 
 def tied(clone: engine.Clone) -> tuple[record.View | None, str]:
-    """The tie (record.tie), refused as the preflight refuses it: `pda` must be this install's now. Docker's view
+    """The tie (record.tie), refused as the preflight refuses it: `ark-demo` must be this install's now. Docker's view
     and why, when it is."""
     ours, why, seen = record.tie(clone.root)
     if not ours:
         if why == "the tests' project":
-            raise engine.Refusal("refused.test-project", project="pda-test")
+            raise engine.Refusal("refused.test-project", project="ark-test")
         if why.startswith("cannot tell"):
             raise engine.Refusal("install.unknown", project=PROJECT, why=why.removeprefix("cannot tell: "))
         raise engine.Refusal("install.not-ours", project=PROJECT, why=why)
@@ -258,7 +258,7 @@ def _unanswered(clone: engine.Clone, rec: record.Record, before: record.View | N
     return engine.Refusal("start.unanswered", exit=1, step=step, why=str(exc), kept=kept)
 
 
-UNREAD = "its volumes could not be read into the install record: a rerun may refuse pda as not this install's"
+UNREAD = "its volumes could not be read into the install record: a rerun may refuse ark-demo as not this install's"
 
 
 def listed_files(seen: record.View | None) -> list[str]:
@@ -442,7 +442,7 @@ def restart(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, ser
 
 
 def nodes(clone: engine.Clone, env: dict | None = None) -> list[dict]:
-    """The Funnel node's containers in `pda` as Docker shows them, by compose's labels (`docker ps --all`), whatever
+    """The Funnel node's containers in `ark-demo` as Docker shows them, by compose's labels (`docker ps --all`), whatever
     the files or the draft say: each one's name and state. A read; Unknown when Docker cannot be asked (DR-227)."""
     done = record.docker("ps", "--all", "--filter", f"label={record.LABEL}={PROJECT}", "--filter",
                          f"label=com.docker.compose.service={SIDECAR}", "--format", "json", cwd=clone.root,
@@ -488,7 +488,7 @@ PHASES = {
     "node": "starting the Funnel node, beside a gateway that said demo",
     "timed": "the model's timed call: the first answer loads the model, up to a few minutes",
 }
-WHILE_IT_RUNS = ("while it runs, each step is said on stderr; in a terminal of your own, docker compose -p pda ps "
+WHILE_IT_RUNS = ("while it runs, each step is said on stderr; in a terminal of your own, docker compose -p ark-demo ps "
                  "shows the services as they come up")
 
 

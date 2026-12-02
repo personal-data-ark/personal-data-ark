@@ -12,16 +12,16 @@
 #   connector        the conformance clients for the four outside callers
 #   assistant-setup  both profiles written as the user runs them (section 7.2: no --fixed-sampling, which
 #                    changes nothing now: every profile has fixed sampling, DR-267), in this project's own profile volume
-#                    (pda-test_assistant-profile): the user's stack's profile is never written here; the
+#                    (ark-test_assistant-profile): the user's stack's profile is never written here; the
 #                    model, window and cache type at their defaults, as the red team's night has them (the
 #                    night strips PDA_*: a fixed setup, DR-150), and as quality.night hashes them
 #   page             the page's server for the chat, its owner the made-up one the sidecar's requests name
 #   page-sidecar     the stand-in sidecar lives as long as the night: `sleep infinity`, never the probe file's
 #                    hour (a night's every chat turn goes through it; round 10), and taken down with the night
 #   images           the night's builds under images of their own (pda-quality-*), so the user's stack's
-#                    images (pda-gateway:0.1-dev and the others) are never retagged; the assistant's too
+#                    images (ark-gateway:0.1-dev and the others) are never retagged; the assistant's too
 #                    (pda-quality-assistant:night, built from this checkout, its Hermes commit its label: DR-352),
-#                    never the user's pda-assistant:0.1-dev
+#                    never the user's ark-assistant:0.1-dev
 #
 # Never with your own data: the gateway refuses the conformance mode for anything but the made-up life.
 

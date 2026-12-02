@@ -97,7 +97,7 @@ REGISTRY: dict[str, Code] = {
     "preflight.compose-unread": Code("warn", "{said}", ("user", "say", "check `docker compose version`"),
                                      _D + "the-preflight"),
     "preflight.port-taken": Code("fail", "127.0.0.1:{port} is taken, and the demo publishes it ({what})",
-                                 ("user", "say", "stop what holds port {port} (pda-test's conformance runs "
+                                 ("user", "say", "stop what holds port {port} (ark-test's conformance runs "
                                                  "publish 7405 too)"), _D + "the-preflight"),
     "preflight.origin-other": Code("warn", "this checkout's origin is {origin}, not the project's own address",
                                    ("user", "say", "clone from https://github.com/personal-data-ark/"
@@ -353,7 +353,7 @@ REGISTRY: dict[str, Code] = {
                               "by itself", ("agent", "run", f"{_I} connect --off funnel"), _D + "funnel"),
     "funnel.leakscan": Code("info", "the leak scan, with Funnel up, must end with \"passed: only the gateway's "
                                     "connector port is reachable from the connector\"",
-                            ("agent", "run", "python -m deploy.leakscan --project pda"), _D + "funnel"),
+                            ("agent", "run", "python -m deploy.leakscan --project ark-demo"), _D + "funnel"),
     "funnel.key-unreadable": Code("fail", "the Funnel node cannot read its key inside its container ({said})",
                                   ("user", "say", "on Linux, the group step (secrets.group); then python -m "
                                                   "action_agent secure-secrets, and start again"), _D + "funnel"),
@@ -373,11 +373,11 @@ REGISTRY: dict[str, Code] = {
                                 _D + "funnel"),
     "funnel.node-other": Code("warn", "a Funnel node is {state} in a {project} that is not this install's ({why}): "
                                       "the installer never touches it",
-                              ("user", "say", "that pda was not made by this installer: turn its Funnel off where it "
+                              ("user", "say", "that ark-demo was not made by this installer: turn its Funnel off where it "
                                               "was set up (deploy/README.md, Going live)"), _D + "funnel"),
     "funnel.node-unknown": Code("warn", "a Funnel node is {state} in {project}, and whether {project} is this "
                                         "install's cannot be told ({why}): the installer does not touch it",
-                                ("user", "say", "run doctor, which says why it cannot be told; if that pda was not "
+                                ("user", "say", "run doctor, which says why it cannot be told; if that ark-demo was not "
                                                 "made by this installer, turn its Funnel off where it was set up "
                                                 "(deploy/README.md, Going live)"), _D + "funnel"),
     "connect.sidecar-left": Code("fail", "the Funnel node is still there after it was stopped ({state}): not done",
@@ -429,16 +429,16 @@ REGISTRY: dict[str, Code] = {
                                                                   "update, yours"), _D + "doctor"),
     "containers.unhealthy": Code("fail", "{service} is unhealthy (restarted {count} times)",
                                  ("user", "say", "read its log yourself, in a terminal of your own: docker compose -p "
-                                                 "pda -f deploy/compose.yaml logs {service} (an agent never reads a "
+                                                 "ark-demo -f deploy/compose.yaml logs {service} (an agent never reads a "
                                                  "log's text)"), _D + "doctor"),
     "containers.restarting": Code("warn", "{service} has restarted {count} times (its last exit code {exit_code})",
                                   ("user", "say", "read its log yourself, in a terminal of your own: docker compose -p "
-                                                  "pda -f deploy/compose.yaml logs {service} (an agent never reads a "
+                                                  "ark-demo -f deploy/compose.yaml logs {service} (an agent never reads a "
                                                   "log's text)"), _D + "doctor"),
     "logs.unbounded": Code("warn", "{service} logs through Docker's {driver} driver, not the bounded local one "
                                    "(DR-138)", ("agent", "run", f"{_I} start"), _D + "doctor"),
     "logs.errors": Code("warn", "{service}: {count} line(s) of the kind {kind}, between {first} and {last}",
-                        ("user", "say", "read its log yourself, in a terminal of your own: docker compose -p pda -f "
+                        ("user", "say", "read its log yourself, in a terminal of your own: docker compose -p ark-demo -f "
                                         "deploy/compose.yaml logs {service} (an agent never reads a log's text)"),
                         _D + "doctor"),
     "networks.overlap": Code("warn", "the demo's {network} network ({subnet}) overlaps {other}",

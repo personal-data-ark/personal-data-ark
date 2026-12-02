@@ -57,11 +57,11 @@ WILL_TOUCH = ("this clone's .venv", "build/install/", "settings.yaml, deploy/.en
               "through the engine, and the settings.yaml.before-* copies adopt and restore keep",
               "secrets/: the Funnel node's key (connector_ts_authkey) and your own values the answers give "
               "(install-personal.yaml)", "build/model-quality, the page's folder, when a start makes it (only then "
-              "does remove --everything remove it)", "the Ark in the compose project pda that the engine makes and "
+              "does remove --everything remove it)", "the Ark in the compose project ark-demo that the engine makes and "
               "records (the made-up life), and the images its start builds and pulls, which the removals delete")
-WILL_NOT_TOUCH = ("any other folder, project or container (a pda the engine did not make, and pda-test, among "
-                  "them)", "Tailscale", "the Tailscale admin console", "claude.ai or any AI's settings",
-                  "your mail, calendars or files", "any system setting")
+WILL_NOT_TOUCH = ("any other folder, project or container (an ark-demo the engine did not make, an Ark of your "
+                  "own and ark-test, among them)", "Tailscale", "the Tailscale admin console",
+                  "claude.ai or any AI's settings", "your mail, calendars or files", "any system setting")
 
 
 def _after_reset(command: str | None) -> bool:
@@ -387,7 +387,7 @@ def cmd_answer(args, clone: engine.Clone, r: Result) -> None:
     if local:
         from pda.install import connect
 
-        # this install's pda, beside a gateway that says demo, before anything is kept (DR-235)
+        # this install's ark-demo, beside a gateway that says demo, before anything is kept (DR-235)
         setup = connect.local_ready(clone, current, {**draft.answers, **dict(parsed)})
     kept = dict(draft.answers)
     for qid, value in parsed:
@@ -640,7 +640,7 @@ def cmd_adopt(args, clone: engine.Clone, r: Result) -> None:
     draft = engine.read_draft(clone)
     for old, said in draft.said:
         r.add("draft.migrated", old=old, said=said)
-    current, _ = check.settings_refusals(clone, draft)       # validation, the made-up life, the store's mark, pda
+    current, _ = check.settings_refusals(clone, draft)       # validation, the made-up life, the store's mark, ark-demo
     if not current.hand_edit:
         r.add("adopt.nothing")
         r.data = {"answers": [], "kept": [], "difference": _NO_DIFFERENCE, "written": False}
@@ -753,7 +753,7 @@ def cmd_restart(args, clone: engine.Clone, r: Result) -> None:
     draft = engine.read_draft(clone)
     for old, said in draft.said:
         r.add("draft.migrated", old=old, said=said)
-    current, _ = check.settings_refusals(clone, draft)       # the made-up life, the mark, the copy, pda not pda-test
+    current, _ = check.settings_refusals(clone, draft)       # the made-up life, the mark, the copy, ark-demo not ark-test
     r.data = start.restart(clone, current, engine.values(draft.answers, _facts()), args.service, args.dry_run,
                            r.found)
 

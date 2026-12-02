@@ -48,7 +48,7 @@ MODULES = ("pda.install", "demo.narrate")
 # as the wizard. A command's words end at a quote, a backtick, `(` or a line's end, and with a word that ends a
 # clause (`--yes,`), as the codes' fixes write them.
 _PY = r"(?<![\w.\\/-])(?:[^\s`\"'”(]*[\\/])?(?:python3?|py)(?:\.exe)?"
-_HEAD = re.compile(_PY + r"[ \t]+-m[ \t]+((?:pda\.install|demo\.narrate)[\w.]*)")
+_HEAD = re.compile(_PY + r"[ \t]+-m[ \t]+((?:pda.install|demo\.narrate)[\w.]*)")
 _ARGS = re.compile(r"(?:[ \t]+[^\s`\"'”(]+)*")
 _RUN = re.compile(_HEAD.pattern + _ARGS.pattern)
 _SPAN = re.compile(r"`([^`\n]+)`")

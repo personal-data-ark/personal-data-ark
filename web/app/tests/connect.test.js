@@ -12,7 +12,7 @@ import { byText, fakeServer, settle, testNames } from './helpers.js';
 const names = testNames();
 const CARD = 'c-madeUpConsent000000001';
 const PAIRING = '48291375';            // what the fake server's window gives
-const PUBLIC = 'https://pda-connector.example.ts.net';
+const PUBLIC = 'https://ark-connector.example.ts.net';
 let app;
 let target;
 let realMatch;

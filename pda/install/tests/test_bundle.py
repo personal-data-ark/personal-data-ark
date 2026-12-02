@@ -34,7 +34,7 @@ def _pairs(answers: dict) -> list[str]:
 
 def _running(clone: Path, docker, capsys) -> None:
     assert agent(capsys, "answer", *_pairs(ALL))["exit"] == 0 and agent(capsys, "apply")["exit"] == 0
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     assert agent(capsys, "start")["exit"] == 0
 
 
@@ -47,7 +47,7 @@ def _block(text: str) -> dict:
 def _written(env: dict, clone: Path) -> tuple[Path, str]:
     assert env["exit"] == 0 and codes_of(env)[-1] == "bundle.written", env["findings"]
     path = clone / env["data"]["path"]
-    assert path.suffix == ".txt" and path.name.startswith("pda-support-") and path.parent == clone / "build" / "install"
+    assert path.suffix == ".txt" and path.name.startswith("ark-support-") and path.parent == clone / "build" / "install"
     text = path.read_text(encoding="utf-8")
     assert env["data"]["size"] == len(text.encode("utf-8"))
     return path, text
@@ -161,7 +161,7 @@ def test_ins26_an_allow_listed_value_carrying_an_email_is_refused_and_nothing_wr
     (clone / "settings.yaml").write_text(f"assistant:\n  model: '{address}'\n", encoding="utf-8")
     env = agent(capsys, "doctor", "--bundle")
     assert env["exit"] == 1 and codes_of(env)[-1] == "bundle.refused" and env["data"]["written"] is False
-    assert not list((clone / "build" / "install").glob("pda-support-*"))
+    assert not list((clone / "build" / "install").glob("ark-support-*"))
     said = json.dumps(env)
     assert address not in said and "mailbox-q7" not in said
     assert all(re.fullmatch(r".+ \(line \d+\)", p) for p in env["data"]["problems"])
@@ -177,7 +177,7 @@ def test_ins26_a_private_term_is_refused_and_nothing_written(clone, docker, caps
     (clone / "settings.yaml").write_text(f"assistant:\n  model: {term}\n", encoding="utf-8")
     env = agent(capsys, "doctor", "--bundle")
     assert env["exit"] == 1 and codes_of(env)[-1] == "bundle.refused"
-    assert not list((clone / "build" / "install").glob("pda-support-*"))
+    assert not list((clone / "build" / "install").glob("ark-support-*"))
     assert term.lower() not in json.dumps(env).lower()
     assert any("private term" in p for p in env["data"]["problems"])
 
@@ -195,7 +195,7 @@ def test_out_names_a_folder_that_is_there(clone, docker, capsys, tmp_path):
     there = tmp_path / "there"
     there.mkdir()
     env = agent(capsys, "doctor", "--bundle", "--out", str(there))
-    assert env["exit"] == 0 and len(list(there.glob("pda-support-*.txt"))) == 1
+    assert env["exit"] == 0 and len(list(there.glob("ark-support-*.txt"))) == 1
     assert agent(capsys, "doctor", "--bundle", "--since", "3")["exit"] == 2
 
 
@@ -203,7 +203,7 @@ def test_a_finding_carries_its_safe_values_alone():
     f = bundle.finding_of("logs.errors", {"service": "gateway", "count": 2, "kind": "other", "first": "x",
                                           "last": "y"})
     assert f["message"] == "gateway: 2 line(s) of the kind other, between x and y"
-    f = bundle.finding_of("install.not-ours", {"project": "pda", "why": "a reason naming /home/someone"})
+    f = bundle.finding_of("install.not-ours", {"project": "ark-demo", "why": "a reason naming /home/someone"})
     assert "/home/someone" not in f["message"] and bundle.NOT_SHOWN in f["message"]
     assert bundle.finding_of("ports.published", {"service": "page", "address": "192.0.2.7:7403"})["message"] == \
         f"page publishes {bundle.NOT_SHOWN}, beyond 127.0.0.1"
@@ -249,4 +249,4 @@ def test_a_bundle_that_cannot_be_written_leaves_nothing_and_answers_an_envelope(
     assert env["exit"] == 1 and codes_of(env)[-1] == "bundle.not-written", env["findings"]
     assert env["data"]["written"] is False and env["data"]["path"] is None
     assert "OSError" in env["findings"][-1]["message"] and env["user_steps"]
-    assert not [p.name for p in (clone / "build" / "install").iterdir() if "pda-support-" in p.name]
+    assert not [p.name for p in (clone / "build" / "install").iterdir() if "ark-support-" in p.name]

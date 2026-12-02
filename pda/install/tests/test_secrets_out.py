@@ -92,7 +92,7 @@ def test_no_subcommand_says_a_secret(name, secrets_set, docker, capsys):
 
 
 def test_a_whole_run_leaves_no_secret_in_what_it_says_or_in_build_install(secrets_set, docker, capsys):
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     said = []
     for argv in (["plan"], ["questions", "--stage", "connect"], ["explain", "connect.funnel"], ["apply"],
                  ["check", "--containers"], ["start", "--dry-run"], ["start"], ["check", "--containers"]):
@@ -163,7 +163,7 @@ def test_ins5_with_the_key_typed_into_its_prompt(clone, docker, capsys, monkeypa
     funnel_applied(capsys, FUNNEL)
     code, said, _ = type_key(monkeypatch, capsys, KEY)
     assert code == 0 and _leaks(said) == [], said
-    docker.set(health="demo", up_volumes=["pda_store-data", "pda_connector-tailscale"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data", "ark-demo_connector-tailscale"])
     seen = [said]
     steps = [(["secrets"], 0), (["plan"], 0), (["questions", "--stage", "connect"], 0),
              (["explain", "connect.funnel"], 0), (["apply"], 0), (["check"], 0), (["start", "--dry-run"], 0),

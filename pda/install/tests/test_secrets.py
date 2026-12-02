@@ -362,7 +362,7 @@ def test_a_tailnet_typed_into_the_prompt_is_in_no_file_but_the_private_ones_and_
                  ["remove", "--everything", "--dry-run"], ["tour", "--list"], ["answer", "demo.page=true"]):
         env = agent(capsys, *argv)
         assert TAILNET not in str(env) and name not in str(env), argv
-    assert any(f.name.startswith("pda-support-") for f in (clone / "build" / "install").iterdir()), \
+    assert any(f.name.startswith("ark-support-") for f in (clone / "build" / "install").iterdir()), \
         "the bundle was written, and is searched with the rest"
     assert _files_holding(clone.parent, TAILNET) == [] and _files_holding(clone.parent, name) == []
 

@@ -3,13 +3,13 @@
 # scripts/demo.ps1 is the same for PowerShell. Made-up life only: nothing of yours is read.
 #
 #   sh scripts/demo.sh                 the data store, the made-up life, the page's server, the gateway and
-#                                      the connector (compose project `pda`; refused unless the settings say made-up life alone)
+#                                      the connector (compose project `ark-demo`; refused unless the settings say made-up life alone)
 #   sh scripts/demo.sh --page-local    and the page on http://127.0.0.1:7403 (deploy/compose.page-dev.yaml)
 #   sh scripts/demo.sh --assistant     and the assistant on the Ark's own Ollama: pulls the model once
 #                                      (about 6.6 GB); an NVIDIA GPU with 10-12 GB suits it. On less (8 GB)
 #                                      it warns and goes on, slower; assistant.small_gpu makes it smaller
 #   sh scripts/demo.sh --standin       the assistant on the stand-in model instead (no GPU, no download):
-#                                      scripted answers, for CI and a look; the tests' project (`pda-test`)
+#                                      scripted answers, for CI and a look; the tests' project (`ark-test`)
 #   sh scripts/demo.sh --down          take it down (every volume stays)
 #   sh scripts/demo.sh --down --wipe   and remove the made-up life's own volumes (demo-life, demo-ca, demo-tls)
 #                                      alone, never the store's data or another volume of the Ark; refused
@@ -26,21 +26,21 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-project=pda
+project=ark-demo
 files="-f deploy/compose.yaml -f deploy/compose.connector.yaml"
 assistant=""
 model=""
 standin=""
 down=""
 wipe=""
-# The made-up life's own volumes in `pda`: what --down --wipe removes there, and nothing else (the store's
+# The made-up life's own volumes in `ark-demo`: what --down --wipe removes there, and nothing else (the store's
 # data, the page's approval key, the connector's state and the rest are the Ark's, whatever it holds).
 DEMO_VOLUMES="demo-life demo-ca demo-tls"
 for arg in "$@"; do
     case "$arg" in
         --page-local) files="$files -f deploy/compose.page-dev.yaml" ;;
         --assistant) assistant=model; model=1 ;;
-        --standin) assistant=standin; standin=1; project=pda-test ;;
+        --standin) assistant=standin; standin=1; project=ark-test ;;
         --down) down=1 ;;
         --wipe) wipe=1 ;;
         -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
@@ -67,10 +67,10 @@ if [ -z "$py" ]; then
     "$base" -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "demo: Python 3.10 or newer is needed" >&2; exit 1; }
 fi
 
-# A checkout while the live Ark runs from its release copy (DR-118): the project pda is the copy's alone, so the
+# A checkout while the live Ark runs from its release copy (DR-118): the Ark is the copy's alone, so the
 # demo neither starts, recreates nor takes it down from here (DR-125); --standin (the tests' project) still runs.
 # Asked before anything is made here, a .venv included (the check needs no package: DR-134).
-if [ "$project" = pda ] && ! "${py:-$base}" -m pda.release check demo; then
+if [ "$project" = ark-demo ] && ! "${py:-$base}" -m pda.release check demo; then
     exit 1
 fi
 
@@ -84,7 +84,7 @@ if [ -z "$py" ]; then
 fi
 
 envfile=""
-if [ "$project" = pda-test ]; then
+if [ "$project" = ark-test ]; then
     # The tests' project on its own store subnet (DR-63), as the conformance suite runs it.
     envfile=$(mktemp)
     trap 'rm -f "$envfile"' EXIT
@@ -103,10 +103,10 @@ if [ -n "$down" ]; then
     if [ -n "$envfile" ]; then "$py" -m pda.settings env --test | grep -E '^PDA_STORE_(SUBNET|GATEWAY)=' > "$envfile"; fi
     if [ -z "$wipe" ]; then
         compose down --remove-orphans
-    elif [ "$project" = pda-test ]; then
+    elif [ "$project" = ark-test ]; then
         compose down -v --remove-orphans        # the tests' project: every volume in it is the tests' own
     else
-        # `pda` is the Ark's own project too: its volumes may hold your data, so the made-up life's alone go.
+        # Your own data in `ark-demo` is refused by the settings; were it there anyway, the made-up life's alone go.
         if ! "$py" -m pda.settings demo-only; then
             echo "demo: --wipe refused: these settings say this Ark holds your own data (or could not be read)," >&2
             echo "demo: so no volume is removed; --down alone takes it down" >&2
@@ -128,14 +128,14 @@ requirements() {
         "$py" -m pip install --quiet --disable-pip-version-check --require-hashes -r requirements.lock
     fi
 }
-if [ "$project" = pda ]; then
-    # `pda` is the Ark's own project too (round 2 review, infrastructure L1): on an Ark that holds your own data
+if [ "$project" = ark-demo ]; then
+    # `ark-demo` is the demo's project (round 2 review, infrastructure L1): on an Ark that holds your own data
     # the demo's start would recreate its services from deploy/.env with compose.yaml and the connector alone
     # (no tunnel, push or page sidecar), so it starts only where the settings serve the made-up life alone.
     "$py" -c 'import yaml' >/dev/null 2>&1 || requirements      # a fresh .venv: the settings' reader first
     if ! "$py" -m pda.settings demo-only; then
         echo "demo: refused: these settings say this Ark holds your own data (or could not be read), and the demo" >&2
-        echo "demo: starts in the compose project pda, which would recreate your services without their tunnel, push" >&2
+        echo "demo: starts in the compose project ark-demo, which would recreate your services without their tunnel, push" >&2
         echo "demo: and page sidecars; start your Ark as deploy/README.md says (or --standin, the tests' project)" >&2
         exit 1
     fi

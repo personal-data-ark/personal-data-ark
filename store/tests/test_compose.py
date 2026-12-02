@@ -35,7 +35,7 @@ PINNED = re.compile(r"^[a-z0-9./-]+:v?\d+(\.\d+)+(-[a-z0-9.]+)?@sha256:[0-9a-f]{
 
 
 def test_project_name():
-    assert BASE["name"] == "pda"
+    assert BASE["name"] == "ark-demo"
 
 
 INHIBIT = {"com.docker.network.bridge.inhibit_ipv4": "true"}
@@ -367,8 +367,8 @@ def test_the_page_dev_override_publishes_the_page_on_loopback_alone():
                                    # never the VM's link: this page trusts any local peer (DR-55, the review's M1)
                                    "PDA_PAGE_VM_LINK": "",
                                    # its own role: the made-up life's errands alone (store/tests/test_roles.py)
-                                   "PDA_STORE_USER": "${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}",
-                                   "PDA_STORE_PASSWORD": "${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}"}
+                                   "PDA_STORE_USER": "${PDA_STORE_PAGE_DEV_USER:-ark_page_dev}",
+                                   "PDA_STORE_PASSWORD": "${PDA_STORE_PAGE_DEV_PASSWORD:-ark-page-dev-demo-only}"}
     assert "!override [store, page, page-dev]" in (DEPLOY / "compose.page-dev.yaml").read_text(encoding="utf-8")
     assert PAGE_DEV["networks"] == {"page-dev": {}}
     # Development trusts any peer: it serves the made-up life alone, whatever PDA_PAGE_MODE says.
@@ -389,7 +389,7 @@ def test_the_page_sidecar_is_tailnet_only_and_the_one_service_with_a_way_out():
         {"subnet": "${PDA_PAGE_SUBNET:-10.240.75.0/28}", "ip_range": "${PDA_PAGE_IP_RANGE:-10.240.75.0/29}"}]}}}
     assert PINNED.match(side["image"]) and side["image"].startswith("tailscale/tailscale:")
     # Its machine name is the settings', and never the page server's own service name.
-    assert side["hostname"] == side["environment"]["TS_HOSTNAME"] == "${PDA_PAGE_HOSTNAME:-pda-page}"
+    assert side["hostname"] == side["environment"]["TS_HOSTNAME"] == "${PDA_PAGE_HOSTNAME:-ark-page}"
     assert settings.load(settings.EXAMPLE_FILE).get("tunnel.page_hostname") not in settings.PAGE_SERVICES
     env = side["environment"]
     assert env["TS_USERSPACE"] == "true" and "TS_AUTHKEY" not in env and "TS_AUTH_KEY" not in env
@@ -427,7 +427,7 @@ def test_the_gateway_is_internal_with_no_port_and_its_local_listener_inside():
     assert command[command.index("--page-bind") + 1] == "gateway-for-page"
     assert gateway["tmpfs"] == ["/run/pda-gateway:uid=10001,gid=10001,mode=0700", "/tmp"], "the token: its user alone"
     # the live images by their own tag (DR-125): 0.1-dev in a checkout, <project>-live in a release copy
-    assert gateway["image"] == "pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}" and gateway["build"]["dockerfile"] == "deploy/gateway.Dockerfile"
+    assert gateway["image"] == "ark-gateway:${PDA_IMAGE_TAG:-0.1-dev}" and gateway["build"]["dockerfile"] == "deploy/gateway.Dockerfile"
     for override in (DEV, PAGE_DEV):
         assert "gateway" not in override["services"], "no override publishes the gateway"
 
@@ -480,7 +480,7 @@ def test_each_service_connects_with_its_own_role_and_no_container_reads_a_passwo
         elif name == "store":
             assert all(f"PDA_STORE_{r}_PASSWORD" in env for r in ("SOURCES", "PAGE", "GATEWAY"))
         elif name == "demo-load":
-            assert env["PGUSER"] == "${PDA_STORE_USER:-pda}", "the made-up life's own loader"
+            assert env["PGUSER"] == "${PDA_STORE_USER:-ark}", "the made-up life's own loader"
         else:
             assert "PASSWORD" not in text, name
     for path in DEPLOY.glob("compose*.yaml"):
@@ -667,11 +667,11 @@ def test_the_demos_sources_and_fake_mail_are_hardened(name, memory, caps):
 
 
 def test_the_live_images_have_a_tag_no_checkouts_build_uses():
-    """Round 4, infrastructure L1: builds in a checkout (the demo, conformance, pda-test) re-tagged the images
+    """Round 4, infrastructure L1: builds in a checkout (the demo, conformance, ark-test) re-tagged the images
     the live project runs. Every image the Ark builds is tagged by PDA_IMAGE_TAG: 0.1-dev in a checkout and for
     the tests' project, `<project>-live` in a release copy (pda.upgrade hands it too)."""
     for path in DEPLOY.glob("compose*.yaml"):
-        for image in re.findall(r"image: (pda-[a-z-]+:\S+)", path.read_text(encoding="utf-8")):
+        for image in re.findall(r"image: (ark-[a-z-]+:\S+)", path.read_text(encoding="utf-8")):
             assert image.endswith(":${PDA_IMAGE_TAG:-0.1-dev}"), (path.name, image)
     example = settings.load(settings.EXAMPLE_FILE)
     assert example.compose_env()["PDA_IMAGE_TAG"] == "0.1-dev" == example.compose_env(test=True)["PDA_IMAGE_TAG"]

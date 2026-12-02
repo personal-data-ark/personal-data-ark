@@ -62,10 +62,10 @@ def troubled(clone, docker, capsys, monkeypatch):
     env_file = clone / "deploy" / ".env"
     env_file.write_text(env_file.read_text(encoding="utf-8") + "PDA_SOMETHING_BY_HAND=1\n", encoding="utf-8")
     rec = record.new(clone)
-    rec.volumes = {"pda_store-data": T0}
+    rec.volumes = {"ark-demo_store-data": T0}
     record.write(clone, rec)
-    docker.set(compose="2.20.0", volumes={"pda_store-data": {"CreatedAt": T0, "project": "pda"}},
-               projects=[{"Name": "pda", "Status": "running(7)",
+    docker.set(compose="2.20.0", volumes={"ark-demo_store-data": {"CreatedAt": T0, "project": "ark-demo"}},
+               projects=[{"Name": "ark-demo", "Status": "running(7)",
                           "ConfigFiles": ",".join(str((clone / f).resolve()) for f in FILES)}],
                ps=[{"Service": "gateway", "State": "running", "Health": "healthy", "Publishers": []},
                    {"Service": "connector", "State": "restarting", "Health": "", "Publishers": []},
@@ -78,7 +78,7 @@ def troubled(clone, docker, capsys, monkeypatch):
                         "page": {"LogType": "json-file"}, "connector-sidecar": {"Created": _ago(days=3)},
                         "gateway": {"StartedAt": _ago(days=2)}},
                logs={"gateway": LOGS},
-               networks=[{"Name": "pda_store", "ID": "n0", "Labels": "com.docker.compose.project=pda",
+               networks=[{"Name": "ark-demo_store", "ID": "n0", "Labels": "com.docker.compose.project=ark-demo",
                           "Subnets": ["10.240.77.0/28"]},
                          {"Name": "someone-elses", "ID": "n1", "Labels": "", "Subnets": ["10.240.77.0/24"]}],
                df=[{"Type": "Images", "Size": "9GB", "Reclaimable": "1GB"}])
@@ -181,7 +181,7 @@ def test_a_store_marked_own_gives_that_alone(clone, docker, capsys, monkeypatch)
 
 
 def test_a_pda_not_this_installs_is_never_read_further(clone, docker, capsys):
-    docker.set(projects=[{"Name": "pda", "Status": "running(4)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(4)",
                           "ConfigFiles": str((clone / "deploy" / "compose.yaml").resolve())}])
     env = agent(capsys, "doctor")
     assert "install.not-ours" in codes_of(env)
@@ -210,7 +210,7 @@ def test_a_healthy_running_demo_has_no_fail(clone, docker, capsys):
     """The stand-in's version of the design's check on the demo's running project (that check itself is a by-hand
     step: the report names it)."""
     assert agent(capsys, "answer", *_pairs(ALL))["exit"] == 0 and agent(capsys, "apply")["exit"] == 0
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     assert agent(capsys, "start")["exit"] == 0
     env = agent(capsys, "doctor", "--containers")
     assert env["exit"] == 0 and not [f for f in env["findings"] if f["level"] == "fail"], env["findings"]

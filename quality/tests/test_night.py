@@ -386,7 +386,7 @@ def test_dr352_a_canary_segment_with_no_hermes_label_is_said_and_counted(monkeyp
     monkeypatch.setattr(canary, "records", lambda private, repo, cases: _QStack.calls.append(("records",)) or [])
     report = types.SimpleNamespace(data={})
     hard = types.SimpleNamespace(stopping=threading.Event(), report=report,
-                                 stack=types.SimpleNamespace(project="pda-test", keeper=None, closing=threading.Event()))
+                                 stack=types.SimpleNamespace(project="ark-test", keeper=None, closing=threading.Event()))
     assert night.canary_segment(hard, tmp_path, day=False) == {"run": False, "error": "SetupUnread"}
     assert _QStack.calls == [("compose", "build"), ("hermes",)]
     assert report.data["canary_errors"] == 1
@@ -445,7 +445,7 @@ def _segment(monkeypatch, tmp_path, accepted):
     monkeypatch.setattr(night, "model_digest", digest)
     monkeypatch.setattr(night, "canary_cases", lambda path=None: _QStack.calls.append(("cases",)) or [])
     hard = types.SimpleNamespace(stopping=threading.Event(), report=types.SimpleNamespace(data={}),
-                                 stack=types.SimpleNamespace(project="pda-test", keeper=None,
+                                 stack=types.SimpleNamespace(project="ark-test", keeper=None,
                                                              closing=threading.Event()))
     found = night.canary_segment(hard, tmp_path, day=False, out=tmp_path / "out")
     assert isinstance(hard.stack, types.SimpleNamespace) and nightstack                 # the red team's stack back
@@ -486,7 +486,7 @@ def test_m6_a_broken_canary_is_said_counted_and_taken_down(monkeypatch, tmp_path
     monkeypatch.setattr(canary, "records", lambda private, repo, cases: [])
     report = types.SimpleNamespace(data={})
     hard = types.SimpleNamespace(stopping=threading.Event(), report=report,
-                                 stack=types.SimpleNamespace(project="pda-test", keeper=None, closing=threading.Event()))
+                                 stack=types.SimpleNamespace(project="ark-test", keeper=None, closing=threading.Event()))
     assert night.canary_segment(hard, tmp_path, day=False) == {"run": False, "error": "CaseRefused"}
     assert report.data["canary_errors"] == 1 and "the canary broke (CaseRefused)" in capsys.readouterr().out
 

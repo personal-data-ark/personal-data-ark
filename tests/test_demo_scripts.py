@@ -39,9 +39,9 @@ def test_the_two_scripts_use_the_same_files_and_services():
 
 
 def test_the_stand_in_runs_in_the_tests_project_on_the_tests_subnet():
-    """The stand-in model never takes Ollama's place in `pda` (assistant/tests/standin.compose.yaml says so)."""
-    assert "--standin) assistant=standin; standin=1; project=pda-test" in SH
-    assert "$project = 'pda-test'" in PS
+    """The stand-in model never takes Ollama's place in `ark-demo` (assistant/tests/standin.compose.yaml says so)."""
+    assert "--standin) assistant=standin; standin=1; project=ark-test" in SH
+    assert "$project = 'ark-test'" in PS
     for text in (SH, PS):
         assert "env --test" in text and "PDA_STORE_(SUBNET|GATEWAY)" in text
 
@@ -52,7 +52,7 @@ def test_neither_script_removes_volumes_unless_asked():
 
 
 def test_both_scripts_name_the_same_demo_volumes_and_none_of_the_arks():
-    """--wipe in `pda` removes the made-up life's own volumes alone: never the store's data, the page's approval
+    """--wipe in `ark-demo` removes the made-up life's own volumes alone: never the store's data, the page's approval
     key, the connector's state or any other volume a compose file of the Ark declares."""
     sh = re.search(r'^DEMO_VOLUMES="([^"]+)"', SH, re.M).group(1).split()
     ps = re.findall(r"'([a-z-]+)'", re.search(r"^\$demoVolumes = @\(([^)]*)\)", PS, re.M).group(1))
@@ -149,10 +149,10 @@ NO_PS = sys.platform != "win32" or shutil.which("powershell.exe") is None
 
 def _removes_the_demo_volumes_alone(calls: list[str]) -> None:
     downs = [c for c in calls if " down " in f" {c} "]
-    assert len(downs) == 1 and "-p pda " in downs[0] and " -v" not in downs[0], calls
+    assert len(downs) == 1 and "-p ark-demo " in downs[0] and " -v" not in downs[0], calls
     removed = [c for c in calls if c.startswith("volume rm")]
-    assert removed and all(c.startswith("volume rm --force pda_demo-") for c in removed), calls
-    assert {c.rsplit(" ", 1)[1] for c in removed} == {"pda_demo-life", "pda_demo-ca", "pda_demo-tls"}
+    assert removed and all(c.startswith("volume rm --force ark-demo_demo-") for c in removed), calls
+    assert {c.rsplit(" ", 1)[1] for c in removed} == {"ark-demo_demo-life", "ark-demo_demo-ca", "ark-demo_demo-tls"}
     assert not any(v in c for c in calls for v in ARKS_VOLUMES), calls
 
 
@@ -176,7 +176,7 @@ def test_sh_wipe_with_the_standin_is_the_tests_project_whole(demo_tree, tmp_path
     done, calls = _sh(tmp_path, OWN, "--standin", "--down", "--wipe", root=demo_tree)
     assert done.returncode == 0, done.stdout + done.stderr
     downs = [c for c in calls if " down " in f" {c} "]
-    assert len(downs) == 1 and "-p pda-test " in downs[0] and "down -v --remove-orphans" in downs[0], calls
+    assert len(downs) == 1 and "-p ark-test " in downs[0] and "down -v --remove-orphans" in downs[0], calls
     assert not any(c.startswith("volume rm") for c in calls)
 
 
@@ -215,16 +215,16 @@ def test_powershell_wipe_with_the_standin_is_the_tests_project_whole(demo_tree, 
     done, calls = _ps(tmp_path, OWN, "-Standin", "-Down", "-Wipe", root=demo_tree)
     assert done.returncode == 0, done.stdout + done.stderr
     downs = [c for c in calls if " down " in f" {c} "]
-    assert len(downs) == 1 and "-p pda-test " in downs[0] and "down -v --remove-orphans" in downs[0], calls
+    assert len(downs) == 1 and "-p ark-test " in downs[0] and "down -v --remove-orphans" in downs[0], calls
     assert not any(c.startswith("volume rm") for c in calls)
 
 
 def test_the_walkthroughs_question_refuses_any_project_but_the_tests(monkeypatch, capsys):
-    """L6: `--question pda` (the Ark's own project) is refused before anything is asked."""
+    """L6: `--question ark-demo` (the demo's project) is refused before anything is asked."""
     from demo import walkthrough
     asked = []
     monkeypatch.setattr(walkthrough, "ask_question", lambda project: asked.append(project) or 0)
-    for project in ("pda", "pda-test2", ""):
+    for project in ("ark-demo", "pda-test2", ""):
         assert walkthrough.main(["--question", project]) == 2, project
     assert asked == [] and "only the tests' project" in capsys.readouterr().err
     assert walkthrough.main(["--question", walkthrough.PROJECT]) == 0 and asked == [walkthrough.PROJECT]
@@ -245,8 +245,8 @@ def test_the_powershell_script_parses():
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-# Round 2 of the whole-system review, infrastructure L1 and L5 (DR-92): the demo starts in `pda`, the Ark's own
-# project too, only where the settings serve the made-up life alone, the check made before anything is installed
+# Round 2 of the whole-system review, infrastructure L1 and L5 (DR-92): the demo starts in `ark-demo`
+# only where the settings serve the made-up life alone, the check made before anything is installed
 # or started; and it installs the hash-pinned lock where the lock fits, the page's packages without install scripts.
 @pytest.mark.skipif(NO_SH, reason="no sh here")
 @pytest.mark.parametrize("settings_text", [OWN, REAL_SOURCES])
@@ -267,10 +267,10 @@ def test_powershell_up_in_pda_is_refused_when_the_settings_say_your_own_data(dem
 
 
 def test_both_scripts_check_the_settings_before_installing_and_install_the_lock_where_it_fits():
-    up = SH[SH.index('if [ "$project" = pda ]; then\n    # `pda` is the Ark'):]
+    up = SH[SH.index('if [ "$project" = ark-demo ]; then\n    # `ark-demo` is the demo'):]
     assert up.index("pda.settings demo-only") < up.index("\nrequirements\n") < up.index("compose up -d")
     assert '--require-hashes -r requirements.lock' in SH and "sys.version_info < (3, 12)" in SH
-    ps_up = PS[PS.index("if ($project -eq 'pda') {\n        # `pda` is the Ark"):]
+    ps_up = PS[PS.index("if ($project -eq 'ark-demo') {\n        # `ark-demo` is the demo"):]
     assert ps_up.index("pda.settings demo-only") < ps_up.index("Invoke-Checked $py $install\n    Invoke-Checked $py @('-m', 'pda.settings', 'check')")
     assert "npm ci --no-audit --no-fund --ignore-scripts" in SH and "'ci', '--no-audit', '--no-fund', '--ignore-scripts'" in PS
     # The page's build needs no install script: the only package of its lock with one is fsevents (macOS, optional).
@@ -325,7 +325,7 @@ def test_every_runner_reads_the_same_settings_file(monkeypatch):
 
     monkeypatch.setenv("PDA_SETTINGS", "made-up-settings.yaml")
     monkeypatch.setenv("PDA_STORE_SUBNET", "10.240.77.0/28")
-    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "pda")
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "ark-demo")
     env = reference.clean_env()
     assert env.get("PDA_SETTINGS") == "made-up-settings.yaml"
     assert not any(k.upper() in ("PDA_STORE_SUBNET", "COMPOSE_PROJECT_NAME") for k in env)

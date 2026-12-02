@@ -13,7 +13,7 @@ waits on a timer: where the scenario has the user act on the Ark's page, the pag
 and the user asks again when ready.
 
 It is narrate's client, not a second one: the checks of each answer (`narrate.check_answer`, `counts`, `said_of`),
-the refusals it runs against (`narrate.ready`: the installer's `pda` alone, INS-18), the client and its callback
+the refusals it runs against (`narrate.ready`: the installer's `ark-demo` alone, INS-18), the client and its callback
 (`connector.oauth.DEMO_MOCK`, INS-19), the tokens (`build/install/mock-ai/tokens.json`) and the one-at-a-time lock
 (DR-214) are demo/narrate.py's, imported.
 

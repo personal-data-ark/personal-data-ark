@@ -204,7 +204,7 @@ class ConformanceListener(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     server: ConformanceListener
-    server_version = "pda-gateway"
+    server_version = "ark-gateway"
     sys_version = ""
     protocol_version = "HTTP/1.1"
     timeout = api.SOCKET_TIMEOUT

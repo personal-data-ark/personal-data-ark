@@ -351,7 +351,7 @@ class Refused(Exception):
 
 class Handler(BaseHTTPRequestHandler):
     server: PageServer
-    server_version = "pda-page"
+    server_version = "ark-page"
     sys_version = ""
     protocol_version = "HTTP/1.1"
     timeout = SOCKET_TIMEOUT

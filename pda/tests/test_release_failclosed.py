@@ -224,7 +224,7 @@ def test_4_a_worktree_of_the_copy_is_a_copy(world, monkeypatch, capsys):
     _git(live, "worktree", "add", "-q", "--detach", str(tree))
     assert release.is_release(tree) is True and release.copy_in_use(tree) is None
     release.image_tag.cache_clear()
-    assert release.image_tag(tree) == "pda-live"
+    assert release.image_tag(tree) == "ark-live"
     # recorded by the checkout, with nothing at <checkout>-live: the checkout is refused
     shutil.move(str(live), str(live.parent / "moved-live"))
     _git(live.parent / "moved-live", "worktree", "repair", str(tree))
@@ -271,7 +271,7 @@ def test_the_copys_own_side_reads_its_config_when_git_cannot(world, monkeypatch)
             m.setenv(name, value)
             release.image_tag.cache_clear()
             assert release.is_release(live) is True and release.copy_in_use(live) is None
-            assert release.image_tag(live) == "pda-live"
+            assert release.image_tag(live) == "ark-live"
             assert "has no secrets/ folder" in agent.where_problem("host", live)
 
 

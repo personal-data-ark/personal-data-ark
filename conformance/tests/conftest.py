@@ -1,5 +1,5 @@
 """The reference build in this process, for the conformance suite's own tests: the fixture loaded by
-the demo's loader into the tests' demo database (the `pda-test` project's `store_demo`, made-up rows
+the demo's loader into the tests' demo database (the `ark-test` project's `store_demo`, made-up rows
 alone), its silver and gold rebuilt by the sources' own code; a gateway over it in conformance mode
 (the fixture's callers, a short lapse, the controls on the loopback) with a model in this process for
 `ask`; its connector listener; and the real connector before it, with the conformance clients. The

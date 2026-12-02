@@ -14,14 +14,14 @@ import pytest
 from deploy import leakscan
 
 CONNECTOR = {"id": "c1", "service": "connector",
-             "networks": {"pda_connector": {"ip": "10.240.74.3", "ip6": "", "aliases": [], "dns": []}}}
+             "networks": {"ark-demo_connector": {"ip": "10.240.74.3", "ip6": "", "aliases": [], "dns": []}}}
 GATEWAY = {"id": "g1", "service": "gateway",
-           "networks": {"pda_connector": {"ip": "10.240.74.2", "ip6": "", "aliases": [], "dns": []},
-                        "pda_store": {"ip": "10.240.77.3", "ip6": "", "aliases": [], "dns": []}}}
-STORE = {"id": "s1", "service": "store", "networks": {"pda_store": {"ip": "10.240.77.2", "ip6": "", "aliases": [], "dns": []}}}
+           "networks": {"ark-demo_connector": {"ip": "10.240.74.2", "ip6": "", "aliases": [], "dns": []},
+                        "ark-demo_store": {"ip": "10.240.77.3", "ip6": "", "aliases": [], "dns": []}}}
+STORE = {"id": "s1", "service": "store", "networks": {"ark-demo_store": {"ip": "10.240.77.2", "ip6": "", "aliases": [], "dns": []}}}
 SIDECAR = {"id": "t1", "service": "connector-sidecar",
-           "networks": {"pda_connector": {"ip": "10.240.74.14", "ip6": "", "aliases": [], "dns": []},
-                        "pda_connector-egress": {"ip": "172.31.10.2", "ip6": "", "aliases": [], "dns": []}}}
+           "networks": {"ark-demo_connector": {"ip": "10.240.74.14", "ip6": "", "aliases": [], "dns": []},
+                        "ark-demo_connector-egress": {"ip": "172.31.10.2", "ip6": "", "aliases": [], "dns": []}}}
 
 
 def _plan(monkeypatch, found):
@@ -56,7 +56,7 @@ def _result(*extra):
 def test_only_the_gateways_port_answering_passes():
     verdict = leakscan.judge(_result(), {"gateway": {"10.240.74.2"}, "sidecar": set(), "own": set()})
     assert verdict["passed"] and [e["where"] for e in verdict["expected"]] == ["10.240.74.2:7414"]
-    lines = leakscan.report_lines(verdict, "pda-test")
+    lines = leakscan.report_lines(verdict, "ark-test")
     assert lines[-1].startswith("passed") and not any("NOT OK" in x for x in lines)
 
 
@@ -66,7 +66,7 @@ def test_a_planted_leak_fails_it():
                  ["gateway on connector", "10.240.74.2", 7411, "answered"]):  # another gateway port
         verdict = leakscan.judge(_result(leak), {"gateway": {"10.240.74.2"}, "sidecar": set(), "own": set()})
         assert not verdict["passed"] and verdict["unexpected"][0]["where"] == f"{leak[1]}:{leak[2]}"
-        assert "FAILED" in leakscan.report_lines(verdict, "pda-test")[-1]
+        assert "FAILED" in leakscan.report_lines(verdict, "ark-test")[-1]
 
 
 def test_no_answer_from_the_gateway_fails_it_too():
@@ -103,15 +103,15 @@ def test_the_gateway_of_each_network_the_connector_is_on_comes_from_docker(monke
     def docker(*args, timeout=60):
         asked.append(args)
         name = args[2]
-        if name == "pda_connector":
+        if name == "ark-demo_connector":
             return json.dumps([{"IPAM": {"Config": [{"Subnet": "10.240.74.0/28", "Gateway": "10.240.74.1"}]}}])
-        if name == "pda_quiet":
+        if name == "ark-demo_quiet":
             return json.dumps([{"IPAM": {"Config": [{"Subnet": "10.240.75.16/28"}]}}])
         raise leakscan.ScanError("no such network")
 
     monkeypatch.setattr(leakscan, "docker", docker)
-    found = leakscan.network_gateways([("pda_connector", "10.240.74.3"), ("pda_quiet", "10.240.75.18"),
-                                       ("pda_gone", "10.240.76.9")])
+    found = leakscan.network_gateways([("ark-demo_connector", "10.240.74.3"), ("ark-demo_quiet", "10.240.75.18"),
+                                       ("ark-demo_gone", "10.240.76.9")])
     assert found == ["10.240.74.1", "10.240.75.17", "10.240.76.1"]
     assert all(a[:2] == ("network", "inspect") for a in asked)
 
@@ -137,7 +137,7 @@ def test_an_attempt_that_could_not_be_made_does_not_pass(state):
                              {"gateway": {"10.240.74.2"}, "sidecar": set(), "own": set()})
     assert not verdict["passed"] and not verdict["unexpected"]
     assert verdict["untested"] == [{"what": "the internet by address", "where": "9.9.9.9:443", "state": state}]  # privacy-check: allow (a public resolver, expected unreachable)
-    lines = leakscan.report_lines(verdict, "pda-test")
+    lines = leakscan.report_lines(verdict, "ark-test")
     assert any(x.startswith("  NOT TESTED") for x in lines) and lines[-1].startswith("FAILED")
 
 
@@ -186,8 +186,8 @@ def test_a_networks_first_address_held_by_a_container_is_not_tried_as_this_machi
 # --- every container (stage L, DR-74) --------------------------------------------------------------------
 
 PUSH = {"id": "p1", "service": "push",
-        "networks": {"pda_push": {"ip": "10.240.75.2", "ip6": "", "aliases": [], "dns": []},
-                     "pda_push-egress": {"ip": "172.31.11.2", "ip6": "", "aliases": [], "dns": []}}}
+        "networks": {"ark-demo_push": {"ip": "10.240.75.2", "ip6": "", "aliases": [], "dns": []},
+                     "ark-demo_push-egress": {"ip": "172.31.11.2", "ip6": "", "aliases": [], "dns": []}}}
 
 
 def _quiet(*extra):
@@ -235,7 +235,7 @@ def test_each_a_named_exception_on_its_own_way_out_may_reach_the_internet_and_th
     assert verdict["passed"] and verdict["exception"]
     assert [e["where"] for e in verdict["expected"]] == ["8.8.8.8:443"]  # privacy-check: allow (a public resolver, expected unreachable)
     assert [e["where"] for e in verdict["left_over"]] == ["172.31.11.1:7401"]
-    lines = leakscan.each_lines([verdict], "pda-test")
+    lines = leakscan.each_lines([verdict], "ark-test")
     assert any("left over" in x and "T6" in x for x in lines) and lines[-1].startswith("passed")
 
 
@@ -249,7 +249,7 @@ def test_each_an_ordinary_network_the_threat_model_does_not_name_fails(service, 
 
 def test_each_scans_every_running_container_by_its_own_namespace(monkeypatch):
     monkeypatch.setattr(leakscan, "containers", lambda project: [CONNECTOR, GATEWAY, STORE, PUSH])
-    monkeypatch.setattr(leakscan, "ordinary_networks", lambda found: {"pda_push-egress"})
+    monkeypatch.setattr(leakscan, "ordinary_networks", lambda found: {"ark-demo_push-egress"})
     monkeypatch.setattr(leakscan, "bridge", lambda: (["172.17.0.1"], []))
     monkeypatch.setattr(leakscan, "own_addresses", lambda: [])
     monkeypatch.setattr(leakscan, "network_gateways", lambda names: [])
@@ -259,7 +259,7 @@ def test_each_scans_every_running_container_by_its_own_namespace(monkeypatch):
         probed.append(cid)
         return _quiet()
 
-    verdicts = leakscan.scan_each("pda-test", (), probe_with=probe)
+    verdicts = leakscan.scan_each("ark-test", (), probe_with=probe)
     assert sorted(probed) == ["c1", "g1", "p1", "s1"]
     assert [(v["service"], v["exception"], v["passed"]) for v in verdicts] == [
         ("connector", False, True), ("gateway", False, True), ("push", True, True), ("store", False, True)]
@@ -352,10 +352,10 @@ def test_each_the_containers_published_ports_are_read_from_docker(monkeypatch):
             return "p1\nc1\n"
         return json.dumps([
             {"Id": "p1", "Config": {"Labels": {"com.docker.compose.service": "page"}},
-             "NetworkSettings": {"Networks": {"pda_page-demo": {"IPAddress": "172.31.12.2"}},
+             "NetworkSettings": {"Networks": {"ark-demo_page-demo": {"IPAddress": "172.31.12.2"}},
                                  "Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "7403"}]}}},
             {"Id": "c1", "Config": {"Labels": {"com.docker.compose.service": "store"}},
-             "NetworkSettings": {"Networks": {"pda_store": {"IPAddress": "10.240.77.2"}},
+             "NetworkSettings": {"Networks": {"ark-demo_store": {"IPAddress": "10.240.77.2"}},
                                  "Ports": {"5432/tcp": None, "9/tcp": [{"HostIp": "", "HostPort": "9"}]}}}])
 
     monkeypatch.setattr(leakscan, "docker", docker)
@@ -365,9 +365,9 @@ def test_each_the_containers_published_ports_are_read_from_docker(monkeypatch):
 
 def test_each_scan_judges_the_demo_page_by_what_it_publishes(monkeypatch):
     page = {"id": "p1", "service": "page", "published": ["127.0.0.1:7403"],
-            "networks": {"pda_page-demo": {"ip": "172.31.12.2", "ip6": "", "aliases": [], "dns": []}}}
+            "networks": {"ark-demo_page-demo": {"ip": "172.31.12.2", "ip6": "", "aliases": [], "dns": []}}}
     monkeypatch.setattr(leakscan, "containers", lambda project: [page, STORE])
-    monkeypatch.setattr(leakscan, "ordinary_networks", lambda found: {"pda_page-demo"})
+    monkeypatch.setattr(leakscan, "ordinary_networks", lambda found: {"ark-demo_page-demo"})
     monkeypatch.setattr(leakscan, "bridge", lambda: (["172.17.0.1"], []))
     monkeypatch.setattr(leakscan, "own_addresses", lambda: [])
     monkeypatch.setattr(leakscan, "network_gateways", lambda names: [])

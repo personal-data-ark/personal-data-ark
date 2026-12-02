@@ -71,12 +71,12 @@ def _services(call: list[str]) -> list[str]:
 
 
 def _listed(clone: Path, docker, funnel: bool, node: bool | None = None) -> None:
-    """This install's pda running, as compose lists it after a start with (or without) Funnel; its node running with
+    """This install's ark-demo running, as compose lists it after a start with (or without) Funnel; its node running with
     Funnel (or as `node` says: a node left from elsewhere)."""
     record.write(clone, record.new(clone))
     files = [*LINE, FUNNEL_FILE if funnel else DEV_FILE]
     node = funnel if node is None else node
-    docker.set(projects=[{"Name": "pda", "Status": "running(7)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(7)",
                           "ConfigFiles": ",".join(str((clone / f).resolve()) for f in files)}],
                ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []}
                    for s in (*RUNNING, *(["connector-sidecar"] if node else []))],
@@ -194,7 +194,7 @@ def test_ins22_a_running_gateway_not_in_demo_mode_refuses_before_compose_changes
 
 def test_ins22_beside_a_gateway_that_turns_out_not_demo_the_node_never_starts(clone, docker, capsys, monkeypatch):
     _with_key(clone, capsys, monkeypatch)
-    docker.set(health="own", up_volumes=["pda_store-data"])        # nothing running before: phase one, then health
+    docker.set(health="own", up_volumes=["ark-demo_store-data"])        # nothing running before: phase one, then health
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health"
     (up,) = _ups(docker)
@@ -271,7 +271,7 @@ def test_ins22_no_subcommand_calls_tailscale_or_says_the_key(name, tailscale, cl
                                                              scans):
     _with_key(clone, capsys, monkeypatch)
     _listed(clone, docker, funnel=True)
-    docker.set(up_volumes=["pda_store-data"])
+    docker.set(up_volumes=["ark-demo_store-data"])
     argv = {"secrets": ["secrets"], "check": ["check", "--containers"]}.get(name, _argv(name))
     env = agent(capsys, *argv)
     assert _leaks(json.dumps(env)) == [] and TAILNET not in json.dumps(env), name
@@ -282,7 +282,7 @@ def test_ins22_no_subcommand_calls_tailscale_or_says_the_key(name, tailscale, cl
 
 def test_funnels_start_brings_the_node_up_last_after_a_demo_health(clone, docker, capsys, monkeypatch, scans):
     _with_key(clone, capsys, monkeypatch)
-    docker.set(health="demo", up_volumes=["pda_store-data", "pda_connector-tailscale"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data", "ark-demo_connector-tailscale"])
     env = agent(capsys, "start")
     assert env["exit"] == 0, env["findings"]
     first, node = _ups(docker)
@@ -299,7 +299,7 @@ def test_funnels_start_brings_the_node_up_last_after_a_demo_health(clone, docker
     assert env["data"]["addresses"] == {"connector": None, "page": "http://127.0.0.1:7403"}
     assert TAILNET not in json.dumps(env) and _leaks(json.dumps(env)) == []
     rec = record.read(clone)
-    assert set(rec.volumes) == {"pda_store-data", "pda_connector-tailscale"}
+    assert set(rec.volumes) == {"ark-demo_store-data", "ark-demo_connector-tailscale"}
     # check --containers: the key's state, the node reads its key (never the key), the leak scan's last line
     checked = agent(capsys, "check", "--containers")
     assert checked["exit"] == 0, checked["findings"]
@@ -421,8 +421,8 @@ def test_connect_off_funnel_stops_the_node_first_and_puts_the_connector_back_on_
     down = next(c for c in calls if "down" in c)
     (up,) = _ups(docker)
     assert "--all" in seen and "label=com.docker.compose.service=connector-sidecar" in seen
-    assert "label=com.docker.compose.project=pda" in seen
-    assert stop == ["stop", "pda-connector-sidecar-1"] and rm == ["rm", "pda-connector-sidecar-1"]
+    assert "label=com.docker.compose.project=ark-demo" in seen
+    assert stop == ["stop", "ark-demo-connector-sidecar-1"] and rm == ["rm", "ark-demo-connector-sidecar-1"]
     assert any(f.endswith("compose.funnel.yaml") for f in _files(down)) and "-v" not in down
     assert calls.index(seen) < calls.index(stop) < calls.index(rm) < calls.index(down) < calls.index(up)
     assert _files(up) == [*LINE, DEV_FILE] and "connector-sidecar" not in _services(up)
@@ -498,7 +498,7 @@ def test_a_node_that_will_not_go_leaves_the_draft_on_check_names_it_and_a_rerun_
 
 
 def test_a_node_running_while_the_answers_say_off_is_said_and_taken_down(clone, docker, capsys, monkeypatch, scans):
-    """What Docker shows, whatever the draft says (DR-227): a node of pda running with Funnel answered no fails check
+    """What Docker shows, whatever the draft says (DR-227): a node of ark-demo running with Funnel answered no fails check
     --containers, keeps its key needed in secrets, and connect --off funnel stops and removes it."""
     _with_key(clone, capsys, monkeypatch)
     assert agent(capsys, "connect", "--off", "funnel")["exit"] == 0         # the demo down: the files alone
@@ -557,11 +557,11 @@ def test_set_up_reminder_is_the_tours_words():
 
 
 def test_final_l4_secrets_says_another_pdas_funnel_node_as_another_s(clone, docker, capsys, tmp_path):
-    """`secrets` asks the tie before it reads the node: a Funnel node in a pda this install did not make is said as
-    another pda's (`funnel.node-other`), never as this install's `funnel.node-running` with its connect --off fix
+    """`secrets` asks the tie before it reads the node: a Funnel node in an ark-demo this install did not make is said as
+    another ark-demo's (`funnel.node-other`), never as this install's `funnel.node-running` with its connect --off fix
     (final review, installer L4; DR-295)."""
     other = tmp_path / "another-clone" / "deploy"
-    docker.set(projects=[{"Name": "pda", "Status": "running(2)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(2)",
                           "ConfigFiles": f"{other / 'compose.yaml'},{other / 'compose.funnel.yaml'}"}],
                ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []}
                    for s in ("gateway", "connector-sidecar")])
@@ -573,11 +573,11 @@ def test_final_l4_secrets_says_another_pdas_funnel_node_as_another_s(clone, dock
 
 
 def test_secrets_says_cannot_tell_when_the_tie_cannot(clone, docker, capsys, monkeypatch, tmp_path):
-    """DR-301: when the tie cannot tell whose `pda` runs the Funnel node, `secrets` says that (`funnel.node-unknown`),
+    """DR-301: when the tie cannot tell whose `ark-demo` runs the Funnel node, `secrets` says that (`funnel.node-unknown`),
     never that the node is another install's."""
     from pda.install import record
 
-    docker.set(projects=[{"Name": "pda", "Status": "running(2)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(2)",
                           "ConfigFiles": f"{tmp_path / 'deploy' / 'compose.yaml'}"}],
                ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []}
                    for s in ("gateway", "connector-sidecar")])

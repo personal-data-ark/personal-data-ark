@@ -19,8 +19,8 @@ import yaml
 from pda.install import engine, record, remove, start
 from pda.install.tests.conftest import ALL, agent, codes_of
 
-VOLUMES = ["pda_store-data", "pda_demo-life", "pda_ollama-models", "pda_connector-tailscale"]
-KEPT = ["pda_connector-tailscale", "pda_ollama-models"]
+VOLUMES = ["ark-demo_store-data", "ark-demo_demo-life", "ark-demo_ollama-models", "ark-demo_connector-tailscale"]
+KEPT = ["ark-demo_connector-tailscale", "ark-demo_ollama-models"]
 MUTATING = ("down", "stop", "rm")
 PLACEHOLDER_KEY = "not-a-key: a placeholder file for the test\n"
 
@@ -31,7 +31,7 @@ def _pairs(answers: dict) -> list[str]:
 
 def _images() -> dict:
     """Every image the compose files name, as Docker holds it once compose has built and pulled it: a built one by
-    its `pda-*:<tag>`, a pulled one by its digest reference alone (compose pulls `repo:tag@digest` by the digest),
+    its `ark-*:<tag>`, a pulled one by its digest reference alone (compose pulls `repo:tag@digest` by the digest),
     each its own id."""
     built, pulled = remove.images_of({"PDA_IMAGE_TAG": "0.1-dev"})
     refs = [*built, *sorted({remove.digest_ref(p) for p in pulled})]
@@ -129,7 +129,7 @@ def test_ins29_a_pda_with_no_install_record_is_refused(level, made, docker, caps
 @pytest.mark.parametrize("level", list(ARGV))
 def test_ins29_a_pda_listed_from_another_folder_is_refused(level, made, docker, capsys, tmp_path):
     other = tmp_path / "another-clone" / "deploy"
-    docker.set(projects=[{"Name": "pda", "Status": "running(4)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(4)",
                           "ConfigFiles": f"{other / 'compose.yaml'},{other / 'compose.connector.yaml'}"}])
     files, world, at = _files(made), docker.world, len(docker.calls())
     _refused(agent(capsys, *ARGV[level], "--yes"), "install.not-ours")
@@ -141,7 +141,7 @@ def test_ins29_pda_test_is_refused_by_name(level, made, docker, capsys):
     settings_file = made / "settings.yaml"
     raw = yaml.safe_load(settings_file.read_text(encoding="utf-8")) if settings_file.exists() else {}
     raw = raw or {}
-    raw.setdefault("compose", {})["project"] = "pda-test"
+    raw.setdefault("compose", {})["project"] = "ark-test"
     settings_file.write_text(yaml.safe_dump(raw), encoding="utf-8")
     files, world, at = _files(made), docker.world, len(docker.calls())
     env = agent(capsys, *ARGV[level], "--yes")
@@ -153,7 +153,7 @@ def test_ins29_pda_test_is_refused_by_name(level, made, docker, capsys):
 @pytest.mark.parametrize("level", list(ARGV))
 def test_ins29_a_volume_made_again_breaks_the_tie(level, made, docker, capsys):
     volumes = docker.world["volumes"]
-    volumes["pda_store-data"]["CreatedAt"] = "2030-01-01T00:00:00Z"
+    volumes["ark-demo_store-data"]["CreatedAt"] = "2030-01-01T00:00:00Z"
     docker.set(volumes=volumes)
     files, world, at = _files(made), docker.world, len(docker.calls())
     _refused(agent(capsys, *ARGV[level], "--yes"), "install.not-ours")
@@ -162,14 +162,14 @@ def test_ins29_a_volume_made_again_breaks_the_tie(level, made, docker, capsys):
 
 def test_ins29_a_declared_volume_with_another_projects_label_is_left_and_named(made, docker, capsys):
     volumes = docker.world["volumes"]
-    volumes["pda_demo-life"]["project"] = "someone-else"
+    volumes["ark-demo_demo-life"]["project"] = "someone-else"
     docker.set(volumes=volumes)
     env = agent(capsys, "remove", "--everything", "--yes")
     assert env["exit"] == 0
     left = [f for f in env["findings"] if f["code"] == "remove.left"]
-    assert any("pda_demo-life" in f["message"] for f in left) and left[0]["fix"]["by"] == "user"
-    assert "pda_demo-life" in docker.world["volumes"]
-    assert not [v for v, s in docker.world["volumes"].items() if s.get("project") == "pda"]
+    assert any("ark-demo_demo-life" in f["message"] for f in left) and left[0]["fix"]["by"] == "user"
+    assert "ark-demo_demo-life" in docker.world["volumes"]
+    assert not [v for v, s in docker.world["volumes"].items() if s.get("project") == "ark-demo"]
 
 
 @pytest.mark.parametrize("level", ["reset", "everything"])
@@ -213,21 +213,21 @@ def test_ins29_a_pulled_image_used_outside_the_project_is_kept_and_an_unused_one
     images = docker.world["images"]
     postgres = next(r for r in images if r.startswith("postgres@"))
     python = next(r for r in images if r.startswith("python@"))
-    docker.set(containers=[{"Image": images[postgres]["Id"], "project": "pda-test"},
-                           {"Image": images[next(r for r in images if r.startswith("pda-gateway"))]["Id"],
+    docker.set(containers=[{"Image": images[postgres]["Id"], "project": "ark-test"},
+                           {"Image": images[next(r for r in images if r.startswith("ark-gateway"))]["Id"],
                             "project": None}])
     env = agent(capsys, "remove", "--everything", "--yes")
     assert env["exit"] == 0
     kept = [f["message"] for f in env["findings"] if f["code"] == "remove.kept"]
-    assert any("postgres" in m for m in kept) and any("pda-gateway" in m for m in kept)
+    assert any("postgres" in m for m in kept) and any("ark-gateway" in m for m in kept)
     left = docker.world["images"]
-    assert postgres in left and python not in left and not any(r.startswith("pda-page") for r in left)
+    assert postgres in left and python not in left and not any(r.startswith("ark-page") for r in left)
 
 
 def test_ins29_remove_keeps_every_pulled_image_and_removes_the_built_ones(made, docker, capsys):
     assert agent(capsys, "remove", "--yes")["exit"] == 0
     left = docker.world["images"]
-    assert not any(r.startswith("pda-") for r in left)
+    assert not any(r.startswith("ark-") for r in left)
     assert any(r.startswith("postgres") for r in left) and any(r.startswith("python") for r in left)
 
 
@@ -305,7 +305,7 @@ def test_ins30_reset_keeps_two_volumes_in_kept_json_and_the_next_first_start_tak
 def test_ins30_everything_leaves_the_clone_alone(made, docker, capsys):
     env = agent(capsys, "remove", "--everything", "--yes")
     assert env["exit"] == 0
-    assert not [v for v, s in docker.world["volumes"].items() if s.get("project") == "pda"]
+    assert not [v for v, s in docker.world["volumes"].items() if s.get("project") == "ark-demo"]
     for gone in ("secrets/connector_ts_authkey", "build/model-quality", "build/install/project.json",
                  "settings.yaml", "deploy/.env"):
         assert not (made / gone).exists(), gone
@@ -377,9 +377,9 @@ def test_a_rerun_after_a_failed_volume_removal_picks_up_where_it_stopped(made, d
 
 def test_the_compose_files_declare_the_volumes_and_images_the_table_names(clone):
     declared = remove.declared_volumes()
-    assert {"pda_store-data", "pda_ollama-models", "pda_connector-tailscale"} <= declared
+    assert {"ark-demo_store-data", "ark-demo_ollama-models", "ark-demo_connector-tailscale"} <= declared
     built, pulled = remove.images_of({"PDA_IMAGE_TAG": "9.9-test"})
-    assert built and all(b.startswith("pda-") and b.endswith(":9.9-test") for b in built)
+    assert built and all(b.startswith("ark-") and b.endswith(":9.9-test") for b in built)
     assert {p.split(":")[0].split("@")[0] for p in pulled} == {"postgres", "python", "ollama/ollama",
                                                                "tailscale/tailscale"}
 
@@ -499,7 +499,7 @@ def test_m1_reset_carries_the_pulled_images_into_kept_json_and_the_next_start_ta
 
 
 def test_l2_a_clone_that_never_installed_plans_no_image_removal(made, docker, capsys):
-    """No install record and nothing of pda in Docker (the reviewer's test_probe_two): the installer made nothing
+    """No install record and nothing of ark-demo in Docker (the reviewer's test_probe_two): the installer made nothing
     here, so no image is planned or removed (install-9 review, L2)."""
     (made / "build" / "install" / "project.json").unlink()
     docker.set(projects=[], volumes={})
@@ -523,10 +523,10 @@ def test_l1_a_change_between_the_list_and_the_yes_runs_nothing(change, made, doc
     def yes_after_a_change(term, p, data):
         if change == "tie":
             volumes = docker.world["volumes"]
-            volumes["pda_store-data"]["CreatedAt"] = "2030-01-01T00:00:00Z"
+            volumes["ark-demo_store-data"]["CreatedAt"] = "2030-01-01T00:00:00Z"
             docker.set(volumes=volumes)
         else:
-            gateway = docker.world["images"]["pda-gateway:0.1-dev"]["Id"]
+            gateway = docker.world["images"]["ark-gateway:0.1-dev"]["Id"]
             docker.set(containers=[{"Image": gateway, "project": None}])
         return True
 
@@ -558,9 +558,9 @@ def test_reset_and_everything_remove_the_answers_own_values_with_the_draft_and_r
 # --- the final review's fixes (installer lens) -------------------------------------------------------------------
 
 def _running(docker) -> list[str]:
-    """The services the stand-in shows running in pda, whatever profile: what Docker itself would show (`docker ps`
+    """The services the stand-in shows running in ark-demo, whatever profile: what Docker itself would show (`docker ps`
     by the project's label)."""
-    if not any(p["Name"] == "pda" for p in docker.world.get("projects", [])):
+    if not any(p["Name"] == "ark-demo" for p in docker.world.get("projects", [])):
         return []
     gone, stopped = set(docker.world.get("removed", [])), set(docker.world.get("stopped", []))
     return sorted(s for s in docker.world.get("last_up", {}).get("services", []) if s not in gone | stopped)
@@ -587,7 +587,7 @@ def test_final_m1_each_level_leaves_nothing_running_with_the_profiled_services(l
     if level == "stop":
         assert docker.world["projects"][0]["Status"].startswith("exited")
     else:
-        assert not docker.world.get("projects"), "compose still lists pda after its down"
+        assert not docker.world.get("projects"), "compose still lists ark-demo after its down"
 
 
 @pytest.mark.parametrize("level", list(ARGV))
@@ -631,7 +631,7 @@ def test_final_m1_the_switch_takes_the_running_line_down_whole(made, docker, cap
 
 
 def test_final_m1_the_stand_in_leaves_a_disabled_profile_as_compose_does(made, docker, capsys, monkeypatch):
-    """The stand-in held to Compose v5.6.1 (the reviewer's run on pda-test): a stop or down without the profile
+    """The stand-in held to Compose v5.6.1 (the reviewer's run on ark-test): a stop or down without the profile
     leaves the profiled service running, and compose still lists the project; the profile takes it all."""
     monkeypatch.setattr(start, "PROFILES", ())          # the engine as it was before the fix
     assert agent(capsys, "stop", "--yes")["exit"] == 0
@@ -695,7 +695,7 @@ def test_final_l2_the_stores_own_mark_is_read_from_the_store_before_its_volume_g
 def test_final_l2_the_mark_read_off_lets_the_store_volume_go(made, docker, capsys):
     docker.set(own_mark="f")
     assert agent(capsys, "reset", "--yes")["exit"] == 0
-    assert "pda_store-data" not in docker.world["volumes"]
+    assert "ark-demo_store-data" not in docker.world["volumes"]
 
 
 def test_final_l2_remove_and_stop_never_read_the_mark(made, docker, capsys):
@@ -731,11 +731,11 @@ def test_final_l3_kept_json_naming_another_volume_leaves_it(made, docker, capsys
     path = made / "build" / "install" / "kept.json"
     kept = json.loads(path.read_text(encoding="utf-8"))
     volumes = docker.world["volumes"]
-    volumes["pda_store-data"] = {"CreatedAt": "2026-11-20T00:00:00Z", "project": "pda"}
+    volumes["ark-demo_store-data"] = {"CreatedAt": "2026-11-20T00:00:00Z", "project": "ark-demo"}
     docker.set(volumes=volumes)
-    kept["volumes"]["pda_store-data"] = "2026-11-20T00:00:00Z"
+    kept["volumes"]["ark-demo_store-data"] = "2026-11-20T00:00:00Z"
     record.write_kept(made, record.Kept(kept["project"], kept["folder"], kept["volumes"], kept["images"]))
     env = agent(capsys, "remove", "--everything", "--yes")
     assert env["exit"] == 0, env["findings"]
-    assert "pda_store-data" in docker.world["volumes"]
-    assert any(f["code"] == "remove.left" and "pda_store-data" in f["message"] for f in env["findings"])
+    assert "ark-demo_store-data" in docker.world["volumes"]
+    assert any(f["code"] == "remove.left" and "ark-demo_store-data" in f["message"] for f in env["findings"])

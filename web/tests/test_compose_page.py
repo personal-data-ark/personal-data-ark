@@ -61,7 +61,7 @@ def ask(store, service: str, requests: list[dict], *, run: bool = False) -> list
         "    try:\n"
         "        c = http.client.HTTPConnection('page', 8080, timeout=5)\n"
         "        body = json.dumps(r['body']).encode() if r.get('body') is not None else None\n"
-        "        headers = {'Host': 'pda-page.example-tailnet.ts.net', **r.get('headers', {})}\n"
+        "        headers = {'Host': 'ark-page.example-tailnet.ts.net', **r.get('headers', {})}\n"
         "        c.request(r.get('method', 'GET'), r['path'], body=body, headers=headers)\n"
         "        resp = c.getresponse(); data = resp.read()\n"
         "        try: error = json.loads(data).get('error')\n"
@@ -186,8 +186,8 @@ def test_the_demo_pages_override_publishes_the_page_on_127_0_0_1_alone():
     assert set(found["services"]) == {"page"} and found["networks"] == {"page-demo": {}}
     page = found["services"]["page"]
     assert page["ports"] == ["127.0.0.1:${PDA_PAGE_PORT:-7403}:8080"]
-    assert page["environment"] == {"PDA_STORE_USER": "${PDA_STORE_PAGE_DEV_USER:-pda_page_dev}",
-                                   "PDA_STORE_PASSWORD": "${PDA_STORE_PAGE_DEV_PASSWORD:-pda-page-dev-demo-only}",
+    assert page["environment"] == {"PDA_STORE_USER": "${PDA_STORE_PAGE_DEV_USER:-ark_page_dev}",
+                                   "PDA_STORE_PASSWORD": "${PDA_STORE_PAGE_DEV_PASSWORD:-ark-page-dev-demo-only}",
                                    "PDA_PAGE_DEMO_LOCAL": "1", "PDA_PAGE_PORT": "${PDA_PAGE_PORT:-7403}",
                                    "PDA_PAGE_VM_LINK": "", "PDA_PAGE_DEMO_PEER": "gateway"}
     command = page["command"]
@@ -225,7 +225,7 @@ def _free_port() -> int:
 
 @pytest.fixture(scope="module")
 def demo_page_up(life_store):  # noqa: F811
-    """The demo page in the tests' project (`pda-test`, never `pda`), beside the gateway serving the made-up life,
+    """The demo page in the tests' project (`ark-test`, never `ark-demo`), beside the gateway serving the made-up life,
     published at a free port of this machine's loopback."""
     env = {"PDA_GATEWAY_MODE": "demo", "PDA_PAGE_PORT": str(_free_port())}
     files = ["-f", str(DEMO_FILE)]

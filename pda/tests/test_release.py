@@ -106,7 +106,7 @@ def test_the_release_check_command(copy_in_use, capsys):
 
 def test_the_probes_migrate_is_refused_in_a_checkout_while_a_copy_is_in_use(copy_in_use, monkeypatch, capsys):
     """wsr4 infrastructure probe_migrate_example: the checkout's `python -m store migrate` read the example
-    settings and handed the live store the example's passwords through `-p pda`. Refused now, before any
+    settings and handed the live store the example's passwords through `-p ark-demo`. Refused now, before any
     docker call."""
     import store.__main__ as sm
 
@@ -116,7 +116,7 @@ def test_the_probes_migrate_is_refused_in_a_checkout_while_a_copy_is_in_use(copy
     assert sm.migrate(argparse.Namespace(test=False)) == 2
     assert seen == [] and "store: migrate: refused" in capsys.readouterr().err
     # the tests' project stays the checkout's
-    assert sm.migrate(argparse.Namespace(test=True)) == 0 and seen and seen[0][seen[0].index("-p") + 1] == "pda-test"
+    assert sm.migrate(argparse.Namespace(test=True)) == 0 and seen and seen[0][seen[0].index("-p") + 1] == "ark-test"
 
 
 def test_migrate_hands_the_store_the_example_passwords_to_refuse_and_the_own_data_mark(tmp_path, monkeypatch):
@@ -336,7 +336,7 @@ def test_after_a_move_nothing_of_the_live_ark_points_at_the_checkout(tmp_path, m
     from pda import settings as settings_module
 
     (copy / "settings.yaml").write_text(
-        "gateway: {mode: own}\nstore:\n  password: made-up-own-store\n  roles:\n"
+        "compose: {project: ark}\ngateway: {mode: own}\nstore:\n  password: made-up-own-store\n  roles:\n"
         + "".join(f"    {r}: {{password: made-up-own-{r.replace('_', '-')}}}\n" for r in settings_module.ROLES),
         encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PDA_SETTINGS", release.DIR_VARIABLE)}
@@ -345,7 +345,7 @@ def test_after_a_move_nothing_of_the_live_ark_points_at_the_checkout(tmp_path, m
     found = json.loads(done.stdout.strip().splitlines()[-1])
     checkout = str(REPO.resolve())
     inside = str(copy.resolve())
-    assert found["release"] and found["refusal"] is None and found["image_tag"] == "pda-live"
+    assert found["release"] and found["refusal"] is None and found["image_tag"] == "ark-live"
     for key in ("host_code", "token", "handed", "page_key", "settings_file", "env_file", "page_dist", "vm_scripts"):
         assert str(Path(found[key]).resolve()).startswith(inside), (key, found[key])
     assert found["settings_read"] == "settings.yaml", "the copy's own settings, read from beside its code"

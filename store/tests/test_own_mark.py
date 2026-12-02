@@ -43,7 +43,7 @@ def _run(tmp_path: Path, *, marked: bool, own: str = "0", passwords: dict | None
            "FAKE_MARKED": "t" if marked else "f", "POSTGRES_USER": "pda", "POSTGRES_DB": "store",
            "PDA_DEMO_DATABASE": "store_demo", "PDA_STORE_OWN_DATA": own, "PGOPTIONS": "-c pda.own_data=off"}
     for name in OWN:
-        env[f"PDA_STORE_{name.upper()}_USER"] = f"pda_{name}"
+        env[f"PDA_STORE_{name.upper()}_USER"] = f"ark_{name}"
         env[f"PDA_STORE_{name.upper()}_PASSWORD"] = passwords[name]
     env["PDA_STORE_SUPERUSER_PASSWORD"] = superuser
     env.pop("PDA_STORE_DEMO_PASSWORDS", None)

@@ -3,7 +3,7 @@ of every line `start` can make (each answer combination of section 5.5, Funnel's
 published port's host_ip is 127.0.0.1, the demo page (Part 3.1) publishes the page's server and nothing else, Funnel's
 node publishes nothing (it is reached through Tailscale), and no line holds both connector overrides. `config`
 renders the files and starts nothing; it is
-asked under the tests' project name, never `pda`. Like the repository's other compose-config tests it needs the
+asked under the tests' project name, never `ark-demo`. Like the repository's other compose-config tests it needs the
 docker command (no engine), so with the stand-in that always fails it fails as they do."""
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def test_every_line_start_makes_publishes_on_loopback_alone(chosen):
     assert len([f for f in ln.files if f in start.CONNECTOR_OVERRIDES]) <= 1
     # with Funnel the dev connector is never in the line: the mock AI's connector publishes nothing then
     chosen = {**chosen, "tour.mock_ai": chosen["tour.mock_ai"] and not chosen["connect.funnel"]}
-    command = ["docker", *ln.compose("pda-test"), "config", "--format", "json"]   # with --profile demo
+    command = ["docker", *ln.compose("ark-test"), "config", "--format", "json"]   # with --profile demo
     found = subprocess.run(command, capture_output=True, text=True, timeout=120, cwd=REPO, env=testing.TestStore().env,
                            stdin=subprocess.DEVNULL)
     assert found.returncode == 0, found.stderr

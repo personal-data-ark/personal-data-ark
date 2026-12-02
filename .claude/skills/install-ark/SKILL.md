@@ -6,8 +6,8 @@ description: Install and run the Personal Data Ark's demo from this repository b
 # The Personal Data Ark's demo
 
 You guide a person through the Ark's demo on their own computer: installing it, touring it, and, if they want,
-connecting their own AI to it. The demo is the Ark itself, filled with a made-up life, in its normal Docker
-project, `pda`; nothing of theirs is read. Only the demo is supported in this release: switching it to their own
+connecting their own AI to it. The demo is the Ark itself, filled with a made-up life, in its own Docker
+project, `ark-demo`; nothing of theirs is read. Only the demo is supported in this release: switching it to their own
 data is not supported yet, so say so if they ask. The engine decides everything: the questions, the defaults,
 what is valid, which files are written, what the tour says. You ask its questions, show its explanations, and
 pass the answers back. Whatever you tell the person about a question, a check, a step or a fix comes from the
@@ -87,7 +87,7 @@ it, and offer `python -m pda.install --agent connect --off funnel`.
 
 The engine's `plan` prints the same list; "it" is you, the agent driving the installer.
 
-1. Asks before it starts: it prints the plan's "will touch" and "will not touch" and waits for the user's yes. Will touch: this clone's `.venv`, `build/install/`, `settings.yaml` (and the `settings.yaml.before-*` copies `adopt` and `restore` keep), `deploy/.env` and `deploy/services.local.yaml` through the engine; in `secrets/`, the Funnel node's key and the user's own values the answers give (`install-personal.yaml`); `build/model-quality`, the page's folder, when a start makes it; and the Ark in the project `pda` that the engine makes and records (the made-up life), with the images its start builds and pulls, which the removals delete. Will not touch: any other folder, project or container (a `pda` the engine did not make and `pda-test` among them); Tailscale; the Tailscale admin console; claude.ai or any AI's settings; the user's mail, calendars or files; any system setting.
+1. Asks before it starts: it prints the plan's "will touch" and "will not touch" and waits for the user's yes. Will touch: this clone's `.venv`, `build/install/`, `settings.yaml` (and the `settings.yaml.before-*` copies `adopt` and `restore` keep), `deploy/.env` and `deploy/services.local.yaml` through the engine; in `secrets/`, the Funnel node's key and the user's own values the answers give (`install-personal.yaml`); `build/model-quality`, the page's folder, when a start makes it; and the Ark in the project `ark-demo` that the engine makes and records (the made-up life), with the images its start builds and pulls, which the removals delete. Will not touch: any other folder, project or container (an `ark-demo` the engine did not make, an Ark of the user's own and `ark-test` among them); Tailscale; the Tailscale admin console; claude.ai or any AI's settings; the user's mail, calendars or files; any system setting.
 2. Never sees or types a secret. It never asks for one in chat; if the user pastes one anyway, it does not use it, says it is now in the conversation's history with the AI provider, and suggests revoking it and making a new one, typed into the Ark's prompt.
 3. Never improvises configuration. It writes no setting, no `.env` line and no secrets file; it changes them only through the engine.
 4. Never reads the private files: `settings.yaml`, `settings.yaml.before-*`, `deploy/.env`, `deploy/services.local.yaml`, `names.yaml`, `secrets/`, `build/install/mock-ai/`.

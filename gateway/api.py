@@ -100,7 +100,7 @@ class LocalListener(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     server: LocalListener
-    server_version = "pda-gateway"
+    server_version = "ark-gateway"
     sys_version = ""
     protocol_version = "HTTP/1.1"
     timeout = SOCKET_TIMEOUT

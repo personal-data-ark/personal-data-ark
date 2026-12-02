@@ -53,7 +53,7 @@ print(json.dumps(out))
 INSIDE = """
 import json, urllib.request, urllib.error
 def get(path):
-    request = urllib.request.Request("http://127.0.0.1:7440" + path, headers={"Host": "pda-connector.invalid"})
+    request = urllib.request.Request("http://127.0.0.1:7440" + path, headers={"Host": "ark-connector.invalid"})
     try:
         resp = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=5)
         return resp.status, resp.read()[:200].decode()
@@ -98,7 +98,7 @@ def test_the_connector_publishes_nothing_runs_unprivileged_and_answers_its_paths
                   timeout=60).stdout
     assert who.splitlines()[0] == "10001" and "read-only" in who
     out = json.loads(compose(connector_up, "exec", "-T", "connector", "python", "-c", INSIDE, timeout=60).stdout)
-    assert out["meta"][0] == 200 and '"issuer":"https://pda-connector.invalid/"' in out["meta"][1]
+    assert out["meta"][0] == 200 and '"issuer":"https://ark-connector.invalid/"' in out["meta"][1]
     assert out["other"] == [404, ""]
 
 
@@ -120,7 +120,7 @@ def test_the_local_override_publishes_it_on_the_loopback_where_unsigned_calls_ar
 
 def test_the_connector_is_on_no_other_network_whatever_is_added():
     files = ["compose.yaml", "compose.assistant.yaml", "compose.push.yaml", "compose.connector.yaml"]
-    command = ["docker", "compose", "-p", "pda-test"]
+    command = ["docker", "compose", "-p", "ark-test"]
     for name in files:
         command += ["-f", str(DEPLOY / name)]
     found = subprocess.run([*command, "config", "--format", "json"], capture_output=True, text=True, timeout=60,
@@ -134,7 +134,7 @@ def test_the_connector_is_on_no_other_network_whatever_is_added():
 
 
 def _config(*names: str) -> dict:
-    command = ["docker", "compose", "-p", "pda-test"]
+    command = ["docker", "compose", "-p", "ark-test"]
     for name in names:
         command += ["-f", str(DEPLOY / name)]
     found = subprocess.run([*command, "--profile", "demo", "config", "--format", "json"], capture_output=True,

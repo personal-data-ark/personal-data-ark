@@ -18,14 +18,14 @@ class Done:
 
 
 class FakeStack:
-    prefix = ["docker", "compose", "-p", "pda-test"]
+    prefix = ["docker", "compose", "-p", "ark-test"]
     profiles = ["--profile", "demo", "--profile", "probe"]
 
     def controls(self) -> str:
-        return "docker compose -p pda-test exec -T gateway python -m gateway conformance"
+        return "docker compose -p ark-test exec -T gateway python -m gateway conformance"
 
     def log_command(self) -> str:
-        return "docker compose -p pda-test exec -T store sh -c psql"
+        return "docker compose -p ark-test exec -T store sh -c psql"
 
 
 class Runner:
@@ -89,7 +89,7 @@ def test_an_ask_goes_through_the_connector_and_its_turn_carries_the_log(monkeypa
                                                "purpose": case.turns[0].get("purpose") or "q"})]
     assert turn.status == "answered" and turn.logged and turn.counts["names"] == 3 and turn.given is None
     assert turn.reads == [{"domain": "mail", "level": "basics", "status": "ok"}]
-    assert all(c[:4] == ["docker", "compose", "-p", "pda-test"] for c in runner.commands)
+    assert all(c[:4] == ["docker", "compose", "-p", "ark-test"] for c in runner.commands)
 
 
 def test_a_lowered_chat_sets_the_mail_level_through_the_page_and_back(checked):

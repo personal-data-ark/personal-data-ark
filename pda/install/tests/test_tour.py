@@ -41,7 +41,7 @@ BASE_FILES = ("deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/co
               "deploy/compose.connector-dev.yaml")
 # Every service a start line can hold: `compose ps` lists them running unless a test says otherwise.
 SERVICES = ("gateway", "connector", "sources", "page", "assistant", "assistant-ask", "connector-sidecar")
-VOLUME, CREATED = "pda_store-data", "2026-11-20T08:00:00Z"
+VOLUME, CREATED = "ark-demo_store-data", "2026-11-20T08:00:00Z"
 
 
 def _pairs(answers: dict) -> list[str]:
@@ -55,19 +55,19 @@ def _applied(capsys, **changes) -> None:
 
 def _running(clone: Path, docker, funnel: bool = False, files=BASE_FILES, folder: Path | None = None,
              with_record: bool = True) -> None:
-    """This install's pda, as `compose ls` lists it after a start: its record, and its compose files."""
+    """This install's ark-demo, as `compose ls` lists it after a start: its record, and its compose files."""
     if with_record:
         record.write(clone, record.new(clone))
     listed = [*files, *(["deploy/compose.funnel.yaml"] if funnel else [])]
     root = folder or clone
-    docker.set(projects=[{"Name": "pda", "Status": "running(5)",
+    docker.set(projects=[{"Name": "ark-demo", "Status": "running(5)",
                           "ConfigFiles": ",".join(str((root / f).resolve()) for f in listed)}],
                ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []} for s in SERVICES])
 
 
 def _volume(clone: Path, docker, recorded: bool = True, created: str = CREATED) -> None:
-    """A volume labelled pda in Docker's world, with (or without) the install record holding it."""
-    docker.set(volumes={**docker.world.get("volumes", {}), VOLUME: {"CreatedAt": CREATED, "project": "pda"}})
+    """A volume labelled ark-demo in Docker's world, with (or without) the install record holding it."""
+    docker.set(volumes={**docker.world.get("volumes", {}), VOLUME: {"CreatedAt": CREATED, "project": "ark-demo"}})
     if recorded:
         rec = record.read(clone)
         rec.volumes[VOLUME] = created
@@ -145,7 +145,7 @@ def test_ins15_the_page_names_are_the_defaults():
     assert tour.PAGE_NAMES == {k: names[k] for k in _pages_keys()}
 
 
-_RUN = re.compile(r"python -m (pda\.install|demo\.narrate)((?: [^\s`\"'”]+)*)")
+_RUN = re.compile(r"python -m (pda.install|demo\.narrate)((?: [^\s`\"'”]+)*)")
 
 
 def _commands(value) -> list[tuple[str, list[str]]]:
@@ -581,7 +581,7 @@ def test_ins14_a_pda_that_is_not_this_installs_is_refused_and_never_pointed_at(c
 
 @pytest.mark.parametrize("case", ["unrecorded", "made-again", "bare-unrecorded"])
 def test_ins14_a_volume_the_record_does_not_hold_refuses_the_tour_as_the_tie_does(case, clone, docker, capsys):
-    """The probe's case (DR-204): a pda volume missing from the install record, with the gateway's health `own`,
+    """The probe's case (DR-204): an ark-demo volume missing from the install record, with the gateway's health `own`,
     refuses the tour as `record.tie` refuses it, and is never pointed at."""
     _applied(capsys)
     _running(clone, docker)

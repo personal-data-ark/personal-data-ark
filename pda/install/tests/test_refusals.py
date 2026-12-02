@@ -56,7 +56,7 @@ def test_elevated_the_wizard_refuses_too(clone, capsys, monkeypatch):
 
 # --- INS-8 -------------------------------------------------------------------------------------------------------
 
-def _record(clone, volumes: dict, folder=None, project="pda") -> None:
+def _record(clone, volumes: dict, folder=None, project="ark-demo") -> None:
     rec = record.Record(project, str(folder or clone), "0" * 32, "2026-11-19T00:00:00+00:00",
                         "2026-11-19T00:00:00+00:00", volumes)
     (clone / "build" / "install").mkdir(parents=True, exist_ok=True)
@@ -65,22 +65,22 @@ def _record(clone, volumes: dict, folder=None, project="pda") -> None:
 
 def _listed(clone, folder=None) -> list[dict]:
     where = (folder or clone) / "deploy"
-    return [{"Name": "pda", "Status": "running(4)",
+    return [{"Name": "ark-demo", "Status": "running(4)",
              "ConfigFiles": f"{where / 'compose.yaml'},{where / 'compose.connector.yaml'}"}]
 
 
 T0 = "2026-11-19T10:00:00Z"
 CASES = {
     "containers-no-record": dict(record=None, projects="here", volumes={}),
-    "bare-volumes-no-record": dict(record=None, projects=None, volumes={"pda_store-data": T0}),
-    "listed-from-another-folder": dict(record={"pda_store-data": T0}, projects="elsewhere",
-                                       volumes={"pda_store-data": T0}),
-    "volume-made-again": dict(record={"pda_store-data": T0}, projects="here",
-                              volumes={"pda_store-data": "2026-11-20T09:00:00Z"}),
-    "volume-not-in-record": dict(record={"pda_store-data": T0}, projects="here",
-                                 volumes={"pda_store-data": T0, "pda_other": T0}),
-    "record-of-another-clone": dict(record={"pda_store-data": T0}, record_folder="elsewhere", projects=None,
-                                    volumes={"pda_store-data": T0}),
+    "bare-volumes-no-record": dict(record=None, projects=None, volumes={"ark-demo_store-data": T0}),
+    "listed-from-another-folder": dict(record={"ark-demo_store-data": T0}, projects="elsewhere",
+                                       volumes={"ark-demo_store-data": T0}),
+    "volume-made-again": dict(record={"ark-demo_store-data": T0}, projects="here",
+                              volumes={"ark-demo_store-data": "2026-11-20T09:00:00Z"}),
+    "volume-not-in-record": dict(record={"ark-demo_store-data": T0}, projects="here",
+                                 volumes={"ark-demo_store-data": T0, "ark-demo_other": T0}),
+    "record-of-another-clone": dict(record={"ark-demo_store-data": T0}, record_folder="elsewhere", projects=None,
+                                    volumes={"ark-demo_store-data": T0}),
 }
 
 
@@ -89,7 +89,7 @@ def _world(case, clone, tmp_path, docker) -> None:
     if case["record"] is not None:
         _record(clone, case["record"], elsewhere if case.get("record_folder") else None)
     projects = {"here": _listed(clone), "elsewhere": _listed(clone, elsewhere), None: []}[case["projects"]]
-    docker.set(projects=projects, volumes={n: {"CreatedAt": t, "project": "pda"} for n, t in case["volumes"].items()},
+    docker.set(projects=projects, volumes={n: {"CreatedAt": t, "project": "ark-demo"} for n, t in case["volumes"].items()},
                health="demo")
 
 
@@ -101,7 +101,7 @@ def test_plan_and_start_refuse_a_pda_they_did_not_make_with_reads_alone(name, cl
     for argv in (["plan"], ["start"]):
         env = agent(capsys, *argv)
         assert env["exit"] == 2 and codes_of(env)[-1] == "install.not-ours", (argv, env["findings"])
-        assert env["findings"][-1]["message"].startswith("pda is not this install's")
+        assert env["findings"][-1]["message"].startswith("ark-demo is not this install's")
         assert env["user_steps"] and "demo.ps1 -Down" in env["user_steps"][0]["say"]
     assert docker.kinds() <= READS, docker.kinds()
     assert docker.world == before
@@ -109,8 +109,8 @@ def test_plan_and_start_refuse_a_pda_they_did_not_make_with_reads_alone(name, cl
 
 def test_with_a_matching_record_they_go_on(clone, docker, capsys):
     _applied(capsys)
-    _record(clone, {"pda_store-data": T0})
-    docker.set(projects=_listed(clone), volumes={"pda_store-data": {"CreatedAt": T0, "project": "pda"}},
+    _record(clone, {"ark-demo_store-data": T0})
+    docker.set(projects=_listed(clone), volumes={"ark-demo_store-data": {"CreatedAt": T0, "project": "ark-demo"}},
                health="demo", ps=[])
     plan = agent(capsys, "plan")
     assert plan["exit"] == 0 and "install.tied" in codes_of(plan)
@@ -120,11 +120,11 @@ def test_with_a_matching_record_they_go_on(clone, docker, capsys):
 
 
 def test_the_tests_project_is_refused_by_name(clone, docker, capsys, tmp_path):
-    ok, why, _ = record.tie(clone, project="pda-test")
+    ok, why, _ = record.tie(clone, project="ark-test")
     assert (ok, why) == (False, "the tests' project") and docker.calls() == []
-    # pda.settings itself refuses pda-test as the project, by name; another project is not the installer's
-    for text, code, name in (("compose:\n  project: pda-test\n  test_project: pda-tests2\n", "settings.invalid",
-                              "pda-test"),
+    # pda.settings itself refuses ark-test as the project, by name; another project is not the installer's
+    for text, code, name in (("compose:\n  project: ark-test\n  test_project: pda-tests2\n", "settings.invalid",
+                              "ark-test"),
                              ("compose:\n  project: pda-demo\n", "install.not-ours", "pda-demo")):
         (clone / "settings.yaml").write_text(text, encoding="utf-8")
         for argv in (["plan"], ["start"], ["apply"], ["start", "--dry-run"]):
@@ -144,12 +144,12 @@ def test_docker_that_cannot_be_asked_is_a_refusal(clone, docker, capsys):
 
 def test_the_install_record_is_locked_and_holds_no_secret(clone, docker, capsys):
     _applied(capsys)
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     assert agent(capsys, "start")["exit"] == 0
     data = json.loads((clone / "build" / "install" / "project.json").read_text(encoding="utf-8"))
     assert set(data) == {"format", "project", "folder", "install_id", "first_start", "last_start", "volumes", "images",
                          "made"}
-    assert data["project"] == "pda" and list(data["volumes"]) == ["pda_store-data"]
+    assert data["project"] == "ark-demo" and list(data["volumes"]) == ["ark-demo_store-data"]
     from pda import secret_files
     assert secret_files.problems(clone / "build" / "install" / "project.json") == []
 
@@ -192,10 +192,10 @@ def test_a_store_marked_as_holding_own_data_is_refused(clone, docker, capsys):
 @pytest.mark.parametrize("health", ["own", "unmarked", None], ids=["own", "unmarked", "no-answer"])
 def test_a_start_whose_health_is_not_demo_takes_the_project_down_and_refuses(health, clone, docker, capsys):
     _applied(capsys)
-    docker.set(health=health, up_volumes=["pda_store-data"])
+    docker.set(health=health, up_volumes=["ark-demo_store-data"])
     env = agent(capsys, "start")
     assert env["exit"] == 2 and codes_of(env)[-1] == "demo.health", env["findings"]
     assert "took the project down" in env["findings"][-1]["message"]
     downs = [c for c in docker.calls() if "down" in c]
     assert len(downs) == 1 and "-v" not in downs[0] and "--volumes" not in downs[0]
-    assert docker.world["projects"] == [] and "pda_store-data" in docker.world["volumes"]
+    assert docker.world["projects"] == [] and "ark-demo_store-data" in docker.world["volumes"]

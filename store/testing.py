@@ -1,5 +1,5 @@
 """The tests' own data store: the compose file under the tests' project name (the settings file's
-compose.test_project, `pda-test` by default; never the live project: a settings file that names it
+compose.test_project, `ark-test` by default; never the live project: a settings file that names it
 there, or that cannot be read, stops the tests' store before anything is taken down), with its own
 volumes and the dev override's port for tests (7402 by default).
 

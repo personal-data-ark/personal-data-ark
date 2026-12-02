@@ -1,28 +1,28 @@
-"""The install record and the tie: how the engine knows a `pda` is its own (docs/designs/install.md, section 5.5;
+"""The install record and the tie: how the engine knows an `ark-demo` is its own (docs/designs/install.md, section 5.5;
 DR-178).
 
-The installer runs the Ark in its normal compose project, `pda`, which is also the project an Ark of the user's own
-runs in, so it never assumes a `pda` is its own: it proves it. Before compose creates anything, the first `start`
+The installer runs the Ark in a compose project of its own, `ark-demo` (an Ark of the user's own runs in `ark`, or in
+the `pda` it was made in before DR-311), and still never assumes an `ark-demo` is its own: it proves it. Before compose creates anything, the first `start`
 writes `build/install/project.json` (locked to the user): the project, this clone's folder, an install id and
 the time; after the start, each of the project's volumes with the creation time Docker reports, and the pulled images
 (by their digest reference) that were not on this computer before a start and were after it (`images`: what
 `remove --everything` may take, DR-279), and the folders a start made that were not there before it (`made`: the
-page's default mount, `build/model-quality`, which `remove --everything` removes only then, DR-292). `pda` is this
+page's default mount, `build/model-quality`, which `remove --everything` removes only then, DR-292). `ark-demo` is this
 install's only when all of these hold:
 
-- the record exists and names `pda` and this clone's folder;
-- `docker compose ls --all` lists `pda` with every compose file under this clone's `deploy/` (or under
-  `assistant/tests/` for the stand-in's file), or lists no `pda` at all;
-- every volume labelled `com.docker.compose.project=pda` is in the record with the same creation time.
+- the record exists and names `ark-demo` and this clone's folder;
+- `docker compose ls --all` lists `ark-demo` with every compose file under this clone's `deploy/` (or under
+  `assistant/tests/` for the stand-in's file), or lists no `ark-demo` at all;
+- every volume labelled `com.docker.compose.project=ark-demo` is in the record with the same creation time.
 
 After `reset` (Part 9.3, DR-278) the record is gone and the two volumes it keeps (the model's download and the Funnel
 node's identity) are named in `build/install/kept.json` in the record's place, with their creation times (and the
-record's pulled images and the folders it made, which the next first start takes back with them): a `pda`
+record's pulled images and the folders it made, which the next first start takes back with them): an `ark-demo`
 that compose does not list and whose every labelled volume is in kept.json, for this clone, with the same creation
 time, is this install's, and the next first start takes those volumes into its new record (`taken_back`).
 
 Anything else is not this install's, and "cannot tell" (no Docker to ask, an answer that does not parse) is a
-refusal (DR-129). `pda-test` is refused by name. Reading the tie makes three kinds of Docker call alone:
+refusal (DR-129). `ark-test` is refused by name. Reading the tie makes three kinds of Docker call alone:
 `compose ls`, `volume ls` and `volume inspect`.
 
 Docker is `docker`; the tests' stand-in (PDA_INSTALL_DOCKER) only when a test also sets PDA_INSTALL_TEST=1, as
@@ -42,9 +42,9 @@ from pathlib import Path
 
 FORMAT = "personal-data-ark/install-record/1"
 KEPT_FORMAT = "personal-data-ark/install-kept/1"
-PROJECT = "pda"
+PROJECT = "ark-demo"
 LABEL = "com.docker.compose.project"
-# The compose files a start line may name, relative to the clone: only these may hold the installer's `pda`.
+# The compose files a start line may name, relative to the clone: only these may hold the installer's `ark-demo`.
 FILE_FOLDERS = ("deploy", "assistant/tests")
 
 
@@ -280,11 +280,11 @@ def _ours_file(path: str, root: Path) -> bool:
     return any(found.parent == (Path(root) / folder).resolve() for folder in FILE_FOLDERS)
 
 
-def tie(root: Path, project: str = PROJECT, test_project: str = "pda-test",
+def tie(root: Path, project: str = PROJECT, test_project: str = "ark-test",
         seen: View | None = None) -> tuple[bool, str, View | None]:
     """(this install's, why, Docker's view). Never raises: "cannot tell" is (False, why, None) with why starting
     "cannot tell"."""
-    if project == test_project or project == "pda-test":
+    if project == test_project or project in ("ark-test", "pda-test"):
         return False, "the tests' project", None
     try:
         rec = read(root)

@@ -23,7 +23,7 @@ EXCEPTIONS = {"page-sidecar", "push", "connector-sidecar"}     # the overrides b
 
 
 def _config(*names: str, env: dict | None = None) -> dict:
-    command = ["docker", "compose", "-p", "pda-test"]
+    command = ["docker", "compose", "-p", "ark-test"]
     for name in names:
         command += ["-f", str(DEPLOY / name)]
     found = subprocess.run([*command, "--profile", "demo", "config", "--format", "json"], capture_output=True,
@@ -85,7 +85,7 @@ def test_the_sidecar_is_unprivileged_capped_and_holds_its_key_in_a_read_only_fil
     assert "no-new-privileges:true" in sidecar["security_opt"] and sidecar["read_only"] is True
     assert sidecar["mem_limit"] and sidecar["cpus"] and sidecar["pids_limit"]
     env = sidecar["environment"]
-    assert env["TS_USERSPACE"] == "true" and env["TS_AUTH_ONCE"] == "true" and env["TS_HOSTNAME"] == "pda-connector"
+    assert env["TS_USERSPACE"] == "true" and env["TS_AUTH_ONCE"] == "true" and env["TS_HOSTNAME"] == "ark-connector"
     assert "TS_AUTHKEY" not in env and not any("tskey" in str(v).lower() for v in env.values())
     keys = [v for v in sidecar["volumes"] if v.get("target") == SECRET]
     assert len(keys) == 1 and keys[0]["type"] == "bind" and keys[0]["read_only"] is True
@@ -154,13 +154,13 @@ def test_the_public_address_is_derived_from_the_sidecars_name_and_the_tailnet(tm
     env = example.compose_env()
     assert env["PDA_CONNECTOR_PUBLIC_URL"] == settings.NO_PUBLIC_URL
     assert (env["PDA_CONNECTOR_HOSTNAME"], env["PDA_CONNECTOR_SUBNET"], env["PDA_FUNNEL_ADDRESS"],
-            env["PDA_CONNECTOR_IP_RANGE"]) == ("pda-connector", "10.240.74.0/28", "10.240.74.14", "10.240.74.0/29")
+            env["PDA_CONNECTOR_IP_RANGE"]) == ("ark-connector", "10.240.74.0/28", "10.240.74.14", "10.240.74.0/29")
     assert env["PDA_CONNECTOR_AUTHKEY_FILE"] == "../secrets/connector_ts_authkey"
     mine = tmp_path / "settings.yaml"
     mine.write_text("tunnel:\n  tailnet: example-tailnet.ts.net\n  connector_subnet: 10.240.90.0/29\n", encoding="utf-8")
     s = settings.load(mine)
-    assert s.connector_public_url() == "https://pda-connector.example-tailnet.ts.net"
-    assert s.compose_env()["PDA_CONNECTOR_PUBLIC_URL"] == "https://pda-connector.example-tailnet.ts.net"
+    assert s.connector_public_url() == "https://ark-connector.example-tailnet.ts.net"
+    assert s.compose_env()["PDA_CONNECTOR_PUBLIC_URL"] == "https://ark-connector.example-tailnet.ts.net"
     assert s.compose_env()["PDA_FUNNEL_ADDRESS"] == "10.240.90.6"
     assert s.compose_env()["PDA_CONNECTOR_IP_RANGE"] == "10.240.90.0/30"
     assert s.compose_env()["PDA_CONNECTOR_ADDRESS"] == "10.240.90.5"
@@ -204,7 +204,7 @@ def test_the_page_servers_address_is_in_its_subnet_outside_the_range_docker_hand
 
 
 @pytest.mark.parametrize("text", [
-    "tunnel:\n  connector_hostname: pda-page\n",                       # the page sidecar's name
+    "tunnel:\n  connector_hostname: ark-page\n",                       # the page sidecar's name
     "tunnel:\n  connector_hostname: connector\n",                      # the connector's own name
     "tunnel:\n  connector_hostname: connector-for-funnel\n",
     "tunnel:\n  tailnet: example.org\n",
@@ -238,9 +238,9 @@ def test_an_https_address_needs_a_trusted_proxy_and_the_placeholder_takes_none()
     """Stage I's step 0 (b), DR-41."""
     proxy = trusted_networks(["10.240.74.14"])
     with pytest.raises(SystemExit, match="trusted_proxies"):
-        check_proxies("https://pda-connector.example-tailnet.ts.net", ())
-    check_proxies("https://pda-connector.example-tailnet.ts.net", proxy)
+        check_proxies("https://ark-connector.example-tailnet.ts.net", ())
+    check_proxies("https://ark-connector.example-tailnet.ts.net", proxy)
     check_proxies("http://127.0.0.1:7405", ())                      # the local test override
-    check_proxies("https://pda-connector.invalid", ())              # no one reaches the placeholder
+    check_proxies("https://ark-connector.invalid", ())              # no one reaches the placeholder
     with pytest.raises(SystemExit, match="tailnet"):
-        check_proxies("https://pda-connector.invalid", proxy)        # Funnel up, its address not set
+        check_proxies("https://ark-connector.invalid", proxy)        # Funnel up, its address not set

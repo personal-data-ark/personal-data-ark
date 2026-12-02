@@ -3,7 +3,7 @@
     python -m conformance.reference [--keep] [--report FILE]
 
 It starts the reference build from nothing in the tests' own compose project (the settings'
-compose.test_project, `pda-test` by default: its own volumes, made-up rows alone; never the live
+compose.test_project, `ark-test` by default: its own volumes, made-up rows alone; never the live
 project or your data; it refuses to start when the settings cannot say which project is the tests'
 or name the live one) with the conformance override,
 the made-up life replaced by the fixture, the connector on http://127.0.0.1:7405; runs the suite

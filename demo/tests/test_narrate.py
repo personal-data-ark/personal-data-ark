@@ -6,7 +6,7 @@ text is in the narration byte for byte; at `summary` and `basics` the narration 
 `walkthrough.made_up_people()`; the released detail shows only after the stand-in records the card's answer, once;
 `--json` holds no record text at all; an answer naming a made-up person at `basics`, or at no level, fails.
 (test_narrate_gateway.py holds the same against the gateway itself, on the made-up life: Docker.)
-INS-18: it runs against the installer's `pda` alone, through the engine's checks, with no Docker call but the tie's
+INS-18: it runs against the installer's `ark-demo` alone, through the engine's checks, with no Docker call but the tie's
 reads, the gateway's health and `compose ps` (the connector's published address); the walk-through and the mock AI
 make the same tool calls in the same order for S1, S2, S3 and S5 from demo/script.py, and the walk-through's calls
 are pinned to the script, with every argument.
@@ -305,7 +305,7 @@ def test_ins18_the_mock_ais_steps_are_the_scripts_and_the_tours():
     assert script.ERRAND == walkthrough.ERRAND
 
 
-# --- INS-18: the installer's pda alone -------------------------------------------------------------------------------
+# --- INS-18: the installer's ark-demo alone -------------------------------------------------------------------------------
 
 @pytest.fixture
 def demo(clone, docker, capsys, monkeypatch):     # noqa: F811
@@ -340,9 +340,9 @@ def _refused(capsys, docker, code: str, exit: int = 2) -> dict:
     for args in docker.calls():
         if "exec" in args:
             assert args[args.index("exec"):] == ["exec", "-T", "gateway", "python", "-m", "gateway", "health"]
-            assert args[:3] == ["compose", "-p", "pda"]
+            assert args[:3] == ["compose", "-p", "ark-demo"]
         if "ps" in args:
-            assert args[:3] == ["compose", "-p", "pda"] and args[args.index("ps"):] == ["ps", "--all", "--format",
+            assert args[:3] == ["compose", "-p", "ark-demo"] and args[args.index("ps"):] == ["ps", "--all", "--format",
                                                                                          "json"]
     return env
 
@@ -382,7 +382,7 @@ def test_ins18_a_pda_that_is_not_this_installs_is_refused(case, clone, docker, c
         _running(clone, docker)
         _volume(clone, docker, recorded=case == "made-again", created="2026-11-19T08:00:00Z")
     _refused(capsys, docker, "install.not-ours")
-    assert "compose exec" not in docker.kinds(), "the gateway of a pda not this install's is never asked"
+    assert "compose exec" not in docker.kinds(), "the gateway of an ark-demo not this install's is never asked"
 
 
 def test_ins18_docker_that_cannot_be_asked_is_a_refusal(demo, docker, capsys):
@@ -396,13 +396,13 @@ def test_ins18_the_tests_project_is_refused_by_name(demo, docker, capsys):
     import re
     text = settings.read_text(encoding="utf-8") if settings.exists() else ""
     text = re.sub(r"(?ms)^compose:\n(?:  .*\n)*", "", text)       # the settings' compose block, said again below
-    settings.write_text(text + "compose:\n  project: pda-test\n  test_project: pda-other\n", encoding="utf-8")
+    settings.write_text(text + "compose:\n  project: ark-test\n  test_project: pda-other\n", encoding="utf-8")
     env = json.loads(run(capsys, "levels", "--json")[1])
-    # pda.settings itself refuses a live project named pda-test (DR-80): refused before Docker is asked
+    # pda.settings itself refuses a live project named ark-test (DR-80): refused before Docker is asked
     assert env["exit"] == 2 and [f["code"] for f in env["findings"]] == ["settings.invalid"]
-    assert "pda-test" in env["findings"][0]["message"]
+    assert "ark-test" in env["findings"][0]["message"]
     assert docker.calls() == []
-    ours, why, _ = record.tie(demo, project="pda-test")
+    ours, why, _ = record.tie(demo, project="ark-test")
     assert not ours and why == "the tests' project"
 
 

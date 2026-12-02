@@ -30,7 +30,7 @@ FILES = ["-f", str(PUSH_FILE), "-f", str(PROBE), "-f", str(PAGE_PROBE), "--profi
          "--profile", "probe"]
 SERVICES = ["push-keys", "fake-push", "push", "page", "page-sidecar", "gateway"]
 PHONE = "555-0" + "199"
-HOST = {"Host": "pda-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
+HOST = {"Host": "ark-page.example-tailnet.ts.net", "Tailscale-User-Login": OWNER}
 WRITE = {**HOST, "Content-Type": "application/json", "X-Ark-Request": "page"}
 
 
@@ -45,8 +45,8 @@ def chain(test_store):
     store.compose(*FILES, "up", "-d", "--wait", *SERVICES[1:], env=ENV, timeout=230)
     yield store
     store.compose(*FILES, "rm", "-s", "-f", "-v", *SERVICES, env=ENV, timeout=120, check=False)
-    for leftover in ("volume rm pda-test_test-push-keys pda-test_push-subscriptions",
-                     "network rm pda-test_push pda-test_push-egress"):
+    for leftover in ("volume rm ark-test_test-push-keys ark-test_push-subscriptions",
+                     "network rm ark-test_push ark-test_push-egress"):
         import subprocess
 
         subprocess.run(["docker", *leftover.split()], capture_output=True, timeout=60)

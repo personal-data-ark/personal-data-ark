@@ -34,6 +34,13 @@ here names the contract version a code release implements.
   not ship. The user's `pda-assistant` image is never built or retagged by a night.
 - **A setup not read whole is refused**: model quality's night refuses before any case when the Hermes commit or
   the model's digest cannot be read; the red team's canary segment says it and counts it, and its rounds go on.
+### The rename (DR-311)
+
+- **The projects, images and names say Ark** (DR-360): the installer's demo runs in the compose project `ark-demo`,
+  the tests in `ark-test`, and an Ark of your own in `ark`; the images are `ark-gateway`, `ark-page`, `ark-sources`,
+  `ark-connector`, `ark-push` and `ark-assistant`; the tailnet names' defaults `ark-connector` and `ark-page`; the
+  store's default user and roles `ark` and `ark_*`, the demo passwords `ark-demo-only` and the rest; the support
+  bundle `ark-support-*`. Settings that name their own values keep them.
 
 ### The demo's first install
 

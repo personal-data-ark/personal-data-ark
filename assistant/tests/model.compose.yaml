@@ -1,7 +1,7 @@
 # The assistant's chain with the real model, in the tests' project (`-m model` tests alone): the
-# model is the one pulled once into the `pda` project's volume (deploy/README.md, "The assistant"),
+# model is the one pulled once into the `ark-demo` project's volume (deploy/README.md, "The assistant"),
 # used as it is, never pulled again and never removed with the tests' project.
 volumes:
   ollama-models:
     external: true
-    name: pda_ollama-models
+    name: ark-demo_ollama-models

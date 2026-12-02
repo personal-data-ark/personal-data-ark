@@ -32,15 +32,15 @@ services:
     build:
       context: ..
       dockerfile: deploy/sources.Dockerfile
-    image: pda-sources:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-sources:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on:
       store: {condition: service_healthy}
     environment:
       PDA_STORE_HOST: store
       # Its own role (DR-32): the mail and calendar tables alone, never the gateway's or the errands.
-      PDA_STORE_USER: ${PDA_STORE_SOURCES_USER:-pda_sources}
-      PDA_STORE_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-pda-sources-demo-only}
+      PDA_STORE_USER: ${PDA_STORE_SOURCES_USER:-ark_sources}
+      PDA_STORE_PASSWORD: ${PDA_STORE_SOURCES_PASSWORD:-ark-sources-demo-only}
       PDA_SETTINGS: /src/settings.yaml
       PDA_SETTINGS_SERVICE: "1"        # a mounted file holding a password stops the service
     command: ["python", "-m", "sources", "run", "--every", "${PDA_SOURCES_INTERVAL:-30}"]

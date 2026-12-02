@@ -2,10 +2,10 @@
 section 8.3; the installer's Part 5.2, DR-210).
 
 Two runners walk it, each its own way, and nothing else is shared between them:
-- `python -m demo.walkthrough` (stage L), the tests' runner in `pda-test` alone: it makes each call, drives the
+- `python -m demo.walkthrough` (stage L), the tests' runner in `ark-test` alone: it makes each call, drives the
   user's side through the page's API from a stand-in sidecar, and asserts each step (its `Steps.check`, its own
   page controls and its own words);
-- `python -m demo.narrate STEP` (the installer's mock AI) against the installer's `pda` alone: it makes the same
+- `python -m demo.narrate STEP` (the installer's mock AI) against the installer's `ark-demo` alone: it makes the same
   calls, prints each request and the gateway's answer as returned, and where the script has the user act it names
   the page and the control and waits for the change to show in the gateway's next answer, never acting itself.
 

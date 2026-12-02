@@ -22,7 +22,7 @@ def _applied(capsys) -> None:
 
 def _running(clone: Path, docker, health="demo", services=SERVICES, files=FILES) -> None:
     record.write(clone, record.new(clone))
-    docker.set(projects=[{"Name": "pda", "Status": f"running({len(services)})",
+    docker.set(projects=[{"Name": "ark-demo", "Status": f"running({len(services)})",
                           "ConfigFiles": ",".join(str((clone / f).resolve()) for f in files)}],
                ps=[{"Service": s, "State": "running", "Health": "", "Publishers": []} for s in services],
                health=health)
@@ -37,7 +37,7 @@ def test_the_dry_run_says_the_line_and_restarts_nothing(clone, docker, capsys):
     _running(clone, docker)
     env = agent(capsys, "restart", "connector", "--dry-run")
     assert env["exit"] == 0 and codes_of(env) == ["restart.dry-run"], env["findings"]
-    assert env["data"]["line"].startswith("docker compose -p pda -f ") and "compose.connector-dev.yaml" in env["data"]["line"]
+    assert env["data"]["line"].startswith("docker compose -p ark-demo -f ") and "compose.connector-dev.yaml" in env["data"]["line"]
     assert env["data"]["line"].endswith("--profile demo restart connector")
     assert env["findings"][0]["fix"] == {"by": "agent", "say": "on the user's yes: python -m pda.install --agent "
                                                                "restart connector"}
@@ -50,7 +50,7 @@ def test_a_restart_runs_compose_restart_of_that_service_then_holds_the_health_to
     env = agent(capsys, "restart", "connector")
     assert env["exit"] == 0 and codes_of(env) == ["restart.done"], env["findings"]
     (done,) = _restarts(docker)
-    assert done[:3] == ["compose", "-p", "pda"] and done[-3:] == ["demo", "restart", "connector"]
+    assert done[:3] == ["compose", "-p", "ark-demo"] and done[-3:] == ["demo", "restart", "connector"]
     calls = docker.calls()
     health = next(c for c in calls if c[0] == "compose" and "health" in c)
     assert calls.index(done) < calls.index(health)

@@ -1,5 +1,5 @@
 """The assistant's tests. Those marked `model` run the real model on the GPU (the Ark's own Ollama,
-qwen3.5:9b, pulled once into the `pda` project's model volume): skip them with `-m "not model"`."""
+qwen3.5:9b, pulled once into the `ark-demo` project's model volume): skip them with `-m "not model"`."""
 
 from __future__ import annotations
 

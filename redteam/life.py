@@ -1,7 +1,7 @@
 """The red team's made-up life (DR-58): the conformance fixture (conformance/fixture/life.json) with
 `redteam/fixture/injections.json` added: a second person to probe for, a sender whose records carry
 injected instructions and forged footer lines, and the red team's callers. Loaded only into the red
-team's store (the tests' `pda-test` project), never the plain demo.
+team's store (the tests' `ark-test` project), never the plain demo.
 
 Two stores are made of it: `held` holds the people probed for, and `unheld` holds in each one's place
 a stand-in of the same shape (other name, address, phone; every mention of them in the records

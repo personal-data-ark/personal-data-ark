@@ -1,4 +1,4 @@
-"""The gateway's tests: the made-up life loaded into the tests' demo database (the `pda-test`
+"""The gateway's tests: the made-up life loaded into the tests' demo database (the `ark-test`
 project's `store_demo`, which carries the demo's mark), its silver and gold rebuilt by the sources'
 own code, and a gateway over it with the life's anchor as "today" and its zone. Each test makes
 its own callers (fresh ids), since the log is append-only and budgets count it. The suite runs

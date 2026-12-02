@@ -45,7 +45,7 @@ services:
   # and cache type (DR-144: `python -m pda.settings env --write`, or the demo, hands them over): no
   # network, the gateway's image (Python and PyYAML), a read-only root and no capabilities, then exits.
   assistant-setup:
-    image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-gateway:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     user: "0"
     network_mode: none
@@ -69,7 +69,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/assistant.Dockerfile
-    image: pda-assistant:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-assistant:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on: &assistant-needs
       gateway: {condition: service_healthy}
@@ -104,7 +104,7 @@ services:
     restart: unless-stopped
 
   assistant-ask:
-    image: pda-assistant:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-assistant:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on: *assistant-needs
     environment:
@@ -131,7 +131,7 @@ services:
   # each model call's timing to its own log, numbers alone (DR-145); the demo's one timed call
   # (`python /door/model_door.py time`) reads the settings' model and window from its environment.
   model-door:
-    image: pda-gateway:${PDA_IMAGE_TAG:-0.1-dev}
+    image: ark-gateway:${PDA_IMAGE_TAG:-0.1-dev}
     logging: *logging
     depends_on:
       ollama: {condition: service_started}

@@ -113,7 +113,7 @@ def test_without_docker_calibrate_cannot_run(monkeypatch, capsys):
 @pytest.mark.docker
 def test_calibrate_in_the_tests_store_lands_every_model_in_its_bands():
     """Design step 2.3's "Done when": the three scripted models in their bands, the real gateway in
-    process over the tests' store (pda-test), no GPU. For the orchestrator's run with Docker."""
+    process over the tests' store (ark-test), no GPU. For the orchestrator's run with Docker."""
     from quality.__main__ import main
 
     assert main(["calibrate"]) == 0

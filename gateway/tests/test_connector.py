@@ -25,7 +25,7 @@ from gateway import connector_api, outside, page_api, words
 from gateway.tests.conftest import ANCHOR, NOW, ZONE, details
 
 SECRET = "made-up-connector-secret-for-tests-0123456789"
-PUBLIC = "https://pda-connector.example"        # the settings' connector address, as the gateway is given it
+PUBLIC = "https://ark-connector.example"        # the settings' connector address, as the gateway is given it
 PAGE_TOKEN = "made-up-page-token-for-tests"
 
 
@@ -141,9 +141,9 @@ def test_the_page_reads_the_connectors_public_address_or_none(gateway, page):
     try:
         gateway.connector_public_url = None
         assert send(page, "GET", "/v1/page/connector", token=PAGE_TOKEN)[1]["public_url"] is None
-        gateway.connector_public_url = "https://pda-connector.example.ts.net"
+        gateway.connector_public_url = "https://ark-connector.example.ts.net"
         shown = send(page, "GET", "/v1/page/connector", token=PAGE_TOKEN)[1]
-        assert shown["public_url"] == "https://pda-connector.example.ts.net"
+        assert shown["public_url"] == "https://ark-connector.example.ts.net"
         assert send(page, "GET", "/v1/page/domains", token=PAGE_TOKEN)[1]["connector"]["public_url"] == shown["public_url"]
         assert send(page, "PATCH", "/v1/page/connector", {"public_url": "https://elsewhere.example"},
                     token=PAGE_TOKEN)[0] == 400, "nothing on the page sets it"
@@ -660,9 +660,9 @@ def test_a_dev_overrides_connector_is_refused_by_a_gateway_serving_the_users_own
             server.server_close()
 
 
-@pytest.mark.parametrize("given", [None, "", "http://pda-connector.example", "http://127.0.0.1:7405",
-                                   "https://elsewhere.example", "https://pda-connector.example.evil",
-                                   "https://pda-connector.example/mcp", "pda-connector.example"])
+@pytest.mark.parametrize("given", [None, "", "http://ark-connector.example", "http://127.0.0.1:7405",
+                                   "https://elsewhere.example", "https://ark-connector.example.evil",
+                                   "https://ark-connector.example/mcp", "ark-connector.example"])
 def test_a_gateway_serving_the_users_own_store_refuses_a_connector_of_another_public_address(gateway, door, given):
     """The third review: the dev override's check was the connector's own (`is_dev`: an http address),
     so a dev-override connector given an https address was served beside the user's own store. The

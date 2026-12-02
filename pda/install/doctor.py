@@ -14,8 +14,8 @@ The areas, in order (section 5.7's table):
   and **nothing else is read** (section 9.4).
 - **Versions**: the commit, the manifest, Python, the system, Docker and Compose (`version.compose-old`).
 - **Settings and files, the secret, the GPU, where it runs from**: `check`'s items 1 to 5, as `check` says them.
-- **The install record**: `pda` tied to this install (`install.tied`), or not (`install.not-ours`, `install.unknown`):
-  a `pda` not this install's is never read further.
+- **The install record**: `ark-demo` tied to this install (`install.tied`), or not (`install.not-ours`, `install.unknown`):
+  an `ark-demo` not this install's is never read further.
 - **Containers, logs, ports, the connector**: `compose ps --all` of the running line, one `docker inspect` of its
   containers (restarts, exit code, log driver, start time), each service's log of the window read in this process and
   counted by kind (`ERROR_KINDS`), never a line shown (`logs.errors`); the published ports (`ports.published`); which
@@ -255,7 +255,7 @@ def examine(clone: engine.Clone, draft: engine.Draft, containers: bool = False, 
         project = loaded.get("compose.project")
         if project != record.PROJECT:
             found.append(("install.not-ours", {"project": project, "why": "the settings name another compose project "
-                                                                          "than pda, where the installer runs the demo"}))
+                                                                          "than ark-demo, where the installer runs the demo"}))
         else:
             ours, why, seen = record.tie(clone.root)
             if ours:

@@ -8,7 +8,7 @@ requirement of the contract (docs/contract/CONTRACT.md, section 13), from outsid
 command that reaches the build's conformance mode (conformance/README.md says what it must do); the
 reference build's, in compose:
 
-    docker compose -p pda-test -f deploy/compose.yaml ... exec -T gateway python -m gateway conformance
+    docker compose -p ark-test -f deploy/compose.yaml ... exec -T gateway python -m gateway conformance
 
 The report names every requirement passed, partly tested, failed or not tested (and why); the exit status is 0 when
 none failed, 1 when one did, 2 when the run could not finish. Standard library and the MCP SDK's

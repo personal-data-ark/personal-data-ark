@@ -34,7 +34,7 @@ def test_validate_of_nothing_is_the_example_and_names_its_source():
 @pytest.mark.parametrize("raw", [
     {"made_up": 1},
     {"ports": {"page_dev": 80}},
-    {"tunnel": {"connector_hostname": "pda-page"}},
+    {"tunnel": {"connector_hostname": "ark-page"}},
     {"assistant": {"num_ctx": 1024}},
     {"connector": {"clients": ["elsewhere"]}},
     {"store": "not a mapping"},

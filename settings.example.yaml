@@ -7,21 +7,21 @@
 version: 1
 
 compose:
-  project: pda                  # the compose project's name
-  test_project: pda-test        # the tests' own project, with its own volumes; the tests tear it down
+  project: ark-demo             # the compose project's name
+  test_project: ark-test        # the tests' own project, with its own volumes; the tests tear it down
 
 store:
-  user: pda
+  user: ark
   # THE DEMO'S made-up password, the same in every clone. Change it in your settings.yaml
   # before the data store holds your own data.
-  password: pda-demo-only
+  password: ark-demo-only
   database: store               # your own data
   demo_database: store_demo     # the made-up life; the demo's loader writes nowhere else
   # The `store` network's fixed subnets (DR-63): its first address is kept as the network's gateway
   # and given to no one, so the network carries no address of this machine. One for your project,
   # one for the tests' (and the red team's); a /28 or larger each, apart from each other, from
   # action_agent.subnet and from tunnel.connector_subnet and tunnel.page_subnet. Change them only if
-  # they collide with a network of yours; then take the project down once (docker compose -p pda
+  # they collide with a network of yours; then take the project down once (docker compose -p ark-demo
   # down) and up again.
   subnet: 10.240.77.0/28
   test_subnet: 10.240.77.16/28
@@ -35,10 +35,10 @@ store:
   # a settings file serving your own data, refuses them). No container is handed this
   # file: `python -m pda.settings env --write` hands each service its own role alone.
   roles:
-    sources: {user: pda_sources, password: pda-sources-demo-only}
-    page: {user: pda_page, password: pda-page-demo-only}
-    gateway: {user: pda_gateway, password: pda-gateway-demo-only}
-    page_dev: {user: pda_page_dev, password: pda-page-dev-demo-only}
+    sources: {user: ark_sources, password: ark-sources-demo-only}
+    page: {user: ark_page, password: ark-page-demo-only}
+    gateway: {user: ark_gateway, password: ark-gateway-demo-only}
+    page_dev: {user: ark_page_dev, password: ark-page-dev-demo-only}
 
 ports:
   # Published on 127.0.0.1 only, and only by the dev override (deploy/compose.dev.yaml).
@@ -55,10 +55,10 @@ paths:
   demo_life: demo/life          # where `python -m demo generate` writes the made-up life on this machine
 
 tunnel:
-  connector_hostname: pda-connector   # the Funnel sidecar's machine name on your tailnet (stage I); it
+  connector_hostname: ark-connector   # the Funnel sidecar's machine name on your tailnet (stage I); it
                                       # must differ from the page sidecar's and from the connector's own
                                       # names (connector, connector-for-gateway, connector-for-funnel)
-  page_hostname: pda-page             # the page sidecar's (stage D); it must differ from the connector's
+  page_hostname: ark-page             # the page sidecar's (stage D); it must differ from the connector's
                                       # and from the page server's own name (page)
   # Your tailnet's DNS name, as the admin console's DNS page shows it (example-tailnet.ts.net).
   # With it, the connector's public address is https://<connector_hostname>.<tailnet> (stage I's
@@ -89,7 +89,7 @@ page:
   # uses its anchor, demo.anchor); a date (YYYY-MM-DD) pins it, as the tests do.
   today: null
   # The host names the page answers to: the sidecar's name on your tailnet, as your phone's
-  # address bar shows it (pda-page.example-tailnet.ts.net). Empty: tunnel.page_hostname under
+  # address bar shows it (ark-page.example-tailnet.ts.net). Empty: tunnel.page_hostname under
   # any tailnet (<page_hostname>.*.ts.net). Anything else is refused, so a website that points
   # its own name at this machine cannot read the page.
   hosts: []

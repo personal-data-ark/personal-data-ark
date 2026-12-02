@@ -93,7 +93,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("plan")
     run("start", "--dry-run")
     run("tour")                                               # the demo is not running yet: not done
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     run("start")
     # Part 9: doctor reads the running demo; each removal lists first, and in agent mode needs --yes (not done: 1)
     run("doctor")
@@ -120,7 +120,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
         ack(capsys, "connect.funnel"))
     run("secrets")                                            # the key is the user's step: not done
     lines = ["deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.funnel.yaml"]
-    docker.set(health="demo", up_fails=True, ps=[], projects=[{"Name": "pda", "Status": "running(3)", "ConfigFiles":
+    docker.set(health="demo", up_fails=True, ps=[], projects=[{"Name": "ark-demo", "Status": "running(3)", "ConfigFiles":
                                                                ",".join(str((clone / f).resolve()) for f in lines)}])
     run("connect", "--off", "funnel")                         # the line without Funnel fails to come up: not done
     docker.set(up_fails=False)
@@ -162,7 +162,7 @@ def test_the_installer_in_its_passing_failing_and_refused_cases(clone, docker, c
     run("adopt")                                              # a password is never kept in the draft: refused
     run("restore")
     run("change", "demo.page")                                # an agent runs answer, apply and start: refused
-    docker.set(health="demo", up_volumes=["pda_store-data"])
+    docker.set(health="demo", up_volumes=["ark-demo_store-data"])
     for lines in ("\ny\nn\n", "\ny\ny\n"):                     # keep the answer, write; start not now, then start
         monkeypatch.setattr("sys.stdin", Tty(lines))
         code = main.main(["--json", "change", "demo.page"])

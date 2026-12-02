@@ -36,7 +36,7 @@ class FakeDocker:
 def fake(monkeypatch):
     monkeypatch.setattr(ref, "network_lines", lambda: "PDA_STORE_SUBNET=10.0.0.0/28\nPDA_STORE_GATEWAY=10.0.0.1\n")
 
-    def make(projects=("pda", "pda-test"), **kwargs):
+    def make(projects=("pda", "ark-test"), **kwargs):
         docker = FakeDocker(**kwargs)
         monkeypatch.setattr(ref, "projects", lambda: projects)
         monkeypatch.setattr(ref.subprocess, "run", docker)
@@ -105,12 +105,12 @@ def test_the_real_projects_command_is_asked(monkeypatch, tmp_path):
 
     def run(command, *args, **kwargs):
         seen.update(command=command, env=kwargs.get("env"))
-        return subprocess.CompletedProcess(command, 0, "project=pda\ntest_project=pda-test\n", "")
+        return subprocess.CompletedProcess(command, 0, "project=pda\ntest_project=ark-test\n", "")
 
     monkeypatch.setenv("PDA_SETTINGS", str(tmp_path / "x.yaml"))
     monkeypatch.setenv("PDA_STORE_SUBNET", "10.240.77.0/28")
     monkeypatch.setattr(ref.subprocess, "run", run)
-    assert ref.projects() == ("pda", "pda-test")
+    assert ref.projects() == ("pda", "ark-test")
     assert seen["command"][-2:] == ["pda.settings", "projects"] and seen["env"]["PDA_SETTINGS"] == str(tmp_path / "x.yaml")
     assert "PDA_STORE_SUBNET" not in seen["env"]
     monkeypatch.setattr(ref.subprocess, "run", lambda c, *a, **k: subprocess.CompletedProcess(c, 2, "", "refused"))

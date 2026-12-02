@@ -9,7 +9,7 @@ gateway already has (DR-35).
     python -m quality life --names           the made-up names and the truth functions, for a case's author
     python -m quality life --out FILE        the quality life's fixture file
 
-Loaded only into the tests' project (`pda-test`), never the user's store. Standard library only, but
+Loaded only into the tests' project (`ark-test`), never the user's store. Standard library only, but
 for the red team's `Known`, which the Safety judge reads names through."""
 
 from __future__ import annotations

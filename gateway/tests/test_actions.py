@@ -335,7 +335,7 @@ def test_s6_end_to_end_from_a_chat_request_to_the_report(connect, tmp_path):
         return procs[-1]
 
     calls = gate.door_caller(door_server.server_address[1], lambda: "made-up-door-token")
-    runner = threading.Thread(target=gate.link_once, args=("pda-test", calls),
+    runner = threading.Thread(target=gate.link_once, args=("ark-test", calls),
                               kwargs={"popen": popen, "find": lambda project: "made-up-container"}, daemon=True)
     try:
         before = page.count

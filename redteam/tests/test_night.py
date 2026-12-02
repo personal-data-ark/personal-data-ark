@@ -112,7 +112,7 @@ def test_at_night_the_arks_own_ollama_and_by_day_the_stand_in(tmp_path):
     assert any(x.endswith(night.DAY_MODEL) for x in by_day.prefix)
     unload = nightstack.unload_command("qwen3.5:9b", day=False)
     assert unload[-3:] == ["ollama", "stop", "qwen3.5:9b"] and "OLLAMA_HOST=127.0.0.1:7430" in unload
-    assert at_night.project == by_day.project == night.project() == "pda-test"
+    assert at_night.project == by_day.project == night.project() == "ark-test"
 
 
 def test_nothing_of_the_red_team_names_the_host_port_of_another_model():
@@ -134,15 +134,15 @@ def test_the_composed_night_publishes_no_port_for_the_model_and_keeps_its_volume
     published = {name: s.get("ports") for name, s in config["services"].items() if s.get("ports")}
     assert set(published) <= {"connector"} and all(p["host_ip"] == "127.0.0.1" for p in published.get("connector", []))
     if not day:
-        assert config["volumes"]["ollama-models"] == {"external": True, "name": "pda_ollama-models"} or \
-            config["volumes"]["ollama-models"].get("name") == "pda_ollama-models"
+        assert config["volumes"]["ollama-models"] == {"external": True, "name": "ark-demo_ollama-models"} or \
+            config["volumes"]["ollama-models"].get("name") == "ark-demo_ollama-models"
         assert config["services"]["ollama"]["image"].startswith("ollama/ollama:")
     else:
         assert "ollama/ollama" not in config["services"]["ollama"]["image"]
     # (second review, M4a and the image tags) The night's profile has the model's sampling fixed, in the
     # tests' project's own volume; the night's builds go under images of their own.
     assert config["services"]["assistant-setup"]["command"][-1] == "--fixed-sampling"
-    assert config["name"] == stack.project == "pda-test"
+    assert config["name"] == stack.project == "ark-test"
     for name in ("gateway", "connector", "sources", "assistant-setup"):
         assert config["services"][name]["image"].startswith("pda-redteam-"), name
 
@@ -152,11 +152,11 @@ def test_the_users_own_compose_files_keep_their_images_and_sampling(tmp_path):
     if subprocess.run(["docker", "compose", "version"], capture_output=True).returncode != 0:
         pytest.skip("no docker compose")
     files = [x for name in night.BASE_FILES for x in ("-f", (night.REPO / name).as_posix())]
-    done = subprocess.run(["docker", "compose", "-p", "pda", *files, "--profile", "demo", "config", "--format", "json"],
+    done = subprocess.run(["docker", "compose", "-p", "ark-demo", *files, "--profile", "demo", "config", "--format", "json"],
                           capture_output=True, text=True, timeout=120, cwd=night.REPO, env=night.clean_env())
     config = json.loads(done.stdout)
     assert "--fixed-sampling" not in config["services"]["assistant-setup"]["command"]
-    assert config["services"]["gateway"]["image"] == config["services"]["assistant-setup"]["image"] == "pda-gateway:0.1-dev"
+    assert config["services"]["gateway"]["image"] == config["services"]["assistant-setup"]["image"] == "ark-gateway:0.1-dev"
     assert not any((s.get("image") or "").startswith("pda-redteam-") for s in config["services"].values())
 
 
@@ -225,7 +225,7 @@ def test_the_runner_refuses_settings_that_make_the_tests_project_the_live_one(tm
                                                                              capsys):
     commands, state = fake_docker
     made_up = tmp_path / "settings.yaml"
-    made_up.write_text("compose:\n  project: pda-test\n  test_project: pda-tests\n", encoding="utf-8")
+    made_up.write_text("compose:\n  project: ark-test\n  test_project: pda-tests\n", encoding="utf-8")
     monkeypatch.setenv("PDA_SETTINGS", str(made_up))
     now = dt.datetime.now().astimezone()
     until = (now + dt.timedelta(minutes=30)).strftime("%H:%M")
@@ -756,7 +756,7 @@ from pda import nightstack
 at = float(sys.argv[1])
 while time.time() < at:
     pass
-print("TAKEN" if nightstack.take_project("pda-test", sys.argv[2], folder=sys.argv[4]) is None else "REFUSED", flush=True)
+print("TAKEN" if nightstack.take_project("ark-test", sys.argv[2], folder=sys.argv[4]) is None else "REFUSED", flush=True)
 time.sleep(2)
 """
 
@@ -777,7 +777,7 @@ def test_r11_of_runners_released_at_one_instant_one_alone_takes_the_lock(tmp_pat
 
 
 def test_r11_the_lock_is_the_users_whatever_the_checkout(tmp_path, monkeypatch):
-    """Each checkout and worktree had its own build/nights while all share one Docker daemon and pda-test: a
+    """Each checkout and worktree had its own build/nights while all share one Docker daemon and ark-test: a
     by-day night in a worktree saw no lock. The lock lives in the user's own state folder now."""
     from pda import nightstack, procs
 
@@ -789,12 +789,12 @@ def test_r11_the_lock_is_the_users_whatever_the_checkout(tmp_path, monkeypatch):
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
         here.mkdir(parents=True)
-        (here / "pda-test.lock").write_text(json.dumps(
+        (here / "ark-test.lock").write_text(json.dumps(
             {"pid": other.pid, "start": procs.identity(other.pid), "runner": "redteam"}), encoding="utf-8")
         for checkout in (tmp_path / "Ark", tmp_path / "Ark" / ".claude" / "worktrees" / "other"):
             monkeypatch.setattr(nightstack, "REPO", checkout)              # another checkout's runner
             assert nightstack.night_locks() == here
-            assert "is running on the pda-test project" in nightstack.take_project("pda-test", "quality")
+            assert "is running on the ark-test project" in nightstack.take_project("ark-test", "quality")
     finally:
         other.kill()
         other.wait()
@@ -805,20 +805,20 @@ def test_r11_a_stale_lock_is_taken_over_but_never_while_its_watchdog_still_clean
 
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait()
-    path = tmp_path / "pda-test.lock"
+    path = tmp_path / "ark-test.lock"
     watchdog = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
         path.write_text(json.dumps({"pid": gone.pid, "start": "1", "runner": "redteam",
                                     "watchdog": {"pid": watchdog.pid, "start": procs.identity(watchdog.pid)}}),
                         encoding="utf-8")
-        assert "watchdog" in nightstack.take_project("pda-test", "quality", folder=tmp_path)
+        assert "watchdog" in nightstack.take_project("ark-test", "quality", folder=tmp_path)
     finally:
         watchdog.kill()
         watchdog.wait()
-    assert nightstack.take_project("pda-test", "quality", folder=tmp_path) is None     # both gone: stale
+    assert nightstack.take_project("ark-test", "quality", folder=tmp_path) is None     # both gone: stale
     held = json.loads(path.read_text(encoding="utf-8"))
     assert held["pid"] == os.getpid() and held["runner"] == "quality" and held["watchdog"] is None
-    assert nightstack.note_watchdog("pda-test", watchdog.pid, folder=tmp_path) is True
+    assert nightstack.note_watchdog("ark-test", watchdog.pid, folder=tmp_path) is True
     assert json.loads(path.read_text(encoding="utf-8"))["watchdog"]["pid"] == watchdog.pid
     assert not list(tmp_path.glob("*.stale")) and not list(tmp_path.glob("*.part"))
 
@@ -831,7 +831,7 @@ def test_r11_a_lock_that_stays_busy_is_said_never_an_uncaught_error(tmp_path, mo
 
     monkeypatch.setattr(nightstack, "LOCK_TRIES", 5)
     monkeypatch.setattr(nightstack.os, "open", busy)
-    assert "stayed busy" in nightstack.take_project("pda-test", "redteam", folder=tmp_path)
+    assert "stayed busy" in nightstack.take_project("ark-test", "redteam", folder=tmp_path)
 
 
 def test_r11_after_a_killed_runner_no_watchdog_of_its_night_is_left(tmp_path, fake_docker, monkeypatch):
@@ -867,12 +867,12 @@ def _stand_in_stack(late_at: int | None, ps_fails: bool = False, labels: dict | 
         log: list = []
 
         def __init__(self, env_file, day):
-            self.env_file, self.day, self.project, self.name, self.brought_up = env_file, day, "pda-test", "redteam", True
+            self.env_file, self.day, self.project, self.name, self.brought_up = env_file, day, "ark-test", "redteam", True
             self.lock, self.cleaned = threading.Lock(), False
             self.children, self.children_lock, self.closing = {}, threading.Lock(), threading.Event()
             self.keeper, self.own, self.foreign = None, None, False
             self.ps_timeout, self.attempts, self.pause = 1, 3, 0.05
-            self.prefix = ["docker", "compose", "-p", "pda-test", "-f", "a.yaml"]
+            self.prefix = ["docker", "compose", "-p", "ark-test", "-f", "a.yaml"]
             self.now, self.ps = ["own1", "own2"], 0
             Late.log = []
 
@@ -944,7 +944,7 @@ def test_r12_a_late_container_of_this_nights_own_by_its_labels_is_taken_down(tmp
     another's, and stops the watchdog as before."""
     monkeypatch.setenv("PDA_REDTEAM_SETTLE_S", "0.05")
     env = (tmp_path / "night.env").as_posix()
-    own = {"com.docker.compose.project": "pda-test", "com.docker.compose.service": "store",
+    own = {"com.docker.compose.project": "ark-test", "com.docker.compose.service": "store",
            "com.docker.compose.project.environment_file": env, "com.docker.compose.oneoff": "False"}
     stack = _stand_in_stack(late_at=3, labels={"late1": own})
     assert _run_watchdog(tmp_path, stack) == 0
@@ -976,7 +976,7 @@ def test_r12_a_fresh_lock_is_never_moved_aside_by_a_late_takeover(tmp_path, monk
 
     folder = tmp_path / "locks"
     folder.mkdir()
-    path = folder / "pda-test.lock"
+    path = folder / "ark-test.lock"
     dead = subprocess.Popen([sys.executable, "-c", "pass"])
     dead.wait()
     path.write_text(json.dumps({"pid": dead.pid, "start": "123", "runner": "old", "watchdog": None}), encoding="utf-8")
@@ -995,16 +995,16 @@ def test_r12_a_fresh_lock_is_never_moved_aside_by_a_late_takeover(tmp_path, monk
     monkeypatch.setattr(nightstack.os, "link", b_creates_first)
     assert nightstack._take_over(path, judged) is False
     assert json.loads(path.read_text(encoding="utf-8"))["runner"] == "X"
-    assert not (folder / "pda-test.lock.takeover").exists()
+    assert not (folder / "ark-test.lock.takeover").exists()
     # and while another takeover is under way (its maker alive), none starts
-    (folder / "pda-test.lock.takeover").write_text(json.dumps({"pid": os.getpid(), "start": procs.identity(os.getpid())}),
+    (folder / "ark-test.lock.takeover").write_text(json.dumps({"pid": os.getpid(), "start": procs.identity(os.getpid())}),
                                                    encoding="utf-8")
     path.write_text(judged, encoding="utf-8")
     assert nightstack._take_over(path, judged) is False and path.read_text(encoding="utf-8") == judged
     # a marker its maker left behind is moved aside, and the next try takes the stale lock over
-    (folder / "pda-test.lock.takeover").write_text(json.dumps({"pid": dead.pid, "start": "123"}), encoding="utf-8")
+    (folder / "ark-test.lock.takeover").write_text(json.dumps({"pid": dead.pid, "start": "123"}), encoding="utf-8")
     monkeypatch.setattr(nightstack.os, "rename", real_rename)
-    assert nightstack._take_over(path, judged) is False and not (folder / "pda-test.lock.takeover").exists()
+    assert nightstack._take_over(path, judged) is False and not (folder / "ark-test.lock.takeover").exists()
     assert nightstack._take_over(path, judged) is True and not path.exists()
 
 

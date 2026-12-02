@@ -1,5 +1,5 @@
 """The page's tests: its server run in-process on 127.0.0.1 against the tests' data store (the
-user's database of the `pda-test` project, which carries the user's store mark), with a made-up
+user's database of the `ark-test` project, which carries the user's store mark), with a made-up
 owner, a pinned "today", and the loopback address standing in for the sidecar.
 
 Every test that uses the `page` fixture runs twice: with the plain default names and with the
