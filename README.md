@@ -24,7 +24,7 @@ once you approve it. The same Ark serves your own life directly: a local assista
 answers your questions and is flexible to build new functionality and workflows within your Ark 
 like a to-do list or grocery assistant. The **Personal Data Ark contract** says what any
 such system must do, so it can be built more than once; this repository is its
-reference implementation, and a quality benchmark tests any build against it.
+reference implementation, and conformance benchmarks test any build against it.
 
 ![Your email and calendar services bring your data into your Ark on your computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT (untested).](docs/images/ark-intro.svg)
 
