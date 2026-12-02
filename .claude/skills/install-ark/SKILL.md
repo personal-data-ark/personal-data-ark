@@ -24,8 +24,9 @@ no "Run as administrator" window.
 ## Start
 
 1. Run `python -m ark.install --agent plan`. Its first step is the **orientation**: show its parts as given, in
-   order, with the first part's picture under its words (the image where your chat can show one, else its text
-   in a fixed-width block, unchanged); then ask its question and give the "more" topics one at a time, as given.
+   order, with the first part's picture under its words. Show the image itself: attach or open the PNG its
+   `image_png` names. Its text, in a fixed-width block and unchanged, is for a chat that can show no image at all;
+   draw no picture of your own. Then ask its question and give the "more" topics one at a time, as given.
    Assume the person knows nothing of the Ark. Record their ready with the `next` command the plan names.
 2. Run `plan` again. When its `origin` is not the project's own (`preflight.origin-other`), tell the person that
    this checkout came from elsewhere, and wait until they confirm it: the project's own address is

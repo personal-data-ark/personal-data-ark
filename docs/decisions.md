@@ -10399,3 +10399,27 @@ DR-360 to DR-362.
   command's one stderr note, `--project pda`, and the two history passages. The test is shown to find each kind.
 - **Tested**: the suite with `-m "not model and not docker and not browser"`, but for the tests that fail the same
   way on `main` on this computer (DR-360).
+
+## DR-370: The pictures as PNGs a chat can show, and the guide shows the image
+
+**Status:** accepted, 2026-12-02 (v0.1.0's visuals, item 1). Amends DR-271's "the image where your chat can show
+one".
+
+- **What happened**: on the second outing the install guide printed the intro picture's fixed-width text
+  (`tour.INTRO_PICTURE.text`) instead of the image. The orientation named the drawn image as an SVG alone, and a
+  chat that shows PNG often shows no SVG.
+- **The PNGs**: `scripts/render_images.py` renders every SVG in `docs/images/` to a PNG beside it, in headless
+  Chromium (Playwright, already pinned in `requirements-browser.txt`, so nothing new to depend on) at the SVG's own
+  size and twice its pixels. Each PNG carries its SVG's SHA-256 (its text with LF line endings) in a `tEXt` chunk,
+  `pda-svg-sha256`, so a PNG rendered from today's SVG is told from a stale one without rendering again and without
+  file dates, which a checkout does not keep. Run with nothing, it renders the missing and stale ones; `--all`
+  renders every one. The four PNGs are committed.
+- **The orientation**: `tour.Picture` gains `image_png` (the same path with `.png`), and the orientation's
+  `picture` carries it beside `text`, `image` and `alt`.
+- **The guides** (`AGENTS.md`, which `GEMINI.md` brings in, and the skill): show the image itself, attaching or
+  opening the PNG `image_png` names; the fixed-width text is for a chat that can show no image at all; draw no
+  picture of your own. The engine's rule list is unchanged: the picture was never one of its rules, and the guides
+  say it as an instruction.
+- **Tested**: `pda/install/tests/test_orientation.py`: the orientation's picture names its PNG; every SVG in
+  `docs/images/` has a PNG beside it carrying that SVG's digest, at twice its size; a changed SVG reads as stale and
+  CRLF line endings do not. The guides' tests hold the new wording (no rule words outside the engine's list).

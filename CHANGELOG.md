@@ -10,6 +10,14 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The pictures a chat can show
+
+- **Every drawn picture has a PNG beside it** (DR-370): `scripts/render_images.py` renders each SVG in `docs/images/`
+  at twice its size in headless Chromium (the pinned Playwright), and each PNG carries its SVG's SHA-256, so a test
+  fails when an SVG changes and its PNG is not rendered again.
+- **The guide shows the image**: the orientation's picture names its PNG (`image_png`), and the guides say to
+  attach or open it, keep the fixed-width text for a chat that can show no image, and draw no picture of their own.
+
 ### The small GPU's model quality card
 
 - **The night grades the model the settings run** (DR-350, design `docs/designs/first-quality-card.md` section 4):

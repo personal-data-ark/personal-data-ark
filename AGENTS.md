@@ -18,10 +18,12 @@ You show the user its words and pass the user's answers back. Whatever you tell 
 check, a step or a fix comes from the engine's output or the documents it names, read at the time, and not
 from this file's words or what you expect the engine to say.
 
-1. **The plan.** Its first step is the orientation: show its parts as given, in order (the picture under the
-   first part's words where your chat can show it), ask its question, give the "more" topics one at a time as
-   given, and record the user's ready with the `next` command the plan names. Then run `plan` again and show
-   the user what it will touch, what it will not touch and its rules, complete; wait for their yes. When the
+1. **The plan.** Its first step is the orientation: show its parts as given, in order, with the first part's
+   picture under its words. Show the image itself: attach or open the PNG its `image_png` names. Its `text`, in a
+   fixed-width block as it is, is for a chat that can show no image at all; draw no picture of your own. Then ask
+   its question, give the "more" topics one at a time as given, and record the user's ready with the `next`
+   command the plan names. Then run `plan` again and show the user what it will touch, what it will not touch
+   and its rules, complete; wait for their yes. When the
    plan's `origin` is not the project's own (`preflight.origin-other`), tell the user that this checkout came
    from elsewhere, and wait until they confirm it: the project's own address is
    `https://github.com/personal-data-ark/personal-data-ark`. When the engine refuses, tell the user what it

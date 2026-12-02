@@ -172,7 +172,7 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
     assert what["id"] == "what" and [p for p in first["parts"] if "picture" in p] == [what]
     picture = what["picture"]
     assert picture == {"text": tour.INTRO_PICTURE.text, "image": "docs/images/ark-intro.svg",
-                       "alt": tour.INTRO_PICTURE.alt}
+                       "image_png": "docs/images/ark-intro.png", "alt": tour.INTRO_PICTURE.alt}
 
     lines = picture["text"].split("\n")
     assert all(line.isascii() and line == line.rstrip() and len(line) <= 72 for line in lines), lines
@@ -205,3 +205,47 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert f"![{alt}]({picture['image']})" in readme
     assert readme.index(picture["image"]) < readme.index("**Status:**"), "near the top, before the status"
+
+
+def _renderer():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / "scripts" / "render_images.py"
+    spec = importlib.util.spec_from_file_location("render_images", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_drawn_picture_has_its_png_rendered_from_todays_svg():
+    """DR-370: a chat shows a PNG more often than an SVG, so each SVG in docs/images/ has a PNG beside it, rendered
+    from that very SVG (the SVG's SHA-256 the PNG carries, scripts/render_images.py), twice its size; the
+    orientation's picture names it. A changed SVG fails here until `python scripts/render_images.py` is run."""
+    import struct
+
+    render = _renderer()
+    svgs = sorted(render.IMAGES.glob("*.svg"))
+    assert svgs and tour.INTRO_PICTURE.image_png == "docs/images/ark-intro.png"
+    for svg in svgs:
+        png = svg.with_suffix(".png")
+        assert png.is_file(), f"{png.name} is missing: python scripts/render_images.py"
+        assert render.svg_digest_of(png) == render.svg_digest(svg), (
+            f"{png.name} is not rendered from today's {svg.name}: python scripts/render_images.py")
+        width, height = struct.unpack(">II", png.read_bytes()[16:24])
+        assert (width, height) == tuple(n * render.SCALE for n in render.size_of(svg.read_text(encoding="utf-8")))
+
+
+def test_a_changed_svg_reads_as_stale(tmp_path):
+    render = _renderer()
+    source = render.IMAGES / "docking.svg"
+    svg, png = tmp_path / "docking.svg", tmp_path / "docking.png"
+    text = source.read_bytes().replace(b"\r\n", b"\n")
+    svg.write_bytes(text)
+    png.write_bytes(source.with_suffix(".png").read_bytes())
+    assert not render.stale(svg)
+    svg.write_bytes(text.replace(b"\n", b"\r\n"))          # CRLF line endings: the same picture
+    assert not render.stale(svg)
+    svg.write_bytes(text.replace(b"</svg>", b"<!-- changed --></svg>"))
+    assert render.stale(svg) and render.svg_digest_of(tmp_path / "none.png") is None
+

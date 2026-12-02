@@ -30,10 +30,16 @@ from pda.install.docs import Passage
 @dataclass(frozen=True)
 class Picture:
     """A picture beside a part's words (DR-271): its text, for a terminal or a chat, shown in a fixed-width block as
-    it is; the drawn image's path in the clone, for a guide that can show one; and one sentence saying the same."""
+    it is; the drawn image's path in the clone, for a guide that can show one; and one sentence saying the same.
+    `image_png`: the same image as a PNG beside it (scripts/render_images.py), the form a chat shows most often:
+    many show no SVG (DR-370)."""
     text: str
     image: str
     alt: str
+
+    @property
+    def image_png(self) -> str:
+        return self.image.rsplit(".", 1)[0] + ".png"
 
 
 @dataclass(frozen=True)
@@ -473,7 +479,8 @@ def orientation_step(done: bool) -> dict:
 
     return {"kind": "orientation", "done": done,
             "parts": [{"id": p.id, "title": p.title, "text": p.text, "docs": list(p.docs),
-                       **({"picture": {"text": p.picture.text, "image": p.picture.image, "alt": p.picture.alt}}
+                       **({"picture": {"text": p.picture.text, "image": p.picture.image,
+                                    "image_png": p.picture.image_png, "alt": p.picture.alt}}
                           if p.picture else {})}
                       for p in ORIENTATION.parts],
             "ask": ORIENTATION.ask,

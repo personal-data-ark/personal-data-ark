@@ -2374,8 +2374,9 @@ the tour says. You ask its questions, show its explanations, and pass the answer
    stop until they confirm.
 2. Run `python -m pda.install --agent plan`. Its first step is the **orientation**: show its five parts as
    given (what an Ark is, "Consistent and accurate, not approximate", why someone would want one, the three
-   rules at the line, what today is), with the first part's picture under its words (the image where
-   your chat can show one, else its text in a fixed-width block, unchanged), then ask
+   rules at the line, what today is), with the first part's picture under its words (the image itself, the
+   PNG its `image_png` names, attached or opened; its text in a fixed-width block, unchanged, only for a chat
+   that can show no image; never a picture of the agent's own: DR-370), then ask
    "ready, or would you like to hear more first?" and give the "more" topics one at a time, as given. Assume
    the person knows nothing of the Ark. Then show what it will touch, what it will never touch, and the
    rules it prints, complete. Wait for their yes. If it refuses, say what it said; do not work around it.
