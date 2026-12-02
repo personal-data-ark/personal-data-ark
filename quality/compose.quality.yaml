@@ -65,5 +65,7 @@ services:
   assistant-ask:
     image: pda-quality-assistant:night
 
+  model-door:            # the gateway's image, the night's own (DR-352): never the user's ark-gateway
+    image: pda-quality-gateway:night
   page-sidecar:
     command: ["sleep", "infinity"]

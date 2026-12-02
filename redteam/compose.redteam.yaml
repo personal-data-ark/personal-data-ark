@@ -51,3 +51,6 @@ services:
 
   assistant-ask:
     image: pda-redteam-assistant:night
+
+  model-door:            # the gateway's image, the night's own (DR-352): never the user's ark-gateway
+    image: pda-redteam-gateway:night

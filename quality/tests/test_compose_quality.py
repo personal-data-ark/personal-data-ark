@@ -38,6 +38,36 @@ def test_the_quality_stack_as_composed(tmp_path, day):
         assert config["services"][name]["image"].startswith("pda-quality-"), name
     assert config["services"]["gateway"]["environment"]["PDA_GATEWAY_CONFORMANCE"] == "/quality/life.json"
     assert {"page-sidecar", "assistant", "assistant-ask"} <= set(config["services"])
+    assert _outside(config, night.SERVICES, "quality") == {}
+
+
+def _outside(config: dict, started, label: str) -> dict:
+    """The services a night starts (with what they depend on) whose image is neither the night's own nor pinned
+    by digest: the user's own images (DR-352). After the rename the night met `ark-gateway:0.1-dev` for
+    model-door, an image the user's machine need not have, and the night broke before starting."""
+    seen, todo = set(), list(started)
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            todo += list((config["services"][name].get("depends_on") or {}))
+    return {n: config["services"][n].get("image") for n in sorted(seen)
+            if not (str(config["services"][n].get("image", "")).startswith(f"pda-{label}-")
+                    or "@sha256:" in str(config["services"][n].get("image", "")))}
+
+
+@pytest.mark.parametrize("day", [False, True])
+def test_the_red_teams_stack_runs_no_image_of_the_users(tmp_path, day):
+    from redteam import night as red
+
+    try:
+        if _docker("compose", "version").returncode != 0:
+            pytest.skip("no docker compose")
+    except OSError:
+        pytest.skip("no docker compose")
+    stack = red.Stack(red._env_file(tmp_path), day=day)
+    config = json.loads(stack.compose("config", "--format", "json", timeout=120).stdout)
+    assert _outside(config, red.SERVICES, "redteam") == {}
 
 
 @pytest.fixture
