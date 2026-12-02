@@ -59,3 +59,17 @@ def test_every_step_picture_names_a_step_and_says_itself():
             _sentence(pic.alt)
             assert (REPO / pic.image).is_file(), pic.image
             assert pic.text or pic.image.endswith(".png"), "a diagram carries its text for a terminal"
+
+
+def test_every_picture_the_readme_shows_is_in_the_repository_and_the_sign_in_animates():
+    """DR-381: the README's pictures are files of the repository, each with its alt text; the sign-in's is an
+    animated PNG (scripts/sign_in_animation.py) whose first frame is the mock AI's page."""
+    text = (REPO / "README.md").read_text(encoding="utf-8")
+    shown = re.findall(r"!\[([^\]]+)\]\(([^)]+)\)", text)
+    assert len(shown) >= 8
+    for alt, image in shown:
+        assert alt.strip() and (REPO / image).is_file(), image
+    data = (REPO / "docs" / "images" / "screens" / "sign-in.png").read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[37:41] == b"acTL"
+    frames, plays = struct.unpack(">II", data[41:49])
+    assert frames == 5 and plays == 0, (frames, plays)

@@ -22,6 +22,8 @@ here names the contract version a code release implements.
 - **Pictures in the orientation and the tour** (DR-380): diagrams of the levels, placeholders and tickets, the outside
   access switch and the Ark's own assistant beside outside AIs; screenshots of Domains, Approvals, Chat and the mock
   AI's page with the steps that use them, taken again by `scripts/screenshots.py` against made-up values.
+- **The README's pictures** (DR-381): the placeholders and tickets diagram, the Domains and Approvals screens, the
+  mock AI's page, and the sign-in animated (`scripts/sign_in_animation.py`); no word of the README changed.
 
 ### The small GPU's model quality card
 

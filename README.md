@@ -59,6 +59,8 @@ What holds these rules is **code**: the gateway's levels, placeholders, tickets 
 log, the connector's sign-in and guards, the action agent's gate. Models interpret
 and word answers; they never decide what may cross.
 
+![A record in your Ark holds a real name and a phone number; an outside AI gets Person A and a placeholder for the phone, with a ticket; if it asks with the ticket, a card on your phone asks you before the detail is sent once](docs/images/placeholders-tickets.svg)
+
 ## Consistent and accurate, not approximate
 
 > **Consistent and accurate, not approximate.** Numbers are worked out by code over all of your
@@ -144,6 +146,8 @@ back, and a card waits for you) or **never** (refused in fixed words, no card).
 Passwords and one-time codes are removed at every level. Each level is defined
 precisely in the [contract](docs/contract/CONTRACT.md#5-levels).
 
+![The Ark's Domains page: the caller claude's level for email, calendar and errands, what happens beyond each level, the Ark's own assistant folded below, and outside access on](docs/images/screens/domains.png)
+
 An outside AI's question, from its sign-in to a detail you release:
 
 ![An outside AI asks the Ark, step by step: sign-in with a pairing code and your consent card; the call; the gateway's checks, levels and placeholders; a ticket and an approval card for what is beyond the level; the log entry; the answer with its footer; the release once you approve](docs/images/ask-sequence.svg)
@@ -154,6 +158,12 @@ The demo runs the Ark on a **made-up life** (an invented person, their invented
 mail, calendar and errands): you ask Claude a question, an approval card arrives
 on your phone, you approve it, and Claude finishes the answer. It is described in
 [demo/README.md](demo/README.md), with its walk-through.
+
+![The Ark's Approvals page: a card asking to release a phone number in errands to claude, what would leave, why the caller asked, its ticket, and Send once or Not this time](docs/images/screens/approvals.png)
+
+![The mock AI's page, signed in as claude: the tour step's question, the answer as the gateway gave it with its level and what crossed, and Ask again to compare](docs/images/screens/mockai.png)
+
+![The sign-in, animated: the mock AI's page not signed in; the connector's sign-in page with the pairing code typed; its waiting page with the card's code; that card on the Ark's Approvals page; the mock AI's page, signed in](docs/images/screens/sign-in.png)
 
 ## Install
 

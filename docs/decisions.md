@@ -10448,3 +10448,21 @@ words for showing them are DR-370 onward's.
 - **Tested**: `pda/install/tests/test_pictures.py` (each diagram renders on GitHub as the intro's does and carries
   its text and sentence; each screen is a PNG in the repository; each step's picture names a step and a file); the
   orientation's test names the three parts with a picture.
+
+## DR-381: The README's pictures, and the sign-in animated
+
+**Status:** accepted, 2026-12-02. The release's visuals, part 2, on DR-380's screens. The README's words are the
+user's (their edit of 2026-12-02): this adds images alone, each with its alt text, and changes no word.
+
+- **Where**: the placeholders and tickets diagram ends "The three rules at the line"; the Domains screen sits in
+  "Levels", before the outside AI's question; "The demo" shows the Approvals screen, the mock AI's page and the
+  sign-in, animated.
+- **The animation**: `docs/images/screens/sign-in.png`, an animated PNG of five frames (the mock AI's page not signed
+  in; the connector's own sign-in page with the pairing code typed; its waiting page with the card's code; that card
+  on Approvals; the mock AI's page signed in), looping, about 180 KB. `scripts/sign_in_animation.py` takes it: the
+  connector as its tests run it, in process, before the tests' stand-in gateway link; the mock AI's page against the
+  tests' stand-in Ark; the Ark's page from its own build with made-up values; DR-333's proxy, so the browser never
+  leaves 127.0.0.1. The frames are put together with the standard library alone (no ffmpeg, no Pillow); a viewer
+  without APNG shows the first frame.
+- **Tested**: `pda/install/tests/test_pictures.py` holds each README picture to a file of the repository with its alt
+  text, and the animation to an APNG of five looping frames.
