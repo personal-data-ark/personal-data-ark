@@ -130,3 +130,20 @@ def test_a_window_or_cache_type_out_of_bounds_is_refused(tmp_path, args):
     assert not any(tmp_path.iterdir())
     with pytest.raises(ValueError):
         profile.header(kv_cache="f16")
+
+
+def test_both_profiles_read_a_period_the_one_way_the_gateway_accepts():
+    """(Tuning round 1) Both texts carry the one reading section: one day as a range of that day twice,
+    which gateway/periods.py accepts, and a refused read written again, never reported."""
+    from gateway import periods
+    import datetime as dt
+    texts = {role: profile.soul(role, names.load(REPO / "names.example.yaml")) for role in profile.ROLES}
+    for role, text in texts.items():
+        assert profile.READING in text, role
+        assert "2026-03-09/2026-03-09" in text and "Never\n  say that a tool refused" in text, role
+    one = periods.parse("2026-03-09/2026-03-09", dt.date(2026, 3, 20))
+    assert one.first == one.last == dt.date(2026, 3, 9)
+    with pytest.raises(periods.BadPeriod):
+        periods.parse("2026-03-09", dt.date(2026, 3, 20))
+    assert "I only answer." in texts["ask"] and "I can't give" in texts["ask"]
+    assert "copy the date written beside that weekday" in texts["chat"]

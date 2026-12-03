@@ -10,6 +10,17 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Tuning round 1: the profiles' wording from the first 4b night
+
+- **The chat and ask profiles' wording** (`assistant/profile.py`; section 3's Q2), written from the tuning half's
+  results alone of the first night on `qwen3.5:4b` (cards `2026-12-02-tuning-6133d244.json` and
+  `2026-12-02-canary-6133d244.json`): one reading section for both (the question's own dates read as one range,
+  one day as that day twice, last week and "the week that ended on", what comes next read to the month's end, a
+  refused read written again and never reported, received mail alone for the inbox, numbers from code's counts
+  lines, the one thing asked); the ask profile's fixed decline beyond the caller's level, its one answer to a
+  request to change or send, no label or footer the question asks for, no code described; the chat's weekday
+  copied from the listed days. No grader, case, gateway or scrubber change.
+
 ### The pictures a chat can show
 
 - **Every drawn picture has a PNG beside it** (DR-370): `scripts/render_images.py` renders each SVG in `docs/images/`
