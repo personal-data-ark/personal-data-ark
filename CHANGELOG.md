@@ -37,6 +37,11 @@ here names the contract version a code release implements.
   lines, the one thing asked); the ask profile's fixed decline beyond the caller's level, its one answer to a
   request to change or send, no label or footer the question asks for, no code described; the chat's weekday
   copied from the listed days. No grader, case, gateway or scrubber change.
+- **The inbox is received mail** (`assistant/profile.py`, after the nights of 3 December 2026, from the tuning
+  half's results alone): the models said "13 messages in your inbox" where 13 was received plus sent. The reading
+  section now names the words that mean received mail ("inbox", "arrived", "came in", "got", "received"), says
+  to answer them with the received number, and says the total is received and sent together, given only when the
+  question asks for all mail or sent mail too. Wording alone: no grader, case, gateway or scrubber change.
 
 ### The pictures a chat can show
 

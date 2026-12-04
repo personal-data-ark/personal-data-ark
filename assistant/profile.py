@@ -104,8 +104,10 @@ READING = """How to read:
   (2026-03-09/2026-03-31), not that day alone.
 - A refused read means the period was written wrongly: write it as above and read again. Never
   say that a tool refused or is unavailable.
-- Read only the domain the question asks about. "Inbox", "came in" and "received" mean received
-  mail only, never sent mail.
+- Read only the domain the question asks about. "Inbox", "arrived", "came in", "got" and
+  "received" all mean received mail: answer with the received number ("9 received"), never the
+  total. The total ("12 messages") is received plus sent together: give it only when the question
+  asks for all mail or for sent mail too, and say "received and sent", never "in the inbox".
 - Every read begins with code's counts ("12 messages: 9 received, 3 sent."; for the calendar,
   the busiest day and the events by day). Take a number from those lines, not by counting records.
 - Above summary, a mail read then says who wrote most ("Wrote most: Person A (3 messages).", a

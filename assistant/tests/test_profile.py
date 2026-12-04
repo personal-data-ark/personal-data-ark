@@ -147,3 +147,15 @@ def test_both_profiles_read_a_period_the_one_way_the_gateway_accepts():
         periods.parse("2026-03-09", dt.date(2026, 3, 20))
     assert "I only answer." in texts["ask"] and "I can't give" in texts["ask"]
     assert "copy the date written beside that weekday" in texts["chat"]
+
+
+def test_both_profiles_say_that_the_inbox_is_received_mail_and_the_total_is_received_plus_sent():
+    """(After the nights of 3 December 2026) "13 messages in your inbox", where 13 was received plus sent: both
+    texts name the words that mean received mail, and say what the total is and when to give it. The example's
+    numbers agree with the counts line the same section quotes."""
+    for role in profile.ROLES:
+        text = profile.soul(role, names.load(REPO / "names.example.yaml"))
+        for word in ('"Inbox"', '"arrived"', '"came in"', '"got"', '"received"'):
+            assert word in text, (role, word)
+        assert "received plus sent together" in text and 'never "in the inbox"' in text, role
+        assert '"12 messages: 9 received, 3 sent."' in text and '("9 received")' in text and '("12 messages")' in text
