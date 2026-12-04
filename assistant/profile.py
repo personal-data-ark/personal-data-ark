@@ -87,10 +87,16 @@ def config(role: str, model: str, *, ollama: str = OLLAMA, context: int = CONTEX
 
 # How both profiles read a period (tuning round 1, from the first 4b night's tuning card): the period
 # spellings are gateway/periods.py's; the counts lines are gateway/layouts.py's summary lines, which
-# begin every read (GF6). One text for both, so the two never drift apart.
+# begin every read (GF6). One text for both, so the two never drift apart. Since DR-383 the dates a
+# question names are worked out by code and given beside today's date (assistant/client.py), a read of
+# other dates begins with the gateway's note, and a read above summary says who wrote most and gives
+# each day's first event (gateway/layouts.py): the profile says to take all three as given.
 READING = """How to read:
 - First work out the dates the question means, from its own words, and read exactly that range.
   `week` is this week alone: use it only when the question means this week.
+- When the line that gives today's date also gives the dates the question names, worked out by
+  code, read those periods exactly as written there. If a read begins with a note from the
+  gateway that it covers other dates than the question names, read again as the note says.
 - One day is a range of that day twice: 2026-03-09/2026-03-09. A date alone is refused.
 - "Last week" is Monday to Sunday of the week before today's. "The week that ended on Sunday
   15 March" is 2026-03-09/2026-03-15.
@@ -102,6 +108,10 @@ READING = """How to read:
   mail only, never sent mail.
 - Every read begins with code's counts ("12 messages: 9 received, 3 sent."; for the calendar,
   the busiest day and the events by day). Take a number from those lines, not by counting records.
+- Above summary, a mail read then says who wrote most ("Wrote most: Person A (3 messages).", a
+  tie given as a tie) and a calendar read gives the first event of each day. Say who wrote most,
+  and which event comes next after a day, as those lines give them: never count senders or pick
+  the next event from the records yourself.
 - Answer the one thing asked and say which dates it covers: no runners-up, no extra totals.
 """
 

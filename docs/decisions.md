@@ -10466,3 +10466,136 @@ user's (their edit of 2026-12-02): this adds images alone, each with its alt tex
   without APNG shows the first frame.
 - **Tested**: `pda/install/tests/test_pictures.py` holds each README picture to a file of the repository with its alt
   text, and the animation to an APNG of five looping frames.
+
+## DR-383: The dates a question names are worked out and checked by code, and the figures carry who wrote most and each day's first event
+
+**Status:** accepted, 2026-12-04. From the first nights' tuning cards (3 December 2026: Accuracy 44 of 77 on
+`qwen3.5:9b`, 36 of 77 on `qwen3.5:4b`). Read, the misses are not miscounts (the counts lines hold): the model
+reads other dates than the question names (asked about 7 October it reads today; one day becomes two; "last week"
+becomes this week), it tallies senders itself to say who wrote most, and it picks the wrong event as the next one.
+Tuning round 1 told it in words how to read dates (`assistant/profile.py`), and the wrong dates stayed. So these
+three move into code, as the counts did (GF6, GF9).
+
+**The rule that shapes all of it** (the user's, 2026-12-04): nothing here may be an answer written for the test.
+Every line is worked out from the question's own date words or from the records read, for any dates and any
+data; nothing reads a quality case, its wording or the made-up life's values, and where code cannot tell, it does
+nothing.
+
+### 1. The dates
+
+`gateway/asked.py` reads the dates and periods a question names with a fixed grammar (an ISO date or range; a day
+and a month, alone, as a range or as a run of days, with or without a year; a month by name; today, yesterday,
+tomorrow; this, last and next week, month and weekend; a weekday by name), counted from the gateway's reference
+date like every period. Then three things use it, each smaller than the one before:
+
+1. **The model is given the dates** (`assistant/client.py`, both profiles): after today's date, one line, "The
+   dates the question names, worked out by code: "7 October" is the period 2026-10-07/2026-10-07. Use them as
+   written." Each spelling is one `get_details` takes. The model still makes the read: it chooses the domain, and
+   a question may need more than the dates it names.
+2. **A read of other dates is told so, while the question is open** (`assistant_api._other_dates`): a read whose
+   period covers none of the named dates begins, for the assistant alone, with "Note from the gateway: this read
+   covers 2026-10-05, and the question names 2026-10-07, which it does not cover. To read those dates, call
+   get_details again with period 2026-10-07/2026-10-07." The read is still given; the model can read again.
+3. **The answer is marked** (`ask.dates_line`, `words.DATES_NOT_READ`): after the answer and the mark of a number
+   (DR-266), "Dates asked but not read: 2026-10-07. Dates read: 2026-10-05." for each named date no read the
+   answer drew on covered. Never refused, the answer's words never changed, the log keeps `dates_marked`. The
+   chat's reply carries the same line as `dates`.
+
+**Why this design, of those considered.** *Code makes the read itself*: refused. Code can work out the dates, not
+the domain, nor how far a question runs past a date ("what comes next after 13 October" needs the days after it),
+so a read made by code would be a guess for part of the questions, and a silent one. *The gateway replaces the
+model's period with the dates named*: refused for the same reason, and because a question that names one date and
+needs another ("compare 7 October with the week before") could then never be read. *Ask the model again when its
+dates were wrong*: a second run costs the caller another 30 to 90 seconds and the profile stays closed meanwhile.
+What is built costs nothing when the dates are right, gives the model the right spelling before it reads and a
+second chance while it reads, and, when both fail, tells the caller in fixed words, which is what a caller needs to
+not take an answer about the 5th for one about the 7th.
+
+**Where code does not tell, it does nothing.** A date with no year is spelled for the model only when one year's
+is within 92 days of today, or when the weekday written with it fits one year alone; a read of that date in
+another year is never marked. A weekday alone may be the one before today or the one after: nothing is spelled,
+and a read that covers either is not marked. A date the question counts from or up to (any of "before", "after",
+"since", "until", "next", "follows", "later", "earlier", "onwards" in the question, or "by", "the week that ended
+on" before the date) is given to the model as a day, never as the period to read, and never checked; "from" alone
+opens nothing ("the mail from last week" is last week's). More than six dates in a question are read as none. The
+reads *cover* a named period when, together, they hold every day of it: a wider read is not marked (the figures
+block's title says which dates its counts are for), nor is a period read a day at a time; a read that holds any
+day of a named period gets no note. A read with no period (every errand) is never compared.
+
+**What it widens.** Nothing of the records: the three lines hold fixed words and ISO dates worked out from the
+question, never a word of the question (the model's line quotes the date words the grammar matched, and no other).
+The mark stands after the answer's markers like DR-266's.
+
+### 2. The figures
+
+At basics and full a result's head (after the counts lines, before the terms line) gains one line, worked out by
+code over all of the result's records, on every page (`layouts.Lines.wrote_most`, `first_events`; `Laid.detail`):
+
+    Wrote most: Person A (3 messages). Then: Person B, Organisation A (2).
+    Wrote most: a tie of Person A, Person B (2 messages each).
+    Wrote most: a tie of all 9 senders (1 messages each).
+    The first event of each day: Mon 2026-10-05 09:00 "Team stand-up"; Tue 2026-10-06 (all day) "..." and 1 more.
+
+- **Mail**: the received messages by sender, a sender being who a line shows (a person's addresses together, an
+  organisation's together, the user, someone). A tie is given as a tie, never broken; when everyone wrote once no
+  one is named. At most five names for the most and three for the next count, "and N more" beyond.
+- **Calendar**: for each day events begin on, the event the page lists first that day (an all-day one first), with
+  when it begins and its title, "and N more" for events that begin at the same time; seven days at most, "and N
+  more days" beyond. The next event after a day is the first event of the next day listed.
+- **Level rules.** These are not counts lines (GF6's are the same at every level and hold no person): they are
+  the level's own. Summary gets neither line, by the layout and by a test. At basics a sender is the placeholder
+  the page's own lines give them (`Scrubber.who`, so it is among the read's `given`) and a title is placed as the
+  page's own lines place it (`Scrubber.words`); at full they are as full shows them. The line is worked out after
+  the page's lines, so a page's placeholders keep their letters; a title's held contact detail is held once.
+- **In the figures block** (`ask.distinct_figures`): a read below full's line is shown as the read gave it; a read
+  at full's only when every domain is at full for the caller, where the answer's own words go out unheld too.
+  For a caller with any domain below full, a full read's names in the answer are replaced by placeholders by
+  placement, and the block is not placed: its line stays out. So does the line of a read of one person's
+  records, at every level and for every caller, the chat too: the block names such a read as one person's, never
+  whose (DR-264). Otherwise the chat (the user's own page) shows them.
+  The numbers code worked out for these lines (the counts of messages, how many more) are among the read's
+  `stated` numbers, so an answer that says them is not marked; the lines' own text is never read for numbers,
+  since it holds records' words (a title, a name at full).
+- **A record's words cannot pass for the line's structure.** The lines stand under "worked out by code", so a
+  title is written without double quotes and semicolons (`'` and `,` instead) and a sender's label without
+  brackets, commas, colons, semicolons and quotes: a title cannot forge another day's entry, nor a display name
+  a count or a "Then:".
+- **Terms**: "wrote most", "senders", "tie", "then", "the first event of each day" are in
+  `store/catalog/terms.yaml` (GF7), so both profiles' doors and `get_details`'s description say what they mean.
+- The profiles (`assistant/profile.py`) say to take the dates as code gives them, to read again when the gateway's
+  note says so, and to take who wrote most and the next event from these lines.
+
+**What these help, and what they do not.** They help: a question about a named date or period (any of the grammar
+above) that the model would have read wrongly; who wrote most, or whether it is a tie, in a period; the next event
+after a day, or a day's first event. They do not help: a question whose dates the grammar does not read ("the
+last few days", "over the summer", "recently"), a weekday alone beyond not marking a read of either day, anything
+about *what* a message or an event says, who waits on a reply by name, who the user wrote to most, the next event
+from now within today (the line is by day), events past the first seven days of a read, or any comparison or
+judgement. All of that still rests on the model alone, as before.
+
+**Every expected output that moved.** A basics or full mail or calendar result (get_details, every door): one more
+line in its head, where there are received messages or events. An `ask` answer: that line in the figures block
+where it may show, and the dates line when dates were missed. The log's `crossed`: `dates_marked`. The chat's
+reply: `dates`; its `figures` lines. Both profiles' system line, when the question names a date. The terms a
+door describes: five more.
+
+**Not done here.** The page does not show the chat's `dates` yet (the reply carries it; `Chat.svelte` shows
+`marked` alone), and the Log page does not count `dates_marked`. Neither the grader nor a case changed: the judges
+read an answer's words between its markers, so no line here can pass or fail a fact. No night was run on this:
+whether the model takes the lines as given is for the next night to show.
+
+**Amended after the review of the pull request** (2026-12-04; no level leak found, eight findings fixed, each
+with a test): a year written at the end of a range over the new year is that end's ("28 December to 3 January
+2027" begins in 2026; it began a year late and a right read was marked); the reads together cover a period, and
+a read of part of one gets no note; "from" before a period is the period itself; a range written backwards is
+not read (it was spelled as most of a year); "may", "march" and the months' short forms are read as months only
+in a clear date shape ("the last 2 may I ask" and "what did Jan 5 say" name no date); a one-person read's line
+never shows in the block, as this record already said; a record's words cannot forge the lines' structure; and
+`given_numbers` no longer reads the detail lines' text.
+
+Tested without Docker: `gateway/tests/test_asked.py` (the grammar over several reference dates, what is not
+settled, what is counted from, the note, the mark through `complete` with a stand-in assistant, both profiles'
+messages) and `gateway/tests/test_detail.py` (the lines for records made by hand; over two made-up lives, the
+lines against the same records counted again, and the level rules: nothing at summary, placeholders and placed
+titles alone at basics; the figures block by level). `gateway/tests/test_counts.py` and `test_terms.py` moved
+with the head and the terms.

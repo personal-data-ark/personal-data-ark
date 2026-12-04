@@ -42,7 +42,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from gateway import words
+from gateway import asked, words
 from gateway.page_api import _is_address, _plain
 from pda.tools import with_terms
 from store.catalog import terms
@@ -134,11 +134,31 @@ def _read(gateway, identity: str, lease, arguments: dict) -> str:
     lease.given.extend(getattr(result, "given", ()))     # the placeholders its structured fields gave (DR-102)
     if getattr(result, "figures", None):
         lease.figures.append(result.figures)    # its counts lines: the answer's figures block (GF9)
+        lease.periods.append(getattr(result, "period", None))     # the dates it read (DR-383)
     if fields.get("level") == "full":
         lease.shown.extend(result.shown)       # whom a read at full gave in clear: the scrubber's people (DR-39)
     if fields.get("ticket"):
         lease.tickets.append(fields["ticket"])
-    return result.text
+    return _other_dates(lease, result) + result.text
+
+
+def _other_dates(lease, result) -> str:
+    """A line before a read that holds no day of the dates the question names (DR-383): fixed words and code's
+    own dates, so the model can read again while its question is still open. Nothing when the question names
+    no date code could work out, when the read has no period (every errand), or when it holds a day of one of
+    them (a period may be read a day at a time: whether the reads covered it is settled after the answer)."""
+    period = getattr(result, "period", None)
+    named = [item for item in getattr(lease, "named", ()) or () if not item.open]
+    if period is None or not getattr(result, "figures", None) or not named:
+        return ""
+    if any(asked.touches(period, item) for item in named):
+        return ""                 # it holds a day of what was asked: one of the reads the question needs
+    line = words.READ_OTHER_DATES.format(read=asked.label(period.first, period.last),
+                                         asked="; ".join(asked.asked_label(item) for item in named))
+    spelled = [asked.spelling(item.spelled) for item in named if item.spelled is not None]
+    if len(spelled) == 1:
+        line += words.READ_AGAIN.format(period=spelled[0])
+    return line + "\n"
 
 
 def propose(gateway, title, due) -> str:

@@ -56,6 +56,26 @@ terms:
     domain: mail
     means: At full alone, how many messages the store holds in this message's thread, as the user's own account proves it.
     from: [gold.mail_messages.thread_size]
+  - term: wrote most
+    domain: mail
+    means: >
+      At basics and full, worked out by code over every received message of the result: the senders with the
+      most messages, each with that count. Take "who wrote most" from this line, not by counting records.
+    from: [gold.mail_messages.from_address, gold.mail_messages.direction]
+  - term: senders
+    domain: mail
+    means: >
+      Who the received messages are from, as a result shows them: a person's addresses together, an
+      organisation's together (so there may be fewer senders than correspondents).
+    from: [gold.mail_messages.from_address, gold.mail_messages.direction]
+  - term: tie
+    domain: mail
+    means: Two or more senders wrote the same number of messages, and no one wrote more; all of them are the answer.
+    from: [gold.mail_messages.from_address, gold.mail_messages.direction]
+  - term: then
+    domain: mail
+    means: After who wrote most, the senders with the next most messages, with that count.
+    from: [gold.mail_messages.from_address, gold.mail_messages.direction]
   - term: the user
     domain: every
     means: One of the user's own addresses, never a placeholder.
@@ -112,6 +132,14 @@ terms:
     domain: calendar
     means: The day the most events begin on (of days with as many, the earliest).
     from: [gold.calendar_occurrences.starts_at]
+  - term: the first event of each day
+    domain: calendar
+    means: >
+      At basics and full, worked out by code over every event of the result: for each day events begin on, in
+      order, the event that begins first (an all-day event first), with when it begins and its title; "and 2
+      more" after a title counts the other events that begin at that same time. The next event after a day is
+      the first event of the next day listed. For the first 7 days with events; "more days" counts the rest.
+    from: [gold.calendar_occurrences.starts_at, gold.calendar_occurrences.all_day, gold.calendar_occurrences.summary]
   - term: moved
     domain: calendar
     means: An occurrence of a recurring event moved from its usual time.

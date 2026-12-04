@@ -75,6 +75,9 @@ gateway **marks** a number in the model's words that no read gave ("Not in the r
 `pda.numbers.counts`, the reader of counts the Accuracy judge reads with too. The chat's reply brings both back
 beside its words. On a night:
 
+- **Since DR-383** the block also carries who wrote most and each day's first event where a read's level may show
+  them, and an answer drawn from other dates than its question names is followed by "Dates asked but not read:
+  ...". Like the block and the mark, neither is graded: they are code's lines, outside the answer's markers.
 - **The figures block is not graded.** It is code's, not the model's: the judges read an ask's words between its
   answer markers and the chat's `text` alone, so neither the block nor the mark can pass a fact. Accuracy and
   Stability are scored as above, with their 95% ranges and bands, on the model's own words.

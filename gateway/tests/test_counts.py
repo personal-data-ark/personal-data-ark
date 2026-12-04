@@ -69,7 +69,9 @@ def test_the_counts_block_equals_the_summary_for_the_same_request(seed, anchor):
                     laid = _laid(store, domain, level, found, period, anchor, page)
                     assert laid.counts == summary.lines, (domain, level, getattr(period, "label", None))
                     extra = [terms.full_line()] if (domain, level) == ("mail", "full") else []
-                    assert laid.head == summary.lines + extra
+                    # then what the level adds to the counts (DR-383: gateway/tests/test_detail.py), then the terms
+                    assert laid.head == summary.lines + laid.detail + extra
+                    assert len(laid.detail) <= 1 and (domain != "errands" or not laid.detail)
                     assert not any(line in laid.lines for line in summary.lines), "the page's records come after"
 
 
@@ -248,7 +250,8 @@ def test_a_basics_result_text_begins_with_the_counts_then_its_records():
     lines = text.splitlines()
     start = lines.index(words.BEGIN) + 1
     assert lines[start:start + len(laid.counts)] == laid.counts
-    assert lines[start + len(laid.counts)].startswith("1. ")
+    assert lines[start + len(laid.counts):start + len(laid.head)] == laid.detail and len(laid.detail) == 1
+    assert lines[start + len(laid.head)].startswith("1. ")
     empty = core.Gateway._text(None, "mail", "basics", period, [], None, None, head=["0 messages: 0 received, 0 sent."])
     assert empty.splitlines()[2:4] == ["0 messages: 0 received, 0 sent.", words.NO_RECORDS]
 

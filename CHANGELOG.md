@@ -10,6 +10,23 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The dates read are checked against the question, and the figures carry what the model miscounts
+
+- **The dates a question names are worked out by code** (DR-383, `gateway/asked.py`): a fixed grammar of dates and
+  periods, counted from the gateway's reference date. Both profiles are given each named date as the period
+  `get_details` takes; a read that covers none of them begins, for the assistant alone, with a note saying so and
+  the period to read; and after the answer the named dates no read covered are marked in fixed words ("Dates
+  asked but not read: 2026-10-07. Dates read: 2026-10-05."), never refused, the answer's words never changed.
+  Where the words do not settle one meaning (a weekday alone, a far date with no year, a date the question
+  counts from), code picks none and marks nothing.
+- **Who wrote most, and each day's first event** (`gateway/layouts.py`): at basics and full, a mail result's head
+  says who wrote most (a tie as a tie, then the next count) and a calendar result's gives the first event of each
+  day, worked out over all of the result's records. Summary gets neither; at basics the senders are the page's
+  own placeholders and the titles are placed as the page places them. The figures block shows a read's line only
+  where its level may go out as it is. Five terms more in the catalog. The profiles say to take these as given.
+- Nothing is shaped to a quality case: every line comes from the question's own date words or the records read.
+  No grader or case changed, and no night has run on it yet.
+
 ### Tuning round 1: the profiles' wording from the first 4b night
 
 - **The chat and ask profiles' wording** (`assistant/profile.py`; section 3's Q2), written from the tuning half's

@@ -28,7 +28,11 @@ PDA-58).
        words) and the question did not hold is marked in fixed words ("Not in the records: 7."),
        never refused and never changed in the answer's words; then the figures
        block, the summary's lines of every read the answer drew on (no person, no words of a
-       record: nothing a level withholds). The chat gets both beside its words.
+       record: nothing a level withholds), and what a read's level added to them (who wrote
+       most, each day's first event) where that may go out as the read gave it. The dates the
+       question names, worked out by code (asked.py, DR-383), are checked against the reads': one
+       no read covered is marked the same way ("Dates asked but not read: ..."). The chat gets
+       all of it beside its words.
     5. It is logged (the question, the purpose, the reads, the answer as sent, how many numbers
        were marked) and committed
        before it is returned (P8). An assistant that fails or does not answer: `unavailable`, in
@@ -45,7 +49,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from gateway import DOMAINS, outside, rank, records, rules, words
+from gateway import DOMAINS, asked, outside, rank, records, rules, words
 from gateway import scrub as scrub_module
 from gateway.scrub import (COMMON, EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key,
                            join_wrapped_streets, normalise, plain_lines, without_credentials, without_private)
@@ -110,6 +114,10 @@ class Lease:
     as_of: list = field(default_factory=list)
     # each read's figures (core.Result.figures: its summary lines, no person): the figures block (GF9)
     figures: list = field(default_factory=list)
+    # each given read's period, None for every record (the errands' default), and the dates the question names
+    # as code worked them out (gateway/asked.py): what was asked against what was read (DR-383)
+    periods: list = field(default_factory=list)
+    named: list = field(default_factory=list)
     proposals: list = field(default_factory=list)   # chat alone: errands the assistant proposed
     actions: list = field(default_factory=list)     # chat alone: the action cards it raised (stage K)
     asked: str | None = None       # chat alone: the user's message that started this turn (an action card shows it)
@@ -666,6 +674,8 @@ def given_numbers(figures, said=()) -> frozenset:
     subject, a title, a note); and the numbers the user's own words held (`said`: the question)."""
     found: set[int] = set()
     for f in figures or ():
+        # the counts lines alone are read for numbers: a read's detail lines (DR-383) hold records' own words (a
+        # title, a name at full), so the numbers code worked out for them come as `stated`, never from their text
         found |= numbers_in("\n".join(str(line) for line in f.get("lines") or ()))
         found |= {n for n in f.get("stated") or () if isinstance(n, int) and not isinstance(n, bool) and n >= 0}
     for text in said or ():
@@ -684,22 +694,44 @@ def mark_line(marks: list[int]) -> str | None:
     return words.NOT_IN_RECORDS.format(numbers=", ".join(str(n) for n in marks)) if marks else None
 
 
-def distinct_figures(figures) -> list[dict]:
-    """Each read's figures once ({title, person, lines}): a second page of one read gives the same lines."""
+def distinct_figures(figures, clear: bool = False) -> list[dict]:
+    """Each read's figures once ({title, person, lines}): a second page of one read gives the same lines. After
+    the counts lines, what the read's level added to them (`detail`: who wrote most, each day's first event,
+    DR-383), as that read showed them: a read below full's as they are (placeholders, and words already placed
+    for its level); a read at full's only when `clear`, where real names may go out as the read gave them (every
+    domain at full for this caller, or the user's own chat). Otherwise a full read's detail stays out of the
+    block, since the answer beside it has its names replaced by placeholders and the block is not rewritten. A
+    read of one person's records never gives its detail here, at any level and whoever asks: the block says
+    such a read is one person's, never whose (DR-264), and the line would name them."""
     out, keys = [], set()
     for f in figures or ():
-        key = (f["title"], bool(f.get("person")), tuple(f["lines"]))
+        shown = (clear or f.get("level") != "full") and not f.get("person")
+        detail = list(f.get("detail") or ()) if shown else []
+        lines = list(f["lines"]) + detail
+        key = (f["title"], bool(f.get("person")), tuple(lines))
         if key not in keys:
             keys.add(key)
-            out.append({"title": f["title"], "person": bool(f.get("person")), "lines": list(f["lines"])})
+            out.append({"title": f["title"], "person": bool(f.get("person")), "lines": lines})
     return out
 
 
-def figures_block(figures) -> list[str]:
+def dates_line(named, periods) -> str | None:
+    """The fixed line for the dates a question names that no read covered (DR-383), in code's own dates; None
+    when every one was covered, when the question names none code could work out, or when nothing with a
+    period was read."""
+    left = asked.missed(list(named or ()), list(periods or ()))
+    if not left:
+        return None
+    return words.DATES_NOT_READ.format(asked="; ".join(asked.asked_label(item) for item in left),
+                                       read=asked.read_label(periods))
+
+
+def figures_block(figures, clear: bool = False) -> list[str]:
     """The fixed figures block that ends a worded answer (GF9): code's summary lines of every read the answer
-    drew on, under each read's domain and period (a read of one person's records says so, never whose)."""
+    drew on, under each read's domain and period (a read of one person's records says so, never whose), then
+    what its level added to them where the block may show it (`distinct_figures`)."""
     out = [words.FIGURES_BEGIN]
-    for f in distinct_figures(figures):
+    for f in distinct_figures(figures, clear):
         out.append((words.FIGURES_ONE_PERSON if f["person"] else words.FIGURES_TITLE).format(title=f["title"]))
         out += f["lines"]
     if len(out) == 1:
@@ -707,12 +739,14 @@ def figures_block(figures) -> list[str]:
     return out + [words.FIGURES_END]
 
 
-def worded(level: str, placed: str, marks: list[int], note: str | None, figures) -> str:
+def worded(level: str, placed: str, marks: list[int], note: str | None, figures, dates: str | None = None,
+           clear: bool = False) -> str:
     """A worded answer's text, before its footer: the placed answer between its markers, the mark (GF10), the
-    tickets' note, then the figures block (GF9)."""
+    dates asked that no read covered (`dates`, DR-383), the tickets' note, then the figures block (GF9)."""
     mark = mark_line(marks)
     return "\n".join([words.ANSWER_QUOTED.format(level=level), words.ANSWER_BEGIN, placed, words.ANSWER_END,
-                      *([mark] if mark else []), *([note] if note else []), *figures_block(figures)])
+                      *([mark] if mark else []), *([dates] if dates else []), *([note] if note else []),
+                      *figures_block(figures, clear)])
 
 
 def complete(gateway, pending: Pending, caller: str, session_id: str, session, contract) -> object:
@@ -725,6 +759,7 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
         with gateway.leases.open("ask", caller, session_id, pending.purpose,
                                  wait=getattr(config, "ask_wait", ASK_WAIT),
                                  probe=functools.partial(idle_of, config.assistant)) as lease:
+            lease.named = asked.named(pending.question, config.today)     # the dates it names (DR-383)
             answer = config.assistant.ask(pending.question, pending.purpose, config.today)
     except LeaseBusy as exc:
         failure = "held-back" if str(exc) == "held-back" else "busy"
@@ -763,12 +798,17 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
             note = words.ASK_TICKETS.format(tickets=", ".join(lease.tickets)) if lease.tickets else None
             # after placement (PDA-58): code's check of the numbers, and code's figures (GF9, GF10)
             marks = marked(placed, lease.figures, [pending.question])
-            text = worded(level, placed, marks, note, lease.figures)
-            used = sorted(set(PERSON.findall(placed)))
+            # the dates asked against the dates read (DR-383), and whether the block may show a full read's
+            # people as the read gave them: only where the answer's own words are not held to placeholders
+            dates = dates_line(lease.named, lease.periods)
+            clear = all(current.levels[d][0] == "full" for d in DOMAINS)
+            text = worded(level, placed, marks, note, lease.figures, dates, clear)
+            used = sorted(set(PERSON.findall(text)))      # the answer's placeholders, and the figures block's
             status, reason = ("partial", "beyond-ask") if ticket else ("ok", None)
             entry.update(level=level, status=status, reason=reason, ticket_id=ticket)
             entry["crossed"].update(text=text, removed=counts["removed"], held=counts["contacts"],
                                     names=counts["names"], markers=counts["markers"], marked=len(marks),
+                                    dates_marked=1 if dates else 0,
                                     placeholders=gateway.logged_placeholders(fork, used))
             return gateway._finish(conn, entry, session, fork if rank(level) > rank("summary") else None, text,
                                    status, current, now, reason=reason, level=level, ticket=ticket,
@@ -825,6 +865,7 @@ def converse(gateway, messages) -> dict:
         with gateway.leases.open("chat", ASSISTANT, CHAT_SESSION, CHAT_PURPOSE, wait=config.ask_wait,
                                  probe=functools.partial(idle_of, config.chat)) as lease:
             lease.asked, lease.turn_at = without_credentials(turns[-1]["text"])[0], config.clock()
+            lease.named = asked.named(turns[-1]["text"], config.today)    # the dates this turn names (DR-383)
             text = config.chat.chat(turns, config.today)
     except LeaseBusy:
         raise ChatUnavailable("busy") from None
@@ -837,5 +878,6 @@ def converse(gateway, messages) -> dict:
     # code's figures beside the chat's words, and a number they state that no read gave (GF9, GF10): shown under
     # the reply on the page, not logged (the chat's words are no crossing)
     return {"text": text, "proposals": lease.proposals, "actions": lease.actions, "reads": len(lease.reads),
-            "figures": distinct_figures(lease.figures),
+            "figures": distinct_figures(lease.figures, clear=True),     # the user's own page: nothing is held
+            "dates": dates_line(lease.named, lease.periods),
             "marked": mark_line(marked(text, lease.figures, [t["text"] for t in turns if t["role"] == "user"]))}

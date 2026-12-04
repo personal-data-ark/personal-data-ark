@@ -59,6 +59,11 @@ class Laid:
     # many more, the records in all on a page line): with the counts lines, the numbers the read gave an answer
     # (GF10: `ask.given_numbers`, DR-266 amended). Never a number from a record's own words.
     stated: list = field(default_factory=list)
+    # at basics and full, what the level adds to the counts (DR-383): for mail, the senders who wrote most; for the
+    # calendar, each day's first event. Worked out by code over all of the result's records, with people and
+    # words exactly as this level's own lines show them; none at summary, which shows neither. In `head` after
+    # the counts.
+    detail: list = field(default_factory=list)
 
 
 def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
@@ -131,6 +136,22 @@ def counts(domain: str, records: list[dict], *, period, zone, today: dt.date) ->
 
 
 # --- basics and full -------------------------------------------------------------------------------------
+
+MOST_TOP = 5          # senders named in a tie for the most
+MOST_THEN = 3         # senders named with the next count
+MOST_DAYS = 7         # days whose first event is given
+# What gives these lines their structure: a record's own words (a title, a sender's name at full) are written
+# without them, so no record can pass for another entry, a count or a "Then:" of code's (DR-383).
+_IN_A_TITLE = str.maketrans({'"': "'", ";": ","})
+_IN_A_SENDER = str.maketrans({c: " " for c in '(),;:"'})
+
+
+def _title(words_: str) -> str:
+    return words_.translate(_IN_A_TITLE)
+
+
+def _sender(label: str) -> str:
+    return " ".join(label.translate(_IN_A_SENDER).split())
 
 def _shown_name(directory: Directory, address: str, fallback: str | None = None) -> str:
     person = directory.get(address)
@@ -267,6 +288,87 @@ class Lines:
             f["notes"] = self.words(r["notes"])
         return f
 
+    def _sender(self, address: str | None) -> tuple:
+        """Who a sender is as a line shows them: a person (all of their addresses), an organisation (all of its
+        domain's), the user, or no one known. Two addresses shown under one label count together."""
+        if not address:
+            return ("none",)
+        person = self.directory.person_for(address)
+        if person.is_self:
+            return ("self",)
+        return ("organisation", person.key.split("@", 1)[-1]) if person.is_org else ("person", person.key)
+
+    def wrote_most(self, records: list[dict]) -> list[str]:
+        """Who wrote most, over all of the result's received messages (DR-383): the senders with the most, a tie
+        shown as a tie, then those with the next count. Each is labelled as this level's own lines label a
+        sender (`who`), and only those the line shows are labelled. No line when nothing was received."""
+        counted, first = Counter(), {}
+        for r in records:
+            if r["direction"] == "in":
+                key = self._sender(r["from_address"])
+                counted[key] += 1
+                first.setdefault(key, r)
+        if not counted:
+            return []
+        sizes = sorted(set(counted.values()), reverse=True)
+
+        def those(size: int, most: int) -> str:
+            keys = [k for k in counted if counted[k] == size]
+            more = len(keys) - most
+            if more > 0:
+                self.stated.append(more)
+            labels = [_sender(self.who(first[k]["from_address"], first[k]["from_name"])) for k in keys[:most]]
+            return ", ".join(labels) + (f" and {more} more" if more > 0 else "")
+
+        top = [k for k in counted if counted[k] == sizes[0]]
+        # the numbers code worked out for the line (`Laid.stated`): an answer may say them; the line's own text
+        # is never read for numbers, since a sender's name is a record's words (ask.given_numbers)
+        self.stated += [sizes[0], *sizes[1:2], *([len(top)] if sizes[0] == 1 and len(top) > 1 else [])]
+        if len(top) == 1:
+            line = f"Wrote most: {those(sizes[0], MOST_TOP)} ({sizes[0]} messages)."
+        elif sizes[0] == 1:
+            # everyone wrote once: no one is named for it, and no placeholder is given for it
+            return [f"Wrote most: a tie of all {len(top)} senders (1 messages each)."]
+        else:
+            line = f"Wrote most: a tie of {those(sizes[0], MOST_TOP)} ({sizes[0]} messages each)."
+        if len(sizes) > 1:
+            line += f" Then: {those(sizes[1], MOST_THEN)} ({sizes[1]})."
+        return [line]
+
+    def first_events(self, records: list[dict]) -> list[str]:
+        """Each day's first event, over all of the result's events in the order a page lists them (DR-383): the
+        day and time it begins and its title as this level's own lines show them, for the first `MOST_DAYS`
+        days with events. What "the next event after a day" needs, so no model picks it from a page."""
+        days: dict[dt.date, list[dict]] = {}
+        for r in records:
+            day = r["start"].date() if r["all_day"] else r["start"].astimezone(self.zone).date()
+            days.setdefault(day, []).append(r)
+        if not days:
+            return []
+        # the titles' credentials and contact details are counted and held where the records' own lines give
+        # them, never a second time here
+        kept = (self.removed, self.scrub and (self.scrub.removed, self.scrub.contacts, len(self.scrub.held)))
+        parts = []
+        for day in sorted(days)[:MOST_DAYS]:
+            r = days[day][0]
+            same = sum(1 for other in days[day][1:] if other["all_day"] == r["all_day"] and other["start"] == r["start"])
+            if same:
+                self.stated.append(same)
+            when = f"{periods.day(day, None)} (all day)" if r["all_day"] else periods.moment(r["start"], self.zone)
+            parts.append(f'{when} "{_title(self.words(r["summary"]))}"' + (f" and {same} more" if same else ""))
+        self.removed = kept[0]
+        if self.scrub:
+            self.scrub.removed, self.scrub.contacts = kept[1][0], kept[1][1]
+            del self.scrub.held[kept[1][2]:]
+        more = len(days) - MOST_DAYS
+        if more > 0:
+            self.stated.append(more)
+        return ["The first event of each day: " + "; ".join(parts)
+                + (f"; and {more} more days" if more > 0 else "") + "."]
+
+    def detail(self, domain: str, records: list[dict]) -> list[str]:
+        return {"mail": self.wrote_most, "calendar": self.first_events}.get(domain, lambda _: [])(records)
+
     def fields(self, domain: str, r: dict) -> dict:
         return {"mail": self.mail, "calendar": self.calendar, "errands": self.errand}[domain](r)
 
@@ -313,12 +415,14 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     chosen, first, pages = paged(records, page)
     lines = Lines(level, directory, scrubber, zone, today)
     summed = counts(domain, found, period=period, zone=zone, today=today)
-    head = summed + ([terms.full_line()] if domain == "mail" and level == "full" else [])
     body, stated = [], []
     for i, r in enumerate(chosen):
         if scrubber is not None:
             scrubber.record = first + i
         body.append(f"{first + i}. {lines.line(domain, lines.fields(domain, r))}")
+    # after the page's own lines, so its placeholders keep the letters the page gives them in reading order
+    detail = lines.detail(domain, records)
+    head = summed + detail + ([terms.full_line()] if domain == "mail" and level == "full" else [])
     if body and pages > 1:
         more = f" Ask for page {page + 1} for more." if page < pages else ""
         body.append(f"Page {page} of {pages} ({len(records)} records).{more}")
@@ -330,7 +434,7 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
                 removed=lines.removed + (scrubber.removed if scrubber else 0),
                 contacts=scrubber.contacts if scrubber else 0, shown=lines.shown,
                 given=list(scrubber.given) if scrubber else [], counts=list(summed), head=head,
-                stated=lines.stated + stated)
+                stated=lines.stated + stated, detail=detail)
 
 
 def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, *, zone, today: dt.date,

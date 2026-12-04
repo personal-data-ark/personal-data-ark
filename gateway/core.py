@@ -133,6 +133,9 @@ class Result:
     # wrote into the page beyond them (layouts.Laid.stated): with the lines, the numbers the read gave an answer
     # (GF10, DR-266 amended); kept inside
     figures: dict | None = None
+    # a read given: the period it read, None for every record (the errands' default); kept inside. The worded
+    # path checks the dates its question names against it (gateway/asked.py, DR-383)
+    period: object = None
 
     @property
     def status(self) -> str:
@@ -470,7 +473,11 @@ class Gateway:
         else:
             result.given = list(laid.given)
         result.figures = {"title": f"{DOMAIN_TITLE[domain]}, {period.label if period else 'every errand'}",
-                          "person": person is not None, "lines": list(laid.counts), "stated": list(laid.stated)}
+                          "person": person is not None, "lines": list(laid.counts), "stated": list(laid.stated),
+                          # what the read's level adds to the counts (layouts.Laid.detail, DR-383): people as that
+                          # level shows them, so the figures block gives them only where it may (ask.figures_block)
+                          "detail": list(laid.detail), "level": given}
+        result.period = period
         return result
 
     # --- get_answer -------------------------------------------------------------------------------

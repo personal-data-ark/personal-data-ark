@@ -48,6 +48,13 @@ FIGURES_ONE_PERSON = "{title}, the records this read's level shows one person on
 FIGURES_TITLE = "{title}:"
 # A number the answer states that no read the answer drew on gave (GF10, DR-266): marked, never refused.
 NOT_IN_RECORDS = "Not in the records: {numbers}."
+# The dates the question names that no read the answer drew on covered (DR-383): marked the same way, in code's
+# own dates, never the question's words; the answer's words are never changed.
+DATES_NOT_READ = "Dates asked but not read: {asked}. Dates read: {read}."
+# To the assistant alone, before a read that covers none of the dates its question names (assistant_api.py).
+READ_OTHER_DATES = ("Note from the gateway: this read covers {read}, and the question names {asked}, which it "
+                    "does not cover.")
+READ_AGAIN = " To read those dates, call get_details again with period {period}."
 ASK_TICKETS = ("Some of what the assistant read is beyond this caller's level: the ticket below holds it for "
                "the user's approval (all of them: {tickets}). Collect it later with get_answer.")
 # The assistant's own reads through the gateway (assistant_api.py): fixed words, never a record.

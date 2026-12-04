@@ -26,8 +26,9 @@ Only the page's server may use it, and two things say so, both required on every
     GET   /v1/page/log[?before=N][&most=N]             log entries, newest first
     POST  /v1/page/chat {"messages": [{role, text}]}   one turn of the user's chat with the assistant
                                                        (ask.converse): {"text", "proposals", "actions", "reads",
-                                                       "figures", "marked"} (code's figures and the mark of a
-                                                       number no read gave: GF9, GF10)
+                                                       "figures", "marked", "dates"} (code's figures, the mark
+                                                       of a number no read gave: GF9, GF10; the dates asked
+                                                       that no read covered: DR-383)
     GET   /v1/page/connector                           the connector (stage H): set up, its switch, a
                                                        spike close, the enrolment window's seconds left
                                                        and its pairing code (stage I's step 0), why

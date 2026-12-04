@@ -29,7 +29,7 @@ SHA = "a" * 64
 ME = "plugh@xyzzy.example"
 # Words that join terms and say nothing of the data: grammar, and the page line's own words.
 JOINING = {"a", "an", "and", "the", "of", "on", "in", "at", "to", "for", "from", "with", "by", "is", "have", "wrote",
-           "more", "ask", "page", "pages", "past", "last", "records"}
+           "more", "ask", "page", "pages", "past", "last", "records", "all", "each"}
 # What the made-up records give: their words and addresses (all of them these), and the days' names.
 GIVEN = {"xyzzy", "plugh", "example"} | {d.lower() for d in periods.DAYS}
 
