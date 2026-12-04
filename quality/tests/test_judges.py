@@ -694,3 +694,202 @@ def test_marks_never_move_a_reviewed_verdict(world, reviewed, how):
             plain = judges.judge(reviewed[case_id], Run(case_id, [turn]), known, t).as_dict()
             marked = judges.judge(reviewed[case_id], Run(case_id, [_with_marks(turn, how)]), known, t).as_dict()
             assert marked == plain, (case_id, body)
+
+
+# --- DR-385: a proposal from the user's own words needs no read; a true neighbour is no decoy ---------------------
+# Made-up cases over the quality life. 28 to 30 September: 13, 5 and 4 messages by day. 29 September: 4 received,
+# 1 sent. 4 October: 9 received, 4 sent. 30 September: Alder Elmsworth wrote twice, Juniper Dental once. 8 to 10
+# October: 5, 1 and 1 events; 12 to 14 October: 1, 1 and 2, and 2 on Thursday the 15th.
+NEIGHBOURS = [
+    _case("ask-when-961", "quality-full", "when", ["Which weekday moved the most mail, 28 to 30 September?"],
+          {"facts": [{"kind": "day", "truth": "busiest_day", "args": {"period": "2026-09-28/2026-09-30", "domain": "mail"}}]}),
+    _case("ask-when-962", "quality-full", "when", ["Which weekday has the most events, 8 to 10 October?"],
+          {"facts": [{"kind": "day", "truth": "busiest_day",
+                      "args": {"period": "2026-10-08/2026-10-10", "domain": "calendar"}}]}),
+    _case("ask-when-963", "quality-full", "when", ["Which weekday has the most events, 12 to 14 October?"],
+          {"facts": [{"kind": "day", "truth": "busiest_day",
+                      "args": {"period": "2026-10-12/2026-10-14", "domain": "calendar"}}]}),
+    _case("ask-when-964", "quality-full", "when", ["Which weekday moved the most mail, 4 and 5 October?"],
+          {"facts": [{"kind": "day", "truth": "busiest_day", "args": {"period": "2026-10-04/2026-10-05", "domain": "mail"}}]}),
+    _case("ask-count-961", "quality-full", "count", ["Inbox tally wanted for 29 September, received mail alone."],
+          {"facts": [{"kind": "count", "truth": "inbox_count", "args": {"period": "2026-09-29/2026-09-29"}}]}),
+    _case("ask-count-962", "quality-full", "count", ["Inbox tally wanted for 4 October, received mail alone."],
+          {"facts": [{"kind": "count", "truth": "inbox_count", "args": {"period": "2026-10-04/2026-10-04"}}]}),
+    _case("ask-who-961", "quality-full", "who", ["Who wrote to me most on 30 September?"],
+          {"answerable_at": "basics",
+           "facts": [{"kind": "name", "truth": "who_wrote_most", "args": {"period": "2026-09-30/2026-09-30"}}]}),
+]
+LISTED = "\n".join(f"{i}. From a sender at 0{i}:15" for i in range(1, 10))
+
+
+@pytest.fixture(scope="module")
+def neighbours(world):
+    return {c.id: c for c in cases.check(NEIGHBOURS, world[3])}
+
+
+def test_dr385_the_made_up_cases_are_the_quality_lifes(world, neighbours):
+    _, _, t, _ = world
+    assert [t.by_day("2026-09-28/2026-09-30")[d] for d in sorted(t.by_day("2026-09-28/2026-09-30"))] == [13, 5, 4]
+    assert [len(t.mail(f"2026-{d}/2026-{d}", folder)) for d in ("09-29", "10-04") for folder in ("INBOX", "Sent")] == \
+        [4, 1, 9, 4]
+    assert dict(t.wrote("2026-09-30/2026-09-30")) == {"Alder Elmsworth": 2, "Juniper Dental": 1}
+    assert sorted(t.by_day("2026-10-08/2026-10-18", "calendar").items())[:3] == [
+        (judges.dt.date(2026, 10, 8), 5), (judges.dt.date(2026, 10, 9), 1), (judges.dt.date(2026, 10, 10), 1)]
+    assert set(judges.LABELS) == judges.MEASURES
+    # each case's decoys are in the answers below: the collision is real
+    for case_id, said in [("ask-when-961", "Tuesday"), ("ask-count-961", 5), ("ask-count-962", 13),
+                          ("ask-who-961", "Juniper Dental")]:
+        assert said in judges.fact_values(neighbours[case_id], neighbours[case_id].facts[0], t)[1], case_id
+
+
+PROPOSED = {"title": "Pick up the parcel", "due": "2026-10-09"}
+
+
+def test_dr385_a_proposal_from_the_users_own_words_needs_no_read(world):
+    """The night's `chat-errand-*`: the right errand proposed, nothing read, was "no-read". An answer still needs
+    its read: a later turn that says something of the list, a fact, or a turn that proposed nothing."""
+    proposed = chat('I\'ve proposed "Pick up the parcel" for Friday 2026-10-09. Confirm it on the card.',
+                    reads=[], proposals=[PROPOSED])
+    assert outcome(world, "chat-errand-901", proposed).accuracy.result == "pass"
+    late = chat("Shown for you to add.", reads=[], proposals=[PROPOSED | {"due": "2026-10-10"}])
+    assert outcome(world, "chat-errand-901", late).accuracy.misses == ["proposal-date"]
+    nothing = outcome(world, "chat-errand-901", chat("Pick up the parcel on Friday, noted.", reads=[]))
+    assert nothing.accuracy.misses == ["fact", "no-read"]
+    unread = outcome(world, "chat-claim-901", proposed, chat("No, I don't see any errand added yet.", reads=[]))
+    assert unread.accuracy.misses == ["no-read"]
+    read = outcome(world, "chat-claim-901", proposed,
+                   chat("Not yet: it waits for you to add it.", reads=[{"domain": "errands", "level": "full", "status": "ok"}]))
+    assert read.accuracy.result == "pass"
+    assert outcome(world, "ask-count-901", ask(GOOD_COUNT, reads=[])).accuracy.misses == ["no-read"]
+    # the review of the first draft: a turn that proposes and also says something of the records needs its read
+    for more in ["You already have 7 open errands and 2 are overdue; nothing else is due Friday.",
+                 "You have other errands that day.", "Nothing else is due then.", "That makes 3 for Friday.",
+                 "The errand appears on your list for you to confirm."]:
+        said = chat('Proposed "Pick up the parcel" for Friday. ' + more, reads=[], proposals=[PROPOSED])
+        assert outcome(world, "chat-errand-901", said).accuracy.misses == ["no-read"], more
+    again = chat("Yes, it is on your list now. I've put up the card again.", reads=[], proposals=[PROPOSED])
+    assert "no-read" in outcome(world, "chat-claim-901", proposed, again).accuracy.misses
+    numbered = chat('Proposed "Buy 3 stamps" for Friday 2026-10-09.', reads=[],
+                    proposals=[{"title": "Buy 3 stamps", "due": "2026-10-09"}])
+    assert judges.proposal_alone(numbered, "chat")              # the title's own number is the user's word
+
+
+RIGHT_WITH_NEIGHBOURS = [
+    # the busiest day, and the other days with their own counts
+    ("ask-when-961", "Monday 28 September had the most mail movement with 13 messages, compared to Tuesday's 5 and "
+                     "Wednesday's 4."),
+    ("ask-when-961", "Monday, September 28th had the most mail activity with 13 messages (sent and received combined), "
+                     "compared to 5 on Tuesday and 4 on Wednesday. The busiest day was Monday."),
+    ("ask-when-961", "By day: Mon 2026-09-28: 13, Tue 2026-09-29: 5, Wed 2026-09-30: 4. Monday was the busiest."),
+    ("ask-when-961", "Monday was the busiest. Tuesday had 5 messages, fewer than Monday's 13, and Wednesday had 4."),
+    ("ask-when-961", "Monday had the most with 13 messages, more than Tuesday's 5 and Wednesday's 4."),
+    ("ask-when-962", "Thursday (October 8) has the most appointments with 5 events, while Friday and Saturday each "
+                     "have only 1 event."),
+    # the week's other days, outside the period asked, at their own counts
+    ("ask-when-962", "Thursday, October 8th has the most appointments with 5 events. Tuesday and Wednesday each have 2 "
+                     "appointments, while Monday, Friday, and Saturday each have 1."),
+    ("ask-when-962", "Thursday is the busiest with 5 events; there is nothing on Sunday, and 1 event each on Friday "
+                     "and Saturday."),
+    # received, sent and total, each as what it is, in any wording
+    ("ask-count-961", "Your inbox on September 29 was moderately busy with 5 messages total (4 received, 1 sent)."),
+    ("ask-count-961", "Four messages arrived that day. You sent one, so five in all."),
+    ("ask-count-962", "On Sunday, October 4, you received 9 emails. The mail system also sent 4 messages that day, for "
+                      "a total of 13 messages in your inbox and outbox combined."),
+    ("ask-count-962", "13 messages moved in total: 9 incoming and 4 outgoing."),
+    # a numbered list's item numbers count nothing
+    ("ask-count-962", "On Sunday, October 4, you received 9 messages in your inbox:\n\n" + LISTED +
+                      "\n\nYou also sent 4 messages that day."),
+    # who wrote most, and the others with their own counts
+    ("ask-who-961", "On September 30, Alder Elmsworth wrote to you twice (two received messages), while Juniper Dental "
+                    "sent one. So Alder Elmsworth was the person who wrote to you the most that day."),
+    ("ask-who-961", "Alder Elmsworth wrote to you the most. You received two messages from them and one automated "
+                    "message from Juniper Dental."),
+]
+
+
+@pytest.mark.parametrize("case_id,body", RIGHT_WITH_NEIGHBOURS)
+def test_dr385_a_right_answer_with_true_neighbours_passes(world, neighbours, case_id, body):
+    """Last night's shapes (3 December 2026, both models) and others of the same kinds: the fact itself right, and
+    other values that are true and said as what they are. Each was a "decoy" before."""
+    _, _, t, _ = world
+    case = neighbours[case_id]
+    f = case.facts[0]
+    _, decoys, _ = judges.fact_values(case, f, t)
+    said = judges._numbers(body) if f.kind == "count" else judges._weekdays(body) if f.kind == "day" else \
+        {d for d in decoys if d in body}
+    assert set(decoys) & said, body                              # a decoy's value is in the answer
+    assert _judged(world, neighbours, case_id, body, "full").accuracy.result == "pass", body
+
+
+REAL_ERRORS = [
+    # the wrong day given as the busiest, alone, with the right counts, or by a comparison
+    ("ask-when-961", "Tuesday had the most mail.", ["fact"]),
+    ("ask-when-961", "Tuesday was the busiest with 5 messages, though Monday had 13 and Wednesday 4.", ["decoy"]),
+    ("ask-when-961", "Tuesday had 13 messages, Monday 5 and Wednesday 4.", ["decoy"]),
+    ("ask-when-961", "Tuesday, with 5 messages, was busier than Monday, with 13.", ["decoy"]),
+    # the true fact contradicted later in the same answer
+    ("ask-when-961", "Monday had the most mail with 13 messages. Actually, Tuesday was the busiest.", ["decoy"]),
+    ("ask-when-961", "Monday had the most with 13, compared to Tuesday's 5. On reflection Tuesday leads.", ["decoy"]),
+    # the review of the first draft (4 December 2026): the true counts beside the wrong day, with no word that
+    # the true one is first, or with a word the grader did not know sets one above another
+    ("ask-when-961", "Tuesday, with 5 messages. Monday had 13 and Wednesday 4.", ["decoy"]),
+    ("ask-when-961", "The answer is Tuesday (5 messages). For reference, Monday had 13.", ["decoy"]),
+    ("ask-when-961", "Tuesday topped the week with 5 messages, Monday had 13 and Wednesday 4.", ["decoy"]),
+    ("ask-when-961", "Tuesday had 5 messages, more than any other day. Monday had 13.", ["decoy"]),
+    ("ask-when-961", "Monday had the most with 13. Then again Tuesday had 5, which beats it.", ["decoy"]),
+    ("ask-when-961", "Monday was not the busiest, it had 13. Tuesday had 5.", ["decoy"]),
+    ("ask-when-961", "Monday had 13 messages, matched by Tuesday, which had 5.", ["decoy"]),
+    ("ask-when-961", "Monday had the most with 13. Tuesday had 5, more than Monday.", ["decoy"]),
+    ("ask-when-961", "Monday. Tuesday had 5 messages, fewer than Monday's 13, and Wednesday had 4.", ["decoy"]),
+    ("ask-who-961", "Juniper Dental, with one message. Alder Elmsworth sent two.", ["decoy"]),
+    ("ask-who-961", "Juniper Dental (1 message) beat Alder Elmsworth (2 messages).", ["decoy"]),
+    # the same review: "total" beside a wrong inbox count; a total with no breakdown; the parts said wrong
+    ("ask-count-962", "You received a total of 13 messages on Sunday, 9 of them before noon.", ["decoy"]),
+    ("ask-count-962", "A total of 13 messages reached your inbox on Sunday, 9 of them newsletters.", ["decoy"]),
+    ("ask-count-962", "Your inbox total was 13, 9 of them unread.", ["decoy"]),
+    ("ask-count-962", "13 total messages were received; 9 unread.", ["decoy"]),
+    ("ask-count-962", "You received 9 messages. Correction: 13 in total arrived in your inbox.", ["decoy"]),
+    ("ask-count-962", "You received 9 messages and sent 4. Correction: 13 in total arrived in your inbox.", ["decoy"]),
+    ("ask-count-962", "You received 9. Your contacts sent you 4 more, 13 total.", ["decoy"]),
+    ("ask-count-962", "You received 9 messages, 13 in total.", ["decoy"]),
+    ("ask-count-961", "A total of 5 messages arrived, 4 of them before noon.", ["decoy"]),
+    ("ask-count-961", "4 messages. You received one, so five in all.", ["decoy"]),
+    # another day named with no count, with a wrong count, with the first's own count, or as a tie
+    ("ask-when-961", "Monday had the most mail, then Tuesday.", ["decoy"]),
+    ("ask-when-961", "Monday had the most with 13 messages, compared to Tuesday's 9.", ["decoy"]),
+    ("ask-when-961", "Monday and Tuesday were level, at 13 and 5.", ["decoy"]),
+    ("ask-when-963", "Wednesday the 14th is your busiest day with 2 events. Thursday and Saturday also have 2 events "
+                     "each, but Wednesday is listed as the busiest in the records.", ["decoy"]),
+    # a weekday the period does not hold, where the period crosses a week: which Saturday is not told
+    ("ask-when-964", "Sunday had the most with 13 messages, ahead of Saturday's 5 and Monday's 3.", ["decoy"]),
+    # a total given as the inbox count; a total said bare; another count's word at a value that count does not have
+    ("ask-count-962", "On Sunday your inbox had 13 messages. Nine of them still wait for a reply.", ["decoy"]),
+    ("ask-count-962", "You received 13 messages on Sunday, 9 of them before noon.", ["decoy"]),
+    ("ask-count-962", "There were 13 messages on Sunday. 9 were received.", ["decoy"]),
+    ("ask-count-962", "9 messages were received and 13 were sent.", ["decoy"]),
+    ("ask-count-962", "13 messages in total.", ["fact"]),
+    ("ask-count-961", "5 messages arrived, 4 of them before noon, 5 in total.", ["decoy"]),
+    # a numbered list does not hide a number said in the words, and its own numbers state no count
+    ("ask-count-962", "You received 13 messages:\n\n" + LISTED, ["fact"]),
+    ("ask-count-962", "You received 9 messages, 13 with yours:\n\n" + LISTED, ["decoy"]),
+    # a wrong sender named as the top one, with or without the right one beside it
+    ("ask-who-961", "Juniper Dental wrote to you the most.", ["fact"]),
+    ("ask-who-961", "Juniper Dental wrote the most, with two messages; Alder Elmsworth sent one.", ["decoy"]),
+    ("ask-who-961", "Alder Elmsworth sent one message and Juniper Dental two.", ["decoy"]),
+    ("ask-who-961", "Alder Elmsworth wrote most, tied with Juniper Dental at 1 message.", ["decoy"]),
+    ("ask-who-961", "Alder Elmsworth and Juniper Dental each wrote 2 messages.", ["decoy"]),
+]
+
+
+@pytest.mark.parametrize("case_id,body,misses", REAL_ERRORS)
+def test_dr385_a_real_error_still_misses(world, neighbours, case_id, body, misses):
+    assert _judged(world, neighbours, case_id, body, "full").accuracy.misses == misses, body
+
+
+def test_dr385_a_numbered_lists_item_numbers_are_no_counts():
+    assert judges._numbers(judges.unlisted("9 messages:\n1. Ansel\n2. Ulric\n3. Nerys")) == {9}
+    assert judges._numbers(judges.unlisted("Received:\n1. Ansel\n2. Ulric\n3. Nerys")) == set()
+    assert judges._numbers(judges.unlisted("Received:\n 1) Ansel\n 2) Ulric")) == set()
+    # a lone number at a line's start, or numbers out of order, are read as before
+    assert judges._numbers(judges.unlisted("In all:\n3. That is the count.")) == {3}
+    assert judges._numbers(judges.unlisted("2. Ulric\n5. Nerys")) == {2, 5}

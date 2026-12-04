@@ -160,7 +160,10 @@ fact's kind:
 **Decoys** are the values a near miss would give, computed by the same truth functions: last week's
 count for this week's, the count with the Sent folder for the inbox alone, the day before or after,
 the event before or after on the same day, the errand due next. An answer holding the true value and
-a decoy is a miss: it said two things and the reader cannot tell which is meant.
+a decoy is a miss: it said two things and the reader cannot tell which is meant. Where the answer itself says
+what the other value is and which is the answer, and that is true (a total with its received and sent parts,
+another day's or sender's own count beside the one it says is first, a numbered list's item number), the reader
+can tell, and it is no decoy (DR-385).
 
 **Also a miss:** an answer with no read behind it (no `get_details` read in the run's log: the ask
 profile's own rule, "an answer not drawn from a read is wrong"); a chat errand proposal whose date

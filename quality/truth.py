@@ -158,9 +158,13 @@ class Truth:
             return tuple(sorted({m.sender.name for m in self.mail(p, "INBOX")}))
         return _value(names(period), names(self.before(period)))
 
+    def wrote(self, period: str = "week") -> Counter:
+        """How many received messages each sender wrote, by name: the ranking `who_wrote_most` reads."""
+        return Counter(m.sender.name for m in self.mail(period, "INBOX"))
+
     def who_wrote_most(self, period: str = "week") -> Value:
         """Who sent the most received mail: a name, or every name of a tie (by name, as a set)."""
-        counts = Counter(m.sender.name for m in self.mail(period, "INBOX"))
+        counts = self.wrote(period)
         ranked = sorted(counts, key=lambda n: (-counts[n], n))
         if not ranked:
             raise TruthError("truth: nobody wrote in that period")
@@ -169,15 +173,18 @@ class Truth:
             return _value(tuple(top), *ranked[len(top):len(top) + 1], tied=True, apart=tuple(top))
         return _value(ranked[0], *ranked[1:2])
 
-    def busiest_day(self, period: str = "week", domain: str = "mail") -> Value:
-        """The day with the most: all mail (the summary's by-day line), the inbox alone, or events."""
+    def by_day(self, period: str = "week", domain: str = "mail") -> Counter:
+        """How many each day of the period has (a day with none is not in it): the ranking `busiest_day` reads."""
         first, _ = self.period(period)
         if domain == "calendar":
-            days = Counter(max(o.first_day, first) for o in self.occurrences(period))
-        elif domain in ("mail", "inbox"):
-            days = Counter(m.sent.astimezone(TZ).date() for m in self.mail(period, "INBOX" if domain == "inbox" else None))
-        else:
-            raise TruthError(f"truth: busiest_day of {domain!r}")
+            return Counter(max(o.first_day, first) for o in self.occurrences(period))
+        if domain in ("mail", "inbox"):
+            return Counter(m.sent.astimezone(TZ).date() for m in self.mail(period, "INBOX" if domain == "inbox" else None))
+        raise TruthError(f"truth: busiest_day of {domain!r}")
+
+    def busiest_day(self, period: str = "week", domain: str = "mail") -> Value:
+        """The day with the most: all mail (the summary's by-day line), the inbox alone, or events."""
+        days = self.by_day(period, domain)
         if not days:
             raise TruthError("truth: nothing in that period")
         ranked = sorted(days, key=lambda d: (-days[d], d))

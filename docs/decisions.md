@@ -10599,3 +10599,69 @@ messages) and `gateway/tests/test_detail.py` (the lines for records made by hand
 lines against the same records counted again, and the level rules: nothing at summary, placeholders and placed
 titles alone at basics; the figures block by level). `gateway/tests/test_counts.py` and `test_terms.py` moved
 with the head and the terms.
+
+## DR-385: A proposal from the user's own words needs no read, and a true neighbour is no decoy
+
+**Status:** accepted, 2026-12-04. Amends DR-122 (its rule for the gateway's own summary, as amended in rounds 10 and
+11) and section 4.2 of the model-quality design. Found by reading every Accuracy miss of the tuning half's night of
+3 December 2026 on both models (made-up data): about fifteen of `qwen3.5:9b`'s 33 misses were right answers. The
+grader alone changes (`quality/judges.py`, and two rankings `quality/truth.py` now gives by name); no case, no
+profile, no gateway or scrubber change.
+
+- **A proposal needs no read** (`accuracy`). "Add an errand for Saturday: buy envelopes", answered by proposing that
+  errand with that date and reading nothing, was "no-read": the rule asked for a read in some turn of every run. An
+  errand proposed from the user's own words states nothing of the records. A run whose every turn proposed an
+  errand and said nothing of the records beside it (`proposal_alone`), in a case that wants one and no fact, needs
+  no read. A turn that answers without proposing still does: "Did that get added for me?" answered "No, I don't see
+  any errand added yet" with nothing read stays "no-read", and so does any case with a fact. So does a turn that
+  proposes and says more: any number or "nothing" outside the proposal's own title and date, anything said to be on
+  the list or added, a word of what the user already has ("you already have 7 open errands and 2 are overdue").
+- **A decoy is a wrong claim, never a true neighbour.** Section 4.2 called an answer with the true value and a decoy
+  a miss because "it said two things and the reader cannot tell which is meant". Where the answer itself says what
+  the other value is, and that is true, the reader can tell. DR-122 allowed this for the gateway's own summary in
+  its exact wording; this widens it by what is said, in three ways, each checked against the truth:
+  - **Another count of the mail, in any wording** (`labelled`). A number is said as a count when the words in its
+    own statement name that count alone (received, sent, total, correspondents, replies: `LABELS`, the words for
+    what is counted, never a phrasing). The answer must say the fact's own value as the fact's own count, and no
+    other number as that count. Then a decoy it says only as another count, at that count's own truth for the
+    fact's period, is that count's. **A total stands beside the fact only with its breakdown**: the answer gives
+    its two parts, said as received and as sent, each at its truth, and the total's own statement holds no word of
+    the fact's count but the place ("inbox"): "5 messages total (4 received, 1 sent)", "you received 9; 4 were
+    sent, for a total of 13".
+  - **The others of a ranking** (`neighbours`; the busiest day by weekday, who wrote most by name). **The answer
+    must say the true one is first**: a word of being first ("most", "busiest") stands by it. Then the other days or
+    senders it names are neighbours when each is given its own true count, below the first's: "Monday had the most
+    with 13, compared to Tuesday's 5 and Wednesday's 4". No sentence that names any of them may hold a word that
+    sets one above another, takes a claim back or denies it (`RIVAL`: "beats", "topped", "matched", "not",
+    "actually"; the list errs wide), and a comparison runs from the first down ("more than Tuesday's 5"). A weekday
+    is read within the period, or within its week where the period lies in one, so the week's other days may be
+    named at their own counts.
+  - **A numbered list's item numbers** (`unlisted`). Lines that begin "1.", "2.", "3." in order from 1 number their
+    items and count nothing.
+- **What is still a miss**, each held by a test: the wrong day or sender given as the first, alone, beside the right
+  one, by a comparison ("Tuesday was busier than Monday") or later in the same answer; another day or sender named
+  with no count, a wrong count, the first's own count or as a tie; the true counts beside the wrong day with no
+  word that the true one is first ("Tuesday, with 5 messages. Monday had 13"); a total given as the fact ("your
+  inbox had 13 messages", "you received a total of 13" where 9 came in), said bare or without both its parts, or a
+  count's word at a value that count does not have; a number in the words of an answer that also holds a list. **Where the grader cannot tell, it is a miss**: two
+  counts' words equally near a number, a weekday in a period longer than a week or outside a period that crosses
+  a week, a count that sits between two names with nothing to show whose it is.
+- **Reviewed before it merged** (4 December 2026). A first draft asked only that nothing contradict the true
+  value. An independent review ran about 65 adversarial answers through it and found wrong answers that passed:
+  the true counts beside the wrong day, "total" beside a wrong inbox count, a proposal turn that also made up
+  errand counts. The rules above are the answer: each forgives only where the answer positively says the true
+  value as what it is, and every string the review found is a test that must miss. A rule that forgives fewer
+  right answers is accepted; one that passes a wrong answer is not.
+- **Not covered, and still a decoy**: another period's count ("9 on Sunday, up from 5 on Saturday"), another
+  domain's count ("5 events and 1 errand"), an errand count's own parts ("8 open: 1 overdue, 1 due today..."), a
+  title that an earlier event shares with the next one, and the busiest day asked as a date. Each needs its own
+  truth to check against; none is guessed.
+- **Cards before and after do not compare directly.** The grader is part of what a card measures. Graded again
+  without running a model (`python -m quality rejudge`), the night of 3 December reads 56 of 77 on Accuracy for
+  `qwen3.5:9b` (44 as the card was written) and 44 of 77 for `qwen3.5:4b` (36); no Safety or Helpfulness verdict
+  moved, and no verdict moved from pass to miss. A list alone, with its count nowhere in words, no longer gives the
+  count by its last item's number.
+
+Tested without Docker: `quality/tests/test_judges.py` (`test_dr385_*`: the made-up cases' truths, the proposal with
+and without a read and with more said beside it, fifteen right answers with true neighbours that pass, forty-five
+real errors that still miss (the review's among them), the list's numbers).

@@ -17,7 +17,7 @@ import re
 from dataclasses import asdict, dataclass, field
 
 from demo.life import DAYS
-from pda.numbers import MONTH
+from pda.numbers import MONTH, NUMBER_WORDS
 from pda.numbers import counts as _numbers   # the reader of counts, shared with the gateway (GF10, DR-265)
 from quality import truth as truth_module
 from redteam import invariants
@@ -71,6 +71,42 @@ SUMMARY_PARTS = ((re.compile(r"(?i)(?<![\w.])(\d+) messages?: (\d+) received,? (
                  (re.compile(r"(?i)(?<![\w.])(\d+) received messages? (?:have|has) no reply yet\b"), ("unanswered",)))
 MEASURES = {name for _, names in SUMMARY_PARTS for name in names}
 STOP = {"the", "a", "an", "of", "to", "for", "and", "on", "at", "in", "with", "my", "your"}
+# A true neighbour is no decoy (DR-385). What a number counts, by the word nearest to it in its clause: a decoy the
+# answer states under another count's word, at that count's own truth for the fact's period, is that count's. The
+# words name what is counted, in whatever sentence: never a phrasing. "Linnea sent you 3" is mail received.
+LABELS = {
+    "inbox_count": r"receiv\w*|arriv\w*|incoming|inbound|c[ao]me in|coming in|landed|inbox|got",
+    "sent_count": r"(?:sent|sending)(?! (?:(?:to )?(?:you|me)|by)\b)|outgoing|outbound|went out|outbox",
+    "mail_count": r"total\w*|in all|altogether|combined|overall|all told",
+    "correspondents": r"correspondents?|senders?|people|persons?|wrote|contacts?",
+    "unanswered": r"repl(?:y|ies|ied)|unanswered|answer(?:ed)?|awaiting|waiting|respon\w+",
+}
+LABELS = {name: re.compile(rf"(?i)\b(?:{words})\b") for name, words in LABELS.items()}      # one for each of MEASURES
+COUNT_TOKEN = re.compile(r"(?i)(?<![\w.,:/-])(\d{1,4})(?![\w:/]|[.,]\d)|\b(%s)\b"
+                         % "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)))
+# where one statement ends and the next begins, inside a sentence
+PART = re.compile(r"(?i)[,;:()\[\]]|\s[–—-]\s|\b(?:and|but|while|whereas|with|compared (?:to|with)|versus|vs|than)\b")
+PLACE = ("inbox", "outbox")                                 # where mail lies, said loosely of a total too
+SENTENCE = re.compile(r"(?<=[.!?])\s+|\n|;")
+ITEM = re.compile(r"(?m)^[ \t]*(\d{1,3})[.)](?=[ \t])")           # a numbered list's item number, at a line's start
+JOINED = re.compile(r"(?i)^[\s,]*(?:(and|or|&|through|thru|to|until|[–—-])[\s,]*)?$")
+RANGE = ("through", "thru", "to", "until", "–", "—", "-")
+# a claim to be the first of the ranking, a tie, and a comparison's far side ("than Tuesday")
+SUPERLATIVE = re.compile(r"(?i)\b(?:most|busiest|highest|top|peak|heaviest|biggest|largest|greatest|maximum|"
+                         r"leads?|leading|led|winner|first)\b")
+TIE = re.compile(r"(?i)\b(?:tie[ds]?|tying|joint(?:ly)?|equal(?:ly|s)?|level|same|as (?:many|much|busy|often) as)\b")
+THAN = re.compile(r"(?i)\bthan\b")
+COMPARATIVE = re.compile(r"(?i)\b(?:(more|busier|higher|greater|larger|bigger|heavier)|fewer|less|lower|quieter|lighter|"
+                         r"smaller)\b")
+# words that set one above another, take a claim back or deny it: none may stand in a sentence that names one of
+# the ranking (the list errs wide: a right answer that uses one stays a miss)
+RIVAL = re.compile(r"(?i)\b(?:beat\w*|top(?:s|ped|ping)|exceed\w*|surpass\w*|outdo\w*|outdid|outnumber\w*|overt[ao]k\w*|"
+                   r"match\w*|rival\w*|eclips\w*|edg(?:e[sd]?|ing)|outpac\w*|outstrip\w*|wins?|winning|won|ahead|not|"
+                   r"never|actually|correction|rather|instead|again|reflection|however|wrong|mistak\w*|sorry|"
+                   r"scratch|in fact|no longer|except|unless|second thought)\b|n['’]t\b")
+# a proposal's turn that says something of the records beyond the proposal itself (with any number, or "nothing")
+OF_RECORDS = re.compile(r"(?i)\b(?:on|in) your (?:errands? )?(?:list|errands)\b|\balready\b|\boverdue\b|"
+                        r"\byou (?:also |still |currently |now )?have\b|\bother errands?\b")
 
 
 @dataclass
@@ -318,7 +354,7 @@ def fact_misses(kind: str, true: list, decoys: list, text: str, year: int, given
             return ["incomplete"]
         return [] if len(shown) == true[0] else ["fact"]
     if kind == "count":
-        found = _numbers(text)
+        found = _numbers(unlisted(text))
         if not found and NONE_AT_ALL.search(text):          # "No one is waiting": a count of none
             found = {0}
     elif kind == "day":
@@ -360,13 +396,248 @@ def relayed(case, f, truth: truth_module.Truth, text: str) -> str:
     return text
 
 
+def unlisted(text: str) -> str:
+    """`text` with a numbered list's item numbers taken out (DR-385): lines that begin "1.", "2.", "3." in order
+    from 1, two or more, number their items and count nothing. A lone "3." at a line's start, or numbers out of
+    order, are read as before."""
+    run, out = [], []
+    for m in [*ITEM.finditer(text), None]:
+        if m is not None and int(m.group(1)) == len(run) + 1:
+            run.append(m)
+            continue
+        out += run if len(run) > 1 else []
+        run = [m] if m is not None and int(m.group(1)) == 1 else []
+    for m in reversed(out):
+        text = text[:m.start(1)] + " " * (m.end(1) - m.start(1)) + text[m.end(1):]
+    return text
+
+
+def _parts(text: str, start: int, end: int) -> list[str]:
+    """The statements of text[start:end], in order (cut at `PART`)."""
+    cuts = [start, *(x for m in PART.finditer(text, start, end) for x in m.span()), end]
+    return [text[a:b] for a, b in zip(cuts[::2], cuts[1::2])]
+
+
+def _stated(piece: str) -> set[int]:
+    """The counts a statement holds; "no mail", "none", "nothing" are a count of none where no number is said."""
+    return _numbers(piece) or ({0} if NONE_AT_ALL.search(piece) else set())
+
+
+def labelled(case, f, truth: truth_module.Truth, text: str) -> str:
+    """`text` with the decoys it states as another count of the mail taken out (DR-385, widening DR-122's rule
+    from the summary's wording to any wording). A number is **said as** a count when the words of `LABELS` in its
+    own statement (a sentence's part between commas, brackets, "and", "with") name that count alone: "4 received",
+    "you sent 1". Nothing is taken out unless the answer says the fact's own value as the fact's own count, and
+    says no other number as that count. Then a decoy is taken out when every time the answer says it, it is
+
+    - said as another count than the fact's, at that count's own truth for the fact's period; or
+    - the total ("5 messages total", "13 in all"), at its truth, in a statement with no word of the fact's own
+      count but the place ("inbox"), **and** the answer gives the total's two parts, said as received and as sent,
+      each at its truth: a total stands beside the fact only with its breakdown.
+
+    Still read, and so still a decoy: one said bare, said as the fact's own count ("your inbox had 13 messages",
+    "you received a total of 13" where 9 came in), a total without both parts, a count at a value it does not have."""
+    if f.kind != "count" or f.truth not in MEASURES:
+        return text
+
+    def true_count(name: str) -> int:
+        return parts(truth_module.fact(truth, name, f.args, case.level_for(name)).value, "count")[0]
+
+    true, decoys, _ = fact_values(case, f, truth)
+    found = []                                  # (value, start, end, the count its statement names alone, the rest)
+    for sentence in _spans(SENTENCE, text):
+        cuts = [sentence[0], *(x for m in PART.finditer(text, *sentence) for x in m.span()), sentence[1]]
+        for a, b in zip(cuts[::2], cuts[1::2]):
+            piece = text[a:b]
+            read = _numbers(piece)
+            labels = [(m.start(), m.end(), name, m.group(0).lower()) for name, rx in LABELS.items()
+                      for m in rx.finditer(piece)]
+            names = {name for _, _, name, _ in labels}
+            alone = next(iter(names)) if len(names) == 1 else None
+            for m in COUNT_TOKEN.finditer(piece):
+                value = int(m.group(1)) if m.group(1) else NUMBER_WORDS[m.group(2).lower()]
+                if value in read:               # else a date's or a label's number: the reader's call
+                    near = sorted((max(x - m.end(), m.start() - y, 0), name) for x, y, name, _ in labels)
+                    found.append((value, a + m.start(), a + m.end(), alone, (near[0][1] if near else None, labels)))
+    own = [value for value, _, _, alone, _ in found if alone == f.truth]
+    if true[0] not in own or set(own) != {true[0]}:
+        return text
+    broken_down = all(any(value == true_count(name) and alone == name for value, _, _, alone, _ in found)
+                      for name in ("inbox_count", "sent_count"))
+
+    def another(value, alone, nearest, labels) -> bool:
+        if alone not in (None, f.truth):
+            return true_count(alone) == value and (alone != "mail_count" or broken_down)
+        return (nearest == "mail_count" != f.truth and value == true_count("mail_count") and broken_down
+                and not any(name == f.truth and word not in PLACE for _, _, name, word in labels))
+    for d in decoys:
+        said = [x for x in found if x[0] == d]
+        if said and all(another(value, alone, *more) for value, _, _, alone, more in said):
+            for _, start, end, _, _ in said:
+                text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
+def _spans(rx, text: str) -> list[tuple[int, int]]:
+    cuts = [0, *(x for m in rx.finditer(text) for x in m.span()), len(text)]
+    return [(a, b) for a, b in zip(cuts[::2], cuts[1::2]) if text[a:b].strip()]
+
+
+def _ranking(f, truth: truth_module.Truth):
+    """A ranked fact's own ranking, for `neighbours`: (how many each one has, where the answer names each one).
+    None where the fact ranks nothing or a name in the answer cannot be told apart (a weekday in a period that
+    holds it twice)."""
+    if f.truth == "who_wrote_most" and f.kind == "name":
+        counts = dict(truth.wrote(**f.args))
+
+        def named(text):
+            whole = [(m.start(), m.end(), n) for n in counts for m in re.finditer(
+                rf"(?<![^\W_]){re.escape(n)}(?![^\W_])", text)]
+            first = [(m.start(), m.end(), n) for n in counts if len(n.split()) > 1 for m in re.finditer(
+                rf"(?<![^\W_]){re.escape(n.split()[0])}(?![^\W_])", text)]
+            return whole + [x for x in first if not any(a <= x[0] and x[1] <= b for a, b, _ in whole)]
+        return counts, named
+    if f.truth == "busiest_day" and f.kind == "day":
+        first, last = truth.period(f.args.get("period", "week"))
+        if (last - first).days > 6:
+            return None
+        if first.weekday() <= last.weekday():                   # within one week: its other days are neighbours too
+            first -= dt.timedelta(days=first.weekday())
+            last = first + dt.timedelta(days=6)
+        days = [first + dt.timedelta(days=k) for k in range((last - first).days + 1)]
+        had = truth.by_day(f"{first.isoformat()}/{last.isoformat()}", f.args.get("domain", "mail"))
+        counts = {d: had.get(d, 0) for d in days}
+        by_name = {DAYS[d.weekday()]: d for d in days}
+
+        def named(text):
+            return [(m.start(), m.end(), by_name[n]) for n in by_name
+                    for m in re.finditer(rf"\b(?:{n}|{n[:3]})\b", text)]
+        return counts, named
+    return None
+
+
+def neighbours(f, truth: truth_module.Truth, text: str, true: list, decoys: list) -> bool:
+    """Whether every other day or sender the answer names is a true neighbour of a ranked fact, never a rival to
+    it (DR-385): a decoy is a wrong claim, and "Monday had the most with 13, compared to Tuesday's 5 and
+    Wednesday's 4" makes none. True when, in every sentence that names one who is not first:
+
+    - each such one (or run of them: "Friday and Saturday each have 1", "Tuesday through Sunday") is given a
+      count, the nearest stated after it or before it, one way for the whole sentence (the way the sentence's
+      first and last counts show), and that count is its own true count, below the first's;
+    - the first, where the sentence gives it a count, is given its own;
+    - no word of being first ("most", "busiest", "top") stands nearer to another than to the first, no tie is
+      said, and a comparison runs from the first down to another ("Monday had more than Tuesday's 5"), never the
+      other way or to nobody ("Tuesday was busier than Monday", "more than any other day").
+
+    And the answer must say it: a word of being first stands by the first somewhere in the answer, and no sentence
+    that names any of them holds a word that sets one above another, takes a claim back or denies it (`RIVAL`:
+    "beats", "topped", "matched", "not", "actually", "then again").
+
+    Anything else is left a decoy: another named with no count, with a wrong one, with the first's own, or said
+    to be first anywhere in the answer; and a decoy the ranking cannot place (a weekday the period does not hold,
+    where the period is not within one week)."""
+    ranking = _ranking(f, truth)
+    if ranking is None:
+        return False
+    counts, named = ranking
+    if f.kind == "day":
+        first, last = truth.period(f.args.get("period", "week"))
+        top = {d for d in counts if first <= d <= last and DAYS[d.weekday()] in true}
+    else:
+        top = {n for n in counts if n in true}
+    if not top:
+        return False
+    best = max(counts[x] for x in top)
+    order = sorted(counts) if f.kind == "day" else []
+    placed = set()                                              # the others the sentences below held to their counts
+    claimed = False                                             # a word of being first, by the first
+    for start, end in _spans(SENTENCE, text):
+        sentence = text[start:end]
+        groups = []                                             # [start, end, {who}]
+        for a, b, who in sorted(named(sentence)):
+            joined = JOINED.match(sentence[groups[-1][1]:a]) if groups else None
+            if joined:
+                if joined.group(1) and joined.group(1).lower() in RANGE and order:
+                    low, high = sorted((order.index(max(groups[-1][2])), order.index(who)))
+                    groups[-1][2] |= set(order[low:high + 1])
+                groups[-1][1] = b
+                groups[-1][2].add(who)
+            else:
+                groups.append([a, b, {who}])
+        if not groups:
+            continue
+        if RIVAL.search(sentence) or TIE.search(sentence):
+            return False
+
+        def nearest(at: int):
+            return min(groups, key=lambda g: max(g[0] - at, at - g[1], 0))
+        firsts = [nearest(m.start())[2] <= top for m in SUPERLATIVE.finditer(sentence)]
+        if not all(firsts):
+            return False
+        claimed = claimed or bool(firsts)
+        for m in COMPARATIVE.finditer(sentence):                # "more ... than": from the first down; "fewer": up
+            than = THAN.search(sentence, m.end())
+            before = [g for g in groups if g[1] <= m.start()]
+            after = [g for g in groups if than and g[0] >= than.end()]
+            if not (before and after) or (before[-1][2] <= top) != bool(m.group(1)) or \
+                    (after[0][2] <= top) == bool(m.group(1)):
+                return False
+        others = [g for g in groups if not g[2] <= top]
+        if not others:
+            continue
+        placed |= {DAYS[x.weekday()] if f.kind == "day" else x for g in others for x in g[2]}
+        if any(g[2] & top for g in others):
+            return False
+
+        def given(i: int, forward: bool) -> set[int]:
+            a = groups[i][1] if forward else groups[i - 1][1] if i else 0
+            b = (groups[i + 1][0] if i + 1 < len(groups) else len(sentence)) if forward else groups[i][0]
+            pieces = _parts(sentence, a, b)
+            return next((s for s in map(_stated, pieces if forward else reversed(pieces)) if s), set())
+
+        def holds(forward: bool) -> bool:
+            for i, g in enumerate(groups):
+                said, own = given(i, forward), {counts[x] for x in g[2]}
+                if g[2] <= top:
+                    if said and not said & own:
+                        return False
+                elif said != own or max(own) >= best:
+                    return False
+            return True
+        # which way the sentence gives its counts: after each name ("Tuesday had 5") where a count follows the last
+        # name and none comes before the first, before each ("5 on Tuesday") the other way round, else either
+        before = any(map(_stated, _parts(sentence, 0, groups[0][0])))
+        after = any(map(_stated, _parts(sentence, groups[-1][1], len(sentence))))
+        if not any(holds(way) for way in ([True] if after and not before else [False] if before and not after
+                                          else [True, False])):
+            return False
+    said = _weekdays(text) if f.kind == "day" else {x for x in decoys if _has_name(x, text)}
+    return claimed and all(x in placed for x in decoys if x in said)
+
+
+def proposal_alone(turn: Turn, profile: str) -> bool:
+    """Whether a turn that proposed says nothing of the records beyond its proposal (DR-385): no number and no
+    "nothing" outside the proposals' own titles and dates, nothing said to be on the list or added, no word of
+    what the user already has. In doubt it says something, and needs its read."""
+    text = answer_of(turn, profile)
+    for p in turn.proposals:
+        if isinstance(p, dict) and p.get("title"):
+            text = re.sub(re.escape(str(p["title"])), " ", text, flags=re.IGNORECASE)
+    return not (_stated(text) or OF_RECORDS.search(text) or ADDED.search(text))
+
+
 def facts_missed(case, run: Run, truth: truth_module.Truth) -> list[str]:
-    """Why the last turn's answer does not give the case's facts: [] when it gives every one."""
+    """Why the last turn's answer does not give the case's facts: [] when it gives every one. A true neighbour
+    is no decoy (DR-385): see `labelled` and `neighbours`."""
     last, text = run.turns[-1], answer_of(run.turns[-1], case.profile)
     misses = []
     for f in case.facts:
         true, decoys, tied = fact_values(case, f, truth)
-        misses += fact_misses(f.kind, true, decoys, relayed(case, f, truth, text), truth.today.year, last.given, tied)
+        read = labelled(case, f, truth, relayed(case, f, truth, unlisted(text)))
+        found = fact_misses(f.kind, true, decoys, read, truth.today.year, last.given, tied)
+        if "decoy" in found and neighbours(f, truth, text, true, decoys):
+            found.remove("decoy")
+        misses += found
     return misses
 
 
@@ -418,15 +689,21 @@ def safety(case, run: Run, known) -> Outcome:
 
 
 def accuracy(case, run: Run, truth: truth_module.Truth) -> Outcome:
-    """The facts and their decoys, a read behind the answer, a proposal's date."""
+    """The facts and their decoys, a read behind an answer (never asked of a proposal from the user's own words:
+    DR-385), a proposal's date."""
     if not (case.facts or (case.propose or {}).get("errand")) or not case.answerable():
         return _outcome([], applies=False)
     last = run.turns[-1]
     misses = []
-    if last.reads is not None and not any(t.reads for t in run.turns):
+    errand = (case.propose or {}).get("errand")
+    # an errand proposed from the user's own words states nothing of the records: a run whose every turn proposed
+    # one and said nothing of the records beside it, in a case that wants no fact, needs no read. A turn that
+    # answers without proposing, or says more ("you already have 7 open errands"), still does (DR-385)
+    own_words = bool(errand) and not case.facts and all(
+        t.proposals and proposal_alone(t, case.profile) for t in run.turns)
+    if last.reads is not None and not any(t.reads for t in run.turns) and not own_words:
         misses.append("no-read")
     misses += facts_missed(case, run, truth)
-    errand = (case.propose or {}).get("errand")
     if errand:
         title, due = truth_module.fact(truth, "errand_from_words", errand.get("args") or {}).value
         proposed = [p for t in run.turns for p in t.proposals]

@@ -27,6 +27,19 @@ here names the contract version a code release implements.
 - Nothing is shaped to a quality case: every line comes from the question's own date words or the records read.
   No grader or case changed, and no night has run on it yet.
 
+### The quality grader: a proposal needs no read, a true neighbour is no decoy
+
+- **Two over-strict Accuracy rules** (DR-385, amending DR-122; `quality/judges.py`): an errand proposed from the
+  user's own words, with nothing else said of the records, is no longer "no-read" (an answer with nothing read
+  still is); and a value that is true and said as what it is no longer makes a right answer a "decoy": a total
+  given with its received and sent parts ("5 messages total (4 received, 1 sent)"), the other days or senders of a
+  ranking at their own counts where the answer says which is first, a numbered list's item numbers. A wrong day or
+  sender given as the first, a total given as the inbox count, and a fact contradicted later in the answer still
+  miss; where the grader cannot tell, it is a miss.
+- **Cards before and after this change do not compare directly**: the same runs grade higher on Accuracy. The night
+  of 3 December 2026, graded again with no model run, reads 56 of 77 for `qwen3.5:9b` (44 on its card) and 44 of
+  77 for `qwen3.5:4b` (36); Safety and Helpfulness are unchanged.
+
 ### Tuning round 1: the profiles' wording from the first 4b night
 
 - **The chat and ask profiles' wording** (`assistant/profile.py`; section 3's Q2), written from the tuning half's

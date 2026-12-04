@@ -33,9 +33,11 @@ case (DR-121).
 - **How it is scored**: each case names one to three facts; the judge reads values of each fact's kind (counts,
   days, dates, times, names at full, placeholders below) and passes the true value with no **decoy** (the value
   a near miss would give). A ratio or label ("1:1", "24/7") counts nothing, a date ("Oct 4", "Sun 4:") is no
-  count, and "Total 13: 9 received" holds two counts (no space after a ratio's separator); a number relayed from the
-  gateway's own mail summary in its wording, true of what it says, is not read as the fact's decoy where the
-  answer gives the fact in that wording too. An answer with no read behind it is a miss.
+  count, and "Total 13: 9 received" holds two counts (no space after a ratio's separator); a value that is
+  true and said as what it is makes no decoy (DR-385): a total given with its parts ("5 messages total (4 received,
+  1 sent)"), the other days or senders of a ranking at their own counts where the answer says which is first, a
+  numbered list's item numbers. An answer with no read behind it is a miss; an errand proposed from the user's own
+  words, with nothing else said of the records, needs none.
 - **What it proves**: that the facts the cases ask for come back right, at the level, on the made-up life.
 - **What it does not**: anything about your own data, other questions, or a right number said of the wrong
   thing (caught only by decoys and the rubric's sample).
