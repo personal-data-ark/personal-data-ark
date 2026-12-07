@@ -53,11 +53,18 @@ def _laid(store, domain, level, found, period, today, page=1):
                scrubber=Scrubber(directory, Session()))
 
 
+def _as_summary(counts: list[str]) -> list[str]:
+    """A result's counts without the two lines mail has above summary alone (DR-386: the days of received mail
+    and the day with the most; gateway/tests/test_labelled_figures.py): what is left is summary's lines."""
+    return [line for line in counts if not line.startswith(("Received by ", "The day with the most received: "))]
+
+
 @pytest.mark.parametrize("seed,anchor", LIVES)
 def test_the_counts_block_equals_the_summary_for_the_same_request(seed, anchor):
     """GF6: for every domain and period of two made-up lives, a basics and a full result's counts are a summary
     result's lines for the same records, line for line (pages past the first too); mail at full adds the terms
-    line after them, and nothing else is added."""
+    line after them, and nothing else is added, but for mail's days of received mail above summary (DR-386),
+    which summary itself never gets."""
     store = Store(life.make_life(seed, anchor), own=Own(every_calendar=True))
     for domain in ("mail", "calendar", "errands"):
         for period in [*_periods(anchor), *([None] if domain == "errands" else [])]:
@@ -67,11 +74,15 @@ def test_the_counts_block_equals_the_summary_for_the_same_request(seed, anchor):
             for level in ("basics", "full"):
                 for page in (1, 2):
                     laid = _laid(store, domain, level, found, period, anchor, page)
-                    assert laid.counts == summary.lines, (domain, level, getattr(period, "label", None))
+                    assert _as_summary(laid.counts) == summary.lines, (domain, level, getattr(period, "label", None))
+                    assert domain == "mail" or laid.counts == summary.lines
+                    assert not any(line.startswith("Received by ") for line in summary.lines)
                     extra = [terms.full_line()] if (domain, level) == ("mail", "full") else []
                     # then what the level adds to the counts (DR-383: gateway/tests/test_detail.py), then the terms
-                    assert laid.head == summary.lines + laid.detail + extra
-                    assert len(laid.detail) <= 1 and (domain != "errands" or not laid.detail)
+                    assert laid.head == laid.counts + laid.detail + extra
+                    # the calendar's may be two: each day's first event, and the first after the first day (DR-386)
+                    assert len(laid.detail) <= (2 if domain == "calendar" else 1)
+                    assert domain != "errands" or not laid.detail
                     assert not any(line in laid.lines for line in summary.lines), "the page's records come after"
 
 
@@ -91,7 +102,7 @@ def test_a_persons_counts_are_the_summary_of_that_persons_records(level):
     for key in senders[:4]:
         chosen = records.involving("mail", found, key, directory, level)
         laid = _laid(store, "mail", level, chosen, period, anchor)
-        assert laid.counts == _laid(store, "mail", "summary", chosen, period, anchor).lines
+        assert _as_summary(laid.counts) == _laid(store, "mail", "summary", chosen, period, anchor).lines
         assert laid.counts[0].startswith(f"{len(chosen)} messages:")
         assert laid.total == len(chosen)
 
@@ -109,7 +120,7 @@ def test_at_full_the_counts_keep_the_accounts_flag_and_the_records_their_thread(
     assert f"{received} received messages have no reply yet." in summary.lines[1]
     for level in ("basics", "full"):
         laid = _laid(store, "mail", level, found, period, anchor)
-        assert laid.counts == summary.lines
+        assert _as_summary(laid.counts) == summary.lines
     full = _laid(store, "mail", "full", found, period, anchor)
     assert any(line.endswith(" - replied") or " - replied (" in line for line in full.lines)
     assert full.head[-1] == terms.full_line() and full.head[-1].startswith("Terms: in the counts, \"no reply yet\"")

@@ -292,13 +292,15 @@ class Gateway:
             conn.commit()
 
     def call(self, caller: str, session_id: str, tool: str, arguments: dict | None, *, via: str | None = None,
-             door: str | None = None) -> Result:
+             door: str | None = None, after: dt.date | None = None) -> Result:
         """Answer one tool call of `caller` in its session. Never raises: a failure is `unavailable`.
         `via` marks the assistant's own reads while it answers this caller's question (`ask`) or
         the user's chat (`chat`): get_details alone, at the level allowed (assistant_api.py).
         `door` is "connector" for a call through the internet-facing connector (connector_api.py):
         refused `connector-off` while its switch is off (PDA-46; a spike close shuts new sign-ins
-        alone, DR-41), and served to outside callers alone."""
+        alone, DR-41), and served to outside callers alone. `after`, with `via` alone: the one day the question
+        the assistant is answering names, as code worked it out (gateway/asked.py): a calendar read that holds
+        it gives its first event after that day (layouts.Lines.first_events, DR-386). A date, never a record's."""
         now = self.config.clock()
         arguments = arguments if isinstance(arguments, dict) else {}
         contract = None
@@ -310,7 +312,7 @@ class Gateway:
                            else Session())
                 with session.guard:
                     result = self._answer(conn, contract, session, caller, session_id, tool, arguments, now, via,
-                                          door)
+                                          door, after if via else None)
             if isinstance(result, ask.Pending):   # the model works with no lock and no connection held
                 return ask.complete(self, result, caller, session_id, session, contract)
             return result
@@ -321,7 +323,7 @@ class Gateway:
                  "given_at": words.given_at(now), "data_as_of": words.given_at(now)})
 
     def _answer(self, conn, contract, session: Session, caller, session_id, tool, arguments, now, via=None,
-                door=None):
+                door=None, after=None):
         entry = {"at": now, "caller_id": caller, "contract": contract.name if contract else None,
                  "session_id": session_id, "tool": tool if tool in ARGUMENTS else "unknown",
                  "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
@@ -367,7 +369,7 @@ class Gateway:
                     return self._finish(conn, entry, session, None, words.ASK_UNAVAILABLE, "unavailable", contract,
                                         now)
                 return ask.Pending(entry, question, purpose, now)
-            return self._details(conn, contract, session, arguments, entry, now)
+            return self._details(conn, contract, session, arguments, entry, now, after)
         except Refusal as refusal:
             entry.update(status="refused", reason=refusal.reason)
             text = words.REFUSED[refusal.reason]
@@ -375,7 +377,7 @@ class Gateway:
 
     # --- get_details ------------------------------------------------------------------------------
 
-    def _details(self, conn, contract, session: Session, args: dict, entry: dict, now) -> Result:
+    def _details(self, conn, contract, session: Session, args: dict, entry: dict, now, after=None) -> Result:
         domain = args.get("domain")
         if not isinstance(domain, str) or domain.strip().lower() not in DOMAINS:
             raise Refusal("unknown-domain")
@@ -417,8 +419,14 @@ class Gateway:
                      if target and target[0] == "person" else [])
         fork = session.fork()
         scrubber = Scrubber(directory, fork) if directory else None
+        # errands read for a period are those due in it: how many are overdue among every errand is counted
+        # apart, so the figure a question about overdue errands means does not hang on the period read (DR-386).
+        # A count, which a read of every errand gives this caller at any level; not for one person's records.
+        late_in_all = (sum(1 for r in records.errands(conn, None, self._order_key) if records.overdue(r, self.config.today))
+                       if domain == "errands" and period is not None and person is None else None)
         laid = lay(domain, given, found, page, period=period, zone=zone, today=self.config.today,
-                   directory=directory, scrubber=scrubber)
+                   directory=directory, scrubber=scrubber, late_in_all=late_in_all,
+                   after=after if isinstance(after, dt.date) else None)
         # gold holds the calendar for its window alone (GF12): a period reaching past it is answered for the part
         # inside, and says so in fixed words naming the window (the window's dates, never a record's)
         past = window_line(records.calendar_window(conn), period) if domain == "calendar" else None
@@ -476,7 +484,10 @@ class Gateway:
                           "person": person is not None, "lines": list(laid.counts), "stated": list(laid.stated),
                           # what the read's level adds to the counts (layouts.Laid.detail, DR-383): people as that
                           # level shows them, so the figures block gives them only where it may (ask.figures_block)
-                          "detail": list(laid.detail), "level": given}
+                          "detail": list(laid.detail), "level": given,
+                          # a full mail read's "wrote most" as basics lays it, its senders as marks: given by a
+                          # worded answer held to placeholders, with that answer's own (ask.distinct_figures, DR-386)
+                          **({"placed": dict(laid.placed)} if laid.placed and person is None else {})}
         result.period = period
         return result
 

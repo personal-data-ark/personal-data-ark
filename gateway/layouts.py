@@ -64,6 +64,11 @@ class Laid:
     # words exactly as this level's own lines show them; none at summary, which shows neither. In `head` after
     # the counts.
     detail: list = field(default_factory=list)
+    # mail at full alone (DR-386): the "wrote most" line laid out a second time as basics lays it, on a session
+    # that gives no placeholder ({lines, refs}: marks for its senders and whom each stands for, `Deferred`). A
+    # worded answer whose names are held to placeholders gives it in its figures block with the answer's own
+    # placeholders (`ask.distinct_figures`); no name or address is in it.
+    placed: dict = field(default_factory=dict)
 
 
 def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
@@ -73,26 +78,61 @@ def paged(records: list[dict], page: int) -> tuple[list[dict], int, int]:
     return records[start:start + PAGE], start + 1, pages
 
 
-def _per_day(dates: list[dt.date], period: periods.Period | None) -> str:
+def _per_day(dates: list[dt.date], period: periods.Period | None, what: str = "", every: list | None = None) -> str:
+    """The counts for each day (each week, past 31 days) as one line. `what`: what is counted, written before
+    "by day" so the line's numbers cannot be read as another count's ("Received by day", DR-386). `every`: the
+    days the line names, where they are more than the dates counted (a day with mail sent and none received is
+    named with 0)."""
     counts = Counter(dates)
+    named = sorted(set(every)) if every is not None else sorted(counts)
     # no period (a record set made by hand, the tests'): the span of the dates themselves
-    span = period.days() if period else ((max(dates) - min(dates)).days + 1 if dates else 0)
+    span = period.days() if period else ((max(named) - min(named)).days + 1 if named else 0)
+    lead = f"{what} by" if what else "By"
     if span <= 31:
-        return "By day: " + (", ".join(f"{periods.day(d, None)}: {counts[d]}" for d in sorted(counts)) or "none") + "."
+        return f"{lead} day: " + (", ".join(f"{periods.day(d, None)}: {counts[d]}" for d in named) or "none") + "."
     weeks = Counter(d - dt.timedelta(days=d.weekday()) for d in dates)
-    return "By week (from Monday): " + ", ".join(f"{w.isoformat()}: {weeks[w]}" for w in sorted(weeks)) + "."
+    return f"{lead} week (from Monday): " + ", ".join(
+        f"{w.isoformat()}: {weeks[w]}" for w in sorted({d - dt.timedelta(days=d.weekday()) for d in named})) + "."
+
+
+def _most_received(dates: list[dt.date]) -> str | None:
+    """The day the most messages were received on, a tie given as a tie (DR-386): code's answer to "which day
+    brought the most mail in", so no model picks it from the days' counts. None when the received mail is on
+    fewer than two days: there is nothing to compare."""
+    counts = Counter(dates)
+    if len(counts) < 2:
+        return None
+    most = max(counts.values())
+    top = [d for d in sorted(counts) if counts[d] == most]
+    if len(top) == 1:
+        return f"The day with the most received: {periods.day(top[0], None)} ({most} received)."
+    return (f"The day with the most received: a tie of {', '.join(periods.day(d, None) for d in top[:MOST_DAYS])}"
+            + (f" and {len(top) - MOST_DAYS} more days" if len(top) > MOST_DAYS else "") + f" ({most} received each).")
 
 
 # --- summary --------------------------------------------------------------------------------------------
 
-def mail_summary(records: list[dict], period, zone, today) -> Laid:
+def mail_summary(records: list[dict], period, zone, today, apart: bool = False) -> Laid:
+    """`apart`: whether the days are also given for received mail alone (DR-386). Never at summary: the
+    summary's days are received plus sent, as they were before the line had a name, and received by day beside
+    them would give sent by day by subtraction, which summary never gave. Basics and full list each message
+    with its day and its direction, so there the two lines give nothing the records do not."""
     received = [r for r in records if r["direction"] == "in"]
     senders = {(r["from_address"] or "").lower() for r in received}
     waiting = sum(1 for r in received if not r["answered"])
     lines = [f"{len(records)} messages: {len(received)} received, {len(records) - len(received)} sent.",
              f"{len(senders)} correspondents wrote; {waiting} received messages have no reply yet."]
     if records:
-        lines.append(_per_day([r["sent_at"].astimezone(zone).date() for r in records], period))
+        # each line under the name of what it counts (DR-386): a line that said only "By day" was read as the
+        # inbox, and its numbers are received plus sent
+        every = [r["sent_at"].astimezone(zone).date() for r in records]
+        if apart:
+            came = [r["sent_at"].astimezone(zone).date() for r in records if r["direction"] == "in"]
+            lines.append(_per_day(came, period, "Received", every))
+            most = _most_received(came)
+            if most:
+                lines.append(most)
+        lines.append(_per_day(every, period, "Received plus sent"))
     return Laid(lines, total=len(records))
 
 
@@ -110,7 +150,11 @@ def calendar_summary(records: list[dict], period, zone, today) -> Laid:
     return Laid(lines, total=len(records))
 
 
-def errands_summary(records: list[dict], period, zone, today) -> Laid:
+def errands_summary(records: list[dict], period, zone, today, late_in_all: int | None = None) -> Laid:
+    """`late_in_all`: for a read of one period, how many open errands are overdue among every errand (DR-386).
+    A period's errands are those due in it, so its own "overdue" says nothing of the errands due before it: a
+    read of today alone has none by definition. The line gives the number a question about overdue errands
+    means, whatever period was read; a count, as a read of every errand gives it at any level."""
     state = Counter(r["state"] for r in records)
     open_ = [r for r in records if r["state"] == "open"]
     late = sum(1 for r in open_ if overdue(r, today))
@@ -121,18 +165,33 @@ def errands_summary(records: list[dict], period, zone, today) -> Laid:
     lines = [f"{len(records)} errands: {state['open']} open, {state['done']} done, {state['dropped']} dropped.",
              f"Open: {late} overdue, {now} due today, {week} due in the next 7 days, {later} due later, "
              f"{undated} with no date."]
+    if period is not None and late_in_all is not None:
+        lines[1] = "Of the errands due in this period, open: " + lines[1][len("Open: "):]
+        lines.append(f"Of every errand, whatever the period: {late_in_all} overdue.")
     return Laid(lines, total=len(records))
 
 
 SUMMARY = {"mail": mail_summary, "calendar": calendar_summary, "errands": errands_summary}
 
 
-def counts(domain: str, records: list[dict], *, period, zone, today: dt.date) -> list[str]:
-    """The summary's lines for these records (GF6), whatever level the result is at: summary's own layout, over
+def counts(domain: str, records: list[dict], *, period, zone, today: dt.date, late_in_all: int | None = None,
+           level: str = "summary") -> list[str]:
+    """The counts lines for these records (GF6), whatever level the result is at: summary's own layout, over
     the records as summary reads them (`at_level(..., "summary", ...)`: a message's "replied" is the account's
-    flag alone, no thread, DR-104), so they equal a summary result's lines for the same request. Summary lines
-    hold no person and no words of a record (PDA-13), so they give nothing a level withholds."""
-    return SUMMARY[domain](at_level(domain, "summary", records), period, zone, today).lines
+    flag alone, no thread, DR-104), so they equal a summary result's lines for the same request, but for mail
+    above summary, which has two lines more: the days of received mail alone and the day with the most
+    (`mail_summary`, DR-386). The lines hold no person and no words of a record (PDA-13)."""
+    return _summary(domain, at_level(domain, "summary", records), period, zone, today, late_in_all,
+                    received=level != "summary").lines
+
+
+def _summary(domain: str, records: list[dict], period, zone, today, late_in_all: int | None = None,
+             received: bool = False) -> Laid:
+    if domain == "errands":
+        return errands_summary(records, period, zone, today, late_in_all)
+    if domain == "mail":
+        return mail_summary(records, period, zone, today, received)
+    return SUMMARY[domain](records, period, zone, today)
 
 
 # --- basics and full -------------------------------------------------------------------------------------
@@ -184,6 +243,8 @@ class Lines:
         self.removed = 0
         self.shown: list[tuple[str, str, bool]] = []      # at full: whom the page gave in clear
         self.stated: list[int] = []                       # the numbers these fields wrote themselves (Laid.stated)
+        self.period = None                                # the read's period, where `lay` gives it (first_events)
+        self.after = None                                 # the one day the question names, where the read holds it
 
     def people(self, addresses: list[str], most: int = 5) -> str:
         """`_people` with this page's labels, keeping how many more it says there are (Laid.stated)."""
@@ -348,14 +409,31 @@ class Lines:
         # the titles' credentials and contact details are counted and held where the records' own lines give
         # them, never a second time here
         kept = (self.removed, self.scrub and (self.scrub.removed, self.scrub.contacts, len(self.scrub.held)))
-        parts = []
-        for day in sorted(days)[:MOST_DAYS]:
+
+        firsts: dict[dt.date, str] = {}
+
+        def first_of(day: dt.date) -> str:
+            if day in firsts:             # written once: its count of others is stated once, its title read once
+                return firsts[day]
             r = days[day][0]
             same = sum(1 for other in days[day][1:] if other["all_day"] == r["all_day"] and other["start"] == r["start"])
             if same:
                 self.stated.append(same)
             when = f"{periods.day(day, None)} (all day)" if r["all_day"] else periods.moment(r["start"], self.zone)
-            parts.append(f'{when} "{_title(self.words(r["summary"]))}"' + (f" and {same} more" if same else ""))
+            firsts[day] = f'{when} "{_title(self.words(r["summary"]))}"' + (f" and {same} more" if same else "")
+            return firsts[day]
+
+        parts = [first_of(day) for day in sorted(days)[:MOST_DAYS]]
+        # a read of more than one day: the first event after a day, said outright (DR-386). The day is the one
+        # the question names where it names exactly one and the read holds it and days past it (`after`, from
+        # gateway/asked.py: "what comes next after 13 October" read as the month); otherwise the read's first
+        # day, which is the day asked only where the model began its read there (the profiles say so)
+        after = []
+        if self.period is not None and self.period.last > self.period.first:
+            since = self.after if self.after and self.period.first <= self.after < self.period.last else self.period.first
+            later = [day for day in sorted(days) if day > since]
+            if later:
+                after = [f"The first event after {periods.day(since, None)}: {first_of(later[0])}."]
         self.removed = kept[0]
         if self.scrub:
             self.scrub.removed, self.scrub.contacts = kept[1][0], kept[1][1]
@@ -364,7 +442,7 @@ class Lines:
         if more > 0:
             self.stated.append(more)
         return ["The first event of each day: " + "; ".join(parts)
-                + (f"; and {more} more days" if more > 0 else "") + "."]
+                + (f"; and {more} more days" if more > 0 else "") + ".", *after]
 
     def detail(self, domain: str, records: list[dict]) -> list[str]:
         return {"mail": self.wrote_most, "calendar": self.first_events}.get(domain, lambda _: [])(records)
@@ -399,7 +477,8 @@ class Lines:
 
 
 def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone, today: dt.date,
-        directory: Directory, scrubber: Scrubber) -> Laid:
+        directory: Directory, scrubber: Scrubber, late_in_all: int | None = None,
+        after: dt.date | None = None) -> Laid:
     """The body of a result: the records of a page at a level (records already chosen), each as the
     level reads it (`records.at_level`: below full a message has no thread and "replied" is the
     server's flag alone, DR-104). At basics and full the result begins with the summary's lines for all of
@@ -409,12 +488,13 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     if domain == "calendar":
         records = in_day_order(records, zone)      # an all-day event at its date's start (DR-127)
     if level == "summary":
-        laid = SUMMARY[domain](records, period, zone, today)
+        laid = _summary(domain, records, period, zone, today, late_in_all)
         laid.counts = list(laid.lines)
         return laid
     chosen, first, pages = paged(records, page)
     lines = Lines(level, directory, scrubber, zone, today)
-    summed = counts(domain, found, period=period, zone=zone, today=today)
+    lines.period, lines.after = period, after
+    summed = counts(domain, found, period=period, zone=zone, today=today, late_in_all=late_in_all, level=level)
     body, stated = [], []
     for i, r in enumerate(chosen):
         if scrubber is not None:
@@ -423,6 +503,13 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     # after the page's own lines, so its placeholders keep the letters the page gives them in reading order
     detail = lines.detail(domain, records)
     head = summed + detail + ([terms.full_line()] if domain == "mail" and level == "full" else [])
+    placed = {}
+    if domain == "mail" and level == "full" and detail:
+        # who wrote most, once more as basics lays it (DR-386): placeholders alone, each a mark until a worded
+        # answer gives it its own session's letter; nothing of it enters this result or this session
+        deferred = Deferred()
+        again = Lines("basics", directory, Scrubber(directory, deferred), zone, today).wrote_most(records)
+        placed = {"lines": again, "refs": [list(ref) for ref in deferred.refs]}
     if body and pages > 1:
         more = f" Ask for page {page + 1} for more." if page < pages else ""
         body.append(f"Page {page} of {pages} ({len(records)} records).{more}")
@@ -434,7 +521,7 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
                 removed=lines.removed + (scrubber.removed if scrubber else 0),
                 contacts=scrubber.contacts if scrubber else 0, shown=lines.shown,
                 given=list(scrubber.given) if scrubber else [], counts=list(summed), head=head,
-                stated=lines.stated + stated, detail=detail)
+                stated=lines.stated + stated, detail=detail, placed=placed)
 
 
 def beyond(domain: str, given: str, asked: str, records: list[dict], page: int, *, zone, today: dt.date,

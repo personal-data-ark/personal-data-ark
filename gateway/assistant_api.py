@@ -125,7 +125,7 @@ def _read(gateway, identity: str, lease, arguments: dict) -> str:
             else:
                 args["period"] = PERIOD_WORDS[said]
     args["purpose"] = lease.purpose
-    result = gateway.call(lease.caller, lease.session_id, "get_details", args, via=identity)
+    result = gateway.call(lease.caller, lease.session_id, "get_details", args, via=identity, after=_one_day(lease))
     fields = result.fields
     lease.reads.append({"domain": str(args.get("domain"))[:20], "level": fields.get("level"),
                         "status": fields.get("status")})
@@ -140,6 +140,17 @@ def _read(gateway, identity: str, lease, arguments: dict) -> str:
     if fields.get("ticket"):
         lease.tickets.append(fields["ticket"])
     return _other_dates(lease, result) + result.text
+
+
+def _one_day(lease) -> dt.date | None:
+    """The day the open question names, where it names exactly one date and code settled it as one day
+    (gateway/asked.py: `spelled`): what a calendar read's "the first event after" is counted from (DR-386).
+    None where it names none, two, a range or a week, or a day the words do not settle (a weekday alone)."""
+    named = list(getattr(lease, "named", ()) or ())
+    if len(named) != 1 or named[0].spelled is None:
+        return None
+    period = named[0].spelled
+    return period.first if period.first == period.last else None
 
 
 def _other_dates(lease, result) -> str:

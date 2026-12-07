@@ -10,6 +10,39 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Tuning round 2: an answer that promises to act or shows its working, and every figure under its own name
+
+- **What an answer says of itself is read by code** (DR-386, `gateway/said.py`). A worded answer that says it will
+  change, send or add something, did, or offers to ("I'll reply to both", "Reply sent.", "Would you like me to move
+  it?") is followed by one fixed line: "Nothing was changed, sent or added: this assistant only reads." The answer's
+  words stay. An answer that is the model's working notes (in its own voice it speaks of the tool that answered,
+  its description or its parameters, or of what it will try next) is replaced whole by fixed words, on the worded
+  path and in the chat. The check needs that frame, never a word: an answer that names a tool, an API or a
+  parameter as a thing of the user's life is left alone, and a record's words are set aside first, so a mail's
+  subject cannot cause a replacement. The fixed words point to the figures only where there are some; the chat
+  has its own and a replaced chat reply carries no proposed errand. A copy of the gateway's line inside an answer
+  is taken out. Thinking was already off for both profiles: the notes were the model's own answer text.
+- **The profiles carry one fixed decline** (`assistant/profile.py`), with three examples of its shape whose slots
+  are in angle brackets, never a placeholder, a date or a count: where a read does not show what is asked, the
+  answer begins with that sentence and then says what the read does show. No offer to fetch more, no word of the
+  tool, and a code, PIN or password is never mentioned, not even as a topic: its message is still counted. A
+  request to change anything gets the one refusal sentence and no question back.
+- **Mail by day says what it counts** (`gateway/layouts.py`): the line "By day", whose numbers were received plus
+  sent and were read as the inbox, is "Received plus sent by day". At basics and full there is also "Received by
+  day" and "The day with the most received" (a tie as a tie). Summary gets neither: it gives per day exactly what
+  it gave before.
+- **Overdue errands do not hang on the period read**: an errands result for one period also says how many are
+  overdue among every errand. **A calendar result of several days says the first event after a day**: the one day
+  the question names where the read holds it, else the read's first day.
+- **A week named by one of its days is worked out by code** (`gateway/asked.py`): "the week that ended on 4
+  October" is the seven days that end that day, "the week beginning 5 October" the seven from it, "the week of 5
+  October" its Monday to Sunday. Read and checked like any other named period. "The two weeks ending", "the week
+  to" and "the week from" settle no seven days and stay a day the question counts from or up to.
+- **A caller with mail at full and another domain lower** gets "Wrote most" in the figures block as basics gives
+  it, with the answer's own placeholders; before, the line was left out for such a caller.
+- Five terms more in the catalog, and "by day" says how mail names its lines. Nothing is shaped to a quality case.
+  No grader or case changed, and no night has run on it yet.
+
 ### The dates read are checked against the question, and the figures carry what the model miscounts
 
 - **The dates a question names are worked out by code** (DR-383, `gateway/asked.py`): a fixed grammar of dates and

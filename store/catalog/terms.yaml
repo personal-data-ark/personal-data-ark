@@ -106,8 +106,24 @@ terms:
   # --- counts by day and week (mail and calendar) ----------------------------------------------------------
   - term: by day
     domain: every
-    means: The counts for each day of a period of 31 days or fewer, in the user's zone.
+    means: >
+      The counts for each day of a period of 31 days or fewer, in the user's zone. For mail the line says what
+      it counts: "Received plus sent by day" the two together and, at basics and full, "Received by day" the
+      received messages alone (the inbox).
     from: [gold.mail_messages.sent_at, gold.calendar_occurrences.starts_at]
+  - term: received plus sent
+    domain: mail
+    means: >
+      Every message of the day or week, received and sent counted together: never the inbox alone. What came in
+      is the line that begins "Received by", given at basics and full.
+    from: [gold.mail_messages.sent_at, gold.mail_messages.direction]
+  - term: the day with the most received
+    domain: mail
+    means: >
+      The day of the period on which the most messages were received, with that count; days with as many are
+      given together as a tie. Given at basics and full, when messages were received on two days or more. Take
+      "which day brought the most mail in" from this line.
+    from: [gold.mail_messages.sent_at, gold.mail_messages.direction]
   - term: by week (from Monday)
     domain: every
     means: The counts for each week of a period longer than 31 days, each week from its Monday, in the user's zone.
@@ -139,6 +155,14 @@ terms:
       order, the event that begins first (an all-day event first), with when it begins and its title; "and 2
       more" after a title counts the other events that begin at that same time. The next event after a day is
       the first event of the next day listed. For the first 7 days with events; "more days" counts the rest.
+    from: [gold.calendar_occurrences.starts_at, gold.calendar_occurrences.all_day, gold.calendar_occurrences.summary]
+  - term: the first event after
+    domain: calendar
+    means: >
+      At basics and full, for a period of more than one day: the first event that begins on a later day than
+      the day the line names, with when it begins and its title, whatever time of day that is. The day named
+      is the period's first day, or the day the assistant's question names where the period holds it. What
+      "comes next after" that day.
     from: [gold.calendar_occurrences.starts_at, gold.calendar_occurrences.all_day, gold.calendar_occurrences.summary]
   - term: moved
     domain: calendar
@@ -177,6 +201,18 @@ terms:
   - term: overdue
     domain: errands
     means: An open errand whose due date is before today.
+    from: [gold.errands.state, gold.errands.due_on]
+  - term: of the errands due in this period
+    domain: errands
+    means: >
+      Before the open errands' counts of a result for one period: they count the errands due in that period
+      alone, so "overdue" there leaves out every errand due before the period.
+    from: [gold.errands.due_on]
+  - term: of every errand, whatever the period
+    domain: errands
+    means: >
+      In a result for one period: how many open errands are overdue among every errand, not the period's alone.
+      The number a question about overdue errands means.
     from: [gold.errands.state, gold.errands.due_on]
   - term: due today
     domain: errands

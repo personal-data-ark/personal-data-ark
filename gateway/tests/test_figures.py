@@ -19,7 +19,9 @@ from gateway.tests.conftest import ANCHOR, NOW
 from quality import judges
 
 MAIL_LINES = ["12 messages: 7 received, 5 sent.", "4 correspondents wrote; 2 received messages have no reply yet.",
-              "By day: Mon 2026-10-05: 9, Tue 2026-10-06: 3."]
+              "Received by day: Mon 2026-10-05: 4, Tue 2026-10-06: 3.",
+              "The day with the most received: Mon 2026-10-05 (4 received).",
+              "Received plus sent by day: Mon 2026-10-05: 9, Tue 2026-10-06: 3."]
 ERRAND_LINES = ["6 errands: 3 open, 2 done, 1 dropped.",
                 "Open: 1 overdue, 0 due today, 1 due in the next 7 days, 1 due later, 0 with no date."]
 

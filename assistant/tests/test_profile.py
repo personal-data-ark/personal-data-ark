@@ -4,6 +4,8 @@ server's list empty, tool search off), memory off, approvals manual, the Ark's o
 
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 
 import pytest
@@ -145,8 +147,46 @@ def test_both_profiles_read_a_period_the_one_way_the_gateway_accepts():
     assert one.first == one.last == dt.date(2026, 3, 9)
     with pytest.raises(periods.BadPeriod):
         periods.parse("2026-03-09", dt.date(2026, 3, 20))
-    assert "I only answer." in texts["ask"] and "I can't give" in texts["ask"]
+    assert "I only answer." in texts["ask"]
     assert "copy the date written beside that weekday" in texts["chat"]
+
+
+def test_both_profiles_carry_one_fixed_decline_and_say_nothing_of_codes_or_the_tool():
+    """(Tuning round 2, DR-386) One fixed sentence where a read does not show what is asked, with examples
+    of the shape that use it word for word and hold slots in angle brackets, never a placeholder, a date or a
+    count a small model could copy as a record's; no offer to fetch more; codes never mentioned, their message
+    still counted; the tool never the answer's subject. The ask profile turns a request to change anything away in one fixed sentence and asks
+    nothing back. The sentences are ones the gateway's own checks leave alone (gateway/tests/test_said.py)."""
+    texts = {role: profile.soul(role, names.load(REPO / "names.example.yaml")) for role in profile.ROLES}
+    for role, decline, give in (("ask", profile.ASK_DECLINE, "What I can give:"),
+                                ("chat", profile.CHAT_DECLINE, "What I can tell you:")):
+        text = texts[role]
+        assert text.count(decline) == 4, role              # the rule, and each of the three examples
+        assert text.count(decline + " " + give) == 3, role
+        assert "Never offer to fetch, pull or look up more" in text, role
+        assert "reading again never gives more" in text, role
+        assert "Never mention a code, a PIN or a password, not even as a topic" in text, role
+        assert "Count such a message like any other" in text and "not even that there is one" in text, role
+        assert "leave such a message out" not in text.lower(), role
+        # the examples: slots, and nothing that could pass for a record's
+        examples = [line for line in text.split("\n") if decline + " " + give in line]
+        assert len(examples) == 3 and all("<" in line and ">" in line for line in examples), role
+        for line in examples:
+            assert not re.search(r"Person [A-Z]\b|Place [A-Z]\b|\d", line), line
+        assert "never write the brackets or their words" in text, role
+        assert "never write about the tool, its description, its parameters" in text, role
+        assert "{" not in text and "}" not in text, role   # every placeholder of the text was filled
+    assert profile.ASK_DECLINE.startswith("I can't share that") and profile.CHAT_DECLINE.startswith("I can't share that")
+    ask = texts["ask"]
+    assert '"I can\'t\n  change, send or add anything; I only answer."' in ask
+    assert "Never ask which one, when or how" in ask and "never offer\n  to do it or to help with it" in ask
+    for text in texts.values():                            # the figures' own names, as the layouts write them
+        assert '"Received by day"' in text and '"Received plus sent by day"' in text
+        assert '"The day with the most received"' in text and "Of every errand,\n  whatever the period" in text
+        assert "At summary the days are not given for received mail alone" in text
+        assert '"The first event after\n  Mon 2026-03-09: ..."' in text
+        assert "Where the day in that line is the day asked, that event is the answer" in text
+        assert "read again from the day asked" in text
 
 
 def test_both_profiles_say_that_the_inbox_is_received_mail_and_the_total_is_received_plus_sent():

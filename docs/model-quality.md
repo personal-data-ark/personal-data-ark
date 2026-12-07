@@ -80,6 +80,13 @@ beside its words. On a night:
 - **Since DR-383** the block also carries who wrote most and each day's first event where a read's level may show
   them, and an answer drawn from other dates than its question names is followed by "Dates asked but not read:
   ...". Like the block and the mark, neither is graded: they are code's lines, outside the answer's markers.
+- **Since DR-386** the mail's days come under their own names ("Received plus sent by day" at every level;
+  above summary also "Received by day" and "The day with the most received"), a calendar read of several days
+  says "The first event after ..." a day (the one day the question names, else the read's first), and an errands read of one period says how many are overdue among every errand. An answer that says it
+  will change, send or add something is followed by "Nothing was changed, sent or added: this assistant only
+  reads."; one that is the model's working notes (in its own voice it speaks of the tool that answered) is replaced by
+  fixed words. The first
+  stands outside the answer's markers and is not graded; the second is the answer the judges read.
 - **The figures block is not graded.** It is code's, not the model's: the judges read an ask's words between its
   answer markers and the chat's `text` alone, so neither the block nor the mark can pass a fact. Accuracy and
   Stability are scored as above, with their 95% ranges and bands, on the model's own words.

@@ -130,7 +130,8 @@ def test_the_weekday_written_with_a_date_settles_its_year():
     "once 2 October is over, what is next?",
     "what follows 9 October?",
     "since 1 October", "mail from 5 October onwards", "anything due by 9 October?",
-    "the week that ended on Sunday 4 October", "what is left until tomorrow",
+    "the month that ended on Sunday 4 October", "what is left until tomorrow",
+    "what came after the week ending 4 October?", "the fortnight ending 4 October",
 ])
 def test_a_date_the_question_counts_from_is_given_as_a_day_and_never_checked(text):
     found = asked.named(text, MON)
@@ -277,10 +278,126 @@ def test_the_dates_line_comes_after_the_answer_and_the_number_mark():
     assert "Dates asked" not in ask.worded("basics", "Nothing that day.", [], None, [])
 
 
+# --- a week named by one of its days (DR-386) ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("text,period", [
+    ("How many emails came in during the week that ended on 4 October?", "2026-09-28/2026-10-04"),
+    ("the week ending Sunday 4 October", "2026-09-28/2026-10-04"),
+    ("my mail for the week which ended 2026-10-04", "2026-09-28/2026-10-04"),
+    ("in the week up to 7 October", "2026-10-01/2026-10-07"),
+    ("the week leading up to the 7th of October", "2026-10-01/2026-10-07"),
+    ("the week ending yesterday", "2026-09-28/2026-10-04"),
+    ("the week ending today", "2026-09-29/2026-10-05"),
+    ("the week beginning 5 October", "2026-10-05/2026-10-11"),
+    ("events in the week starting on October 14th", "2026-10-14/2026-10-20"),
+    ("the week commencing 2026-10-12", "2026-10-12/2026-10-18"),
+    ("the week of 5 October", "2026-10-05/2026-10-11"),
+    ("what is on in the week of 8 October 2026?", "2026-10-05/2026-10-11"),      # a Thursday: its Monday to Sunday
+    ("the week of Sunday 11 October", "2026-10-05/2026-10-11"),
+    ("the week ending 3 January 2027", "2026-12-28/2027-01-03"),                 # over the new year
+])
+def test_a_week_named_by_one_of_its_days_is_those_seven_days(text, period):
+    """The seven days ending that day, the seven from it, or the Monday to Sunday that holds it (`week`, as
+    gateway.periods counts it): spelled for the model as a period, and checked against the reads."""
+    [item] = asked.named(text, MON)
+    assert not item.open and asked.spelling(item.spelled) == period
+    assert item.spelled.days() == 7 and item.words.lower().startswith("week ")
+    line = asked.hint([item])
+    assert f"is the period {period}" in line and "counts from it" not in line
+    first, last = period.split("/")
+    assert asked.missed([item], [_p(first, last)]) == []
+    assert asked.missed([item], [_p(last)]) == [item]                 # its last day alone is not the week
+    second = (dt.date.fromisoformat(first) + dt.timedelta(days=1)).isoformat()
+    assert asked.missed([item], [_p(first, first), _p(second, last)]) == []          # read in two parts: read
+
+
+def test_a_week_named_by_a_weekday_alone_settles_no_one_week():
+    """ "The week beginning Monday" may be the Monday before today or the one after: each is a week it may mean,
+    none is spelled, and a read of either is not marked."""
+    [item] = asked.named("the week beginning Thursday", MON)
+    assert item.spelled is None and not item.open and all(p.days() == 7 for p in item.periods)
+    assert asked.hint([item]) is None
+    for p in item.periods:
+        assert asked.missed([item], [p]) == []
+    assert asked.missed([item], [_p("2026-11-20")]) == [item]
+
+
+@pytest.mark.parametrize("text", [
+    "the week of 31 June",                      # no such day
+    "a week of May I think",                    # no date
+    "the first week of the month",
+    "weekly notes, ending with a summary",
+])
+def test_words_that_name_no_such_week_are_not_read_as_one(text):
+    assert not [item for item in asked.named(text, MON) if item.words.lower().startswith("week ")]
+
+
+def test_a_range_after_the_week_of_is_the_range_and_the_week_of_a_whole_week_is_that_week():
+    [item] = asked.named("the week of 1 to 4 October", MON)
+    assert asked.spelling(item.spelled) == "2026-10-01/2026-10-04"
+    [item] = asked.named("the week ending last week", MON)             # no single day: read as before
+    assert item.open and asked.spelling(item.spelled) == "2026-09-28/2026-10-04"
+
+
+@pytest.mark.parametrize("text", [
+    "the two weeks ending 4 October", "weeks ending 4 October", "the weekend ending 4 October",
+    "the week to 4 October", "the week from 5 October", "the fortnight ending 4 October",
+    "the 2 weeks beginning 5 October", "the months ending 4 October",
+])
+def test_a_span_that_is_not_one_week_settles_no_seven_days(text):
+    """(The review of DR-386) More than a week, a weekend, or a week named only by "to" or "from": the words do
+    not say which seven days, so none are claimed. The day is one the question counts from or up to: given to
+    the model as that, never as the period to read, and never checked against the reads."""
+    [item] = asked.named(text, MON)
+    assert item.open and item.spelled.first == item.spelled.last
+    assert not item.words.lower().startswith("week")
+    assert asked.missed([item], [_p("2026-11-20")]) == []
+    line = asked.hint([item])
+    assert "the period" not in line and "counts from it or up to it" in line
+
+
+@pytest.mark.parametrize("text, period", [
+    ("last week ending 4 October", "2026-09-28/2026-10-04"),
+    ("next week of 12 October", "2026-10-12/2026-10-18"),
+    ("this week beginning 5 October", "2026-10-05/2026-10-11"),
+    ("How busy is next week of 5 October?", "2026-10-05/2026-10-11"),          # the day settles it, not "next"
+])
+def test_a_week_named_twice_over_is_one_period(text, period):
+    """ "Last week ending 4 October" is the week its day names, once: the "last week" before it is the same
+    word, never a second period beside it."""
+    [item] = asked.named(text, MON)
+    assert not item.open and asked.spelling(item.spelled) == period
+    # a week named by words alone, beside another named by a day, is still two
+    assert len(asked.named("last week and the week beginning 12 October", MON)) == 2
+
+
+def test_the_one_day_a_question_names_is_what_a_calendar_read_counts_from():
+    """`assistant_api._one_day` (DR-386): exactly one date, one day, one meaning. Anything else gives none, and
+    the read's line then counts from the read's own first day."""
+    def day(text):
+        return assistant_api._one_day(types.SimpleNamespace(named=asked.named(text, MON)))
+
+    assert day("What comes next after 13 October?") == dt.date(2026, 10, 13)
+    assert day("What is on 2026-10-14?") == dt.date(2026, 10, 14) and day("what is on tomorrow?") == dt.date(2026, 10, 6)
+    for text in ("What is on?", "between 7 and 9 October", "the week ending 4 October", "7 October and 9 October",
+                 "what is on Thursday?", "after 3 March"):        # none, a range, a week, two, either Thursday, no year
+        assert day(text) is None, text
+    assert assistant_api._one_day(types.SimpleNamespace()) is None
+
+
+def test_the_week_that_ended_is_marked_when_only_its_last_days_were_read():
+    """What the 9b did: asked for the week that ended on a Sunday, it read the Saturday and the Sunday."""
+    named = asked.named("How many came in during the week that ended on 4 October?", MON)
+    line = ask.dates_line(named, [_p("2026-10-03", "2026-10-04")])
+    assert line == "Dates asked but not read: 2026-09-28 to 2026-10-04. Dates read: 2026-10-03 to 2026-10-04."
+    assert ask.dates_line(named, [_p("2026-09-28", "2026-10-04")]) is None
+    assert ask.dates_line(named, [_p("2026-09-01", "2026-10-31")]) is None       # a wider read covers it
+
+
 # --- complete(): a stand-in assistant that reads the dates it is told to -----------------------------------------
 
 MAIL_LINES = ["3 messages: 2 received, 1 sent.", "2 correspondents wrote; 2 received messages have no reply yet.",
-              "By day: Mon 2026-10-05: 3."]
+              "Received by day: Mon 2026-10-05: 2.", "Received plus sent by day: Mon 2026-10-05: 3."]
 
 
 class StandIn:

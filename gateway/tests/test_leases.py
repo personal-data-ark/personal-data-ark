@@ -27,7 +27,7 @@ class FakeGateway:
                                  **{"poll": 0.05, "grace": 0.05, **timing})
         self.calls: list[tuple] = []
 
-    def call(self, caller, session, tool, args, via=None):
+    def call(self, caller, session, tool, args, via=None, after=None):
         self.calls.append((caller, session, args.get("purpose"), args.get("domain")))
         return Result(caller)
 
@@ -172,7 +172,7 @@ def test_a_read_under_way_when_the_question_ends_finishes_under_that_question():
     started, release = threading.Event(), threading.Event()
     seen = []
 
-    def slow_call(caller, session, tool, args, via=None):
+    def slow_call(caller, session, tool, args, via=None, after=None):
         started.set()
         release.wait(2)
         seen.append(caller)

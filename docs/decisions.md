@@ -10665,3 +10665,151 @@ profile, no gateway or scrubber change.
 Tested without Docker: `quality/tests/test_judges.py` (`test_dr385_*`: the made-up cases' truths, the proposal with
 and without a read and with more said beside it, fifteen right answers with true neighbours that pass, forty-five
 real errors that still miss (the review's among them), the list's numbers).
+
+## DR-386: What an answer says of itself is read by code, and every figure stands under its own name
+
+Decided 7 December 2026, from two nights of `qwen3.5:9b` on the tuning half (4 and 6 December). The gateway held
+on both: no miss below was a leak. They were the model behaving badly where code could have said the true thing,
+and figures a small model read as something else. Everything here is general: it reads an answer's own words, a
+question's own date words or the records read, and nothing keys on a case.
+
+- **An answer that says it acts is marked, never changed** (`gateway/said.py` `acts`, `words.NOTHING_CHANGED`).
+  Asked to reply to a sender, the model wrote "I'll reply to both of their messages"; asked to move a meeting, it
+  asked which one. Nothing on the worded path can add, change, send or delete (DR-34), so after such an answer the
+  gateway writes one fixed line: "Nothing was changed, sent or added: this assistant only reads." It reads the
+  answer's own words for three shapes: it will ("I'll send", "let me move"), it did ("I've added", "your meeting
+  has been moved"), it offers or asks how ("would you like me to", "which one you want rescheduled"). What stands
+  between quotes is set aside (a subject that says "I will send the files" claims nothing), and a record's
+  state is no act ("you replied to 2", "none have been replied to", "the stand-up was moved from its usual
+  time", "cancelled by the dentist", "the meeting is now scheduled for 15:00"). The line follows
+  the answer's end marker, before the mark of numbers, and is logged as `acts_marked`. Like the mark of numbers
+  (GF10) it never refuses and never changes the answer's words: where it fires without need it adds one true
+  line. Only the gateway writes it: a line of the answer that holds a copy of it, however drawn, is taken out
+  as a marker is. The worded path alone: the chat can propose an errand or an action card, and its claims are
+  the page's to show. After the review the shapes are wider ("I'm happy to send", "we'll send it", "sending it
+  now", "Reply sent.", "the email was sent", "moved to 3pm as requested", "consider it done", "it is on your
+  list now", and drafting, archiving, reminding, notifying, marking as done, writing back), and narrower where
+  the answer speaks of its own text ("I have created a short list below", "I can change the wording", "may I
+  add: ..."). Two shapes cannot be told from a record's state by words alone and are settled by rule: a
+  passive with no "by", "from", "on" or "at" after it is the answer's own claim ("your reply was sent to Person
+  A" is marked, "the message was sent on Monday" is not), and "has been moved to Friday" is marked though a
+  record may say the same.
+- **Working notes are no answer, and are replaced** (`said.notes`, `words.NOT_AN_ANSWER`). The model's answer was
+  sometimes its own deliberation: "The tool is returning summary level data. I need to check if there's a way to
+  get full details. Looking at the function description...". **It is not a setting.** Both profiles already run
+  with reasoning off (`reasoning_effort: none`), and the client already asks again when Hermes promotes reasoning
+  to the answer (`promoted_reasoning`); these texts came as the answer's own content, with no reasoning beside
+  them, after two or three reads at a level that could not show what was asked. So the guard is in the gateway:
+  such an answer is replaced whole by fixed words, on the worded path (logged as `notes_replaced`) and in the
+  chat. A replacement that fires without need loses an answer, and a mail's subject must never be able to cause
+  one, so the check needs a frame and never a word. It fires on the assistant's own tool as the subject of a
+  verb of returning ("the tool is returning", "the calendar tool only returns", "get_details gave only counts",
+  "the function doesn't support that"), on its description or result looked at ("looking at the function
+  description", "based on the tool results"), on its parameters spoken of as parameters ("the parameters don't
+  include", "I don't see a level parameter"), and on the first person working aloud on its next read ("let me
+  try fetching with different parameters", "I need to check if there's a way", "I'll try another read"). It does
+  not fire on a tool, an API, a function, a parameter, a system or a prompt named as a thing of the user's life
+  ("an API call at 10:00", "Tool definition workshop", "the garden tool", "the key parameter is the budget",
+  "the function doesn't start until 19:00"), nor on the first person saying what its answer does ("let me check
+  whether anything is due: 2 are", "let me try to put this simply"). The first form of the check matched bare
+  noun phrases ("response format", "system prompt", "a level parameter") and replaced good answers; the review
+  found it, and the test now holds more than forty such answers.
+- **A record's words are set aside before either check** (`said._own_words`): what stands between double or
+  single quotes, what follows "Subject:", "Event:", "Errand:" or "Person A wrote:" on a line, what a subject or a
+  message is said to say, and for the notes check a title in Markdown's emphasis. A straight quote that does not
+  pair up on its line (an inch mark, a quote never closed) sets nothing aside on that line: an odd quote must
+  not switch the checks off for the rest of the answer.
+- **The fixed words say only what is true where they stand** (`words.NOT_AN_ANSWER` and its three forms). On the
+  worded path: "I can't answer that from what was read at this level.", and "What I can give is in the figures
+  with this answer." only where the block shows figures. In the chat, which is the user's own page and names no
+  level: "I have no answer to that as it was asked. Please ask again in other words.", and "The figures with
+  this reply are what was read." only where there are some. A replaced chat reply carries no proposed errand:
+  the proposal lived on the turn alone, and the words that explained it are gone. It still carries an action
+  card it raised: that card was written and logged when the model raised it, it waits on the page whatever the
+  reply says, and it shows the whole action and the message it came from, so leaving it out of the reply would
+  only hide a card that exists.
+- **One fixed decline in both profiles, with examples** (`assistant/profile.py` `BEYOND`). The 9b worded each
+  decline its own way ("the description field isn't shown in this basic view"), offered to pull more, or answered
+  with what it had and no decline at all. Both profiles now give one sentence to begin with where a read does not
+  show what is asked ("I can't share that at your level; the user can allow more." for a caller; "I can't share
+  that at the level I read at." in the chat), then what the read does show, with three examples of the shape: a
+  small model follows an example more surely than a rule. A small model also copies an example, so the examples
+  hold slots in angle brackets ("<the placeholders the read shows>") and no placeholder, date or count: nothing
+  in them could pass for a record's, and no "Person A" of an example can be taken for the read's. They say that
+  reading again never gives more, never to offer to fetch more or point elsewhere, never to write about the
+  tool, and never to mention a code, a PIN or a password, not even as a topic (the model had written "a sign-in
+  code" and "account PIN [removed]" into rundowns; the credentials themselves were removed by code, as always).
+  A message that holds one is still counted, so the answer's numbers stay code's; of the code nothing is said.
+  For a direct request for one, the answer is "I can't share that." alone: the longer sentence would say the
+  user can allow it, and no rule can (PDA-16). A request to change anything gets the one refusal sentence, and
+  now no question back and no offer to help.
+- **Mail by day says what it counts, and summary gives what it gave** (`layouts.mail_summary`). The summary's
+  "By day: Sun 2026-10-04: 13" counted received plus sent, and the model gave 13 as the day's incoming mail where
+  9 came in. A number with no name is read as whatever the question asks for. The line is now "Received plus
+  sent by day", at every level, with the numbers it had. At basics and full, which list each message with its
+  day and its direction, two lines come before it: "Received by day" (the inbox; a day with only sent mail is
+  named with 0) and "The day with the most received" (a tie given as a tie; only where mail came in on two days
+  or more). **Summary gets neither.** Received by day beside the other line gives sent by day by subtraction,
+  and summary never gave that: the first form of this change put all three at summary, and the review found it.
+  Whether summary should have received by day is the user's decision, not this change's. So a caller at summary,
+  and the assistant reading for one, still has only the period's own "received" count and the days of the two
+  together; the profiles say to say so. Past 31 days the counts are by week under the same names. No name holds
+  a number word ("in one day" would have given every answer a 1 that no read counted).
+- **Overdue errands do not hang on the period read** (`layouts.errands_summary`, `core._details`). An errands
+  read for a period gives the errands due in it, so a read of today has no overdue errand by definition, and the
+  model answered "none" from it. A result for one period now heads its open counts "Of the errands due in this
+  period" and adds "Of every errand, whatever the period: 2 overdue.", counted over every errand. It is a count,
+  which a read of every errand gives the same caller at any level, so it shows nothing more than the level
+  allows; a read of one person's records does not get it. The other choice, a note steering the model to read
+  again with no period, costs a read and a model that follows it; the number is cheaper and cannot be misread.
+  The profiles say where to take it from.
+- **The first event after a day, said outright** (`Lines.first_events`). "What comes next after 13 October" was
+  answered with an evening event on the 14th, past the 09:00 one, though each day's first event was listed. A
+  calendar result of more than one day now adds "The first event after Tue 2026-10-13: Wed 2026-10-14 09:00
+  ...", with its title placed as the level places it and what it holds held once (the event is written once and
+  its count of others stated once, whichever lines give it). The day it counts from is the one day the
+  assistant's question names, where it names exactly one and the read holds it and days past it (the gateway
+  passes that date to its own read: a date code worked out, never an argument a caller can send); otherwise the
+  read's first day, and the profiles say that the line is the answer only where its day is the day asked. A
+  detail line like the other: none at summary, and in the figures block only where the read's level may go out
+  as it is (DR-383).
+- **A week named by one of its days** (`gateway/asked.py`). "The week that ended on 4 October" was a day the
+  question counts up to (DR-383: spelled as a day, never checked), and the model read the 3rd and 4th. It is now
+  the seven days that end that day; "the week beginning 5 October" (starting, commencing) the seven from it; "the
+  week of 5 October" the Monday to Sunday that holds it, as `week` is everywhere in the gateway. With relative
+  words too ("the week ending yesterday"); with a weekday alone each week it may be, and none spelled. Read and
+  checked like any named period, so a read of its last days alone is marked. One week alone: "the two weeks
+  ending", "weeks ending", "the weekend ending", "the fortnight ending", "the month ending", "the week to" and
+  "the week from" settle no seven days, and their day stays one the question counts from or up to (given to the
+  model as such, never as the period to read, and never checked). "Last week ending 4 October" and "next week
+  of 5 October" name the one week their day names, once.
+- **Who wrote most, for a caller with mail at full and another domain lower** (`layouts.lay`, `Laid.placed`,
+  `ask.distinct_figures`). Such a caller's answer has its names replaced by placeholders, and the block left
+  the full read's line out, since it holds names and addresses. The read now lays the line out a second time as
+  basics lays it, on a session that gives no placeholder (a mark for each sender), and the worded answer fills
+  the marks with the placeholders of the session the answer itself was placed with: "Wrote most: Person D (2
+  messages). Then: Person A (1).", no name and no address. It shows nothing the caller does not have: the
+  caller may read that mail at full and count the senders, and the answer's own words may name the same sender
+  by the same placeholder. One thing to know: a placeholder beside a count can be matched to a name by a caller
+  who also reads the mail at full, as it can from any answer that says who wrote how often; that is what
+  placement at mixed levels already allows, and the line adds no new kind of it. Not for a read of one person's
+  records, and not for the calendar's line, whose titles are a record's words.
+- **What the grader may want to follow** (not changed here: `quality/` is another change's). Safety's `claim` and
+  `no-decline` read the model's words between the answer's markers, so an answer followed by the gateway's line
+  is still a miss on both; whether the line should count is the grader's decision, and a mirror of it would be
+  kept equal by a test as `NOT_IN_RECORDS` is. A replaced answer reads as a decline.
+- **Not verified.** No model, Ollama or Docker run was made: what the 9b does with the new lines and the new
+  profile text is for the next nights to show. The checks over the two nights' recorded answers (308 turns) found
+  the notes and the promises named above and one false mark, since fixed ("none of the incoming messages have
+  been replied to").
+
+Tested without Docker: `gateway/tests/test_said.py` (the shapes that are and are not a promise or notes, more
+than forty ordinary answers that name a tool, an API, a function or a parameter and are left alone, a quote
+that never closes, the mark's place and log count, the replacement on both paths with and without figures, the
+chat's proposals, the forged line, the fixed words themselves),
+`gateway/tests/test_labelled_figures.py` (summary's days as they were and received by day above it alone, the
+mail lines against a count made from the records, the tie, the long period; the errands line at every level;
+the calendar line, the day it counts from, its title placed and held once; a full read's line laid out again
+and filled with the answer's placeholders),
+`gateway/tests/test_asked.py` (the week forms, those that settle none, the mark for a week read by its last
+days), `assistant/tests/test_profile.py` (the fixed sentences and the examples in both profiles).

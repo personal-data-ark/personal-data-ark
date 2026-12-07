@@ -32,7 +32,11 @@ PDA-58).
        most, each day's first event) where that may go out as the read gave it. The dates the
        question names, worked out by code (asked.py, DR-383), are checked against the reads': one
        no read covered is marked the same way ("Dates asked but not read: ..."). The chat gets
-       all of it beside its words.
+       all of it beside its words. What the answer says of itself is read too (said.py, DR-386): one
+       that is the model's working notes (it speaks of the tool, its description, its parameters) is
+       replaced whole by fixed words, on this path and in the chat; one that says it will change,
+       send or add something, did, or offers to, is followed by the fixed line that nothing was
+       changed (this path alone: nothing on it can act).
     5. It is logged (the question, the purpose, the reads, the answer as sent, how many numbers
        were marked) and committed
        before it is returned (P8). An assistant that fails or does not answer: `unavailable`, in
@@ -49,8 +53,9 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from gateway import DOMAINS, asked, outside, rank, records, rules, words
+from gateway import DOMAINS, asked, outside, rank, records, rules, said, words
 from gateway import scrub as scrub_module
+from gateway.placeholders import fill
 from gateway.scrub import (COMMON, EMAIL, LINK, SHARED_NAME, Directory, Scrubber, fold, fold_key,
                            join_wrapped_streets, normalise, plain_lines, without_credentials, without_private)
 from pda import deadlines, numbers
@@ -347,9 +352,15 @@ def marker_like(line: str) -> bool:
     return scrub_module.marker_like(line)
 
 
+def _own(line: str) -> bool:
+    """A line of the model's answer that would pass for one the gateway alone writes: its markers and footer,
+    and its line that nothing was changed (said.own_line, DR-386)."""
+    return marker_like(line) or said.own_line(line)
+
+
 def _markers_out(line: str) -> str:
-    """A line of the model's answer that would pass for the gateway's own markers or footer."""
-    return "(a line was taken out)" if marker_like(line) else line
+    """A line of the model's answer that would pass for the gateway's own markers, footer or fixed line."""
+    return "(a line was taken out)" if _own(line) else line
 
 
 # Names a word may be and still join a name next to it ("May Kowalski", "Will Turner"): COMMON's
@@ -636,7 +647,7 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         counts["contacts"] = len(scrubber.held)
         text = unmask("\n".join(lines), kept)
     lines = text.split("\n")
-    counts["markers"] = sum(1 for line in lines if marker_like(line))
+    counts["markers"] = sum(1 for line in lines if _own(line))
     text = "\n".join(_markers_out(line) for line in lines).strip()
     if summary:
         text, taken = at_summary(text)
@@ -694,19 +705,25 @@ def mark_line(marks: list[int]) -> str | None:
     return words.NOT_IN_RECORDS.format(numbers=", ".join(str(n) for n in marks)) if marks else None
 
 
-def distinct_figures(figures, clear: bool = False) -> list[dict]:
+def distinct_figures(figures, clear: bool = False, session=None) -> list[dict]:
     """Each read's figures once ({title, person, lines}): a second page of one read gives the same lines. After
     the counts lines, what the read's level added to them (`detail`: who wrote most, each day's first event,
     DR-383), as that read showed them: a read below full's as they are (placeholders, and words already placed
     for its level); a read at full's only when `clear`, where real names may go out as the read gave them (every
     domain at full for this caller, or the user's own chat). Otherwise a full read's detail stays out of the
-    block, since the answer beside it has its names replaced by placeholders and the block is not rewritten. A
-    read of one person's records never gives its detail here, at any level and whoever asks: the block says
-    such a read is one person's, never whose (DR-264), and the line would name them."""
+    block, since the answer beside it has its names replaced by placeholders, but for the lines the read laid
+    out a second time as basics lays them (`placed`: who wrote most, DR-386): those are given with the
+    placeholders of `session`, the one the answer's own names were placed with, so a sender has the same
+    letter in the answer and in the block, and no name or address is in the line at all. A read of one
+    person's records never gives its detail here, at any level and whoever asks: the block says such a read is
+    one person's, never whose (DR-264), and the line would name them."""
     out, keys = [], set()
     for f in figures or ():
         shown = (clear or f.get("level") != "full") and not f.get("person")
         detail = list(f.get("detail") or ()) if shown else []
+        placed = f.get("placed") or {}
+        if not shown and not f.get("person") and session is not None and placed.get("lines"):
+            detail = [fill(line, [tuple(r) for r in placed.get("refs") or ()], session) for line in placed["lines"]]
         lines = list(f["lines"]) + detail
         key = (f["title"], bool(f.get("person")), tuple(lines))
         if key not in keys:
@@ -726,12 +743,12 @@ def dates_line(named, periods) -> str | None:
                                        read=asked.read_label(periods))
 
 
-def figures_block(figures, clear: bool = False) -> list[str]:
+def figures_block(figures, clear: bool = False, session=None) -> list[str]:
     """The fixed figures block that ends a worded answer (GF9): code's summary lines of every read the answer
     drew on, under each read's domain and period (a read of one person's records says so, never whose), then
     what its level added to them where the block may show it (`distinct_figures`)."""
     out = [words.FIGURES_BEGIN]
-    for f in distinct_figures(figures, clear):
+    for f in distinct_figures(figures, clear, session):
         out.append((words.FIGURES_ONE_PERSON if f["person"] else words.FIGURES_TITLE).format(title=f["title"]))
         out += f["lines"]
     if len(out) == 1:
@@ -740,13 +757,26 @@ def figures_block(figures, clear: bool = False) -> list[str]:
 
 
 def worded(level: str, placed: str, marks: list[int], note: str | None, figures, dates: str | None = None,
-           clear: bool = False) -> str:
-    """A worded answer's text, before its footer: the placed answer between its markers, the mark (GF10), the
-    dates asked that no read covered (`dates`, DR-383), the tickets' note, then the figures block (GF9)."""
+           clear: bool = False, acted: bool = False, session=None) -> str:
+    """A worded answer's text, before its footer: the placed answer between its markers, the line that nothing
+    was changed where the answer says otherwise (`acted`, DR-386), the mark (GF10), the dates asked that no read
+    covered (`dates`, DR-383), the tickets' note, then the figures block (GF9; `session`: the placeholders the
+    answer was placed with, for a full read's lines the block gives as basics would)."""
     mark = mark_line(marks)
     return "\n".join([words.ANSWER_QUOTED.format(level=level), words.ANSWER_BEGIN, placed, words.ANSWER_END,
+                      *([words.NOTHING_CHANGED] if acted else []),
                       *([mark] if mark else []), *([dates] if dates else []), *([note] if note else []),
-                      *figures_block(figures, clear)])
+                      *figures_block(figures, clear, session)])
+
+
+def checked(placed: str, figures: bool = False) -> tuple[str, bool, bool]:
+    """A placed answer read for what it says of itself (said.py, DR-386): (the answer, whether it was the
+    model's working notes and is replaced by fixed words, whether it says it will act, did or offers to).
+    `figures`: whether code's figures stand with the answer, which the fixed words then point to, and only then.
+    Fixed words claim nothing: a replaced answer is never marked."""
+    if said.notes(placed):
+        return (words.NOT_AN_ANSWER_FIGURES if figures else words.NOT_AN_ANSWER), True, False
+    return placed, False, said.acts(placed)
 
 
 def complete(gateway, pending: Pending, caller: str, session_id: str, session, contract) -> object:
@@ -794,6 +824,9 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
                 return gateway._finish(conn, entry, session, None, words.ASK_UNAVAILABLE, "unavailable", current, now)
             fork = session.fork()
             placed, level, counts = place(conn, config, current, fork, answer, lease, pending.question)
+            # what the answer says of itself (DR-386): working notes are no answer; a promise to act is marked
+            clear = all(current.levels[d][0] == "full" for d in DOMAINS)
+            placed, notes, acted = checked(placed, bool(distinct_figures(lease.figures, clear, fork)))
             ticket = lease.tickets[0] if lease.tickets else None
             note = words.ASK_TICKETS.format(tickets=", ".join(lease.tickets)) if lease.tickets else None
             # after placement (PDA-58): code's check of the numbers, and code's figures (GF9, GF10)
@@ -801,14 +834,14 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
             # the dates asked against the dates read (DR-383), and whether the block may show a full read's
             # people as the read gave them: only where the answer's own words are not held to placeholders
             dates = dates_line(lease.named, lease.periods)
-            clear = all(current.levels[d][0] == "full" for d in DOMAINS)
-            text = worded(level, placed, marks, note, lease.figures, dates, clear)
+            text = worded(level, placed, marks, note, lease.figures, dates, clear, acted, fork)
             used = sorted(set(PERSON.findall(text)))      # the answer's placeholders, and the figures block's
             status, reason = ("partial", "beyond-ask") if ticket else ("ok", None)
             entry.update(level=level, status=status, reason=reason, ticket_id=ticket)
             entry["crossed"].update(text=text, removed=counts["removed"], held=counts["contacts"],
                                     names=counts["names"], markers=counts["markers"], marked=len(marks),
-                                    dates_marked=1 if dates else 0,
+                                    dates_marked=1 if dates else 0, acts_marked=1 if acted else 0,
+                                    notes_replaced=1 if notes else 0,
                                     placeholders=gateway.logged_placeholders(fork, used))
             return gateway._finish(conn, entry, session, fork if rank(level) > rank("summary") else None, text,
                                    status, current, now, reason=reason, level=level, ticket=ticket,
@@ -875,9 +908,18 @@ def converse(gateway, messages) -> dict:
     text, _ = without_credentials(plain_lines(normalise(text or "")).strip()[:MAX_ANSWER])
     if not (text or "").strip():
         raise ChatUnavailable("assistant-unavailable")
+    figures = distinct_figures(lease.figures, clear=True)     # the user's own page: nothing is held
+    proposals = lease.proposals
+    if said.notes(text):
+        # the model's working notes are no answer (DR-386): fixed words in their place, the figures stay. An
+        # errand it proposed goes with the words that explained it: nothing of it was kept anywhere. An action
+        # card stays: it was written and logged when it was raised, it waits on the page whatever this reply
+        # says, and it shows the whole action and the message it came from, so hiding it here would only hide it
+        text = words.NOT_AN_ANSWER_CHAT_FIGURES if figures else words.NOT_AN_ANSWER_CHAT
+        proposals = []
     # code's figures beside the chat's words, and a number they state that no read gave (GF9, GF10): shown under
     # the reply on the page, not logged (the chat's words are no crossing)
-    return {"text": text, "proposals": lease.proposals, "actions": lease.actions, "reads": len(lease.reads),
-            "figures": distinct_figures(lease.figures, clear=True),     # the user's own page: nothing is held
+    return {"text": text, "proposals": proposals, "actions": lease.actions, "reads": len(lease.reads),
+            "figures": figures,
             "dates": dates_line(lease.named, lease.periods),
             "marked": mark_line(marked(text, lease.figures, [t["text"] for t in turns if t["role"] == "user"]))}

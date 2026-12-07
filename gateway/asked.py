@@ -11,8 +11,11 @@ A small model reads the wrong dates more often than it miscounts: asked about 7 
 What it reads is a fixed grammar and nothing else: an ISO date or range; a day and a month ("7 October",
 "October 7th", "between 12 and 14 October", "8, 9 and 10 October", "28 September to 2 October"), with or
 without a year; a month by name after "in", "during", "for" or "of"; today, yesterday, tomorrow; this, last
-and next week, month and weekend; a weekday by name. It is the same for any question and any records: no
-word of a record is read, and nothing is known of what the records hold.
+and next week, month and weekend; a weekday by name; and a week named by one of its days (DR-386): "the week
+that ended on 4 October", "the week ending 4 October", "the week up to 4 October" are the 7 days that end
+that day; "the week beginning 5 October" the 7 days from it; "the week of 5 October" the Monday to Sunday
+that holds it, as `week` is everywhere here (`gateway.periods`). It is the same for any question and any
+records: no word of a record is read, and nothing is known of what the records hold.
 
 Where the words do not settle one meaning, code does not pick one:
 
@@ -22,8 +25,9 @@ Where the words do not settle one meaning, code does not pick one:
 - a weekday alone ("Thursday") may be the one before today or the one after: nothing is spelled, and a
   read that covers either is not marked;
 - a date the question counts from or up to ("the first thing after 13 October", "since 1 October", "the
-  week that ended on 15 March") names a day, not the period to read: it is spelled as a day and never
-  checked;
+  month ending 15 March", "the two weeks ending 4 October", "the week to 4 October", "the week from 5 October")
+  names a day, not the period to read: it is spelled as a day and never checked. Only one week named by one of
+  its days settles seven days; "last week ending 4 October" is that one week, once;
 - anything else ("the last few days", "recently", "at the weekend", "Mondays") is not read at all.
 
 The reads *cover* a named period when, together, they hold every day of it: a wider read ("the month" for one
@@ -80,13 +84,25 @@ _AND = re.compile(r"^\s*and\s*$")
 # month it only marks the edge of ("the week that ended on Sunday 15 March"). "From" alone opens nothing ("the
 # mail from last week" is last week's): it runs on only with a word of `_ONWARD` ("from 5 October onwards").
 _OPEN = re.compile(r"(?:\b(?:by|past)\s+(?:the\s+)?(?:(?:end|start|beginning|morning|evening|night)\s+of\s+)?"
-                   r"|\b(?:week|month|fortnight|days)\s+(?:of|ending|ended|that\s+ended|which\s+ended|beginning"
-                   r"|starting|commencing|up\s+to|leading\s+up\s+to)(?:\s+on)?\s+)$")
+                   r"|\b(?:weeks?|weekends?|months?|fortnights?|days|years?)\s+(?:of|ending|ended|that\s+ended"
+                   r"|which\s+ended|beginning|starting|commencing|up\s+to|leading\s+up\s+to|to|from)(?:\s+on)?\s+)$")
+_SPAN_BEFORE = re.compile(r"\b(?:weeks?|weekends?|months?|fortnights?|days|years?)\s+$")
 # Anywhere in the question, outside the dates themselves: a word that says it runs on from a date or up to one
 # ("the first thing after 13 October", "what follows 9 October"). With one of them,
 # every date it names is one it counts from: code cannot tell how far the period runs, so it claims none.
 _ONWARD = re.compile(r"\b(?:before|after|since|until|till|follows|followed|following|next|later|earlier|upcoming"
                      r"|onwards?)\b")
+# A week named by one of its days (DR-386), read just before the day: which seven days it is. "The week that
+# ended on 4 October" was read as its last two days; the arithmetic is code's. One week alone: "the two weeks
+# ending", "weeks ending", "the weekend ending", "the week to" and "the week from" settle no seven days, and
+# their day is one the question counts from or up to (`_OPEN`), never the period to read.
+_WEEK = r"\bweek\s+(?:(?:that|which)\s+)?"
+_WEEK_BY = (
+    (re.compile(_WEEK + r"(?:end(?:s|ed|ing)|(?:(?:leading|running)\s+)?up\s+to(?:\s+and\s+including)?)(?:\s+on)?\s+$"),
+     "ends"),
+    (re.compile(_WEEK + r"(?:beg[ai]n(?:s|ning)?|start(?:s|ed|ing)|commenc(?:es|ed|ing))(?:\s+on)?\s+$"), "begins"),
+    (re.compile(r"\bweek\s+of\s+$"), "holds"),
+)
 _RELATIVE = re.compile(
     r"(?<![\w-])(?:(?P<day>today|tonight|yesterday|tomorrow|this\s+(?:morning|afternoon|evening))"
     r"|(?P<which>this|last|next|previous|coming)\s+(?P<unit>week|month|weekend)"
@@ -274,6 +290,33 @@ def _relative(m: re.Match, today: dt.date) -> tuple[tuple, bool]:
     return tuple(_one(d) for d in days), len(days) == 1
 
 
+def _week_by(before: str) -> tuple[int, str] | None:
+    """Where the words just before a day make it one day of a week ("week ending "), and which: (where those
+    words begin, "ends", "begins" or "holds")."""
+    for pattern, which in _WEEK_BY:
+        m = pattern.search(before)
+        if m:
+            return m.start(), which
+    return None
+
+
+def _week(day: dt.date, which: str) -> Period | None:
+    """The seven days a week named by one of its days is: those ending that day, those from it, or the Monday
+    to Sunday that holds it."""
+    try:
+        first = {"ends": day - dt.timedelta(days=6), "begins": day,
+                 "holds": day - dt.timedelta(days=day.weekday())}[which]
+        return _period(first, first + dt.timedelta(days=6))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _weeks(periods: tuple, which: str) -> tuple:
+    """Each day the words may mean, as the week it names; none when one of them is no single day or no week."""
+    found = [_week(p.first, which) if p.first == p.last else None for p in periods]
+    return () if None in found else tuple(found)
+
+
 def named(text, today: dt.date) -> list[Named]:
     """The dates and periods a question's own words name, in the order it names them; none when it names
     none, or more than a question would (`MOST_NAMED`)."""
@@ -290,6 +333,7 @@ def named(text, today: dt.date) -> list[Named]:
     rest = "".join(blank)
     onward = bool(_ONWARD.search(_RELATIVE.sub(" ", rest)))
     found: list[tuple[tuple[int, int], Named]] = []
+    by_day: list[tuple[int, int]] = []    # where a week named by one of its days stands in the text
     for f in dated:
         start, end = f["span"]
         periods, settled = _in_years(f["first"], f["last"], today, f["weekday"])
@@ -297,13 +341,34 @@ def named(text, today: dt.date) -> list[Named]:
             continue                      # "31 June": no such day, so nothing is read from it
         # a range written out has both its ends ("from 1 to 4 October"): the word before it opens nothing
         ranged = f["first"] != f["last"] and f["last"][2] != 0
+        week = None if onward or ranged else _week_by(low[:start])
+        weeks = _weeks(periods, week[1]) if week else ()
+        if weeks:                         # "the week that ended on 4 October": those seven days, read and checked
+            by_day.append((week[0], end))
+            found.append(((week[0], end), Named(text[week[0]:end].strip(" ,."), weeks,
+                                                weeks[0] if settled else None)))
+            continue
         counted_from = onward or (not ranged and bool(_OPEN.search(low[:start])))
+        # "the week from 5 October": the date's own words begin with "from", after a week or a month
+        counted_from = counted_from or (not ranged and low[start:end].startswith("from ")
+                                        and bool(_SPAN_BEFORE.search(low[:start])))
         found.append(((start, end), Named(text[start:end].strip(" ,."), periods, periods[0] if settled else None,
                                           counted_from)))
     for m in _RELATIVE.finditer(rest):
         periods, settled = _relative(m, today)
+        # a week named by a day in relative words ("the week ending yesterday", "the week beginning Monday")
+        week = None if onward or m.group("unit") else _week_by(rest[:m.start()])
+        weeks = _weeks(periods, week[1]) if week else ()
+        if weeks:
+            by_day.append((week[0], m.end()))
+            found.append(((week[0], m.end()), Named(text[week[0]:m.end()], weeks, weeks[0] if settled else None)))
+            continue
         found.append((m.span(), Named(text[m.start():m.end()], periods, periods[0] if settled else None,
                                       onward or bool(_OPEN.search(rest[:m.start()])))))
+    # "last week ending 4 October", "next week of 5 October": the week is the one its day names, once. The
+    # "last week" before it is the same word, not a second period
+    found = [(span, item) for span, item in found
+             if span in by_day or not any(first < span[1] and span[0] < last for first, last in by_day)]
     found.sort(key=lambda item: item[0])
     out: list[Named] = []
     for _, item in found:

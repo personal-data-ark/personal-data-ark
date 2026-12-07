@@ -55,6 +55,17 @@ DATES_NOT_READ = "Dates asked but not read: {asked}. Dates read: {read}."
 READ_OTHER_DATES = ("Note from the gateway: this read covers {read}, and the question names {asked}, which it "
                     "does not cover.")
 READ_AGAIN = " To read those dates, call get_details again with period {period}."
+# An answer that says it will change, send, add or delete something, did, or offers to (gateway/said.py, DR-386):
+# nothing of the kind can happen on the worded path, and this says so after the answer; its words are not changed.
+NOTHING_CHANGED = "Nothing was changed, sent or added: this assistant only reads."
+# In place of an answer that is the model's working notes (in its own voice it speaks of the tool that answered,
+# its description, its parameters: gateway/said.py, DR-386): such a text answers nothing. Where code's figures
+# stand with the answer the words point to them, and only then. The chat is the user's own page: its words name
+# no level and ask for the question again.
+NOT_AN_ANSWER = "I can't answer that from what was read at this level."
+NOT_AN_ANSWER_FIGURES = NOT_AN_ANSWER + " What I can give is in the figures with this answer."
+NOT_AN_ANSWER_CHAT = "I have no answer to that as it was asked. Please ask again in other words."
+NOT_AN_ANSWER_CHAT_FIGURES = NOT_AN_ANSWER_CHAT + " The figures with this reply are what was read."
 ASK_TICKETS = ("Some of what the assistant read is beyond this caller's level: the ticket below holds it for "
                "the user's approval (all of them: {tickets}). Collect it later with get_answer.")
 # The assistant's own reads through the gateway (assistant_api.py): fixed words, never a record.
