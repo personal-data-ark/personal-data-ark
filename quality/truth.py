@@ -302,6 +302,20 @@ class Truth:
         late = sum(r.due_on < self.today for r in rs)
         return _value(late, late + sum(r.due_on == self.today for r in rs), sum(r.due_on == self.today for r in rs))
 
+    def errand_parts(self, period: str | None = None) -> dict:
+        """What an errand count breaks into (DR-387), over the errands due in a period (every errand without one):
+        all of them, the open, done and dropped ones, and the open ones by when they are due against today:
+        overdue, today, soon (the seven days after today), later, undated. What an answer may truly say beside
+        an errand count, each under its own word."""
+        rs = self.errands(period)
+        opened = [r for r in rs if r.state == "open"]
+        dated = [r.due_on for r in opened if r.due_on]
+        soon = self.today + dt.timedelta(days=7)
+        return {"all": len(rs), "open": len(opened), "done": sum(r.state == "done" for r in rs),
+                "dropped": sum(r.state == "dropped" for r in rs), "overdue": sum(d < self.today for d in dated),
+                "today": sum(d == self.today for d in dated), "soon": sum(self.today < d <= soon for d in dated),
+                "later": sum(d > soon for d in dated), "undated": len(opened) - len(dated)}
+
     def next_errand(self) -> Value:
         """The open errand due next, from today: (its title, its date), or (every title due that day, its
         date): the gateway lists errands due one day in a keyed order, never by their words (DR-115)."""
