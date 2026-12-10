@@ -91,3 +91,159 @@ export const WHY = {
   unfinished: (ai) => `You allowed the card, but ${ai} did not finish its sign-in in time. Nothing was connected. Open `
     + 'sign-ins again for a new try.',
 };
+
+// --- The dummy-proof round (DR-388) -----------------------------------------------------------------------------
+// One way forward a step, sign-ins open before anything is given to the AI, "do this now" in order with every
+// warning above the act it guards, Docked only on the person's word once the gateway has seen the sign-in, and a
+// "Didn't work?" on every step. The steps are STEPS' five (lib/dock.js): 0 choose, 1 line up, 2 match the spin,
+// 3 lock, 4 finish in the AI and then docked.
+
+/** Next is drawn on step 1 (Choose your AI) alone; every later step is left forward by the real state. */
+export const canNext = (step, takes) => step === 0 && Boolean(takes);
+
+/** The step Back goes to: Line up and Match the spin go back one; Lock, Finish and Docked have none (a card waits,
+ *  or an Allow went through: nothing behind them leads anywhere but to a window to open again). */
+export const backOf = (step) => (step === 1 || step === 2 ? step - 1 : null);
+
+/** Where a dot goes when tapped: a dot behind goes back to its step where Back is offered; a dot ahead takes no tap. */
+export const dotTo = (step, i) => (i < step && backOf(step) !== null ? i : null);
+
+const minutes = (connector) => Math.max(1, Math.round((Number(connector?.window_seconds) || 300) / 60));
+
+/** The button that opens the window, with its length. */
+export const openWords = (connector, again = false) => `${again ? 'Open again' : 'Open sign-ins'} (${minutes(connector)} min)`;
+
+/** Line up's one state: what stops the window opening, the window already open, or shut and ready to open. */
+export function lineUp({ connector, address }) {
+  if (!address) return { kind: 'no-address' };
+  if ((connector?.window || 0) > 0) return { kind: 'open' };
+  if (!connector?.switch) return { kind: 'off' };
+  if (connector?.closed) return { kind: 'closed' };
+  return { kind: 'shut' };
+}
+
+export const NOTHING_YET = 'Nothing to copy yet: the address and the pairing code come once sign-ins are open.';
+export const ALREADY_OPEN = 'Sign-ins are already open: no need to open them again.';
+export const SHUT = 'The window shut before a sign-in gave the code. Open it again, then start again at 1.';
+export const HELD_COPY = 'Copy · opens with the window';
+export const OPEN_ELSEWHERE = 'Sign-ins are open again, with a new code (opened here or on another screen).';
+
+/** The window's line on Match the spin: its time left, amber under a minute, "Window shut" at none. */
+export const LOW_S = 60;
+export function windowLine(left) {
+  const s = Math.max(0, Math.floor(left || 0));
+  if (s <= 0) return { tone: 'shut', text: 'Window shut' };
+  return { tone: s < LOW_S ? 'low' : 'ok', text: `Sign-ins open · one sign-in · ${countdown(s)}` };
+}
+
+/** The question the AI's sign-in tab asks, drawn before it is asked: the connector's own pairing form
+ *  (connector/app.py PAIRING; connector/tests/test_pairing.py checks these words against it). */
+export const ASK = { heading: 'Enter the pairing code', button: 'Ask for approval' };
+
+/** Match the spin's "do this now": what may be copied (only while the window is open), and the numbered acts, one a
+ *  line, each warning before the act it guards. `**` marks a bold run (see `parts`). */
+export function give({ open, address, ai, pairing }) {
+  const chosen = aiOf(ai);
+  const name = chosen.short === 'your AI' ? 'your AI' : chosen.name;
+  const code = pairing ? pairingShown(pairing) : '';
+  const add = ai === 'claude'
+    ? ['In Claude: Settings, then Connectors, then **Add custom connector**.',
+      'Paste the address, name it after your Ark, and save it.']
+    : [chosen.where];
+  return {
+    copy: open && address ? address : null,
+    pairing: open ? pairing : null,
+    list: [
+      '**Copy** the address above.',
+      ...add,
+      `Press **Connect** on it, **once**.`,
+      `Only in the tab your own Connect just opened (never one from a link someone sent you): type **${code}** and tap `
+        + `**${ASK.button}**.`,
+      'It then shows six characters: **leave that tab open** and come back here.',
+    ],
+    waiting: `Waiting for ${name}'s sign-in: the card comes here by itself.`,
+  };
+}
+
+/** A line's bold runs: `**` toggles bold. */
+export const parts = (line) => String(line).split('**').map((text, i) => ({ text, bold: i % 2 === 1 })).filter((p) => p.text);
+
+/** Lock's words, around the card's own code (lib/cards.js codeOf: the one reader of it). */
+export function lockWords(ai) {
+  return {
+    lead: `Check the characters, then Allow, only if they match and you started this sign-in a moment ago, in your own `
+      + `${ai}. After Allow, go back to ${ai}: it finishes there.`,
+    same: `The same six characters as ${ai}'s sign-in tab?`,
+    warn: 'Not yours, or different characters? Tap Not this time.',
+  };
+}
+
+/** Step 5 before the person's word: finish in the AI. `seen`: the gateway has registered the sign-in. */
+export function finish(ai, seen) {
+  return {
+    title: `Finish in ${ai}`,
+    lead: `Allowed. One more thing, in ${ai}.`,
+    list: [`Go back to ${ai}.`, 'The sign-in tab goes back by itself: **don\'t close it**.',
+      `Wait until ${ai} says your Ark is connected.`],
+    state: seen ? 'Your Ark has seen the sign-in finish.' : `Your Ark is waiting for ${ai} to finish its sign-in.`,
+    button: seen ? `${ai} says connected` : null,
+  };
+}
+
+/** "Didn't work?": the usual causes for the step, in plain words, and one way to start again, on Line up and Match
+ *  the spin alone. Starting again sends nothing: it goes to Line up. Step 1 is the start; on Lock a card waits (it
+ *  stays answerable on Approvals) and after Allow the sign-in can still finish in the AI, so "nothing is
+ *  half-connected" would not be true there: they say what to do instead (review, low 1). */
+export const SAFE = 'Starting again is safe: nothing is half-connected, and a fresh window lets in a fresh sign-in.';
+export const AGAIN = 'Start again at Open sign-ins';
+export function trouble(step, ai) {
+  if (step === 0) {
+    return { causes: [
+      "Next stays off: the AI you chose is not on the connector's list (Claude, and ChatGPT, untested). Its list is "
+        + 'fixed in its code.',
+      "ChatGPT signs in only if this Ark's settings choose it (connector.clients); otherwise its sign-in is refused.",
+    ], again: null };
+  }
+  if (step === 3) {
+    return { causes: [
+      `Not your sign-in, or the characters differ from ${ai}'s sign-in tab: tap Not this time. Nothing connects, and `
+        + 'the guide then offers to open sign-ins again.',
+      'The card lapses unanswered after a few minutes: the guide then offers to open sign-ins again.',
+    ], again: null };
+  }
+  if (step === 4) {
+    return { causes: [
+      `The sign-in tab was closed after Allow, before it went back to ${ai} by itself.`,
+      `${ai} has not finished yet: it has ten minutes. If its sign-in does not register by then, the guide says so `
+        + 'and offers to open sign-ins again.',
+      `It is allowed, so it may still finish in ${ai}. To end every outside sign-in at once, use Sign every outside `
+        + 'client out on Domains.',
+    ], again: null };
+  }
+  const causes = [
+    'Connect was pressed before sign-ins were open: its tab says "Not open for sign-ins". Open sign-ins, then reload '
+      + 'that tab.',
+    'Connect was pressed twice: the window takes one sign-in.',
+    'The pairing code was typed wrong: the tab says "That code did not match". Five wrong codes close the window.',
+    'The window ran out before a sign-in gave the code.',
+    'The card was refused, or lapsed unanswered.',
+    `The sign-in tab was closed after Allow, before it went back to ${ai} by itself.`,
+  ];
+  if (step === 1) {
+    causes.unshift('Open sign-ins is off: outside access is off, or the connector closed itself after many refused '
+      + 'sign-ins (Domains, Outside access).');
+  }
+  return { causes, again: AGAIN };
+}
+
+/** "Which AI is this window for?": a window open with no AI known for it. The page remembers the AI of each window
+ *  it opened, in its memory alone (nothing is stored), so a guide left and opened again in the same page load does
+ *  not ask; a reload forgets, and asks once. A consent card names its caller, which settles it. */
+export const WHICH = 'Which AI is this window for?';
+const WINDOWS = new Map();
+export const remember = (pairing, ai) => {
+  if (pairing) WINDOWS.set(pairing, ai);
+};
+export const windowAi = (pairing) => (pairing && WINDOWS.get(pairing)) || null;
+export const forget = () => WINDOWS.clear();
+export const cardAi = (card) => (SIGNS_IN.includes(card?.caller) ? card.caller : null);

@@ -11,7 +11,7 @@
      once cannot be pressed. A card shown again with another hash than the one this page first showed
      for it is marked "changed since you first saw it", and Do it once then needs a second tap. -->
 <script>
-  import { ACTION, actionAbout, actionHeading, cardAbout, cardHeading, changedSince, clock, codePoints, hashGroups,
+  import { ACTION, actionAbout, codeOf, actionHeading, cardAbout, cardHeading, changedSince, clock, codePoints, hashGroups,
     OUTSIDE, outsideAbout, outsideHeading, provenanceWords, readsWords, runWords, STATE_WORDS,
     wipedWords } from '../lib/cards.js';
 
@@ -104,7 +104,7 @@
   {#if card.kind === 'consent'}
     <dl class="facts">
       {#if card.pairing}<dt>Pairing code</dt><dd><code class="code" data-pairing>{card.pairing}</code></dd>{/if}
-      <dt>Code</dt><dd><code class="code">{card.code}</code></dd>
+      <dt>Code</dt><dd><code class="code" data-code>{codeOf(card)}</code></dd>
       <dt>Client</dt><dd><code>{card.client}</code></dd>
       <dt>Answers go to</dt><dd><code>{card.redirect}</code></dd>
       <dt>Raised</dt><dd>{clock(card.created_at)}</dd>

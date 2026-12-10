@@ -6,7 +6,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { mount, unmount } from 'svelte';
 import App from '../src/App.svelte';
-import { AIS, SIGNS_IN } from '../src/lib/connect.js';
+import { codeOf } from '../src/lib/cards.js';
+import { AIS, ALREADY_OPEN, ASK, backOf, canNext, cardAi, dotTo, finish, forget, give, HELD_COPY, lineUp, NOTHING_YET,
+  openWords, parts, remember, SIGNS_IN, trouble, WHICH, windowAi, windowLine } from '../src/lib/connect.js';
 import { byText, fakeServer, settle, testNames } from './helpers.js';
 
 const names = testNames();
@@ -69,17 +71,17 @@ const tick = async (ms) => {
   await settle();
 };
 
-async function toStep3(server) {
+async function toLineUp(server) {
   await click(section().querySelector('[data-connect-ai]'));
   await click(guide().querySelector('[data-next]'));
-  await click(guide().querySelector('[data-next]'));
-  expect(guide().dataset.connectStep).toBe('match');
+  expect(guide().dataset.connectStep).toBe('line-up');
   return server;
 }
 
 async function openSignIns(server) {
-  await toStep3(server);
+  await toLineUp(server);
   await click(guide().querySelector('[data-open]'));
+  expect(guide().dataset.connectStep).toBe('match');
   expect(guide().querySelector('[data-pairing]').textContent).toBe('4829 1375');
 }
 
@@ -88,6 +90,15 @@ function signInTypesTheCode(server, fields = {}) {
   Object.assign(server.connector, { window: 0, pairing: null });
   server.cards.push(consent(fields));
 }
+
+const pickAi = async (key) => {
+  const input = guide().querySelector(`input[value="${key}"]`);
+  input.checked = true;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+};
+
+const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('Connect an AI', () => {
   test('Domains offers the guide in place of the bare button, and keeps the plain controls', async () => {
@@ -111,13 +122,7 @@ describe('Connect an AI', () => {
     expect(choices).toEqual(['Claude', 'ChatGPT untested', 'Another MCP client that signs in with OAuth']);
     expect(guide().querySelector('[data-next]').disabled).toBe(false);
     expect(guide().querySelector('[data-untested]')).toBeNull();
-    const pick = async (key) => {
-      const input = guide().querySelector(`input[value="${key}"]`);
-      input.checked = true;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      await settle();
-    };
-    await pick('other');
+    await pickAi('other');
     expect(guide().querySelector('[data-not-yet]').textContent).toContain('Another MCP client that signs in with OAuth would be refused at its sign-in');
     expect(guide().querySelector('[data-next]').disabled).toBe(true);
     expect(SIGNS_IN).toEqual(['claude', 'chatgpt']);
@@ -129,10 +134,7 @@ describe('Connect an AI', () => {
     const marks = [...guide().querySelectorAll('[data-untested-mark]')].map((m) => m.closest('.choice').querySelector('input').value);
     expect(marks).toEqual(AIS.filter((a) => a.untested).map((a) => a.key));
     expect(marks).toEqual(['chatgpt']);
-    const chatgpt = guide().querySelector('input[value="chatgpt"]');
-    chatgpt.checked = true;
-    chatgpt.dispatchEvent(new Event('change', { bubbles: true }));
-    await settle();
+    await pickAi('chatgpt');
     expect(guide().querySelector('[data-not-yet]')).toBeNull();
     const said = guide().querySelector('[data-untested]').textContent;
     expect(said).toContain('ChatGPT: Untested');
@@ -141,37 +143,22 @@ describe('Connect an AI', () => {
     expect(guide().querySelector('[data-next]').disabled).toBe(false);
   });
 
-  test("step 2: the connector's public address to copy, where to add it, and not to press Connect yet", async () => {
-    await open();
-    const copied = [];
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => copied.push(t) } });
-    await click(section().querySelector('[data-connect-ai]'));
-    await click(guide().querySelector('[data-next]'));
-    expect(guide().querySelector('[data-step-title]').textContent).toBe('Line up');
-    expect(guide().querySelector('[data-address]').textContent).toBe(`${PUBLIC}/mcp`);
-    expect(guide().textContent).toContain('Settings, then Connectors, then Add custom connector');
-    expect(guide().textContent).toContain("Don't press Connect yet");
-    await click(button(guide(), 'Copy'));
-    expect(copied).toEqual([`${PUBLIC}/mcp`]);
-    expect(guide().textContent).toContain('Copied.');
-  });
-
-  test('step 2 says plainly when the connector is not on the internet yet, and goes no further', async () => {
+  test('Line up says plainly when the connector is not on the internet yet, and offers no window', async () => {
     await open(connectorOf({ public_url: null }));
-    await click(section().querySelector('[data-connect-ai]'));
-    await click(guide().querySelector('[data-next]'));
+    await toLineUp();
     expect(guide().querySelector('[data-no-address]').textContent).toContain('Not on the internet yet');
     expect(guide().querySelector('[data-address]')).toBeNull();
-    expect(guide().querySelector('[data-next]').disabled).toBe(true);
+    expect(guide().querySelector('[data-open]')).toBeNull();
+    expect(guide().querySelector('[data-next]')).toBeNull();
   });
 
-  test('step 3: Open sign-ins opens the real window; its code and its real time left, counting down', async () => {
+  test('Open sign-ins on Line up opens the real window and moves on by itself; its code and real time left, counting down', async () => {
     const server = await open();
-    await toStep3(server);
-    expect(guide().querySelector('[data-pairing]')).toBeNull();
-    expect(guide().querySelector('[data-dock]').dataset.phase).toBe('start');
+    await toLineUp(server);
+    expect(guide().querySelector('[data-dock]').dataset.phase).toBe('held');
     await click(guide().querySelector('[data-open]'));
     expect(server.requests.filter((r) => r.method === 'PATCH')).toMatchObject([{ path: '/api/connector', body: { window: 'open' } }]);
+    expect(guide().dataset.connectStep).toBe('match');
     expect(guide().querySelector('[data-pairing]').textContent).toBe('4829 1375');
     expect(guide().querySelector('[data-left]').textContent).toBe('5:00');
     expect(guide().querySelector('[data-dock]').dataset.phase).toBe('held');
@@ -183,16 +170,7 @@ describe('Connect an AI', () => {
     expect(guide().querySelector('[data-left]').textContent).toBe('4:10');
   });
 
-  test('a window already open is followed as it stands', async () => {
-    await open(connectorOf({ window: 123, pairing: PAIRING }));
-    await click(section().querySelector('[data-connect-ai]'));
-    await click(guide().querySelector('[data-next]'));
-    await click(guide().querySelector('[data-next]'));
-    expect(guide().querySelector('[data-left]').textContent).toBe('2:03');
-    expect(guide().querySelector('[data-pairing]').textContent).toBe('4829 1375');
-  });
-
-  test('steps 4 and 5: the real consent card, Allow through the card API, docked once the gateway registers it', async () => {
+  test('steps 4 and 5: the real consent card, Allow through the card API, Finish in the AI, docked on the word once the gateway registers it', async () => {
     const server = await open();
     await openSignIns(server);
     signInTypesTheCode(server);
@@ -205,16 +183,20 @@ describe('Connect an AI', () => {
     expect(guide().textContent).toContain('you started this sign-in a moment ago');
     await click(byText(shown, 'button', 'Allow'));
     expect(server.requests.at(-1)).toMatchObject({ method: 'POST', path: `/api/cards/${CARD}/answer`, body: { answer: 'send-once' } });
+    expect(guide().dataset.connectStep).toBe('finish');
     expect(guide().querySelector('[data-allowed]')).not.toBeNull();
+    expect(guide().querySelector('[data-dock]').dataset.step).toBe('3');       // held at Lock's end
     expect(guide().querySelector('[data-dock]').dataset.phase).toBe('held');
     expect(guide().querySelector('[data-dock]').dataset.lock).toBe('1');
     await tick(3000);
-    expect(guide().dataset.connectStep).toBe('lock');          // not docked before the gateway says so
+    expect(guide().querySelector('[data-says-connected]')).toBeNull();      // not before the gateway says so
     server.log.push({ log_id: 41, tool: 'connector', status: 'signed-in', crossed: { card: 'c-someOtherCard000000' } });
     await tick(3000);
-    expect(guide().dataset.connectStep).toBe('lock');
+    expect(guide().querySelector('[data-says-connected]')).toBeNull();
     server.log.push({ log_id: 42, tool: 'connector', status: 'signed-in', crossed: { card: CARD } });
     await tick(3000);
+    expect(guide().dataset.connectStep).toBe('finish');                     // nor before the person's word
+    await click(guide().querySelector('[data-says-connected]'));
     expect(guide().dataset.connectStep).toBe('docked');
     expect(guide().querySelector('[data-step-title]').textContent).toBe('Docked');
     expect([...guide().querySelectorAll('.tools code')].map((c) => c.textContent)).toEqual(['ask', 'get_details', 'get_answer']);
@@ -234,6 +216,7 @@ describe('Connect an AI', () => {
     await click(byText(guide(), 'button', 'Allow'));
     server.log.push({ log_id: 42, tool: 'connector', status: 'signed-in', crossed: { card: CARD } });
     await tick(3000);
+    await click(guide().querySelector('[data-says-connected]'));
     await click(guide().querySelector('[data-sign-out]'));
     await click(guide().querySelector('[data-sign-out-yes]'));      // asked on the page first (DR-322)
     const made = new Set(server.requests.slice(before).map((r) => `${r.method} ${r.path.replace(CARD, '<card>')}`));
@@ -276,10 +259,10 @@ describe('Connect an AI', () => {
     });
 
     test('the window closed by its time', async () => {
-      const server = await open(connectorOf({ window: 4, pairing: PAIRING }));
-      await click(section().querySelector('[data-connect-ai]'));
-      await click(guide().querySelector('[data-next]'));
-      await click(guide().querySelector('[data-next]'));
+      const server = await open();
+      await openSignIns(server);
+      server.connector.window = 4;
+      await tick(3000);
       Object.assign(server.connector, { window: 0, pairing: null });
       await tick(3000);
       expect(guide().querySelector('[data-why]').textContent).toContain('closed by its time');
@@ -312,11 +295,39 @@ describe('Connect an AI', () => {
     });
   });
 
+  test('Back from Match the spin, then Go on: the guide follows the window again, and the card brings Lock (review M1)', async () => {
+    const server = await open();
+    await openSignIns(server);
+    await click(guide().querySelector('[data-back]'));
+    expect(guide().dataset.connectStep).toBe('line-up');
+    await tick(3000);                                     // the reading stops while the guide is on Line up
+    await click(guide().querySelector('[data-go-on]'));
+    expect(guide().dataset.connectStep).toBe('match');
+    signInTypesTheCode(server);
+    await tick(3000);
+    expect(guide().dataset.connectStep).toBe('lock');
+  });
+
+  test('a window opened again elsewhere, with a new code: Match the spin says so and follows it on a tap', async () => {
+    const server = await open();
+    await openSignIns(server);
+    server.connector.pairing = '11112222';                // another screen closed it and opened a new one
+    await tick(3000);
+    expect(guide().querySelector('[data-why]').textContent).toContain('Sign-ins were closed before');
+    expect(guide().querySelector('[data-open]')).toBeNull();
+    expect(guide().querySelector('[data-open-elsewhere]')).not.toBeNull();
+    await click(guide().querySelector('[data-follow]'));
+    expect(guide().querySelector('[data-pairing]').textContent).toBe('1111 2222');
+    expect(guide().querySelector('[data-why]')).toBeNull();
+    signInTypesTheCode(server, { pairing: '11112222' });
+    await tick(3000);
+    expect(guide().dataset.connectStep).toBe('lock');
+    expect(server.requests.filter((r) => r.method === 'PATCH').map((r) => r.body)).toEqual([{ window: 'open' }]);
+  });
+
   test('Open sign-ins is not offered while outside access is off or closed', async () => {
     await open(connectorOf({ switch: false }));
-    await click(section().querySelector('[data-connect-ai]'));
-    await click(guide().querySelector('[data-next]'));
-    await click(guide().querySelector('[data-next]'));
+    await toLineUp();
     expect(guide().querySelector('[data-open]').disabled).toBe(true);
     expect(guide().textContent).toContain('Outside access is off');
   });
@@ -345,6 +356,328 @@ describe('Connect an AI', () => {
     const visitor = guide().querySelector('.visitor').getAttribute('transform');
     expect(visitor).toMatch(/^translate\(120\.0 120\.0\) scale\(0\.700\) rotate\(38\.0\)$/);
     expect(globalThis.requestAnimationFrame).not.toHaveBeenCalled();
+  });
+});
+
+// The dummy-proof round (DR-388): one test (or two) per point of the round, on the screen.
+describe('Connect an AI, dummy-proof (DR-388)', () => {
+  test('1. sign-ins open first: Line up shows Open sign-ins alone; the address, the code and Copy come with the window; Copy is held while it is shut', async () => {
+    const server = await open();
+    const copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => copied.push(t) } });
+    await toLineUp(server);
+    expect(guide().querySelector('[data-address]')).toBeNull();
+    expect(guide().querySelector('[data-pairing]')).toBeNull();
+    expect(guide().querySelector('[data-copy]')).toBeNull();
+    expect(guide().querySelector('[data-open]').textContent).toBe('Open sign-ins (5 min)');
+    expect(guide().querySelector('[data-nothing-yet]').textContent).toBe(NOTHING_YET);
+    expect(guide().textContent).not.toContain("Don't press Connect yet");
+    await click(guide().querySelector('[data-open]'));
+    expect(guide().querySelector('[data-address]').textContent).toBe(`${PUBLIC}/mcp`);
+    expect(guide().querySelector('[data-window-line]').textContent).toContain('Sign-ins open · one sign-in');
+    await click(guide().querySelector('[data-copy]'));
+    expect(copied).toEqual([`${PUBLIC}/mcp`]);
+    expect(guide().textContent).toContain('Copied.');
+    // The window shuts: said first, Open again its one button, the address dimmed and Copy holding.
+    Object.assign(server.connector, { window: 0, pairing: null });
+    await tick(3000);
+    const box = guide().querySelector('[data-why]');
+    expect(box.textContent).toContain('Sign-ins were closed before');
+    expect(guide().querySelector('[data-open]').textContent).toBe('Open again (5 min)');
+    expect(after(box, guide().querySelector('[data-open]'))).toBe(true);
+    expect(guide().querySelector('.address').classList.contains('dim')).toBe(true);
+    const held = guide().querySelector('[data-copy]');
+    expect(held.textContent).toBe(HELD_COPY);
+    await click(held);
+    expect(copied).toEqual([`${PUBLIC}/mcp`]);                    // nothing more written
+  });
+
+  test('1. a window already open on Line up: said so, with Go on, and nothing opened again', async () => {
+    forget();
+    const server = await open(connectorOf({ window: 200, pairing: PAIRING }));
+    await click(section().querySelector('[data-connect-ai]'));
+    await click(guide().querySelector('[data-which-ai="claude"]'));
+    await click(guide().querySelector('[data-dot="1"]'));
+    expect(guide().dataset.connectStep).toBe('line-up');
+    expect(guide().querySelector('[data-already-open]').textContent).toBe(ALREADY_OPEN);
+    expect(guide().querySelector('[data-open]')).toBeNull();
+    await click(guide().querySelector('[data-go-on]'));
+    expect(guide().dataset.connectStep).toBe('match');
+    expect(server.requests.filter((r) => r.method === 'PATCH')).toEqual([]);
+    forget();
+  });
+
+  test("2. the sign-in tab's question is drawn before it is asked, its button ringed, with the window's code in it", async () => {
+    const server = await open();
+    await openSignIns(server);
+    const ask = guide().querySelector('[data-ask]');
+    expect(ask.querySelector('[data-ask-heading]').textContent).toBe(ASK.heading);
+    expect(ask.querySelector('[data-ringed]').textContent).toBe(ASK.button);
+    expect(ask.querySelector('[data-pairing]').textContent).toBe('4829 1375');
+    expect(after(ask, guide().querySelector('[data-now]'))).toBe(true);
+  });
+
+  test('3. "do this now": numbered acts in order, each warning above the act it guards', async () => {
+    const server = await open();
+    await openSignIns(server);
+    const acts = [...guide().querySelectorAll('[data-now] li')].map((li) => li.textContent);
+    expect(acts).toEqual([
+      'Copy the address above.',
+      'In Claude: Settings, then Connectors, then Add custom connector.',
+      'Paste the address, name it after your Ark, and save it.',
+      'Press Connect on it, once.',
+      'Only in the tab your own Connect just opened (never one from a link someone sent you): type 4829 1375 and tap Ask for approval.',
+      'It then shows six characters: leave that tab open and come back here.',
+    ]);
+    const typing = acts[4];
+    expect(typing.indexOf('never one from a link')).toBeLessThan(typing.indexOf('type 4829'));
+    expect(guide().querySelector('[data-waiting]').textContent).toBe("Waiting for Claude's sign-in: the card comes here by itself.");
+  });
+
+  test("4. Lock: the six characters big, from the card's own reader, \"go back\" and the warning above Allow", async () => {
+    const server = await open();
+    await openSignIns(server);
+    signInTypesTheCode(server);
+    await tick(3000);
+    const letters = guide().querySelector('[data-letters]');
+    expect(letters.textContent).toBe('K7Q2MX');
+    expect(guide().querySelector('[data-card] [data-code]').textContent).toBe(letters.textContent);
+    const lead = guide().querySelector('[data-lock-lead]');
+    expect(lead.textContent).toContain('After Allow, go back to Claude: it finishes there.');
+    const warn = guide().querySelector('[data-warn]');
+    expect(warn.textContent).toBe('Not yours, or different characters? Tap Not this time.');
+    const allow = byText(guide(), 'button', 'Allow');
+    expect(after(warn, allow)).toBe(true);
+    expect(after(lead, allow)).toBe(true);
+  });
+
+  test("5. Finish in the AI comes before Docked, with no Back, and Docked only on the person's tap", async () => {
+    const server = await open();
+    await openSignIns(server);
+    signInTypesTheCode(server);
+    await tick(3000);
+    await click(byText(guide(), 'button', 'Allow'));
+    expect(guide().querySelector('[data-step-title]').textContent).toBe('Finish in Claude');
+    expect(guide().querySelector('[data-back]')).toBeNull();
+    expect(guide().querySelectorAll('button[data-dot]').length).toBe(0);
+    expect([...guide().querySelectorAll('[data-finish] li')].map((li) => li.textContent)).toEqual(
+      ['Go back to Claude.', "The sign-in tab goes back by itself: don't close it.", 'Wait until Claude says your Ark is connected.']);
+    expect(guide().querySelector('[data-leave]').textContent).toBe('Leave the guide');
+    server.log.push({ log_id: 42, tool: 'connector', status: 'signed-in', crossed: { card: CARD } });
+    await tick(3000);
+    expect(guide().querySelector('[data-docked]')).toBeNull();
+    expect(guide().querySelector('[data-says-connected]').textContent).toBe('Claude says connected');
+    await click(guide().querySelector('[data-says-connected]'));
+    expect(guide().querySelector('[data-docked]')).not.toBeNull();
+    expect(guide().querySelector('[data-dock]').dataset.step).toBe('4');
+    expect(guide().querySelector('[data-leave]').textContent).toBe('Done');
+  });
+
+  test("6. \"Didn't work?\" on every step: the usual causes and one way to start again, which sends nothing", async () => {
+    const server = await open();
+    await click(section().querySelector('[data-connect-ai]'));
+    const sheet = async () => {
+      await click(guide().querySelector('[data-trouble]'));
+      const found = guide().querySelector('[data-sheet]');
+      expect(found.querySelectorAll('li').length).toBeGreaterThan(1);
+      return found;
+    };
+    expect((await sheet()).querySelector('[data-again]')).toBeNull();     // step 1 is the start
+    await click(guide().querySelector('[data-sheet-close]'));
+    expect(guide().querySelector('[data-sheet]')).toBeNull();
+    await click(guide().querySelector('[data-next]'));
+    expect((await sheet()).textContent).toContain('Open sign-ins is off');
+    await click(guide().querySelector('[data-sheet-close]'));
+    await click(guide().querySelector('[data-open]'));
+    const onMatch = await sheet();
+    expect(onMatch.textContent).toContain('Not open for sign-ins');
+    expect(onMatch.textContent).toContain('nothing is half-connected');
+    const before = server.requests.length;
+    await click(onMatch.querySelector('[data-again]'));
+    expect(guide().dataset.connectStep).toBe('line-up');
+    expect(guide().querySelector('[data-already-open]')).not.toBeNull();     // the window still open, said so
+    expect(server.requests.slice(before).filter((r) => r.method !== 'GET')).toEqual([]);
+    await click(guide().querySelector('[data-go-on]'));
+    signInTypesTheCode(server);
+    await tick(3000);
+    expect(guide().dataset.connectStep).toBe('lock');
+    // Lock: a card waits, so no "start again" and no "nothing is half-connected": what to do instead.
+    const onLock = await sheet();
+    expect(onLock.querySelector('[data-again]')).toBeNull();
+    expect(onLock.textContent).toContain('tap Not this time');
+    expect(onLock.textContent).not.toContain('half-connected');
+    await click(guide().querySelector('[data-sheet-close]'));
+    await click(byText(guide(), 'button', 'Allow'));
+    // After Allow: it may still finish in the AI, so the same.
+    const onFinish = await sheet();
+    expect(onFinish.textContent).toContain('The sign-in tab was closed after Allow');
+    expect(onFinish.textContent).toContain('Sign every outside client out');
+    expect(onFinish.querySelector('[data-again]')).toBeNull();
+    expect(onFinish.textContent).not.toContain('half-connected');
+  });
+
+  test('7. Next on step 1 alone; dots behind go back where Back does, dots ahead take no tap', async () => {
+    const server = await open();
+    await click(section().querySelector('[data-connect-ai]'));
+    expect(guide().querySelectorAll('button[data-dot]').length).toBe(0);
+    expect(guide().querySelectorAll('span[data-dot]').length).toBe(5);
+    await click(guide().querySelector('[data-next]'));
+    expect(guide().querySelector('[data-next]')).toBeNull();
+    expect([...guide().querySelectorAll('button[data-dot]')].map((b) => b.dataset.dot)).toEqual(['0']);
+    await click(guide().querySelector('span[data-dot="2"]'));
+    expect(guide().dataset.connectStep).toBe('line-up');
+    await click(guide().querySelector('[data-open]'));
+    expect(guide().querySelector('[data-next]')).toBeNull();
+    expect([...guide().querySelectorAll('button[data-dot]')].map((b) => b.dataset.dot)).toEqual(['0', '1']);
+    signInTypesTheCode(server);
+    await tick(3000);
+    expect(guide().querySelector('[data-next]')).toBeNull();
+    expect(guide().querySelector('[data-back]')).toBeNull();
+    expect(guide().querySelectorAll('button[data-dot]').length).toBe(0);
+  });
+
+  test('8. reopened with a window open: "Which AI is this window for?" before anything else, then that AI\'s words; one this page opened is remembered', async () => {
+    forget();
+    const server = await open(connectorOf({ window: 123, pairing: PAIRING }));
+    await click(section().querySelector('[data-connect-ai]'));
+    expect(guide().dataset.connectStep).toBe('match');
+    expect(guide().querySelector('[data-which]').textContent).toContain(WHICH);
+    for (const sel of ['[data-address]', '[data-pairing]', '[data-now]', '[data-window-line]', '[data-copy]']) {
+      expect(guide().querySelector(sel)).toBeNull();
+    }
+    expect(guide().querySelector('svg').getAttribute('aria-label')).toContain('Your AI');
+    expect([...guide().querySelectorAll('[data-which-ai]')].map((b) => b.dataset.whichAi)).toEqual(['claude', 'chatgpt']);
+    await click(guide().querySelector('[data-which-ai="chatgpt"]'));
+    expect(guide().querySelector('[data-left]').textContent).toBe('2:03');
+    expect(guide().querySelector('[data-waiting]').textContent).toContain("ChatGPT's sign-in");
+    expect(server.requests.filter((r) => r.method !== 'GET')).toEqual([]);   // the answer sends nothing
+    // Left and opened again in the same page load: remembered, not asked.
+    await click(guide().querySelector('[data-leave]'));
+    await click(guide().querySelector('[data-leave-open]'));
+    await click(section().querySelector('[data-connect-ai]'));
+    expect(guide().querySelector('[data-which]')).toBeNull();
+    expect(guide().querySelector('[data-waiting]').textContent).toContain("ChatGPT's sign-in");
+    forget();
+  });
+
+  test('8. a waiting card of a window this page opened: the guide lands on Lock with its AI, and asks nothing', async () => {
+    forget();
+    remember(PAIRING, 'chatgpt');
+    await open(connectorOf(), { cards: [consent({ caller: 'chatgpt' })] });
+    await click(section().querySelector('[data-connect-ai]'));
+    expect(guide().dataset.connectStep).toBe('lock');
+    expect(guide().querySelector('[data-which]')).toBeNull();
+    expect(guide().querySelector('[data-lock-lead]').textContent).toContain('go back to ChatGPT');
+    forget();
+  });
+
+  test('8. a waiting card of a sign-in started elsewhere is not landed on: it waits on Approvals', async () => {
+    forget();
+    await open(connectorOf(), { cards: [consent()] });
+    await click(section().querySelector('[data-connect-ai]'));
+    expect(guide().dataset.connectStep).toBe('choose');
+    expect(guide().querySelector(`[data-card="${CARD}"]`)).toBeNull();
+  });
+
+  test('8. the question leaves Close sign-ins at hand', async () => {
+    forget();
+    const server = await open(connectorOf({ window: 123, pairing: PAIRING }));
+    await click(section().querySelector('[data-connect-ai]'));
+    await click(guide().querySelector('[data-which] [data-close-window]'));
+    expect(server.requests.filter((r) => r.method === 'PATCH').map((r) => r.body)).toEqual([{ window: 'close' }]);
+  });
+
+  test('8. a card whose caller the guide does not name is shown at once, for "your AI": Lock never hides a card behind the question', async () => {
+    forget();
+    const server = await open(connectorOf({ window: 123, pairing: PAIRING }));
+    await click(section().querySelector('[data-connect-ai]'));
+    expect(guide().querySelector('[data-which]')).not.toBeNull();
+    signInTypesTheCode(server, { caller: 'conformance-a' });
+    await tick(3000);
+    expect(guide().dataset.connectStep).toBe('lock');
+    expect(guide().querySelector('[data-which]')).toBeNull();
+    expect(guide().querySelector(`[data-card="${CARD}"]`)).not.toBeNull();
+    expect(guide().querySelector('[data-lock-lead]').textContent).toContain('go back to your AI');
+  });
+
+  test('9. the same flow for every AI the connector lists: ChatGPT walks the same steps in its own words', async () => {
+    const server = await open();
+    await click(section().querySelector('[data-connect-ai]'));
+    await pickAi('chatgpt');
+    await click(guide().querySelector('[data-next]'));
+    expect(guide().querySelector('[data-address]')).toBeNull();
+    await click(guide().querySelector('[data-open]'));
+    const acts = [...guide().querySelectorAll('[data-now] li')].map((li) => li.textContent);
+    expect(acts[0]).toBe('Copy the address above.');
+    expect(acts[1]).toContain('In ChatGPT');
+    expect(acts.at(-2)).toContain('type 4829 1375 and tap Ask for approval');
+    expect(guide().querySelector('[data-ask]')).not.toBeNull();
+    signInTypesTheCode(server, { caller: 'chatgpt' });
+    await tick(3000);
+    expect(guide().querySelector('[data-letters]').textContent).toBe('K7Q2MX');
+    expect(guide().querySelector('[data-lock-lead]').textContent).toContain('go back to ChatGPT');
+    await click(byText(guide(), 'button', 'Allow'));
+    expect(guide().querySelector('[data-step-title]').textContent).toBe('Finish in ChatGPT');
+    server.log.push({ log_id: 42, tool: 'connector', status: 'signed-in', crossed: { card: CARD } });
+    await tick(3000);
+    expect(guide().querySelector('[data-says-connected]').textContent).toBe('ChatGPT says connected');
+  });
+});
+
+describe("the round's words and gating, as plain functions (DR-388)", () => {
+  test('Next on step 1 alone, and only for an AI that signs in', () => {
+    expect([0, 1, 2, 3, 4].map((s) => canNext(s, true))).toEqual([true, false, false, false, false]);
+    expect(canNext(0, false)).toBe(false);
+  });
+
+  test('Back and the dots: back one on Line up and Match the spin; none on Lock, Finish or Docked; none ahead', () => {
+    expect([0, 1, 2, 3, 4].map(backOf)).toEqual([null, 0, 1, null, null]);
+    for (let step = 0; step < 5; step += 1) {
+      for (let i = step; i < 5; i += 1) expect(dotTo(step, i)).toBeNull();
+    }
+    expect([dotTo(2, 0), dotTo(2, 1), dotTo(3, 0), dotTo(4, 2)]).toEqual([0, 1, null, null]);
+  });
+
+  test('give: nothing to copy and no code while the window is shut, for every AI', () => {
+    for (const ai of ['claude', 'chatgpt', 'other']) {
+      expect(give({ open: false, address: `${PUBLIC}/mcp`, ai, pairing: PAIRING })).toMatchObject({ copy: null, pairing: null });
+      expect(give({ open: true, address: `${PUBLIC}/mcp`, ai, pairing: PAIRING })).toMatchObject({ copy: `${PUBLIC}/mcp`, pairing: PAIRING });
+    }
+    expect(give({ open: true, address: null, ai: 'claude', pairing: PAIRING }).copy).toBeNull();
+  });
+
+  test("Line up's state, the window line and its tones", () => {
+    expect(lineUp({ connector: connectorOf(), address: null }).kind).toBe('no-address');
+    expect(lineUp({ connector: connectorOf({ window: 9 }), address: 'x' }).kind).toBe('open');
+    expect(lineUp({ connector: connectorOf({ switch: false }), address: 'x' }).kind).toBe('off');
+    expect(lineUp({ connector: connectorOf({ closed: true }), address: 'x' }).kind).toBe('closed');
+    expect(lineUp({ connector: connectorOf(), address: 'x' }).kind).toBe('shut');
+    expect(windowLine(300)).toEqual({ tone: 'ok', text: 'Sign-ins open · one sign-in · 5:00' });
+    expect(windowLine(59).tone).toBe('low');
+    expect(windowLine(0)).toEqual({ tone: 'shut', text: 'Window shut' });
+    expect(openWords(connectorOf())).toBe('Open sign-ins (5 min)');
+    expect(openWords(connectorOf(), true)).toBe('Open again (5 min)');
+  });
+
+  test('finish before the word, the trouble sheet per step, the bold runs, and the AI of a card', () => {
+    expect(finish('Claude', false).button).toBeNull();
+    expect(finish('Claude', true).button).toBe('Claude says connected');
+    expect(trouble(0, 'Claude').again).toBeNull();
+    for (const step of [1, 2]) expect(trouble(step, 'Claude').again).toBe('Start again at Open sign-ins');
+    for (const step of [3, 4]) expect(trouble(step, 'Claude').again).toBeNull();
+    expect(parts('a **b** c')).toEqual([{ text: 'a ', bold: false }, { text: 'b', bold: true }, { text: ' c', bold: false }]);
+    expect([cardAi({ caller: 'claude' }), cardAi({ caller: 'chatgpt' }), cardAi({ caller: 'mock-ai' })]).toEqual(['claude', 'chatgpt', null]);
+    expect(codeOf({ code: 'K7Q2MX' })).toBe('K7Q2MX');
+    expect(codeOf(null)).toBe('');
+  });
+
+  test('the page remembers the AI of a window it opened, in its memory alone', () => {
+    forget();
+    expect(windowAi(PAIRING)).toBeNull();
+    remember(PAIRING, 'chatgpt');
+    expect(windowAi(PAIRING)).toBe('chatgpt');
+    forget();
+    expect(windowAi(PAIRING)).toBeNull();
   });
 });
 
@@ -423,7 +756,7 @@ describe('Connect an AI, hidden tabs and leaving', () => {
 
   test('with no window open, Leave just leaves', async () => {
     await open();
-    await toStep3();
+    await toLineUp();
     await click(guide().querySelector('[data-leave]'));
     expect(guide()).toBeNull();
   });

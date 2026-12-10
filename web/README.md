@@ -162,10 +162,13 @@ Approvals at one card, marked.
   again; both logged), **Open sign-ins** (the enrolment window, five minutes, which a new sign-in
   needs; it takes one sign-in's card, and answering that card closes it), **Reopen** after it closed itself on a burst of refused sign-ins, and **Sign every
   outside client out**. **Connect an AI** (Part J2, DR-57) opens a five-step guide in their place
-  (the plain controls come back when you leave it): choose your AI; line up (the connector's public
-  address to copy, or "not on the internet yet", and where to add it); match the spin (Open
-  sign-ins, its pairing code and the window's real time left); lock (the real consent card, Allow or
-  Not this time); docked (the three tools, a question to try, Sign every outside client out). Each
+  (the plain controls come back when you leave it): choose your AI (the one step with Next); line up
+  (Open sign-ins alone, nothing to copy yet, or "not on the internet yet"); match the spin (the
+  window's real time left, the sign-in tab's question drawn first, the public address with Copy,
+  held while the window is shut, its pairing code and the acts to do now, numbered); lock (the card's
+  six characters big, then the real consent card, Allow or Not this time); finish in the AI, then
+  docked on the user's "… says connected" once the gateway has registered the sign-in (the three
+  tools, a question to try, Sign every outside client out). "Didn't work?" on every step (DR-388). Each
   step's header is the docking picture (`components/Dock.svelte`, drawn from `lib/dock.js`). The
   guide makes the page's existing calls alone (`/api/domains`, `/api/connector`, `/api/cards`,
   `/api/log`) and follows the real state: the sign-in's card (by its pairing code), a wrong code

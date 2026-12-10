@@ -159,3 +159,18 @@ def test_the_fifth_wrong_code_closes_the_window_and_the_right_one_then_finds_it_
     assert running.link.window == 0
     late = authorize(running, challenge=challenge)
     assert urlparse(late.headers["location"]).path == "/authorize/shut" and running.link.consents == []
+
+
+def test_the_guides_drawing_of_the_pairing_form_says_what_the_form_says():
+    """DR-388: "Connect an AI" draws the sign-in tab's question before it is asked (web/app/src/lib/connect.js
+    `ASK`); its heading and its button must be the connector's own pairing form's words."""
+    from pathlib import Path
+
+    from connector import app
+
+    page = (Path(__file__).resolve().parents[2] / "web" / "app" / "src" / "lib" / "connect.js").read_text(encoding="utf-8")
+    found = re.search(r"export const ASK = \{ heading: '([^']+)', button: '([^']+)' \};", page)
+    assert found, "connect.js draws the pairing form's question"
+    heading, button = found.groups()
+    assert f"<h1>{heading}</h1>" in app.PAIRING
+    assert f"<button>{button}</button>" in app.PAIRING

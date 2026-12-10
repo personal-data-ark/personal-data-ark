@@ -226,17 +226,22 @@ its tokens.
 an AI** walks through those same doors in five steps, each headed by a picture of the AI's port
 docking with the Ark's: (1) choose the AI (Claude goes on; ChatGPT goes on marked **untested**, with what untested
 means said first: below; another client that signs in with OAuth is shown but refused, as the
-fixed list above does not hold it); (2) line
-up: copy the connector's public address (`<public address>/mcp`, from the settings; "not on the
-internet yet" while there is none) and add it in the AI's connector settings (for Claude: Settings,
-Connectors, Add custom connector), without pressing Connect yet; (3) match the spin: Open sign-ins,
-then press Connect in the AI and type the pairing code the guide shows on the sign-in tab, while it
-counts down the window's real time; (4) lock: the consent card itself, compared and allowed (or
-refused) there; (5) docked once the gateway has registered the sign-in: the three tools, a question
-to try, and Sign every outside client out. The guide opens no door of its own: it calls the page's
-existing API and reads the real state, and a failed sign-in (a wrong code, five of them, the
-window's time, a refused or lapsed card) takes it back to step 3 with the reason. The plain
-controls stay beside it.
+fixed list above does not hold it); this is the one step with Next; (2) line up: **Open sign-ins**
+alone, with nothing to copy yet ("not on the internet yet" while the connector has no public address);
+the guide moves on by itself once the window is open; (3) match the spin: the window's real time left,
+the sign-in tab's question drawn before it is asked (the pairing form, its **Ask for approval** ringed),
+the connector's public address (`<public address>/mcp`, from the settings) with Copy, and the acts to
+do now, numbered: copy it, add it in the AI's connector settings (for Claude: Settings, Connectors, Add
+custom connector), press Connect **once**, type the pairing code in the tab that opens, and leave that
+tab open; (4) lock: the card's six characters drawn big, "after Allow, go back to the AI", the warning
+above Allow, and the consent card itself; (5) finish in the AI (go back, leave the tab, wait until it
+says connected), then docked once the gateway has registered the sign-in **and** the user taps "…
+says connected": the three tools, a question to try, and Sign every outside client out. Every step
+has **Didn't work?**, with the usual causes and one way to start again (DR-388). The guide opens no
+door of its own: it calls the page's existing API and reads the real state, and a failed sign-in (a
+wrong code, five of them, the window's time, a refused or lapsed card) takes it back to step 3 with
+the reason. Opened again with a window already open, it lands on step 3 and asks which AI the window
+is for, unless the page remembers it. The plain controls stay beside it.
 
 One caller id covers every surface of one AI account (Claude on the web, the phone,
 and the desktop and coding clients a connector follows into): they share one
@@ -253,8 +258,9 @@ the sign-in (claude.ai, the demo's mock AI, any served client):
 - **"This sign-in has ended"**: its card lapsed, or it already had an answer. Start the sign-in again.
 - **Sent back refused (`access_denied`)**: the card was refused on Approvals. Start again, and allow it.
 
-Start the AI's sign-in before you open sign-ins, so the five minutes are not spent before its page opens: the page
-says "Not open for sign-ins" until then, and a reload after opening them shows the pairing form.
+With the plain controls, the order is yours: a sign-in started before you open sign-ins says "Not open for
+sign-ins", and a reload after opening them shows the pairing form. The guide opens them first and only then gives
+the address (DR-388), so a Connect pressed early is the one thing it guards against.
 
 ### Untested clients
 

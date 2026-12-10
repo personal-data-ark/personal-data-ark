@@ -31,6 +31,10 @@ export const OUTSIDE = {
   spike: { yes: 'Reopen', no: 'Keep closed', approved: 'Reopened', declined: 'Kept closed' },
 };
 
+/** A consent card's short code, the one reader of it: the card shows it, and "Connect an AI"'s Lock draws it big
+ *  (DR-388), so the two can never differ. */
+export const codeOf = (card) => (typeof card?.code === 'string' ? card.code : '');
+
 export function outsideHeading(card, names) {
   if (card.kind === 'spike') return `${names['pages.connector']} closed itself`;
   return `A new sign-in for ${callerName(names, card.caller)}`;

@@ -10974,3 +10974,71 @@ giving, the wider decline only where a refusal is wanted, the proposal's showing
 unverified first place; and on DR-386's lines, made-up turns alone, since the saved nights predate them: the
 fixed words kept equal, 15 right answers and 18 wrong ones against the new figures, the line after an answer
 that acts, the profiles' declines and their offer, a replaced answer on all three grades).
+
+## DR-388: "Connect an AI", dummy-proof: sign-ins open before anything is given, one way forward, Docked on the user's word
+
+**Status:** accepted, 2026-12-10. Amends DR-57 (the guide's steps and words). Brought over from a sibling project's
+connect-an-AI wizard, whose users made two real mistakes with the same order the Ark's guide had: the set-up words
+copied and pasted into the AI before the window was open, and a button tapped past a step. Adapted to the Ark's own
+names and doors; the screens alone change (`web/app/src/components/ConnectAi.svelte`, `lib/connect.js`, one
+function each in `lib/dock.js` and `lib/cards.js`). No door, route, act, setting or connector behaviour changes:
+the guide still calls only `GET /api/domains`, `PATCH /api/connector`, `GET /api/cards`, `GET /api/cards/<card>`,
+`POST /api/cards/<card>/answer` and `GET /api/log`, and the page test that lists its calls is unchanged in what
+it allows.
+
+1. **Sign-ins open first, then the address is given.** Line up shows **Open sign-ins (5 min)** alone, with "Nothing
+   to copy yet"; the address, the pairing code and Copy appear only on Match the spin, beside the window's
+   countdown, and the guide moves there by itself once the window is open. While the window is shut, Match the spin
+   says so first (the reason the real state gives, or "The window shut before a sign-in gave the code"), offers
+   **Open again** as its one button, dims the address and holds Copy ("Copy · opens with the window", which writes
+   nothing; `give()`'s `copy` is null). A window already open on Line up is said so ("no need to open them again")
+   with **Go on**, which sends nothing and follows that window again (back to Match the spin, the guide reads the
+   real state every few seconds as before). A window opened again with a new code, here or on another screen, is
+   said so on Match the spin with **Follow this window**. "Don't press Connect yet" is retired: by the time the address is shown,
+   pressing Connect is the right thing to do.
+2. **The sign-in tab's question is drawn before it is asked.** The sibling's AI asks a consent question of its own
+   ("Allow once"); Claude asks none, and ChatGPT's is not known (it is untested, DR-223), so nothing of an AI's is
+   drawn. What every listed AI's sign-in tab does ask is the connector's own pairing form: the guide draws it, its
+   heading, the window's code in its field and **Ask for approval** ringed (`ASK`;
+   `connector/tests/test_pairing.py` holds the words to the connector's page).
+3. **"Do this now", numbered, one act a line, each warning above the act it guards**: copy the address; add the
+   connector (Claude's menu path, or the AI's own generic words); press Connect **once**; in the tab that Connect
+   opened, and never one from a link someone sent, type the code and tap Ask for approval; leave that tab open and
+   come back. Then "Waiting for … sign-in: the card comes here by itself."
+4. **Lock**: the card's six characters drawn big ("The same six characters as …'s sign-in tab?"), read by
+   `lib/cards.js` `codeOf`, the one reader the card itself now uses for its Code line; "After Allow, go back to …:
+   it finishes there" and "Not yours, or different characters? Tap Not this time." sit above the card and its
+   Allow.
+5. **Finish in the AI, then Docked.** After Allow goes through, step 5 is **Finish in …** (go back; the sign-in tab
+   goes back by itself, don't close it; wait until it says connected), with the picture held at Lock's end
+   (`lib/dock.js` `stageOf`). **Docked needs both** the gateway's `signed-in` entry for the card (DR-57's rule,
+   kept: the Ark, unlike the sibling, can see the sign-in finish) and the user's tap on **… says connected**, which
+   is offered only once the gateway has seen it. Finish has no Back and no dot behind: nothing behind it leads
+   anywhere but to a window to open again. Done is drawn only once docked.
+6. **"Didn't work?" on every step**: a sheet of the usual causes for that step in plain words (Connect pressed
+   before sign-ins were open, or twice; a mistyped code; the window running out; the card refused or lapsed; the
+   sign-in tab closed after Allow; on Line up, outside access off or closed), and, on Line up and Match the spin,
+   "Starting again is safe" and one button, **Start again at Open sign-ins**, which goes to Line up and sends
+   nothing. Step 1 has the sheet without the button: it is the start. Lock and Finish have it without the button
+   too, since "nothing is half-connected" would not be true there: a waiting card stays answerable on Approvals,
+   and an allowed card's sign-in can still finish in the AI. They say what to do instead (Not this time; wait for
+   the ten minutes; Sign every outside client out).
+7. **One way forward a step.** Next is drawn on Choose your AI alone (`canNext`). Line up, Match the spin and Lock
+   are left forward only by the real state (the window open, the card up, Allow gone through). Dots: a dot behind
+   goes back where Back does (Line up and Match the spin); a dot ahead is a mark that takes no tap (`dotTo`).
+8. **Opened again with a window open**, the guide lands on Match the spin, following it, and, where the page does
+   not know the window's AI, asks **"Which AI is this window for?"** (the AIs that sign in) before any address,
+   code, list or countdown, the picture naming none. The connector's window names no AI (any listed client may use
+   it), so the page remembers the AI of each window it opened, by its pairing code, in its memory alone: nothing is
+   stored, a reload forgets and asks once. A guide opened with a consent card waiting lands on Lock only for a card
+   of a window this page opened (its pairing code remembered), with that window's AI; a card from a sign-in started
+   elsewhere waits on Approvals, never one tap from Allow in a guide just opened. Lock never asks, so no card is
+   hidden behind the question (a caller the guide does not name is "your AI"). The question keeps Close sign-ins
+   at hand. The answer sends nothing.
+9. **The same flow for every AI the connector lists.** The sibling's ninth point is about the members of a
+   household, each on their own phone; the Ark has one user and no household, so it does not apply as written.
+   Its intent, no step anyone meets differently, is kept across the AIs: Claude and ChatGPT (untested) walk the
+   same steps, each in its own words.
+
+**Not taken**: a pick-the-matching-code check at Lock (one window takes one sign-in, so the risk is small, and it
+adds a step); a stored step (the guide still follows the real state, DR-57).

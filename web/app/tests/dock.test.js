@@ -3,7 +3,7 @@
 // moments, the ports' turning (out of step, then matched and together), the drawing's numbers and
 // the words a screen reader hears.
 import { describe, expect, test } from 'vitest';
-import { between, CATCH_RATE, describe as words, FAR_RATE, gap, geometry, moment, NEAR_RATE, STEPS, stillSpin, turn }
+import { between, CATCH_RATE, describe as words, FAR_RATE, gap, geometry, moment, NEAR_RATE, stageOf, STEPS, stillSpin, turn }
   from '../src/lib/dock.js';
 
 const off = (p) => Math.abs(p.x) + Math.abs(p.y);
@@ -133,5 +133,16 @@ describe("the drawing's numbers and words", () => {
     expect(words(moment(3, 'start'), 'Claude')).toContain('the locks still open');
     expect(words(moment(3), 'Claude')).toContain('the locks are home');
     expect(words(moment(4), 'Claude')).toContain('docked');
+  });
+});
+
+describe('the stage handed to the picture (DR-388)', () => {
+  test("step 5 before the person says the AI is connected is held at Lock's end, the locks home; Docked once they do", () => {
+    expect(stageOf(4, 'held', false)).toEqual({ step: 3, phase: 'held' });
+    expect(moment(stageOf(4, 'held', false).step)).toMatchObject({ lock: 1, docked: false });
+    expect(stageOf(4, 'held', true)).toEqual({ step: 4, phase: 'held' });
+    for (const step of [0, 1, 2, 3]) {
+      expect(stageOf(step, 'start', false)).toEqual({ step, phase: 'start' });
+    }
   });
 });

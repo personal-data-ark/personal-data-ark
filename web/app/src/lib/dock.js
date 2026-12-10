@@ -35,6 +35,13 @@ export function moment(step, phase = 'held') {
   return { ...(phase === 'start' ? found.start : found.held) };
 }
 
+/** The stage the picture is handed (DR-388): step 5 before the person says the AI is connected is Finish in the AI,
+ *  and its picture is held at Lock's end, the locks home; Docked plays only once `finished`. */
+export function stageOf(step, phase, finished) {
+  const last = STEPS.length - 1;
+  return step >= last && !finished ? { step: last - 1, phase: 'held' } : { step, phase };
+}
+
 const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 const lerp = (a, b, u) => a + (b - a) * u;
 

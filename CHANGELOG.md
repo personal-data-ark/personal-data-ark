@@ -10,6 +10,22 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### "Connect an AI", dummy-proof
+
+- **Sign-ins open before anything is given to the AI** (DR-388, amending DR-57): Line up shows Open sign-ins alone;
+  the connector's address, the pairing code and Copy come on Match the spin with the window's countdown, and Copy
+  writes nothing while the window is shut, which is said first with Open again. A window already open is said so,
+  with Go on.
+- **One way forward a step**: Next on Choose your AI alone; later steps move on by the real state; dots ahead take
+  no tap. Match the spin's acts are numbered, each warning above the act it guards, with the sign-in tab's
+  pairing form drawn before it is asked.
+- **Lock** draws the card's six characters big, from the card's own reader, with "after Allow, go back" and the
+  warning above Allow. **Finish in the AI** comes before Docked, with no Back; Docked needs the gateway's signed-in
+  entry and the user's "… says connected".
+- **Didn't work?** on every step: the usual causes, and on Line up and Match the spin one way to start again at
+  Open sign-ins (on Lock and after Allow, what to do instead). Opened again with a window open, the guide asks
+  which AI it is for, unless the page remembers it; it lands on a waiting card only for a window it opened.
+
 ### A first run on Windows: the Microsoft Store's shortcuts are no Python
 
 - **The demo scripts skip a Python that does not run** (`scripts/demo.sh`, `scripts/demo.ps1`). Windows can put
