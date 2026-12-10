@@ -17,7 +17,7 @@
 #                                      the tests' project, every volume of it
 #
 # What it does: checks Docker and Compose, makes .venv with the pinned requirements, builds the page
-# (if Node.js is here), checks the settings, and starts the containers. With --assistant: the GPU
+# (with Node.js here, or else in a Node.js container), checks the settings, and starts the containers. With --assistant: the GPU
 # against the settings' model first (a warning, never a refusal), one short timed call after. Going
 # online (the tunnel, the page on your phone, Claude connected) is deploy/README.md's "The connector on
 # the internet".
@@ -171,7 +171,8 @@ if [ -n "$envfile" ]; then "$py" -m pda.settings page-folder --env-file "$envfil
 if command -v npm >/dev/null 2>&1; then
     (cd web/app && npm ci --no-audit --no-fund --ignore-scripts && npm run build)   # the build needs no install script
 else
-    echo "demo: Node.js was not found, so the page is not built (its server answers its API and says how to build it)"
+    # no Node.js here: the same build in a throwaway Node.js container (DR-389), as the installer's start does
+    "$py" -m pda.install.page_build || echo "demo: the page is not built (above); the rest of the demo starts" >&2
 fi
 
 if [ "$assistant" = model ]; then

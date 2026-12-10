@@ -253,7 +253,7 @@ any `.venv` exists (as `pda.release check` does, DR-134); so do the orientation'
 |---|---|---|
 | Not elevated | `pda.upgrade.elevated()` (an administrator's token, or root) | refuses: "run this in an ordinary window" |
 | The operating system | `platform.system()` | says what applies (the demo runs on Windows 11 and Linux; macOS is not claimed, README.md's Platforms) |
-| Python 3.10 or newer, git, Node.js as web/app/package.json's `engines` (24.15 or newer, 22.22.2 or newer, 26 and newer; DR-343) | as `scripts/demo.sh` checks Python; `git --version`; `node --version` | refuses without Python or git; warns without Node (the page is not built, and its server says how to build it) |
+| Python 3.10 or newer, git, Node.js as web/app/package.json's `engines` (24.15 or newer, 22.22.2 or newer, 26 and newer; DR-343) | as `scripts/demo.sh` checks Python; `git --version`; `node --version` | refuses without Python or git; without Node, says the page is built in Docker instead (DR-389) |
 | Docker running, Compose 2.24.4 or newer | `docker info`; `pda.settings.compose_problem()` | refuses, naming Docker Desktop (Windows) or Docker Engine (Linux) as the user's install |
 | On Linux, the account can reach Docker | `docker info` as this account | refuses without it, naming the user's step (the `docker` group, which is root on this machine in all but name, or rootless Docker: the user's choice, never the agent's) |
 | A release copy in use | `pda.release.copy_in_use()` | refuses: this clone's Ark already runs from a copy (DR-118); the demo installer is for a clone that serves the made-up life alone |
@@ -880,7 +880,8 @@ as they are for the README's path):
 2. `python -m pda.settings page-folder` (the page's mount, made as the user, before compose starts the
    page: round 10).
 3. The page's build when Node.js is here (`npm ci --no-audit --no-fund --ignore-scripts` and `npm run
-   build` in `web/app`), as the scripts run it.
+   build` in `web/app`), as the scripts run it; without it, the same build in a throwaway Node.js container
+   (`pda/install/page_build.py`, DR-389), its image the install's when the start pulled it.
 4. With `machine.assistant: model`: `python -m pda.gpu env` into the environment, `python -m pda.gpu
    check` shown, the model pull and the network's removal (section 4.1).
 5. On the first start, the install record (above); then `docker compose -p pda <files> --profile demo

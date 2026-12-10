@@ -176,7 +176,8 @@ switching it to your own data is not supported yet. The demo scripts below start
 the installer.
 
 You need **Docker** (Docker Desktop on Windows 11, the tested platform; Docker Engine on Linux) with
-Compose 2.24.4 or newer, **Python 3.10** or newer, **git**, and for the page **Node.js 24.15** or newer (or 22.22).
+Compose 2.24.4 or newer, **Python 3.10** or newer, and **git**. **Node.js** 24.15 or newer (or 22.22) is optional:
+without it, the page is built in Docker (the first time downloads Node.js's image, about 80 MB).
 On Windows, install Python from python.org with "Add python.exe to PATH" ticked; if `python` opens the Microsoft
 Store or says Python was not found, `py` is the same Python (`py -m ark.install`). Then, from a clone:
 

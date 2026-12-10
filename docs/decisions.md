@@ -11042,3 +11042,38 @@ it allows.
 
 **Not taken**: a pick-the-matching-code check at Lock (one window takes one sign-in, so the risk is small, and it
 adds a step); a stored step (the guide still follows the real state, DR-57).
+
+## DR-389: Without Node.js, the demo page is built in Docker
+
+Decided 10 December 2026, by the user, from the first-run review before the next round on the test machine. The
+page's server always runs in Docker (`page`, deploy/compose.yaml), and serves the built page from the clone's
+web/app/dist, mounted read-only. Only the build, `npm ci --no-audit --no-fund --ignore-scripts` and `npm run build`
+in web/app, ran on the user's machine; without Node.js the preflight warned and the page was not built, and a
+first-time user met a server that said how to build it: a step of troubleshooting on a fresh machine.
+
+- **The same build, in a throwaway container** (`pda/install/page_build.py`). With no `npm` here and the demo page
+  in the start, `start` runs `docker run --rm` of the pinned `node:24.24.0-slim` (its index digest, in
+  web/app/package.json's range), after the images Docker held before the start are known, so the image is the
+  install's (`Record.images`) when this start pulled it and `remove --everything` may take it (DR-279; it is listed
+  with the compose files' pulled images, `remove.images_of`). The demo scripts call `python -m
+  pda.install.page_build`. With Node.js here, nothing changes; a Node.js of another version is still the warning it
+  was, and the host build runs.
+- **What the container sees**: web/app read-only at /src and web/app/dist alone writable at /out (made first, as the
+  user). The build runs in a copy in the container's /tmp without the clone's node_modules and dist, and its dist
+  is copied to /out after /out is emptied, as vite's own `emptyOutDir` would. No npm script runs
+  (`--ignore-scripts`, as on the host), no privilege is gained (`no-new-privileges`), and it runs as the user's uid
+  and gid on Linux and macOS (the built files are theirs, never root's) and as the image's `node` user on Windows.
+- **Its way out** is Docker's default network, for npm's registry, the same way out the host build takes, for the
+  minute it runs, with this window's proxy settings passed in by name. It is a build step, not a service: no
+  compose file names it, and it holds no secret, no store and no setting. Like the host build, the packages' code
+  runs during `vite build` (`--ignore-scripts` stops install scripts alone), and on Docker Desktop
+  `host.docker.internal` reaches what this machine publishes on 127.0.0.1 (the demo page, the mock AI's
+  connector): the host build has the same reach, so this is no new exposure. It is not one of the threat model's
+  exceptions, which are running services' ways out.
+- **A failure is a warning** (`start.page-not-built`): a proxy, a registry or Docker Hub's limit can stop the
+  build, and the demo starts without the page, as it did without Node.js. A build Docker does not finish in
+  time is removed by its name, so it never writes into dist afterwards. Under rootless Docker the build runs as
+  the container's root, which is the user there.
+- **The cost**: the first start takes a minute or two longer and downloads about 80 MB once; the preflight says
+  so as information (`preflight.node-missing`, now `info` with nothing for the user to do). Developers who edit the
+  page still want Node.js for `npm run dev` and the page's tests.

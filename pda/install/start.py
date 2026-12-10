@@ -7,7 +7,10 @@ path), after the preflight has tied `ark-demo` to this install (record.py):
 2. the page's mount, made as the user (`pda.settings.page_mount_made`); when it is the default,
    `build/model-quality`, and was not there before, the record says this start made it (`made`, DR-292): only then
    may `remove --everything` remove it;
-3. the page's build when Node.js is here (`npm ci --no-audit --no-fund --ignore-scripts`, `npm run build`);
+3. the page's build when Node.js is here (`npm ci --no-audit --no-fund --ignore-scripts`, `npm run build`); without
+   it, the same build in a throwaway Node.js container once the images before the start are known (page_build.py,
+   DR-389), its image the install's when this start pulled it; a failed build there is a warning, and the start
+   goes on without the page;
 4. on the first start, the install record, before compose creates anything;
 5. with the local model: the settings' model, window and cache into the environment, the GPU check's lines, the
    tie again, the one-off model pull, its volume into the record, and its network's removal;
@@ -57,7 +60,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from pda import settings
-from pda.install import engine, record
+from pda.install import engine, page_build, record
 
 PROJECT = record.PROJECT
 BASE = ("deploy/compose.yaml", "deploy/compose.connector.yaml")
@@ -509,6 +512,8 @@ def stop_node(clone: engine.Clone, ln: Line, env: dict) -> None:
 # with nothing said until it ended.
 PHASES = {
     "page": "building the demo page (npm ci, npm run build): a minute or two",
+    "page-docker": "building the demo page in Docker, as Node.js was not found (the first time downloads Node.js's "
+                   "image, about 80 MB): a minute or two",
     "pull": "pulling the local model (the first time, several GB): minutes, on the network's speed",
     "up": "building and starting the services (docker compose up --build --wait): the first start builds and pulls "
           "the images, often 10 minutes or more; later starts take a minute",
@@ -581,6 +586,13 @@ def start(clone: engine.Clone, current: engine.SettingsFile, chosen: dict, found
         rec.made = sorted({*rec.made, MOUNT})
         record.write(clone.root, rec)
     absent = absent_images(clone, env)     # those this start pulls are the install's to remove (DR-279)
+    if not npm and "page" in ln.publishes:
+        # no Node.js here, and the demo page in the start: the same build in Docker, which the install has (DR-389)
+        progress("page-docker")
+        why = page_build.build(clone.root / "web" / "app", env)
+        took_images(clone, rec, absent, env)
+        if why is not None:          # no refusal: the start goes on without the page, as it did without Node.js
+            findings.append(("start.page-not-built", {"why": why}))
     model = chosen.get("machine.assistant") == "model"
     if model:
         findings += gpu_lines(current.loaded)

@@ -66,11 +66,9 @@ REGISTRY: dict[str, Code] = {
     "preflight.os": Code("info", "{system}: {said}", None, "README.md#platforms"),
     "preflight.git-missing": Code("fail", "git was not found: the installer needs it",
                                   ("user", "say", "install git, then run plan again"), _D + "the-preflight"),
-    "preflight.node-missing": Code("warn", "Node.js was not found: the page is not built, and its server says "
-                                           "how to build it",
-                                   ("user", "say", "install Node.js 24.15 or newer (or 22.22) if you want the "
-                                                   "page built, then open a new terminal"),
-                                   _D + "the-preflight"),
+    "preflight.node-missing": Code("info", "Node.js was not found: the demo page, when the start has it, is built "
+                                           "in Docker instead (the first time downloads Node.js's image, about "
+                                           "80 MB)", None, _D + "the-preflight"),
     "preflight.node-version": Code("warn", "Node.js {found} is not one the page is built with (web/app/package.json: "
                                            "22.22.2 or newer in 22, 24.15 or newer in 24, or 26 and newer)",
                                    ("user", "say", "install Node.js 24.15 or newer, then open a new terminal"),
@@ -208,6 +206,10 @@ REGISTRY: dict[str, Code] = {
     "start.address": Code("info", "{what} is at {address}, for this computer alone", None, _D + "starting-the-demo"),
     "start.failed": Code("fail", "{step} did not succeed ({why})",
                          ("agent", "run", f"{_I} start"), _D + "starting-the-demo"),
+    "start.page-not-built": Code("warn", "the demo page's build in Docker did not succeed ({why}): the rest of the "
+                                         "demo starts, and the page's server says how to build it",
+                                 ("user", "say", "install Node.js 24.15 or newer, open a new terminal and run start "
+                                                 "again; or run start again later"), _D + "starting-the-demo"),
     "start.unanswered": Code("fail", "docker did not answer in time at {step} ({why}): the start is not done; {kept}",
                              ("user", "say", "make sure Docker answers (docker info), then have the agent run "
                                              "start again"), _D + "starting-the-demo"),

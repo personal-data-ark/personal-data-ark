@@ -10,6 +10,20 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The demo page without Node.js: built in Docker
+
+- **No Node.js, still a page** (DR-389; `pda/install/page_build.py`): the page's server always ran in Docker, but its
+  build (`npm ci`, `npm run build` in web/app) ran on this machine, and without Node.js the page was not built at
+  all. Now the installer's `start` and both demo scripts run the same build once in a throwaway Node.js container
+  (`node:24.24.0-slim`, pinned by its digest), and the built page lands in web/app/dist as before: the same page at
+  the same address. The first build downloads the image (about 80 MB); `remove --everything` takes it when the
+  install pulled it. With Node.js here, nothing changes.
+- The container sees web/app read-only and writes web/app/dist alone, builds in its own copy (no node_modules of
+  Linux's lands in the clone), runs no npm script, gains no privilege, and runs as the user on Linux and macOS.
+- The preflight's `preflight.node-missing` is information now, with nothing for the user to do; the README lists
+  Node.js as optional. A build that fails (a proxy, the registry, Docker Hub's limit) is a warning,
+  `start.page-not-built`, and the demo starts without the page; the demo scripts go on the same way.
+
 ### "Connect an AI", dummy-proof
 
 - **Sign-ins open before anything is given to the AI** (DR-388, amending DR-57): Line up shows Open sign-ins alone;

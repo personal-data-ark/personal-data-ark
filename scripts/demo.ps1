@@ -16,8 +16,8 @@
 #                                                    the Ark; refused when the settings say the Ark holds your own
 #                                                    data. With -Standin: the tests' project, every volume of it
 #
-# What it does: checks Docker and Compose, makes .venv with the pinned requirements, builds the page (if
-# Node.js is here), checks the settings, and starts the containers. With -Assistant, before the start it
+# What it does: checks Docker and Compose, makes .venv with the pinned requirements, builds the page (with
+# Node.js here, or else in a Node.js container), checks the settings, and starts the containers. With -Assistant, before the start it
 # says what the GPU has against what the settings' model wants (a warning, never a refusal), and after it
 # makes one short timed call: the model's load time, the time to its first token, tokens a second. Going
 # online (the tunnel, the page on your phone, Claude connected) is deploy/README.md's "The connector on the
@@ -169,7 +169,9 @@ try {
             Invoke-Checked npm @('run', 'build')
         } finally { Pop-Location }
     } else {
-        Write-Host 'demo: Node.js was not found, so the page is not built (its server answers its API and says how to build it)'
+        # no Node.js here: the same build in a throwaway Node.js container (DR-389), as the installer's start does
+        & $py -m pda.install.page_build
+        if ($LASTEXITCODE -ne 0) { Write-Host 'demo: the page is not built (above); the rest of the demo starts' }
     }
 
     if ($Assistant) {

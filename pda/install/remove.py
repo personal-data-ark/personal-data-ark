@@ -59,7 +59,7 @@ from pathlib import Path
 from pda.lazy_yaml import yaml
 
 from pda import settings
-from pda.install import check, engine, record, start
+from pda.install import check, engine, page_build, record, start
 
 LEVELS = ("stop", "remove", "reset", "everything")
 NAMES = {"stop": "stop", "remove": "remove", "reset": "reset", "everything": "remove --everything"}
@@ -150,7 +150,8 @@ def declared_volumes(root: Path | None = None, project: str = record.PROJECT) ->
 
 def images_of(env: dict, root: Path | None = None) -> tuple[list[str], list[str]]:
     """The images the installer's compose files name, each `${VAR:-default}` read from deploy/.env's values (`env`)
-    as compose reads it: (the Ark's own built images, `ark-*`; the images pulled from registries)."""
+    as compose reads it, and the page's build image (page_build.py): (the Ark's own built images, `ark-*`; the
+    images pulled from registries)."""
     built, pulled = set(), set()
     for name in COMPOSE_FILES:
         for spec in (_compose(root, name).get("services") or {}).values():
@@ -159,6 +160,7 @@ def images_of(env: dict, root: Path | None = None) -> tuple[list[str], list[str]
                 continue
             image = _VAR.sub(lambda m: env.get(m.group(1)) or (m.group(2) or ""), image)
             (built if image.startswith("ark-") else pulled).add(image)
+    pulled.add(page_build.IMAGE)             # the page's build in Docker, without Node.js here (DR-389)
     return sorted(built), sorted(pulled)
 
 

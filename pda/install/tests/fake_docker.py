@@ -37,7 +37,9 @@ Part 9 (doctor and the removals) adds, each a read but the last three:
      "df": [{"Type", "Size", "Reclaimable"}] (`system df`),
      "images": {ref: {"Id": "sha256:..."}} (`image inspect REF`), "containers": [{"Image": id, "project": name}]
      (`ps --all --filter ancestor=ID`), and `image rm REF`, `volume rm NAME...` remove from the world;
-     "up_images": {ref: {"Id": ...}} are the images `up` pulls: each not in "images" is put there by `up`.
+     "up_images": {ref: {"Id": ...}} are the images `up` pulls: each not in "images" is put there by `up`;
+     `run` of a `node:` image (the page's build in Docker) is recorded in "page_builds", puts "page_build_images"
+     there, and fails with "page_build_fails".
 Standard library only."""
 
 import datetime
@@ -148,7 +150,15 @@ def stop_or_rm(verb: str, services: list[str]) -> None:
     save()
 
 
-if args[:1] == ["info"]:
+if args[:1] == ["run"] and any(a.startswith("node:") for a in args):     # the page's build (page_build.py, DR-389)
+    world.setdefault("page_builds", []).append(args)
+    for ref, spec in (world.get("page_build_images") or {}).items():
+        world.setdefault("images", {}).setdefault(ref, spec)
+    save()
+    if world.get("page_build_fails"):
+        print("npm error code E404", file=sys.stderr)
+        sys.exit(1)
+elif args[:1] == ["info"]:
     if world.get("engine", True) is False:
         print("Cannot connect to the Docker daemon", file=sys.stderr)
         sys.exit(1)

@@ -381,7 +381,7 @@ def test_the_compose_files_declare_the_volumes_and_images_the_table_names(clone)
     built, pulled = remove.images_of({"PDA_IMAGE_TAG": "9.9-test"})
     assert built and all(b.startswith("ark-") and b.endswith(":9.9-test") for b in built)
     assert {p.split(":")[0].split("@")[0] for p in pulled} == {"postgres", "python", "ollama/ollama",
-                                                               "tailscale/tailscale"}
+                                                               "tailscale/tailscale", "node"}
 
 
 # --- the install-9 review's fixes ------------------------------------------------------------------------------------
