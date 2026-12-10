@@ -13,6 +13,9 @@ If you were asked to install, set up, try or tour the Ark, run its demo through 
 
     python -m ark.install --agent plan
 
+On Windows, if `python` opens the Microsoft Store or says Python was not found, `py` is the same Python: use
+`py -m ark.install` wherever this file says `python -m ark.install`.
+
 The engine decides the questions, the defaults, what is valid, which files are written and what the tour says.
 You show the user its words and pass the user's answers back. Whatever you tell the user about a question, a
 check, a step or a fix comes from the engine's output or the documents it names, read at the time, and not

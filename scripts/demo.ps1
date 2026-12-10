@@ -73,10 +73,22 @@ if ($LASTEXITCODE -ne 0) { throw 'demo: Docker is not running: start Docker Desk
 $py = Join-Path $root '.venv\Scripts\python.exe'
 $base = $null
 if (-not (Test-Path -LiteralPath $py)) {
-    $base = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $base) { throw 'demo: Python 3.10 or newer was not found (python.org, or winget install Python.Python.3.12)' }
-    & $base.Source -c 'import sys; sys.exit(sys.version_info < (3, 10))'
-    if ($LASTEXITCODE -ne 0) { throw 'demo: Python 3.10 or newer is needed' }
+    # Windows' "python" can be a shortcut that only opens the Microsoft Store: a candidate that does not run is
+    # skipped, so a real Python later on PATH, or the "py" launcher, is found.
+    $old = $null
+    foreach ($candidate in @(Get-Command python, py -All -ErrorAction SilentlyContinue)) {
+        Invoke-Quiet $candidate.Source @('-c', 'import sys')
+        if ($LASTEXITCODE -ne 0) { continue }
+        Invoke-Quiet $candidate.Source @('-c', 'import sys; sys.exit(sys.version_info < (3, 10))')
+        if ($LASTEXITCODE -eq 0) { $base = $candidate; break }
+        $saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $old = & $candidate.Source -c 'import platform; print(platform.python_version())' 2>$null }
+        finally { $ErrorActionPreference = $saved }
+    }
+    if (-not $base) {
+        if ($old) { throw "demo: Python 3.10 or newer is needed (found $old)" }
+        throw 'demo: Python 3.10 or newer was not found (python.org with "Add python.exe to PATH" ticked, or winget install Python.Python.3.12)'
+    }
 }
 
 # A checkout while the live Ark runs from its release copy (DR-118): the Ark is the copy's alone, so the

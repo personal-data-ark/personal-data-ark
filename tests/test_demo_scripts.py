@@ -71,9 +71,10 @@ def test_both_scripts_name_the_same_demo_volumes_and_none_of_the_arks():
 DOCKER_NAMES = ("docker", "docker.exe", "docker.cmd", "docker.bat")
 
 
-def _fake_env(tmp_path: Path, settings_text: str) -> tuple[dict, Path]:
+def _fake_env(tmp_path: Path, settings_text: str, shortcuts: str = "") -> tuple[dict, Path]:
     """An environment whose PATH finds a fake docker first (on Windows, no folder holding the real one at all),
-    and whose settings file is the test's own."""
+    and whose settings file is the test's own. With `shortcuts`, a folder of Microsoft Store shortcuts stands next on
+    PATH: "first" keeps the real Pythons behind them, "only" leaves no other Python on PATH."""
     fake = tmp_path / "fake-docker-bin"
     fake.mkdir()
     (fake / "docker").write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_DOCKER_LOG\"\nexit 0\n", encoding="ascii",
@@ -84,13 +85,35 @@ def _fake_env(tmp_path: Path, settings_text: str) -> tuple[dict, Path]:
     rest = os.environ.get("PATH", "").split(os.pathsep)
     if os.name == "nt":
         rest = [d for d in rest if d and not any(os.path.exists(os.path.join(d, n)) for n in DOCKER_NAMES)]
+    front = [str(fake)]
+    if shortcuts:
+        front.append(str(_store_shortcuts(tmp_path)))
+    if shortcuts == "only":
+        rest = [d for d in rest if d and not any(os.path.exists(os.path.join(d, n)) for n in PYTHON_NAMES)]
     settings = tmp_path / "settings.yaml"
     settings.write_text(settings_text, encoding="utf-8")
     log = tmp_path / "docker-calls.txt"
     log.write_text("", encoding="utf-8")
-    env = {**os.environ, "PATH": os.pathsep.join([str(fake), *rest]), "FAKE_DOCKER_LOG": str(log),
+    env = {**os.environ, "PATH": os.pathsep.join([*front, *rest]), "FAKE_DOCKER_LOG": str(log),
            "PDA_SETTINGS": str(settings), "PYTHONIOENCODING": "utf-8"}
     return env, log
+
+
+PYTHON_NAMES = tuple(f"{n}{ext}" for n in ("python3", "python", "py") for ext in ("", ".exe", ".cmd", ".bat"))
+STORE_SAYS = "Python was not found; run without arguments to install from the Microsoft Store"
+
+
+def _store_shortcuts(tmp_path: Path) -> Path:
+    """Stand-ins for Windows' "python3" and "python" shortcuts that only open the Microsoft Store: each says so
+    and fails, as the real ones do, whatever it is asked."""
+    folder = tmp_path / "store-shortcuts"
+    folder.mkdir()
+    for name in ("python3", "python"):
+        (folder / name).write_text(f"#!/bin/sh\necho '{STORE_SAYS}' >&2\nexit 9009\n", encoding="ascii", newline="\n")
+        (folder / name).chmod(0o755)
+        (folder / f"{name}.cmd").write_text(f"@echo off\r\necho {STORE_SAYS} 1>&2\r\nexit /b 9009\r\n",
+                                            encoding="ascii", newline="")
+    return folder
 
 
 def _calls(log: Path) -> list[str]:
@@ -113,7 +136,10 @@ TREE = ("scripts/", "pda/", "deploy/", "requirements.txt", "requirements.lock", 
 def demo_tree(tmp_path_factory) -> Path:
     """A git folder in pytest's scratch space holding what the scripts run from: a script run there makes its .venv
     there (a start refused on the settings makes one first), never in the checkout (DR-305)."""
-    root = tmp_path_factory.mktemp("demo-tree")
+    return _copy_tree(tmp_path_factory.mktemp("demo-tree"))
+
+
+def _copy_tree(root: Path) -> Path:
     listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *TREE], capture_output=True, check=True)
     for name in filter(None, listed.stdout.decode("utf-8").split("\0")):
         target = root / name
@@ -123,8 +149,8 @@ def demo_tree(tmp_path_factory) -> Path:
     return root
 
 
-def _sh(tmp_path: Path, settings_text: str, *args: str, root: Path):
-    env, log = _fake_env(tmp_path, settings_text)
+def _sh(tmp_path: Path, settings_text: str, *args: str, root: Path, shortcuts: str = ""):
+    env, log = _fake_env(tmp_path, settings_text, shortcuts)
     found = subprocess.run(["sh", "-c", "command -v docker"], env=env, capture_output=True, text=True)
     assert "fake-docker-bin" in found.stdout, "the fake docker must come first, or nothing runs"
     done = subprocess.run(["sh", str(root / "scripts" / "demo.sh"), *args], cwd=root, env=env, capture_output=True,
@@ -132,8 +158,8 @@ def _sh(tmp_path: Path, settings_text: str, *args: str, root: Path):
     return done, _calls(log)
 
 
-def _ps(tmp_path: Path, settings_text: str, *args: str, root: Path):
-    env, log = _fake_env(tmp_path, settings_text)
+def _ps(tmp_path: Path, settings_text: str, *args: str, root: Path, shortcuts: str = ""):
+    env, log = _fake_env(tmp_path, settings_text, shortcuts)
     found = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "(Get-Command docker).Source"],
                            env=env, capture_output=True, text=True, timeout=120)
     assert "fake-docker-bin" in found.stdout, "the fake docker must come first, or nothing runs"
@@ -342,3 +368,39 @@ def test_r10_both_scripts_make_the_pages_folder_before_compose_starts_it():
     assert '--env-file "$envfile"' in SH[SH.index("pda.settings page-folder") - 120:SH.index("compose up -d --build")]
     assert PS.index("'pda.settings', 'page-folder'") < PS.index("'up', '-d'")
     assert "$envArgs" in PS[PS.index("'page-folder'"):PS.index("'page-folder'") + 40]
+
+
+# --- Windows' Microsoft Store shortcuts are no Python (a first run on Windows) ------------------------------
+
+
+@pytest.mark.skipif(NO_SH, reason="no sh here")
+def test_sh_skips_a_store_shortcut_and_finds_the_python_behind_it(demo_tree, tmp_path):
+    """Git Bash on Windows finds "python3" as the Store's shortcut before a real Python: the demo said "Python 3.10
+    or newer is needed" with Python 3.12 installed. A candidate that does not run is skipped."""
+    done, calls = _sh(tmp_path, OWN, "--down", root=demo_tree, shortcuts="first")
+    assert done.returncode == 0 and "Python 3.10" not in done.stderr, done.stdout + done.stderr
+    assert [c for c in calls if c != "info"], calls
+
+
+@pytest.mark.skipif(NO_SH, reason="no sh here")
+def test_sh_with_the_store_shortcuts_alone_says_python_was_not_found(tmp_path):
+    # A tree of its own: one another test ran in holds a .venv, whose Python the script takes before PATH's.
+    done, calls = _sh(tmp_path, OWN, "--down", root=_copy_tree(tmp_path / "tree"), shortcuts="only")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "Python 3.10 or newer was not found" in done.stderr and "python.org" in done.stderr, done.stderr
+    assert calls == ["info"], "nothing taken down"
+
+
+@pytest.mark.skipif(NO_PS, reason="Windows PowerShell is not here")
+def test_powershell_skips_a_store_shortcut_and_finds_the_python_behind_it(demo_tree, tmp_path):
+    done, calls = _ps(tmp_path, OWN, "-Down", root=demo_tree, shortcuts="first")
+    assert done.returncode == 0 and "Python 3.10" not in done.stderr, done.stdout + done.stderr
+    assert [c for c in calls if c != "info"], calls
+
+
+@pytest.mark.skipif(NO_PS, reason="Windows PowerShell is not here")
+def test_powershell_with_the_store_shortcuts_alone_says_python_was_not_found(tmp_path):
+    done, calls = _ps(tmp_path, OWN, "-Down", root=_copy_tree(tmp_path / "tree"), shortcuts="only")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "Python 3.10 or newer was not found" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert calls == ["info"], "nothing taken down"

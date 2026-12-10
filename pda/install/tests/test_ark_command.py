@@ -46,3 +46,15 @@ def test_a_settings_file_the_engine_wrote_before_the_rename_is_still_in_its_form
     before = now.replace("python -m ark.install", "python -m pda.install")
     assert engine._as_now(before) == now and engine._as_now(now) == now
     assert engine.read_back(before)[0] == 7
+
+
+def test_an_older_python_is_told_in_one_line_what_is_needed():
+    """The first command a new user types: on a Python older than 3.10 it says so plainly (with the Windows
+    launcher's form), not in a traceback from inside the engine."""
+    older = ("import runpy, sys; sys.version_info = (3, 9, 18, 'final', 0); "
+             "runpy.run_module('ark.install', run_name='__main__')")
+    done = subprocess.run([sys.executable, "-c", older, "--help"], cwd=REPO, capture_output=True, text=True,
+                          timeout=120, stdin=subprocess.DEVNULL, encoding="utf-8")
+    assert done.returncode == 1 and not done.stdout, done.stdout[:200]
+    assert "Python 3.10 or newer is needed" in done.stderr and "py -m ark.install" in done.stderr, done.stderr
+    assert "Traceback" not in done.stderr

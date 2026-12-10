@@ -177,7 +177,8 @@ the installer.
 
 You need **Docker** (Docker Desktop on Windows 11, the tested platform; Docker Engine on Linux) with
 Compose 2.24.4 or newer, **Python 3.10** or newer, **git**, and for the page **Node.js 24.15** or newer (or 22.22).
-Then, from a clone:
+On Windows, install Python from python.org with "Add python.exe to PATH" ticked; if `python` opens the Microsoft
+Store or says Python was not found, `py` is the same Python (`py -m ark.install`). Then, from a clone:
 
 ```sh
 sh scripts/demo.sh                     # Linux, macOS, Git Bash

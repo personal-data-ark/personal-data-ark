@@ -10,6 +10,23 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### A first run on Windows: the Microsoft Store's shortcuts are no Python
+
+- **The demo scripts skip a Python that does not run** (`scripts/demo.sh`, `scripts/demo.ps1`). Windows can put
+  "python3" and "python" on PATH as shortcuts that only open the Microsoft Store. In Git Bash `demo.sh` took
+  "python3" first and stopped with "Python 3.10 or newer is needed" with Python 3.12 installed; `demo.ps1` took
+  the first "python" the same way. Both now try each candidate (`python3`, `python`, `py` in `demo.sh`, every
+  folder on PATH; `python` and `py` in `demo.ps1`), skip one that does not run, and say "not found, install it
+  from python.org" when nothing runs, or "needed (found 3.x)" when only an older one does.
+- **The installer's first command on an older Python** (`ark/install/__main__.py`) says in one line that Python
+  3.10 or newer is needed, with the Windows launcher's form, instead of a traceback.
+- **README and AGENTS.md** say how to install Python on Windows ("Add python.exe to PATH") and that `py` is the
+  same Python when `python` opens the Store (`py -m ark.install`).
+
+Tested without Docker: `tests/test_demo_scripts.py` (both scripts with stand-in Store shortcuts first on PATH and
+a real Python behind them, and with the shortcuts alone; the four fail on the scripts as they were), and
+`pda/install/tests/test_ark_command.py` (the installer's command under an older Python's version).
+
 ### The quality grader, round 2: placed senders, the event before the next, a count's parts, a decline in other words
 
 - **Right answers the grader failed** (DR-387, amending DR-385; `quality/judges.py`, `quality/truth.py`): who wrote

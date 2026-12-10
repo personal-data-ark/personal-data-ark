@@ -62,9 +62,30 @@ docker info >/dev/null 2>&1 || { echo "demo: Docker is not running: start it, th
 if [ -x .venv/bin/python ]; then py=.venv/bin/python; elif [ -x .venv/Scripts/python.exe ]; then py=.venv/Scripts/python.exe; else py=""; fi
 base=""
 if [ -z "$py" ]; then
-    base=$(command -v python3 || command -v python || true)
-    [ -n "$base" ] || { echo "demo: Python 3.10 or newer was not found" >&2; exit 1; }
-    "$base" -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "demo: Python 3.10 or newer is needed" >&2; exit 1; }
+    # Windows' "python3" and "python" can be shortcuts that only open the Microsoft Store: a candidate that does
+    # not run is skipped, and every folder on PATH is tried, so a real Python later on PATH (or the "py" launcher)
+    # is found even behind a shortcut of the same name.
+    old=""
+    for name in python3 python py; do
+        saved_ifs=$IFS; IFS=:
+        for dir in $PATH; do
+            IFS=$saved_ifs
+            for candidate in "$dir/$name" "$dir/$name.exe"; do
+                [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+                "$candidate" -c 'import sys' >/dev/null 2>&1 || continue
+                if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+                    base=$candidate; break 3
+                fi
+                old=$("$candidate" -c 'import platform; print(platform.python_version())' 2>/dev/null)
+            done
+        done
+        IFS=$saved_ifs
+    done
+    if [ -z "$base" ]; then
+        if [ -n "$old" ]; then echo "demo: Python 3.10 or newer is needed (found $old)" >&2
+        else echo "demo: Python 3.10 or newer was not found: install it from python.org (on Windows, tick \"Add python.exe to PATH\")" >&2; fi
+        exit 1
+    fi
 fi
 
 # A checkout while the live Ark runs from its release copy (DR-118): the Ark is the copy's alone, so the
