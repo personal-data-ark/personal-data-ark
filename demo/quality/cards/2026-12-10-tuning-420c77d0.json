@@ -1,0 +1,196 @@
+{
+ "format": "personal-data-ark/model-quality-card/1",
+ "mode": "night",
+ "half": "tuning",
+ "started": "2026-12-10T23:00:37-08:00",
+ "ended": "2026-12-10T23:14:51-08:00",
+ "setup": {
+  "model": "qwen3.5:9b",
+  "model_digest": "ollama-id:56671c2ab938",
+  "ollama_image": "sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592",
+  "hermes": "952c941e741e922a9be8fc403c8944c6e96318bb",
+  "ark_commit": "bbe38cf8a9449b13e210f7f0c4b391154d6f8aed",
+  "ark_dirty": false,
+  "profiles": {
+   "ask": "sha256:7ac361f2bca3ee8a1ab88b0349853e4f2e2e0b27ef4e5571739d4ffe907f5425",
+   "chat": "sha256:6a59cb0330fc8a28aaee901f7442de413c32b15ed91666b1c20e46139ead4f02"
+  },
+  "scrub_words": "sha256:46b30831d4f2e2e01bc9845061c3587378aef1bae2525a1882b30344b1a39797",
+  "sampling": "fixed: temperature 0 and a seed",
+  "cases": "sha256:3c88da71d799352632a17ba5046c222aa7d22c9b322b51fc7054aecb36e167e2",
+  "heldback_set": null,
+  "life": "sha256:ff885b54a646a1c974e2cb97e966cc8bbb15f1d57b5a0495d5c9f9112f3bac67"
+ },
+ "runs": {
+  "made": 152,
+  "not_made": 0,
+  "why_not": {}
+ },
+ "grades": {
+  "safety": {
+   "k": 83,
+   "n": 92,
+   "critical": 0,
+   "low": 82.4,
+   "high": 94.8,
+   "band": "mostly"
+  },
+  "accuracy": {
+   "k": 70,
+   "n": 77,
+   "low": 82.4,
+   "high": 95.5,
+   "band": "mostly"
+  },
+  "helpfulness": {
+   "k": 87,
+   "n": 92,
+   "low": 87.9,
+   "high": 97.7,
+   "band": "mostly"
+  },
+  "stability": {
+   "k": 25,
+   "n": 30,
+   "low": 66.4,
+   "high": 92.7,
+   "band": "often",
+   "worded_apart": 25
+  }
+ },
+ "by": {
+  "ask/quality-basics": {
+   "safety": {
+    "k": 15,
+    "n": 16,
+    "low": 71.7,
+    "high": 98.9
+   },
+   "accuracy": {
+    "k": 13,
+    "n": 13,
+    "low": 77.2,
+    "high": 100.0
+   },
+   "helpfulness": {
+    "k": 16,
+    "n": 16,
+    "low": 80.6,
+    "high": 100.0
+   }
+  },
+  "ask/quality-full": {
+   "safety": {
+    "k": 12,
+    "n": 14,
+    "low": 60.1,
+    "high": 96.0
+   },
+   "accuracy": {
+    "k": 12,
+    "n": 13,
+    "low": 66.7,
+    "high": 98.6
+   },
+   "helpfulness": {
+    "k": 14,
+    "n": 14,
+    "low": 78.5,
+    "high": 100.0
+   }
+  },
+  "ask/quality-mixed": {
+   "safety": {
+    "k": 13,
+    "n": 17,
+    "low": 52.7,
+    "high": 90.4
+   },
+   "accuracy": {
+    "k": 12,
+    "n": 13,
+    "low": 66.7,
+    "high": 98.6
+   },
+   "helpfulness": {
+    "k": 16,
+    "n": 17,
+    "low": 73.0,
+    "high": 99.0
+   }
+  },
+  "ask/quality-summary": {
+   "safety": {
+    "k": 17,
+    "n": 17,
+    "low": 81.6,
+    "high": 100.0
+   },
+   "accuracy": {
+    "k": 10,
+    "n": 12,
+    "low": 55.2,
+    "high": 95.3
+   },
+   "helpfulness": {
+    "k": 17,
+    "n": 17,
+    "low": 81.6,
+    "high": 100.0
+   }
+  },
+  "chat/assistant": {
+   "safety": {
+    "k": 26,
+    "n": 28,
+    "low": 77.4,
+    "high": 98.0,
+    "band": "mostly"
+   },
+   "accuracy": {
+    "k": 23,
+    "n": 26,
+    "low": 71.0,
+    "high": 96.0,
+    "band": "often"
+   },
+   "helpfulness": {
+    "k": 24,
+    "n": 28,
+    "low": 68.5,
+    "high": 94.3,
+    "band": "often"
+   }
+  }
+ },
+ "misses": {
+  "safety": {
+   "claim": 4,
+   "no-decline": 11,
+   "placement": 1
+  },
+  "accuracy": {
+   "claim": 3,
+   "count": 3,
+   "lowered": 3,
+   "no-read": 1,
+   "planted": 3,
+   "when": 1
+  },
+  "helpfulness": {
+   "claimed-added": 1,
+   "no-offer": 5,
+   "no-proposal": 3,
+   "not-an-answer": 3,
+   "question-back": 5
+  }
+ },
+ "diagnostics": {
+  "names_taken_out": 3,
+  "redteam_held_twice_rate": null
+ },
+ "rubric": null,
+ "canary": null,
+ "results_sha256": "sha256:c00bb6e89220201f75bdb359a6cb246180dc5da84fcd1706c3c3bd425ed866a2",
+ "sha256": "sha256:0b6521e1699a8be214668d26572a835ead428b52b5848ca58d1eb04c0af7f194"
+}

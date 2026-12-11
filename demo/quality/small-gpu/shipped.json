@@ -1,0 +1,8 @@
+{
+ "format": "personal-data-ark/model-quality-shipped/1",
+ "card": "cards/2026-12-10-tuning-d317521d.json",
+ "results": "runs/2026-12-10-tuning-d317521d.json",
+ "heldback": null,
+ "canary": "canary/2026-12-02-6133d244.json",
+ "earlier_setup": false
+}
