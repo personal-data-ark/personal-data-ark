@@ -213,7 +213,7 @@ It answers five things, in this order:
    connect it to your own data services (your mail and calendar accounts) and host it yourself, on your own
    computer, so your data stays private and in your hands. The Ark then answers from there, at the level
    you choose for each assistant, and asks you before anything unapproved can leave."
-4. **The three rules at the line**, README.md's "The three rules at the line" in short words (the user's,
+4. **The Three Principles**, README.md's "The Three Principles" in short words (the user's,
    2026-11-23; DR-306): "Your real data leaves only as your rules allow, or on a card you approve. Outside
    AIs see placeholders, not people's names. What comes in from outside is treated as data, never as
    instructions."
@@ -1214,7 +1214,7 @@ The drafts are Appendices B and C. A test (INS-1's) parses the commands in each,
 
 ### 7.4 The README's first lines
 
-Under the title and the notice, before "The three rules at the line":
+Under the title and the notice, before "The Three Principles":
 
 > **Trying it with an AI agent?** Tell it: *install the Personal Data Ark's demo by following
 > AGENTS.md*. It drives the Ark's own installer (`python -m pda.install --agent`), runs the demo on a
@@ -1259,7 +1259,7 @@ In the order the guide uses them:
 | Topic | Passages |
 |---|---|
 | `demo`, `made-up-life` | demo/README.md "The made-up life (built)" (its last paragraph), "What you will be able to do" |
-| `gateway`, `rules` | README.md "The three rules at the line"; docs/architecture.md "The components" (the gateway's part) |
+| `gateway`, `rules` | README.md "The Three Principles"; docs/architecture.md "The components" (the gateway's part) |
 | `levels`, `placeholders`, `tickets`, `cards` | README.md "Levels"; docs/connector.md "Levels and tickets, as a caller meets them" |
 | `page`, `demo-page` | web/README.md "How the owner signs in", "The page's pages, and how later stages plug in"; this design's section 4.2 |
 | `errands` | web/README.md "The errands data layer, and who may write errands" |
@@ -1356,7 +1356,7 @@ in `TOPICS`.
 
 | Step | Page | Scenario | The user does | What happens, and why (the docs it quotes) |
 |---|---|---|---|---|
-| `welcome` | Errands | | opens `http://127.0.0.1:7403` | **the story** (amended 2026-11-20): the made-up person, and the one request the tour follows: an outside AI asked "who haven't I replied to this week, and what's on Thursday?". Each later step is part of how that request is handled safely: the AI signs in (`sign-in`), gets what its level allows (`levels`), needs the user's yes for a detail (`ticket`), can be switched off (`switch`), and every step is in the log (`log`). Then the made-up life and what the demo will show (demo/README.md; README.md "The three rules at the line") |
+| `welcome` | Errands | | opens `http://127.0.0.1:7403` | **the story** (amended 2026-11-20): the made-up person, and the one request the tour follows: an outside AI asked "who haven't I replied to this week, and what's on Thursday?". Each later step is part of how that request is handled safely: the AI signs in (`sign-in`), gets what its level allows (`levels`), needs the user's yes for a detail (`ticket`), can be switched off (`switch`), and every step is in the log (`log`). Then the made-up life and what the demo will show (demo/README.md; README.md "The Three Principles") |
 | `sign-in` | Domains, Approvals | S5's setup; the sign-in | taps **Open sign-ins** under Outside access; the mock AI opens its sign-in page in the browser; types the pairing code there; compares the card's codes and taps **Allow** | the connector's sign-in: the window, the pairing code, the one consent card, nothing facing the internet asking for a password (docs/connector.md "Sign-in") |
 | `levels` | Domains, Log | S2 | watches the mock AI ask about mail at `summary`; raises Email to `basics` for the caller `claude`; watches the same question again | what each level returns, and that the page decides from then on (README.md "Levels"; docs/connector.md "Levels and tickets, as a caller meets them") |
 | `ticket` | Approvals | S1 (the ticket) | watches the mock AI ask for a detail at `full`; opens the card on Approvals and taps **Send once**; then lowers Email back to `summary` | a detail beyond the contract comes back as a placeholder and a ticket; the card shows what would leave, to whom and why; it is collected once, and a second time says `collected` (docs/connector.md, as above) |
@@ -2375,7 +2375,7 @@ the tour says. You ask its questions, show its explanations, and pass the answer
    stop until they confirm.
 2. Run `python -m pda.install --agent plan`. Its first step is the **orientation**: show its five parts as
    given (what an Ark is, "Consistent and accurate, not approximate", why someone would want one, the three
-   rules at the line, what today is), with the first part's picture under its words (the image itself, the
+   principles, what today is), with the first part's picture under its words (the image itself, the
    PNG its `image_png` names, attached or opened; its text in a fixed-width block, unchanged, only for a chat
    that can show no image; never a picture of the agent's own: DR-370), then ask
    "ready, or would you like to hear more first?" and give the "more" topics one at a time, as given. Assume

@@ -10467,6 +10467,27 @@ user's (their edit of 2026-12-02): this adds images alone, each with its alt tex
 - **Tested**: `pda/install/tests/test_pictures.py` holds each README picture to a file of the repository with its alt
   text, and the animation to an APNG of five looping frames.
 
+## DR-382: The Ark explained, as a ship
+
+**Status:** accepted, 2026-12-02. The release's visuals, part 3: one animated page that explains the architecture.
+
+- **What**: `docs/images/ark-explained.html`, the Ark drawn as an ark's hull cut open. Each room is one part of
+  [the architecture](architecture.md), named by its own name, with the thing it stands for drawn inside. The top deck:
+  the MCP connector at the bow (the Funnel sidecar's antenna above it), the gateway (one door per kind of client), the
+  data store in the hold (bronze, silver, gold), the sources at the stern (labelled Connectors); the page in the
+  deckhouse (the page sidecar's mast on top). The lower deck holds the gateway's four jobs, access, disclosure,
+  approvals (the push sender folded in) and the audit log, and the Ark's own assistant on its local model. The hull is
+  your computer's internal networks; the ways out are named under it. Four walk-throughs animate how the parts work
+  together (an outside AI asks; you approve; data comes aboard; your own assistant), each step in words beside the
+  picture, and a tap on a room says what it is.
+- **Left out**: the action agent and its host-side door, to keep the drawing on the core; the page says so and points
+  to the architecture.
+- **How it looks**: GitHub's own palette and system fonts, so it sits beside the repository's other pictures; light or
+  dark follows the system. `prefers-reduced-motion` shows each step still.
+- **How it is built**: one self-contained file, inline CSS and JS, no request leaves the page. Generic names alone
+  ([names.md](names.md)); no data and no state.
+- **Not done here**: the README is the user's words, so it links nothing yet; a link is proposed with the pull request.
+
 ## DR-383: The dates a question names are worked out and checked by code, and the figures carry who wrote most and each day's first event
 
 **Status:** accepted, 2026-12-04. From the first nights' tuning cards (3 December 2026: Accuracy 44 of 77 on

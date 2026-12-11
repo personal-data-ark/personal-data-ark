@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 260" width="660" height="260" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 340" width="830" height="340" role="img" aria-labelledby="t d">
 <title id="t">What an Ark is</title>
-<desc id="d">Your email and calendar services bring your data into your Ark on your computer, and from your Ark only the answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT (untested).</desc>
+<desc id="d">Your online services, such as email, calendar, contacts, shopping, smart home, and health and fitness, and the local data on your computer, such as apps you build, files and photos, come into your Ark on your own computer, and from your Ark, past your rules, only the answers you allow go out to the AI assistants you choose, such as Claude, ChatGPT (untested) and other local AIs, in a picture of what an Ark can hold, not of what is built today.</desc>
 <style>
 :root{--card:#ffffff;--edge:#e2e1db;--ink:#1b1b1a;--muted:#55554f;--box:#fbfbf9;--box-line:#c9c8c1;--dash:#8a8a82;--accent:#0f5e57}
 @media (prefers-color-scheme:dark){:root{--card:#1d2526;--edge:#3a4644;--ink:#e8ece9;--muted:#a9b4b2;--box:#263031;--box-line:#55625f;--dash:#8a9693;--accent:#5fb3ad}}
@@ -9,47 +9,76 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-
 .accent{fill:var(--accent)}
 .box{fill:var(--box);stroke:var(--box-line)}
 .icons{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
-.flow{stroke:var(--accent);stroke-width:2}
+.in{fill:none;stroke:var(--muted);stroke-width:1.4;opacity:.75}
+.flow{fill:none;stroke:var(--accent);stroke-width:2}
 </style>
-<rect x="0.5" y="0.5" width="659" height="259" rx="10" style="fill:var(--card);stroke:var(--edge)"/>
+<rect x="0.5" y="0.5" width="829" height="339" rx="10" style="fill:var(--card);stroke:var(--edge)"/>
 
-<text x="16" y="30" font-size="13" font-weight="600" class="muted">Your online services</text>
-<rect x="10" y="44" width="158" height="196" rx="12" class="box"/>
+<text x="18" y="30" font-size="13" font-weight="600" class="muted">Your online services</text>
+<rect x="12" y="44" width="196" height="280" rx="12" class="box"/>
 <g class="icons" aria-hidden="true">
-  <rect x="24" y="86" width="28" height="20" rx="3"/>
-  <path d="M24 89 l14 10 l14 -10"/>
-  <rect x="25" y="149" width="26" height="24" rx="3"/>
-  <path d="M25 156 h26"/>
-  <path d="M31 146 v6 M45 146 v6"/>
+  <g transform="translate(40 72)"><rect x="-14" y="-10" width="28" height="20" rx="3"/><path d="M-14,-7 l14,10 l14,-10"/></g>
+  <g transform="translate(40 114)"><rect x="-13" y="-9" width="26" height="22" rx="3"/><path d="M-13,-2 h26 M-7,-12 v6 M7,-12 v6"/></g>
+  <g transform="translate(40 156)"><circle cx="0" cy="-5" r="5"/><path d="M-10,11 a10,8 0 0 1 20,0"/></g>
+  <g transform="translate(40 198)"><rect x="-10" y="-5" width="20" height="16" rx="2"/><path d="M-5,-5 v-2 a5,5 0 0 1 10,0 v2"/></g>
+  <g transform="translate(40 240)"><path d="M-13,1 L0,-11 L13,1 M-9,-2 V11 H9 V-2"/><circle cx="0" cy="5" r="1.500"/></g>
+  <g transform="translate(40 282)"><path d="M0,10 C-14,0 -12,-10 -5,-10 C-2,-10 0,-7 0,-5 C0,-7 2,-10 5,-10 C12,-10 14,0 0,10 Z"/></g>
 </g>
-<text x="64" y="101" font-size="13">Email</text>
-<text x="64" y="166" font-size="13">Calendar</text>
+<text x="66" y="77" font-size="13">Email</text>
+<text x="66" y="119" font-size="13">Calendar</text>
+<text x="66" y="161" font-size="13">Contacts</text>
+<text x="66" y="203" font-size="13">Shopping</text>
+<text x="66" y="238" font-size="13">Smart home</text>
+<text x="66" y="253" font-size="11" class="muted">devices, sensors</text>
+<text x="66" y="280" font-size="13">Health and fitness</text>
+<text x="66" y="295" font-size="11" class="muted">watch, scale</text>
 
-<line x1="168" y1="126" x2="204" y2="126" style="stroke:var(--muted);stroke-width:1.6"/>
-<path d="M208 126 l-8 -4.5 v9 z" style="fill:var(--muted)"/>
+<g class="in" aria-hidden="true">
+  <path d="M208,72 C250,72 258,162 304,162"/>
+  <path d="M208,114 C250,114 258,162 304,162"/>
+  <path d="M208,156 C250,156 258,162 304,162"/>
+  <path d="M208,198 C250,198 258,162 304,162"/>
+  <path d="M208,240 C250,240 258,162 304,162"/>
+  <path d="M208,282 C250,282 258,162 304,162"/>
+  <path d="M304,162 H350"/>
+</g>
+<path d="M358,162 l-8,-4.500 v9 z" style="fill:var(--muted)"/>
 
-<text x="226" y="30" font-size="13" font-weight="600" class="muted">Your computer</text>
-<rect x="214" y="44" width="220" height="196" rx="14" stroke-width="1.5" stroke-dasharray="6 5" style="fill:none;stroke:var(--dash)"/>
-<g transform="translate(264 54)" aria-hidden="true">
+<text x="274" y="30" font-size="13" font-weight="600" class="muted">Your computer</text>
+<rect x="262" y="44" width="304" height="280" rx="14" stroke-width="1.5" stroke-dasharray="6 5" style="fill:none;stroke:var(--dash)"/>
+<text x="414" y="68" font-size="16" font-weight="600" text-anchor="middle">Your Ark</text>
+<text x="414" y="86" font-size="12" text-anchor="middle" class="muted">your data, you decide who sees what</text>
+<g transform="translate(354 80)" aria-hidden="true">
   <path fill="#7FBFB6" d="M60 14 L84 40 H36 Z"/>
   <rect x="24" y="48" width="72" height="16" rx="5" fill="#2E8A80"/>
   <path fill="#0F5E57" d="M8 72 H112 C108 98 86 110 60 110 C34 110 12 98 8 72 Z"/>
 </g>
-<text x="324" y="188" font-size="16" font-weight="600" text-anchor="middle">Your Ark</text>
-<text x="324" y="207" font-size="12" text-anchor="middle" class="muted">your data, kept here</text>
-<text x="324" y="224" font-size="12" text-anchor="middle" class="muted">you decide who sees what</text>
 
-<line x1="434" y1="126" x2="466" y2="126" class="flow"/>
-<line x1="466" y1="126" x2="496" y2="78" class="flow"/>
-<line x1="466" y1="126" x2="496" y2="126" class="flow"/>
-<line x1="466" y1="126" x2="496" y2="174" class="flow"/>
-<text x="498" y="30" font-size="13" font-weight="600" class="muted">Your AI assistants</text>
-<rect x="498" y="60" width="148" height="36" rx="8" class="box"/>
-<text x="572" y="83" font-size="13" text-anchor="middle">Claude</text>
-<rect x="498" y="108" width="148" height="36" rx="8" class="box"/>
-<text x="572" y="123" font-size="13" text-anchor="middle">ChatGPT</text>
-<text x="572" y="138" font-size="11" text-anchor="middle" class="muted">untested</text>
-<rect x="498" y="156" width="148" height="36" rx="8" class="box"/>
-<text x="572" y="179" font-size="13" text-anchor="middle">others you choose</text>
-<text x="564" y="224" font-size="12" font-weight="600" text-anchor="middle" class="accent">only the answers you allow</text>
+<line x1="414" y1="246" x2="414" y2="204" style="stroke:var(--muted);stroke-width:1.4"/>
+<path d="M414,196 l-4.500,8 h9 z" style="fill:var(--muted)"/>
+<rect x="284" y="246" width="260" height="64" rx="10" class="box"/>
+<text x="296" y="265" font-size="12" font-weight="600" class="muted">Your local data</text>
+<rect x="296" y="274" width="106" height="24" rx="6" class="box"/>
+<text x="349" y="290" font-size="12" text-anchor="middle">Apps you build</text>
+<rect x="410" y="274" width="52" height="24" rx="6" class="box"/>
+<text x="436" y="290" font-size="12" text-anchor="middle">Files</text>
+<rect x="470" y="274" width="62" height="24" rx="6" class="box"/>
+<text x="501" y="290" font-size="12" text-anchor="middle">Photos</text>
+
+<path class="flow" d="M472,162 H596 M596,162 L626,96 M596,162 L626,140 M596,162 L626,184 M596,162 L626,228"/>
+<circle cx="566" cy="162" r="10" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<path class="flow" d="M561,162 l3.500,3.500 l6,-7.500" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="536" y="178" width="60" height="16" style="fill:var(--card)"/>
+<text x="566" y="190" font-size="11" font-weight="600" text-anchor="middle" class="accent">your rules</text>
+
+<text x="626" y="30" font-size="13" font-weight="600" class="muted">Your AI assistants</text>
+<rect x="626" y="79" width="192" height="34" rx="8" class="box"/>
+<text x="722" y="101" font-size="13" text-anchor="middle">Claude</text>
+<rect x="626" y="123" width="192" height="34" rx="8" class="box"/>
+<text x="722" y="145" font-size="13" text-anchor="middle">ChatGPT</text>
+<rect x="626" y="167" width="192" height="34" rx="8" class="box"/>
+<text x="722" y="189" font-size="13" text-anchor="middle">Other Local AIs</text>
+<rect x="626" y="211" width="192" height="34" rx="8" class="box"/>
+<text x="722" y="233" font-size="13" text-anchor="middle">Duet, Muse, Grokbot, etc</text>
+<text x="722" y="272" font-size="12" font-weight="600" text-anchor="middle" class="accent">only the answers you allow</text>
 </svg>

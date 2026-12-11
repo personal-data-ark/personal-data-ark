@@ -8,7 +8,7 @@
 ## Start here
 
 - [AGENTS.md](AGENTS.md): how an agent installs and tours the demo, diagnoses and removes it, and its rules
-- [README.md](README.md): what the Ark is, the three rules at the line, levels, the demo and how to install it
+- [README.md](README.md): what the Ark is, the three principles, levels, the demo and how to install it
 - [demo/README.md](demo/README.md): the made-up life, what the demo shows (S1 to S6), the walk-through and the installer
 - [deploy/README.md](deploy/README.md): the compose files and an Ark of your own; not for the demo, which the installer sets up
 - [The Claude Code skill](.claude/skills/install-ark/SKILL.md): AGENTS.md's guide in Claude Code's terms, over the same engine

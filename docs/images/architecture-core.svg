@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 856" width="400" height="856" role="img" aria-labelledby="t d">
+<title id="t">The Ark's core parts and doors</title>
+<desc id="d">The Personal Data Ark's parts and how they connect. Two outside parties, each with one way in: an outside AI such as Claude reaches the Ark over MCP, HTTPS and OAuth through the Tailscale Funnel sidecar to the connector, and the connector reaches the gateway by one internal port and a shared secret; you reach your page from your phone over your tailnet only, through the page sidecar to the page server, which reaches the gateway by its internal API. Inside, every container sits on internal networks with no route out: the gateway holds the levels, placeholders, tickets, approval cards and the log; it reads the data store (bronze, silver, gold) by code; the sources bring mail and calendar in read-only; the assistant (Hermes Agent) asks through the gateway's read tools and reaches the local model through the model door. The named ways out: the Funnel and page sidecars, the push sender, the sources with real accounts, and the one-off model pull.</desc>
+<style>
+:root{--bg:#fffdf8;--ink:#1f2a2c;--muted:#5b6566;--line:#b9b2a4;--box:#ffffff;--inside:#eef4f3;--inside-line:#1d5c63;--accent:#1d5c63;--accent-soft:#dcecea;--out:#3a66b8;--out-soft:#e3eaf7;--vm:#9a6212;--vm-soft:#f6ead6;--arrow:#4a5556}
+@media (prefers-color-scheme:dark){:root{--bg:#1d2526;--ink:#e8ece9;--muted:#a9b4b2;--line:#55625f;--box:#263031;--inside:#203030;--inside-line:#5fb3ad;--accent:#5fb3ad;--accent-soft:#1f3a3a;--out:#7ea6ec;--out-soft:#1c2a40;--vm:#e2a84c;--vm-soft:#3a2e1a;--arrow:#b7c2c0}}
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.bg{fill:var(--bg)}
+.h{font-size:18px;font-weight:700}
+.b{font-size:15px;font-weight:700}
+.g{font-size:17px;font-weight:700}
+.m{fill:var(--muted)}
+.z{fill:var(--muted);font-weight:700;letter-spacing:1px}
+.c{text-anchor:middle}
+.box{fill:var(--box);stroke:var(--line);stroke-width:1.5}
+.out{fill:var(--out-soft);stroke:var(--out);stroke-width:1.5}
+.gw{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.5}
+.vm{fill:var(--vm-soft);stroke:var(--vm);stroke-width:2;stroke-dasharray:6 4}
+.ins{fill:var(--inside);stroke:var(--inside-line);stroke-width:1.5;stroke-dasharray:5 4}
+.ar{stroke:var(--arrow);stroke-width:2;fill:none}
+.ah{fill:var(--arrow)}
+</style>
+<defs>
+<marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+<rect class="bg" width="400" height="1084"/>
+<text class="h" x="16" y="32">The Ark: its parts and doors</text>
+
+<!-- outside parties -->
+<text class="z" x="16" y="60">THE INTERNET</text>
+<text class="z" x="208" y="60">YOUR TAILNET</text>
+<rect class="out" x="16" y="68" width="176" height="52" rx="8"/>
+<text class="b c" x="104" y="90">Outside AI</text>
+<text class="c" x="104" y="110">e.g. Claude</text>
+<rect class="out" x="208" y="68" width="176" height="52" rx="8"/>
+<text class="b c" x="296" y="90">Your phone</text>
+<text class="c" x="296" y="110">the Ark's page</text>
+
+<path class="ar" d="M40 120V158" marker-end="url(#e)"/>
+<text x="50" y="145">MCP · HTTPS · OAuth</text>
+<path class="ar" d="M232 120V158" marker-end="url(#e)"/>
+<text x="242" y="145">tailnet only</text>
+
+<!-- inside: internal networks -->
+<rect class="ins" x="6" y="186" width="388" height="578" rx="12"/>
+
+<rect class="box" x="16" y="160" width="176" height="52" rx="8"/>
+<text class="b c" x="104" y="182">Funnel sidecar</text>
+<text class="c" x="104" y="202">the public address</text>
+<rect class="box" x="208" y="160" width="176" height="52" rx="8"/>
+<text class="b c" x="296" y="182">Page sidecar</text>
+<text class="c" x="296" y="202">tailscale serve</text>
+
+<path class="ar" d="M40 212V248" marker-end="url(#e)"/>
+<path class="ar" d="M232 212V248" marker-end="url(#e)"/>
+
+<rect class="box" x="16" y="250" width="176" height="72" rx="8"/>
+<text class="b c" x="104" y="273">Connector</text>
+<text class="c" x="104" y="293">sign-in, guards,</text>
+<text class="c" x="104" y="311">kill switch</text>
+<rect class="box" x="208" y="250" width="176" height="72" rx="8"/>
+<text class="b c" x="296" y="273">Page server</text>
+<text class="c" x="296" y="293">cards, domains,</text>
+<text class="c" x="296" y="311">errands, chat, log</text>
+
+<path class="ar" d="M40 322V372" marker-end="url(#e)"/>
+<text x="50" y="352">one port + secret</text>
+<path class="ar" d="M232 322V372" marker-end="url(#e)"/>
+<text x="242" y="352">internal API</text>
+
+<rect class="gw" x="16" y="374" width="368" height="76" rx="10"/>
+<text class="g c" x="200" y="398">Gateway</text>
+<text class="c" x="200" y="419">levels, placeholders, tickets,</text>
+<text class="c" x="200" y="438">approval cards, the log</text>
+
+<path class="ar" d="M40 450V498" marker-end="url(#e)"/>
+<text x="50" y="479">reads, by code</text>
+<path class="ar" d="M232 452V498" marker-start="url(#e)" marker-end="url(#e)"/>
+<text x="242" y="479">read tools</text>
+
+<rect class="box" x="16" y="500" width="176" height="52" rx="8"/>
+<text class="b c" x="104" y="522">Data store</text>
+<text class="c" x="104" y="542">bronze · silver · gold</text>
+<rect class="box" x="208" y="500" width="176" height="52" rx="8"/>
+<text class="b c" x="296" y="522">Assistant</text>
+<text class="c" x="296" y="542">Hermes Agent</text>
+
+<path class="ar" d="M40 594V554" marker-end="url(#e)"/>
+<text x="50" y="579">read-only in</text>
+<path class="ar" d="M232 552V594" marker-end="url(#e)"/>
+
+<rect class="box" x="16" y="596" width="176" height="52" rx="8"/>
+<text class="b c" x="104" y="618">Sources</text>
+<text class="c" x="104" y="638">mail, calendar</text>
+<rect class="box" x="208" y="596" width="176" height="52" rx="8"/>
+<text class="b c" x="296" y="618">Model door</text>
+<text class="c" x="296" y="638">model calls only</text>
+
+<path class="ar" d="M232 648V686" marker-end="url(#e)"/>
+<rect class="box" x="208" y="688" width="176" height="52" rx="8"/>
+<text class="b c" x="296" y="710">Ollama</text>
+<text class="c" x="296" y="730">the local model</text>
+
+<text class="z" x="20" y="700">INSIDE</text>
+<text class="m" x="20" y="720">internal networks,</text>
+<text class="m" x="20" y="740">no route out</text>
+
+<text class="b" x="16" y="780">The named ways out</text>
+<text class="m" x="16" y="801">the two sidecars; the push sender (a</text>
+<text class="m" x="16" y="821">card's id, to your phone); the sources</text>
+<text class="m" x="16" y="841">(real accounts); the model pull (once)</text>
+</svg>

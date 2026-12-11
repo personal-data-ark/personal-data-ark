@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the Ark works</title>
+<!-- An explainer, not a live view: the Personal Data Ark's architecture (docs/architecture.md) drawn as a ship cut
+     open. Each room is one part, with the technical thing it stands for drawn inside; four walk-throughs animate how
+     the parts work together, with the words beside them. One self-contained file: no request leaves the page.
+     Generic names only (docs/names.md); no data, no state. DR-382. -->
+<style>
+  /* GitHub's own palette (Primer), light first, dark when the system is dark. */
+  :root { --y: #0969da; --c: #1b7c83; --p: #8250df; --v: #bc4c00; --g: #1a7f37; --o: #bc4c00; --r: #cf222e;
+    --bg: #ffffff; --card: #f6f8fa; --edge: #d0d7de; --ink: #1f2328; --dim: #59636e; --acc: var(--y);
+    --space1: #ffffff; --hull1: #f6f8fa; --hull2: #eef1f4; --hull3: #e6eaef; --rim: #8c959f; --struct: #f6f8fa;
+    --room1: #ffffff; --room2: #ffffff; --frame: #d0d7de; --panel: #ffffff; --line2: #d0d7de; --metal1: #afb8c1; --metal2: #6e7781;
+    --bronze: #bc4c00; --bronzedk: #953800; --silver: #afb8c1; --silverdk: #6e7781; --gold: #d4a72c; --golddk: #9a6700; --sea: #54aeff;
+    --disp: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --y: #4493f8; --c: #39c5cf; --p: #ab7df8; --v: #db6d28; --g: #3fb950; --o: #db6d28; --r: #f85149;
+    --bg: #0d1117; --card: #151b23; --edge: #3d444d; --ink: #f0f6fc; --dim: #9198a1;
+    --space1: #0d1117; --hull1: #151b23; --hull2: #12171e; --hull3: #10151b; --rim: #656c76; --struct: #151b23;
+    --room1: #0d1117; --room2: #0d1117; --frame: #3d444d; --panel: #151b23; --line2: #3d444d; --metal1: #9198a1; --metal2: #656c76;
+    --bronze: #db6d28; --bronzedk: #9b4215; --silver: #9198a1; --silverdk: #656c76; --gold: #d29922; --golddk: #9e6a03; --sea: #1f6feb; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--disp); }
+  .page { max-width: 1280px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 60px max(16px, env(safe-area-inset-left, 0px)); }
+  h2 { font: 600 20px/1.25 var(--disp); color: var(--ink); margin: 36px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--edge); }
+  .lede { max-width: 900px; margin: 0 0 16px; font-size: 16.5px; }
+  .lede b { font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+  button { font: 500 14px var(--disp); color: var(--ink); background: var(--card); border: 1px solid var(--edge); padding: 5px 12px; border-radius: 6px; cursor: pointer; line-height: 20px; }
+  button:hover { background: var(--hull2); }
+  button.on, button.on:hover { color: #fff; background: var(--acc); border-color: var(--acc); }
+  button:focus-visible, ol.steps li:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .bar .gap { flex: 1 1 10px; }
+  /* The ship fits the screen it opens on: as wide as the page, never taller than what the buttons leave
+     (--bar is the buttons' height, set by the script; 1.906 is the drawing's width over its height). */
+  #host { overflow-x: auto; border-radius: 6px; border: 1px solid var(--edge); background: var(--space1); }
+  #host svg { display: block; margin: 0 auto; height: auto; width: min(100%, calc((100vh - var(--bar, 64px) - 30px) * 1.906)); width: min(100%, calc((100dvh - var(--bar, 64px) - 30px) * 1.906)); }
+  @media (orientation: portrait) and (max-width: 700px) { #host svg { width: 940px; } }
+  @media (max-width: 1100px) { button { font-size: 12px; padding: 4px 9px; } .bar { gap: 6px; margin-bottom: 8px; } }
+  .story { margin-top: 14px; }
+  .story .intro { font-size: 16px; margin: 0 0 8px; }
+  .story .intro b { font: 600 16px var(--disp); color: var(--acc); margin-right: 8px; }
+  ol.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; }
+  ol.steps li { display: flex; gap: 11px; padding: 11px 13px; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg); cursor: pointer; opacity: .62; transition: opacity .25s, border-color .25s; }
+  ol.steps li.done { opacity: .9; }
+  ol.steps li.now { opacity: 1; border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; }
+  ol.steps i { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--acc); color: var(--bg); font: 600 12px/24px var(--disp); text-align: center; font-style: normal; color: #fff; }
+  ol.steps b { display: block; font-weight: 600; margin-bottom: 2px; }
+  ol.steps span { color: var(--dim); font-size: 14px; }
+  .about { margin-top: 10px; padding: 11px 14px; border: 1px solid var(--edge); border-radius: 6px; background: var(--card); color: var(--dim); min-height: 46px; }
+  .about b { color: var(--ink); }
+  .about em, .part em { font-style: normal; color: var(--dim); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+  .part { padding: 12px 14px; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg); }
+  .part b { font: 600 15px var(--disp); }
+  .part em { display: block; font-size: 13px; margin: 1px 0 5px; }
+  .part span { color: var(--dim); font-size: 14px; }
+  .rules { counter-reset: r; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; padding: 0; margin: 0; list-style: none; }
+  .rules li { padding: 12px 14px 12px 46px; border: 1px solid var(--edge); background: var(--bg); border-radius: 6px; position: relative; color: var(--dim); font-size: 14px; }
+  .rules li::before { counter-increment: r; content: counter(r); position: absolute; left: 14px; top: 9px; font: 600 12px/22px var(--disp); width: 22px; height: 22px; border-radius: 50%; text-align: center; background: var(--card); border: 1px solid var(--edge); color: var(--dim); top: 12px; }
+  .rules b { display: block; color: var(--ink); font-size: 15px; }
+  .foot { margin-top: 26px; color: var(--dim); font-size: 13px; }
+
+  svg text { font-family: var(--disp); }
+  .rn { font-size: 14px; font-weight: 600; fill: var(--ink); }
+  .rs { font-size: 11.5px; fill: var(--dim); }
+  .room { cursor: pointer; }
+  .rf { fill: none; stroke: var(--frame); stroke-width: 1.2; transition: stroke .2s; }
+  .room:hover .rf, .room.sel .rf { stroke: var(--dim); stroke-width: 2; }
+  .room.hot .rf { stroke: var(--acc); stroke-width: 2.6; }
+  .lamp { fill: var(--g); }
+  .stage rect { transition: stroke .2s; }
+  .stage.lit rect { stroke: var(--acc); stroke-width: 2.2; }
+  .glowable.lit { filter: drop-shadow(0 0 3px var(--acc)); }
+  #gold.lit { filter: drop-shadow(0 0 4px var(--gold)); }
+  .agent.lit .core { animation-duration: .5s; }
+  .trail { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+  .trailbg { fill: none; stroke: var(--bg); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
+  .num circle { stroke: var(--bg); stroke-width: 2; }
+  .num text { font-size: 12.5px; font-weight: 600; fill: #fff; text-anchor: middle; }
+  .pk text { font-size: 11px; font-weight: 600; fill: #fff; }
+  .pipe { stroke-dasharray: 4 9; animation: dash 1s linear infinite; }
+  .conv { animation: nudge 1.1s ease-in-out infinite; }
+  .core { animation: pulse 1.6s ease-in-out infinite; }
+  .shine { animation: pulse 2.6s ease-in-out infinite; }
+  .wave { fill: none; stroke: var(--c); stroke-width: 1.6; transform-box: fill-box; transform-origin: 50% 100%; animation: send 1.6s ease-out infinite; }
+  @keyframes dash { to { stroke-dashoffset: -13; } }
+  @keyframes nudge { 50% { transform: translateX(-4px); opacity: .5; } }
+  @keyframes pulse { 50% { opacity: .5; } }
+  @keyframes send { 0% { opacity: .9; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.3); } }
+  @media (prefers-reduced-motion: reduce) { svg * { animation: none !important; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="bar" id="bar"><span id="tabs"></span><span class="gap"></span><span id="ctl"></span></div>
+  <div id="host"></div>
+  <div class="story"><p class="intro" id="intro"></p><ol class="steps" id="steps"></ol></div>
+  <div class="about" id="about" aria-live="polite">Tap any room of the ship to read what it is.</div>
+  <h2>What this is</h2>
+  <p class="lede">The Personal Data Ark is a data store on <b>your own computer</b> that holds your mail, your calendar and your errands,
+    and decides what outside AIs, such as Claude, may see of them. An outside AI asks through <b>one door</b>; the gateway answers within
+    rules you set per AI and per domain, puts placeholders where people's names would be, and logs every answer before it leaves.
+    Anything beyond your rules waits on an <b>approval card</b> on your phone. The drawing above is that system, cut open like the hull of an ark. Pick a walk-through and watch what moves.</p>
+  <h2>The parts, in plain words</h2><div class="grid" id="parts"></div>
+  <h2>The rules the ship runs by</h2><ol class="rules" id="rules"></ol>
+  <p class="foot">A drawing of how the Ark is built, not a live view: it shows no data and no state. The names are the generic ones the code
+    and the documents use (docs/names.md); your own Ark may show names of its own. The action agent (a walled VM for web tasks you approve) is left out to keep the drawing simple; it, and the full picture, are in docs/architecture.md.</p>
+</div>
+<script>
+(() => {
+  // ------------------------------------------------------------------ small drawing words
+  const R = (x, y, w, h, f, e = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" ${e}/>`;
+  const C = (x, y, r, f, e = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${e}/>`;
+  const P = (d, f, e = '') => `<path d="${d}" fill="${f}" ${e}/>`;
+  const L = (d, s, w = 1.5, e = '') => `<path d="${d}" fill="none" stroke="${s}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${e}/>`;
+  const T = (x, y, t, size = 11, f = 'var(--ink)', e = '') => `<text x="${x}" y="${y}" font-size="${size}" fill="${f}" ${e}>${t}</text>`;
+  const MID = 'text-anchor="middle"', BOLD = 'font-weight="600"';
+  const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
+
+  // ------------------------------------------------------------------ the rooms: x, y, w, h, name, what it is, (where the name sits: down, across)
+  // The top deck reads from the bow: the connector an outside AI comes through, the gateway, the data store in the hold,
+  // the connectors (the sources) at the stern; the page sits in the deckhouse. Under the gateway, the lower deck holds
+  // the gateway's four jobs, and the Ark's own assistant.
+  const ROOMS = {
+    page: [520, 250, 392, 112, 'Page', 'what your phone opens (the deckhouse)'],
+    hatch: [300, 396, 170, 160, 'MCP connector', 'the door for outside AIs'],
+    gateway: [482, 396, 340, 160, 'Gateway', 'the rules, held in code; its four jobs below'],
+    hold: [834, 396, 330, 160, 'Data store', 'the hold: Postgres in three layers'],
+    intake: [1176, 396, 204, 160, 'Connectors', 'the sources, read-only', 140],
+    access: [340, 570, 198, 150, 'Access', 'who may ask'],
+    disclosure: [550, 570, 198, 150, 'Disclosure', 'how much leaves'],
+    approvals: [760, 570, 198, 150, 'Approvals', 'you decide the rest'],
+    audit: [970, 570, 198, 150, 'Audit log', 'nothing leaves unrecorded'],
+    crew: [1180, 570, 200, 150, 'Your assistant', 'on a local model'] };
+  const room = (id, inner) => { const [x, y, w, h, name, sub, ty = 20, tx = 12] = ROOMS[id];
+    return `<g class="room" data-id="${id}">${R(x, y, w, h, 'url(#gRoom)', 'rx="4"')}${inner}<text class="rn" x="${x + tx}" y="${y + ty}">${name}</text><text class="rs" x="${x + tx}" y="${y + ty + 14}">${sub}</text>` +
+      `<rect class="rf" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/><circle class="lamp" cx="${x + w - 14}" cy="${y + 14}" r="4.6"/></g>`; };
+
+  // ------------------------------------------------------------------ the technical parts drawn inside them
+  const sheet = (x, y) => P(`M${x} ${y} h24 l10 10 v36 h-34 Z`, 'var(--bronze)', 'stroke="var(--room2)" stroke-width="1.2"') + P(`M${x + 24} ${y} v10 h10 Z`, 'var(--bronzedk)') + L(`M${x + 6} ${y + 19} h21 M${x + 6} ${y + 26} h21 M${x + 6} ${y + 33} h13`, 'var(--room2)', 1.5, 'opacity=".55"');
+  const grid = (x, y) => R(x, y, 56, 36, 'var(--silver)', 'rx="2" stroke="var(--room2)" stroke-width="1.2"') + R(x, y, 56, 9, 'var(--silverdk)', 'rx="2"') + L(`M${x + 19} ${y} v36 M${x + 38} ${y} v36 M${x} ${y + 18} h56 M${x} ${y + 27} h56`, 'var(--room2)', 1, 'opacity=".5"');
+  const db = (x, y, w, h) => P(`M${x} ${y + 7} v${h - 14} a${w / 2} 7 0 0 0 ${w} 0 v${-(h - 14)} Z`, 'url(#gGold)') + `<ellipse cx="${x + w / 2}" cy="${y + 7}" rx="${w / 2}" ry="7" fill="var(--gold)"/><ellipse class="shine" cx="${x + w / 2}" cy="${y + 7}" rx="${w / 2 - 5}" ry="3.6" fill="#fff" opacity=".6"/>` +
+    [1, 2].map(i => L(`M${x} ${y + 7 + i * (h - 14) / 3} a${w / 2} 7 0 0 0 ${w} 0`, 'var(--golddk)', 1.5)).join('');
+  // an assistant profile: a chip, drawn where it works
+  const chip = (id, x, y, label, col) => `<g class="agent glowable" id="ag-${id}">` + L(`M${x - 23} ${y - 8} h6 M${x - 23} ${y + 8} h6 M${x + 17} ${y - 8} h6 M${x + 17} ${y + 8} h6 M${x - 8} ${y - 23} v6 M${x + 8} ${y - 23} v6 M${x - 8} ${y + 17} v6 M${x + 8} ${y + 17} v6`, col, 2) +
+    R(x - 17, y - 17, 34, 34, 'var(--panel)', `rx="6" stroke="${col}" stroke-width="2"`) + C(x, y, 7, col, 'class="core"') + T(x, y + 38, label, 10.5, 'var(--ink)', MID) + `</g>`;
+  const fan = (x, y, r) => C(x, y, r, 'var(--room2)', 'stroke="var(--c)" stroke-width="1.6"') + `<g>${[0, 60, 120, 180, 240, 300].map(a => P(`M${x} ${y} q${r * .5} ${-r * .35} ${r * .82} ${-r * .1} q${-r * .2} ${r * .32} ${-r * .82} ${r * .1} Z`, 'var(--c)', `opacity=".75" transform="rotate(${a} ${x} ${y})"`)).join('')}</g>` + C(x, y, 4, 'var(--ink)');
+  const node = (x, y, w, h, title, sub, icon) => R(x, y, w, h, 'var(--panel)', 'rx="8" stroke="var(--dim)" stroke-width="1.3" stroke-dasharray="5 4" opacity=".92"') + icon + T(x + 58, y + h / 2 - 2, title, 12, 'var(--ink)', BOLD) + T(x + 58, y + h / 2 + 13, sub, 10.5, 'var(--dim)');
+  const phone = (x, y) => R(x, y, 15, 27, 'var(--panel)', 'rx="3.5" stroke="var(--ink)" stroke-width="1.5"') + R(x + 3, y + 4, 9, 15, 'var(--c)', 'opacity=".7" rx="1"');
+  const tile = (x, name, icon) => T(x, 280, name, 9.5, 'var(--dim)', MID) + R(x - 20, 286, 40, 40, 'var(--panel)', 'rx="7" stroke="var(--c)" stroke-width="1.4"') + icon(x) + R(x - 4, 326, 8, 70, 'url(#gPipe)') + L(`M${x} 328 V396`, 'var(--c)', 2, 'class="pipe"');
+  const env = x => R(x - 11, 298, 22, 16, 'none', 'rx="2" stroke="var(--ink)" stroke-width="1.5"') + L(`M${x - 11} 299 l11 8 l11 -8`, 'var(--ink)', 1.5);
+  const cal = x => R(x - 11, 297, 22, 19, 'none', 'rx="2" stroke="var(--ink)" stroke-width="1.5"') + L(`M${x - 11} 303 h22 M${x - 5} 294 v5 M${x + 5} 294 v5`, 'var(--ink)', 1.5) + R(x - 2, 307, 5, 5, 'var(--c)');
+  // a check the gateway or the connector makes: a lit plate in a column
+  const stage = (x0, y0, step, w, h, i, id, label, icon) => `<g class="stage" id="st-${id}">${R(x0, y0 + i * step, w, h, 'var(--panel)', 'rx="6" stroke="var(--line2)" stroke-width="1.3"')}${icon(x0 + 13, y0 + i * step + h / 2)}${T(x0 + 28, y0 + i * step + h / 2 + 4, label, 10.5)}</g>`;
+  const gs = (i, id, label, icon) => stage(494, 440, 22, 152, 19, i, id, label, icon), hs = (i, id, label, icon) => stage(310, 444, 27, 140, 22, i, id, label, icon);
+  const I = {
+    check: (x, y) => R(x - 6, y - 6, 12, 12, 'none', 'rx="2" stroke="var(--c)" stroke-width="1.5"') + L(`M${x - 3.5} ${y} l2.6 3 l4.8 -6`, 'var(--c)', 1.7),
+    bars: (x, y) => L(`M${x - 5} ${y + 5} v-3 M${x} ${y + 5} v-7 M${x + 5} ${y + 5} v-11`, 'var(--c)', 2.2),
+    mask: (x, y) => C(x, y - 2, 4.5, 'none', 'stroke="var(--c)" stroke-width="1.5"') + R(x - 7, y - 4, 14, 4, 'var(--c)') + L(`M${x - 6} ${y + 7} q6 -6 12 0`, 'var(--c)', 1.5),
+    ticket: (x, y) => P(`M${x - 7} ${y - 5} h14 v3.5 a1.5 1.5 0 0 0 0 3 v3.5 h-14 v-3.5 a1.5 1.5 0 0 0 0 -3 Z`, 'none', 'stroke="var(--c)" stroke-width="1.5"'),
+    lines: (x, y) => L(`M${x - 6} ${y - 5} h12 M${x - 6} ${y} h12 M${x - 6} ${y + 5} h8`, 'var(--c)', 1.7),
+    key: (x, y) => C(x - 3, y, 4, 'none', 'stroke="var(--c)" stroke-width="1.6"') + L(`M${x + 1} ${y} h7 M${x + 6} ${y} v3`, 'var(--c)', 1.6),
+    shield: (x, y) => P(`M${x} ${y - 7} l6 2.5 v4 q0 5 -6 7.5 q-6 -2.5 -6 -7.5 v-4 Z`, 'none', 'stroke="var(--c)" stroke-width="1.5"') };
+
+  const as = (i, id, label, icon) => stage(352, 610, 26, 136, 21, i, id, label, icon);
+  const door = (t, i) => { const x = 540 + i * 60; return `<g class="glowable" id="door-${t}">${R(x, 452, 44, 50, 'var(--panel)', 'rx="4" stroke="var(--line2)" stroke-width="1.3"')}${R(x + 8, 460, 28, 42, 'var(--hull2)', 'rx="2"')}${C(x + 30, 482, 2.2, 'var(--dim)')}</g>` + T(x + 22, 516, t, 9, 'var(--dim)', MID); };
+  const inside = {
+    page: [['Approvals', 300], ['Domains', 312], ['Errands', 324], ['Chat', 336], ['Log', 348]].map(([t, y], i) => C(538, y - 3.5, 2.2, i ? 'var(--dim)' : 'var(--y)') + T(546, y, t, 9.5, i ? 'var(--dim)' : 'var(--ink)')).join('') +
+      `<g class="glowable" id="card">${R(616, 296, 158, 58, 'var(--panel)', 'rx="5" stroke="var(--y)" stroke-width="1.5"')}${T(626, 311, 'Approval card', 9.5, 'var(--ink)', BOLD)}${T(626, 324, 'a detail beyond the level', 9, 'var(--dim)')}` +
+      R(625, 333, 58, 14, 'var(--y)', 'rx="3"') + T(654, 343, 'Send once', 8.5, '#fff', MID + ' font-weight="600"') + R(689, 333, 76, 14, 'none', 'rx="3" stroke="var(--dim)"') + T(727, 343, 'Not this time', 8.5, 'var(--dim)', MID) + `</g>` +
+      T(792, 306, 'cards, levels,', 9.5, 'var(--dim)') + T(792, 318, 'errands, chat, log', 9.5, 'var(--dim)') + T(792, 342, 'tailnet only', 10, 'var(--ink)', BOLD),
+    hatch: hs(0, 'signin', 'sign-in (OAuth)', I.key) + hs(1, 'guards', 'size + rate guards', I.shield) + hs(2, 'port', 'one port + secret', I.lines) +
+      T(312, 545, 'keeps no personal data', 9.5, 'var(--dim)'),
+    gateway: ['connector', 'page', 'assistant', 'local'].map(door).join('') + T(652, 538, 'one door per kind of client · reads gold alone · no way out', 9.5, 'var(--dim)', MID),
+    hold: `<g id="gold">${db(850, 446, 44, 58)}${db(900, 446, 44, 58)}</g>` + T(897, 522, 'Gold', 12.5, 'var(--golddk)', MID + ' ' + BOLD) + T(897, 535, 'what every reader reads', 9.5, 'var(--dim)', MID) +
+      L('M962 472 l-8 8 l8 8 M972 472 l-8 8 l8 8', 'var(--dim)', 2.2, 'class="conv"') + grid(984, 452) + grid(991, 461) + grid(998, 470) + T(1023, 522, 'Silver', 12.5, 'var(--silverdk)', MID + ' ' + BOLD) + T(1023, 535, 'clean records', 9.5, 'var(--dim)', MID) +
+      L('M1074 472 l-8 8 l8 8 M1084 472 l-8 8 l8 8', 'var(--dim)', 2.2, 'class="conv"') + sheet(1094, 448) + sheet(1101, 454) + sheet(1108, 460) + T(1122, 522, 'Bronze', 12.5, 'var(--bronze)', MID + ' ' + BOLD) + T(1122, 535, 'as a source gave it', 9.5, 'var(--dim)', MID),
+    intake: [1240, 1320].map(x => R(x - 5, 396, 10, 88, 'url(#gPipe)') + L(`M${x} 398 V484`, 'var(--c)', 2, 'class="pipe"')).join('') + R(1178, 478, 148, 12, 'url(#gPipeH)') + L('M1320 484 H1180', 'var(--c)', 2, 'class="pipe"') +
+      R(1268, 420, 26, 30, 'var(--panel)', 'rx="4" stroke="var(--c)" stroke-width="1.4"') + L('M1274 435 l4.5 5 l8 -10', 'var(--c)', 2) + T(1300, 432, 'checked', 9, 'var(--dim)') + T(1300, 444, 'at build', 9, 'var(--dim)'),
+    access: as(0, 'consent', 'sign-in + consent', I.key) + as(1, 'contract', 'contract per AI', I.check) + as(2, 'budget', 'reason + budget', I.bars) +
+      `<g class="glowable" id="kill">${R(500, 612, 22, 44, 'var(--panel)', 'rx="11" stroke="var(--r)" stroke-width="1.6"')}${C(511, 624, 7, 'var(--r)')}</g>` + T(511, 672, 'kill', 9, 'var(--dim)', MID) + T(511, 683, 'switch', 9, 'var(--dim)', MID) +
+      T(352, 708, 'checked at every call', 9.5, 'var(--dim)'),
+    disclosure: `<g class="glowable" id="ladder">${R(564, 650, 26, 14, 'var(--c)', 'opacity=".45" rx="2"')}${R(594, 636, 26, 28, 'var(--c)', 'opacity=".7" rx="2"')}${R(624, 620, 26, 44, 'var(--c)', 'rx="2"')}</g>` +
+      T(577, 678, 'sum.', 9, 'var(--dim)', MID) + T(607, 678, 'basics', 9, 'var(--dim)', MID) + T(637, 678, 'full', 9, 'var(--dim)', MID) +
+      `<g class="glowable" id="mask">${R(662, 616, 76, 20, 'var(--panel)', 'rx="10" stroke="var(--p)" stroke-width="1.4"')}${T(700, 630, 'Person A', 10, 'var(--ink)', MID + ' ' + BOLD)}</g>` +
+      `<g class="glowable" id="ticket">${P('M664 646 h30 v6 a3 3 0 0 0 0 6 v6 h-30 v-6 a3 3 0 0 0 0 -6 Z', 'var(--panel)', 'stroke="var(--c)" stroke-width="1.4"')}</g>` + T(700, 659, 'ticket', 9.5, 'var(--dim)') +
+      T(562, 704, 'per AI, per domain', 9.5, 'var(--dim)'),
+    approvals: `<g class="glowable" id="apcard">${R(772, 608, 122, 52, 'var(--panel)', 'rx="5" stroke="var(--y)" stroke-width="1.4"')}${T(780, 624, 'release a detail?', 9, 'var(--ink)')}` +
+      R(780, 636, 50, 14, 'var(--y)', 'rx="3"') + T(805, 646, 'Send once', 7.5, '#fff', MID + ' font-weight="600"') + R(834, 636, 54, 14, 'none', 'rx="3" stroke="var(--dim)"') + T(861, 646, 'Not this time', 7.5, 'var(--dim)', MID) + `</g>` +
+      `<g class="glowable" id="bell">${P('M916 642 q0 -16 12 -18 q12 2 12 18 l3 5 h-30 Z', 'none', 'stroke="var(--y)" stroke-width="1.6"')}${C(928, 651, 2.5, 'var(--y)')}</g>` +
+      T(772, 684, 'a ping to your phone:', 9.5, 'var(--ink)') + T(772, 697, 'fixed words, a card’s id', 9.5, 'var(--dim)') + T(772, 710, 'released once', 9.5, 'var(--dim)'),
+    audit: `<g class="glowable" id="logrows">${[[612, 120], [626, 96], [640, 132], [654, 84], [668, 110]].map(([y, w]) => C(990, y, 2.6, 'var(--g)') + L(`M1000 ${y} h${w}`, 'var(--dim)', 2)).join('')}</g>` +
+      T(982, 696, 'written before an answer leaves;', 9.5, 'var(--ink)') + T(982, 709, 'if it can’t be, nothing does', 9.5, 'var(--dim)'),
+    crew: chip('ask', 1214, 640, 'ask', 'var(--p)') + chip('chat', 1270, 640, 'chat', 'var(--g)') +
+      `<g class="glowable" id="mdoor">${R(1306, 612, 64, 68, 'var(--panel)', 'rx="5" stroke="var(--c)" stroke-width="1.4"')}${R(1306, 612, 10, 68, 'url(#haz)', 'rx="2"')}</g>` + fan(1343, 640, 17) + T(1338, 694, 'model', 9, 'var(--dim)', MID) +
+      T(1192, 712, 'Ollama, behind its own door', 9.5, 'var(--dim)') };
+
+  // ------------------------------------------------------------------ the whole picture
+  const HULL = 'M240,380 L1440,380 C1440,600 1430,720 1380,748 L380,748 C300,748 244,560 240,380 Z';
+  function ship() {
+        const stop = (o, v, a) => `<stop offset="${o}" style="stop-color:var(--${v})${a === undefined ? '' : ';stop-opacity:' + a}"/>`;
+    return `<svg id="art" viewBox="28 26 1540 808" role="img" aria-label="The Personal Data Ark drawn as a ship cut open: each room is one part (the MCP connector, the gateway, the data store, the connectors for mail and calendar, the page; under the gateway its four jobs, access, disclosure, approvals and the audit log; and the assistant on a local model), and animated routes show how they work together.">
+    <defs>
+      <linearGradient id="gHull" x1="0" y1="0" x2="0" y2="1">${stop(0, 'hull1')}${stop(.5, 'hull2')}${stop(1, 'hull3')}</linearGradient>
+      <linearGradient id="gRoom" x1="0" y1="0" x2="0" y2="1">${stop(0, 'room1')}${stop(1, 'room2')}</linearGradient>
+      <linearGradient id="gMetal" x1="0" y1="0" x2="0" y2="1">${stop(0, 'metal1')}${stop(1, 'metal2')}</linearGradient>
+      <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="0">${stop(0, 'golddk')}${stop(.4, 'gold')}${stop(1, 'golddk')}</linearGradient>
+      <linearGradient id="gPipe" x1="0" y1="0" x2="1" y2="0">${stop(0, 'line2')}${stop(.5, 'metal2')}${stop(1, 'line2')}</linearGradient>
+      <linearGradient id="gPipeH" x1="0" y1="0" x2="0" y2="1">${stop(0, 'metal2')}${stop(1, 'line2')}</linearGradient>
+      <pattern id="haz" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="8" height="8" fill="var(--panel)"/><rect width="3" height="8" fill="var(--metal1)"/></pattern>
+      <clipPath id="hc"><path d="${HULL}"/></clipPath>
+      ${['y', 'c', 'p', 'v', 'g'].map(k => `<marker id="mk-${k}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.4" markerHeight="4.4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="var(--${k})"/></marker>`).join('')}
+    </defs>
+    <rect width="1600" height="860" fill="var(--space1)"/>
+    <text x="40" y="70" font-size="34" font-weight="600" fill="var(--ink)">Personal Data Ark</text>
+    ${T(42, 98, 'How it works: the parts, and what moves between them', 15, 'var(--dim)')}
+    <text id="capA" x="1560" y="58" font-size="18" font-weight="600" fill="var(--acc)" text-anchor="end"></text>
+    <text id="capB" x="1560" y="82" font-size="14" fill="var(--ink)" text-anchor="end"></text>
+    <!-- the deckhouse over the gateway -->
+    ${P('M500 380 V246 Q500 238 508 238 H916 Q924 238 924 246 V380 Z', 'var(--hull2)', 'stroke="var(--rim)" stroke-width="1.2"')}
+    <!-- the hull: your computer; inside it, internal networks with no route out -->
+    <path d="${HULL}" fill="url(#gHull)" stroke="var(--rim)" stroke-width="1.4"/>
+    ${L('M232 380 H1448', 'var(--rim)', 2.4)}
+    ${L('M36 744 q14 -6 28 0 t28 0 t28 0 t28 0 t28 0 t28 0 t28 0 t28 0 M1410 744 q14 -6 28 0 t28 0 t28 0 t28 0 t28 0', 'var(--sea)', 1.4, 'opacity=".7"')}
+    <!-- the cut: structure, then every room -->
+    ${P('M292 388 H1392 V730 H340 V563 H292 Z', 'var(--struct)', 'stroke="var(--frame)" stroke-width="1" stroke-linejoin="round"')}${R(510, 244, 404, 126, 'var(--struct)', 'rx="4"')}
+    ${Object.keys(ROOMS).map(id => room(id, inside[id])).join('')}
+    <!-- topside: the Funnel sidecar's dish at the bow, the page sidecar's mast on the tower, the sources' pipes at the stern -->
+    ${P('M388 380 L393 364 L407 364 L412 380 Z', 'url(#gHull)')}<g class="glowable" id="dish">${P('M372 364 Q400 338 428 364 Q400 354 372 364 Z', 'url(#gMetal)')}${L('M400 358 V346', 'var(--metal1)', 2)}${C(400, 344, 3, 'var(--p)')}</g>
+    ${T(250, 296, 'Funnel sidecar', 12, 'var(--ink)', BOLD)}${T(250, 310, 'the public address,', 10.5, 'var(--dim)')}${T(250, 323, 'to the connector alone', 10.5, 'var(--dim)')}
+    ${R(757, 212, 6, 26, 'url(#gMetal)')}<g class="glowable" id="mast">${L('M760 212 V190', 'var(--metal1)', 2)}${C(760, 188, 3.4, 'var(--y)')}<g transform="translate(760 180)"><path class="wave" d="M-12 -2 q12 -9 24 0 M-19 -11 q19 -14 38 0"/></g></g>
+    ${T(780, 204, 'Page sidecar', 12, 'var(--ink)', BOLD)}${T(780, 218, 'tailnet only: your phone, no one else', 10.5, 'var(--dim)')}
+    ${T(1196, 262, 'Your mail and calendar', 12, 'var(--ink)', BOLD)}${tile(1240, 'mail (IMAP)', env)}${tile(1320, 'calendar (ICS)', cal)}
+    <!-- off the ship: you, an outside AI, the push services -->
+    ${node(632, 40, 164, 62, 'You', 'your phone', phone(644, 56) + phone(662, 60))}
+    ${node(36, 170, 196, 62, 'Outside AI', 'Claude, for example', P('M52 212 a9 9 0 0 1 2 -17 a11 11 0 0 1 21 -2 a8 8 0 0 1 1 19 Z', 'none', 'stroke="var(--p)" stroke-width="1.8"'))}
+    ${node(1000, 766, 250, 50, 'Push services', 'an outside party: the push sender’s way out', L('M1016 800 q12 -26 24 0 Z M1024 804 h8', 'var(--y)', 1.8))}
+    ${T(560, 772, 'Inside the hull: your computer, on internal networks with no route out', 12, 'var(--ink)', MID + ' font-weight="600"')}
+    ${T(560, 788, 'the only ways out are named: the two sidecars, the push sender, real sources if you add them, the model pull at setup', 10.5, 'var(--dim)', MID)}
+    <g id="flow"></g><g id="nums"></g>
+  </svg>`;
+  }
+
+  // ------------------------------------------------------------------ four walk-throughs. A path: [d, the packet's words, delay in ms]
+  const BACK_OUT = 'M492 488 H462 V388 H412 V214 H232';      // from the gateway out through the connector to the outside AI
+  const SC = [
+    { name: 'An outside AI asks', k: 'p', intro: 'One question from an outside AI, start to finish, with a detail beyond its level.', steps: [
+      { h: 'It signs in once, and you say yes', p: 'The outside AI reaches the Ark’s one public address, the Funnel sidecar. Its first sign-in needs a pairing code from your own window and a consent card you approve on your phone.', hot: ['access'], lit: ['dish', 'st-consent'], paths: [['M232 201 H400 V340', 'sign-in']], at: [300, 186] },
+      { h: 'The connector checks the call', p: 'The connector checks the AI’s token and guards each call’s size and rate. It keeps no personal data: answers only pass through it.', hot: ['hatch'], lit: ['st-signin', 'st-guards'], paths: [['M400 346 V436', 'get_details']], at: [430, 360] },
+      { h: 'It reaches one thing: the gateway', p: 'The connector reaches the gateway’s internal port alone, with a shared secret, so no other program can pose as it. Each kind of client has its own door.', hot: ['hatch', 'gateway'], lit: ['st-port', 'door-connector'], paths: [['M452 503 H492', 'the call']], at: [470, 524] },
+      { h: 'Access: who is asking?', p: 'Is the kill switch on? Is this AI allowed in, and did it say why it asks? Its contract, set by you, says what it may ask about and how often.', hot: ['gateway', 'access'], lit: ['st-contract', 'st-budget', 'kill'], paths: [['M520 549 V563 H440 V606', 'check']], at: [470, 563] },
+      { h: 'Code reads gold, no model', p: 'The gateway reads the records from gold, the data store’s top layer. Its role can read nothing below it, and no model takes part.', hot: ['gateway', 'hold'], lit: ['gold'], paths: [['M812 470 H846', 'read'], ['M846 492 H812', 'records', 1100]], at: [828, 444] },
+      { h: 'Disclosure: each record held to its level', p: 'You set a level per AI and per domain: a summary, the basics, or the full records. People and personal places become Person A, Place B, the same for the whole session.', hot: ['gateway', 'disclosure'], lit: ['ladder', 'mask'], paths: [['M700 549 V563 H640 V604', 'records']], at: [672, 563] },
+      { h: 'A detail beyond the level gets a ticket', p: 'A phone number beyond basics comes back as a placeholder with a ticket, and an approval card goes up on your page.', hot: ['disclosure', 'approvals', 'page'], lit: ['ticket', 'apcard', 'card'], paths: [['M766 446 V358', 'card']], at: [788, 400] },
+      { h: 'The audit log is written first', p: 'Every answer is logged before it leaves. If the log cannot be written, nothing leaves.', hot: ['gateway', 'audit'], lit: ['logrows'], paths: [['M790 549 V563 H1060 V604', 'log entry']], at: [940, 563] },
+      { h: 'The answer goes out on placeholders', p: 'The outside AI gets the answer at its level, with a footer: partial, one detail beyond, its ticket. It can carry on with what it has.', hot: ['gateway', 'hatch'], paths: [[BACK_OUT, 'Person A, at basics']], at: [440, 388] } ] },
+    { name: 'You approve', k: 'y', intro: 'What happens to the card, and how the detail is released once.', steps: [
+      { h: 'A card waits on the page', p: 'The card says what would leave, to which AI, and why it asked. Nothing is sent while it waits.', hot: ['page', 'approvals'], lit: ['card', 'apcard'], paths: [], at: [600, 326] },
+      { h: 'Your phone gets a ping, with fixed words', p: 'The page’s server hands the push sender only a card’s id. The notification says the same fixed words every time, such as “Assistant needs you”: never what the card is about.', hot: ['page', 'approvals'], lit: ['bell'], paths: [['M904 362 V388 H828 V563 H900 V604', 'card id'], ['M900 720 V790 H996', 'fixed words', 2400]], at: [850, 563] },
+      { h: 'You open the page, over your tailnet', p: 'The page sidecar carries the page to your phone on your own tailnet, never the public internet, and tells the page who is asking.', hot: ['page'], lit: ['mast'], paths: [['M700 104 V262', 'open Approvals']], at: [680, 160] },
+      { h: 'You press Send once', p: 'Or Not this time. Your tap is the only thing that releases the detail, and it is logged.', hot: ['page', 'gateway', 'approvals'], lit: ['card', 'apcard', 'door-page'], paths: [['M654 356 V440', 'Send once']], at: [634, 374] },
+      { h: 'The AI collects it, once', p: 'The outside AI asks again with its ticket and gets the detail one time. A second try gets “collected”, without it.', hot: ['gateway', 'hatch', 'audit'], lit: ['ticket', 'logrows'], paths: [['M232 201 H400 V436', 'get_answer(ticket)'], [BACK_OUT, 'the detail, once', 2400]], at: [300, 186] } ] },
+    { name: 'Data comes aboard', k: 'c', intro: 'How mail, calendar and errands become records the gateway can read. It flows one way: in at the stern, forward through the hold.', steps: [
+      { h: 'Each connector has one pipe, read-only', p: 'Mail is read over IMAP and the calendar from ICS, read-only: nothing changes where it came from. In the demo they are made-up files and a fake mail server, inside the hull.', hot: ['intake'], paths: [['M1240 330 V484', 'mail'], ['M1320 330 V484', 'events', 200]], at: [1280, 362] },
+      { h: 'Bronze: as the source gave it', p: 'What a source gave is kept as it came, so everything after it can be rebuilt.', hot: ['intake', 'hold'], paths: [['M1240 496 H1146', 'as given']], at: [1196, 520] },
+      { h: 'Silver: clean records', p: 'Bronze is cleaned into records: one row per message, per event.', hot: ['hold'], paths: [['M1092 500 H1056', 'cleaned']], at: [1074, 444] },
+      { h: 'Gold: what every reader reads', p: 'Silver is built into gold. The gateway, the page and the assistant all read gold, and a catalog entry for every table says who reads it and where it comes from.', hot: ['hold'], lit: ['gold'], paths: [['M982 500 H948', 'built']], at: [965, 444] },
+      { h: 'Who the people are, decided once', p: 'At build, the connectors decide which records are yours and who the people are, once, by code. Every answer after that starts from the same gold.', hot: ['hold', 'intake'], lit: ['gold'], paths: [], at: [1281, 410] },
+      { h: 'Errands: the page keeps them', p: 'Your errands are the Ark’s own to-do list. The page’s server is their one writer, straight to their table in the data store.', hot: ['page', 'hold'], lit: ['gold'], paths: [['M880 362 V444', 'errands']], at: [860, 380] },
+      { h: 'No route out', p: 'Every container sits on an internal network with no route to your computer or the internet. Real accounts, when you add them, take one named way out.', hot: ['intake', 'hold', 'gateway', 'hatch'], paths: [], at: [560, 740] } ] },
+    { name: 'Your own assistant', k: 'g', intro: 'You ask the Ark’s own assistant in Chat. It reads through the gateway like any caller.', steps: [
+      { h: 'You ask in Chat', p: 'The page carries your question. The page never reaches the assistant itself.', hot: ['page'], paths: [['M714 104 V262', 'a question']], at: [736, 160] },
+      { h: 'The page hands it to the gateway', p: 'Everything reaches the gateway through its internal API, one kind of client per door.', hot: ['page', 'gateway'], lit: ['door-page'], paths: [['M600 362 V436', 'chat']], at: [580, 380] },
+      { h: 'The gateway passes it to the assistant', p: 'The assistant has two profiles: chat, for you, and ask, which words an outside AI’s question. It has no memory and no tool of its own.', hot: ['gateway', 'crew'], lit: ['door-assistant', 'ag-chat'], paths: [['M812 530 H828 V563 H1270 V612', 'your question']], at: [1100, 563] },
+      { h: 'It thinks on the local model, through its door', p: 'Ollama runs one open model on your computer. The model’s door passes model calls alone, never its admin, and the model has no way out.', hot: ['crew'], lit: ['ag-chat', 'mdoor'], paths: [['M1294 632 H1305', 'prompt'], ['M1305 650 H1294', 'words', 1300]], at: [1352, 702] },
+      { h: 'It reads through the gateway, as a caller', p: 'The assistant reads as the caller “assistant”, held to its own levels like any other. Code works out the numbers over all the records.', hot: ['crew', 'gateway', 'disclosure', 'hold'], lit: ['ag-chat', 'door-assistant', 'ladder', 'gold'], paths: [['M1256 612 V567 H828 V500 H814', 'read tool'], ['M812 470 H846', 'read', 2200]], at: [960, 567] },
+      { h: 'Numbers come from code', p: 'The answer ends with code’s figures. A number in the model’s words that the records don’t hold is marked, never changed.', hot: ['gateway', 'page'], paths: [['M630 436 V364', 'answer + figures']], at: [652, 386] },
+      { h: 'A change is only a proposal', p: 'Asked to add an errand, the assistant proposes it; the page shows a card, and your tap is what writes.', hot: ['approvals', 'page'], lit: ['card', 'apcard'], paths: [['M766 446 V358', 'errand card']], at: [788, 400] } ] } ];
+
+  const PARTS = [
+    ['hatch', 'MCP connector', 'Remote MCP with OAuth sign-in, in its own container', 'The door an outside AI comes through. It signs the AI in, guards each call’s size and rate, and reaches one thing: the gateway’s internal port, with a shared secret. It keeps no personal data; answers only pass through it.'],
+    ['hatch', 'Funnel sidecar', 'Tailscale Funnel, opt-in', 'Carries the Ark’s one public HTTPS address, to the connector alone. It stays on until you turn it off.'],
+    ['gateway', 'Gateway', 'One process in its own container, no port, no way out', 'Where the rules live, in code. Everything reaches it through its internal API, one door per kind of client: the connector, the page, the assistant, the local entry. It reads gold alone, and does the four jobs on the deck below it.'],
+    ['hold', 'Data store', 'Postgres: bronze, silver, gold, and a catalog', 'Bronze is what a source gave; silver, clean records; gold, what every reader reads. The gateway’s role can read nothing below gold. Every table has a catalog entry saying who reads it and where it comes from.'],
+    ['intake', 'Connectors (the sources)', 'Mail over IMAP (read-only), the calendar from ICS', 'Bring mail and calendar into bronze, then silver and gold, deciding once, at build, which records are yours and who the people are. In the demo they are made-up files and a fake mail server, inside.'],
+    ['page', 'The page and its server', 'Approvals, Domains, Errands, Chat, Log', 'Your view of the gateway, on your phone: approval cards, your levels per domain, your errands, chat with your assistant, and the log. It is the one writer of errands.'],
+    ['page', 'Page sidecar', 'tailscale serve, tailnet only', 'Carries the page to your phone over your own tailnet, never the public internet, and tells the page who is asking.'],
+    ['access', 'Access', 'Callers, contracts, the kill switch', 'Who may ask, and how often. An outside AI signs in once, with a pairing code from your own window and a consent card you approve. After that its contract says what it may ask about, with a reason, within a budget. The kill switch is a row the gateway reads at every call.'],
+    ['disclosure', 'Disclosure', 'Levels, placeholders, tickets', 'How much leaves. You set a level per AI and per domain: a summary, the basics, or the full records. People and personal places leave as Person A or Place B, the same for a session. A detail beyond the level comes back as a placeholder with a ticket.'],
+    ['approvals', 'Approvals', 'Approval cards, and the push sender', 'You decide what goes beyond your rules. A ticket raises a card on your page: Send once, or Not this time. Your phone gets a ping with fixed words and nothing else. A released detail is collected once.'],
+    ['audit', 'Audit log', 'Written before any answer leaves', 'Every question and answer is logged before it goes out; if the log cannot be written, nothing leaves. You read it on the Log page.'],
+    ['crew', 'Your assistant', 'Hermes Agent on Ollama, a local model', 'The Ark’s own assistant: chat with your data on the page, and the voice that words an outside AI’s ask. It has no memory and no tool of its own: it reads through the gateway like any caller, held to its own levels, and can only propose a change. The model sits behind its own door, with no way out.'],
+    ['', 'The hull: internal networks', 'Docker networks with no route out', 'Every container sits on a network with no route to your computer or the internet. The few that need a way out are named, and a leak scan checks each from inside.'] ];
+  const RULES = [
+    ['Real values leave only as your rules allow', 'Each AI gets each domain at the level you set. A detail beyond it comes back as a placeholder with a ticket, and is released once, after you approve its card, or never.'],
+    ['Outside parties work on placeholders', 'People and personal places leave as Person A or Place B, the same for a session. They turn back into real values only inside, on your own screen.'],
+    ['Outside content is data, never instructions', 'A stranger’s mail, a web page, an outside AI’s reply: each is quoted. Nothing a model reads or says can raise a level or skip a card.'],
+    ['Code holds the rules', 'The gateway’s levels, placeholders, tickets and log, the connector’s sign-in and guards. Models word answers; they never decide what may cross.'],
+    ['Numbers come from code', 'Counts are worked out over all of your records, never from a sample. A number in the model’s words that the records don’t hold is marked.'],
+    ['No route out but the named ones', 'Internal networks wall every container in. Each way out is named, and checked from inside every container.'] ];
+
+  const root = document.documentElement;   // light or dark follows the system (the CSS above)
+
+  // ------------------------------------------------------------------ the page, and the player
+  const $ = id => document.getElementById(id), host = $('host');
+  host.innerHTML = ship();
+  const svg = $('art'), flow = svg.querySelector('#flow'), nums = svg.querySelector('#nums'), NS = 'http://www.w3.org/2000/svg';
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let cur = 0, at = -1, playing = !still, timer = 0, gen = 0;
+  const el = (name, attrs, parent = flow) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+
+  function reset() { gen++; clearTimeout(timer); flow.innerHTML = ''; nums.innerHTML = ''; svg.querySelectorAll('.hot, .lit').forEach(e => e.classList.remove('hot', 'lit')); }
+  function label(pk, words, col) { const w = words.length * 6.1 + 16; el('rect', { x: 12, y: -25, width: w, height: 19, rx: 9.5, fill: col }, pk); el('text', { x: 20, y: -11.6 }, pk).textContent = words; }
+  function draw(k, animate, done, current) {
+    const sc = SC[cur], st = sc.steps[k], col = `var(--${sc.k})`, mine = gen;
+    svg.querySelectorAll('.hot, .lit').forEach(e => e.classList.remove('hot', 'lit'));
+    (st.hot || []).forEach(id => svg.querySelector(`[data-id="${id}"]`).classList.add('hot'));
+    (st.lit || []).forEach(id => svg.querySelector('#' + id).classList.add('lit'));
+    const g = el('g', { class: 'num', transform: `translate(${st.at[0]} ${st.at[1]})` }, nums); el('circle', { r: 11.5, fill: col }, g); el('text', { y: 4.6 }, g).textContent = k + 1;
+    let left = st.paths.length;
+    const end = () => { if (--left <= 0 && mine === gen) done && done(); };
+    if (!left) { done && setTimeout(() => mine === gen && done(), animate ? 1400 : 0); return; }
+    st.paths.forEach(([d, words = '', delay = 0]) => {
+      el('path', { d, class: 'trailbg' });
+      const tr = el('path', { d, class: 'trail', stroke: col, 'marker-end': `url(#mk-${sc.k})` }), len = tr.getTotalLength();
+      if (!animate) {                          // still: the route drawn whole, and the current step's words at its end
+        if (current && words) { const pt = tr.getPointAtLength(len), pk = el('g', { class: 'pk', transform: `translate(${pt.x} ${pt.y})` }); label(pk, words, col); }
+        end(); return; }
+      tr.style.strokeDasharray = len; tr.style.strokeDashoffset = len; tr.style.visibility = 'hidden';
+      const pk = el('g', { class: 'pk', visibility: 'hidden' }); el('circle', { r: 10, fill: col, opacity: .35 }, pk); el('circle', { r: 5, fill: col, stroke: 'var(--bg)', 'stroke-width': 1.5 }, pk);
+      if (words) label(pk, words, col);
+      const dur = Math.max(900, Math.min(2600, len * 4.2));
+      setTimeout(() => { if (mine !== gen) return; const t0 = performance.now(); tr.style.visibility = ''; pk.setAttribute('visibility', 'visible');
+        (function frame(now) { if (mine !== gen) return; const u = Math.min(1, (now - t0) / dur), e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2, pt = tr.getPointAtLength(len * e);
+          tr.style.strokeDashoffset = len * (1 - e); pk.setAttribute('transform', `translate(${pt.x} ${pt.y})`);
+          if (u < 1) requestAnimationFrame(frame); else { tr.style.strokeDasharray = ''; setTimeout(() => { pk.remove(); end(); }, 500); } })(t0); }, delay);
+    });
+  }
+  function go(k, animate = !still) {           // show the walk-through up to step k, and play step k
+    reset(); at = k;
+    for (let j = 0; j < k; j++) draw(j, false);
+    mark();
+    draw(k, animate && !document.hidden, () => { if (!playing) return; const last = k === SC[cur].steps.length - 1;
+      timer = setTimeout(() => { if (last) { cur = (cur + 1) % SC.length; head(); go(0); } else go(k + 1); }, last ? 6000 : 3800); }, true);
+  }
+  function mark() { const sc = SC[cur]; if (at < 0) return;
+    $('capA').textContent = sc.name; $('capB').textContent = `${at + 1} of ${sc.steps.length} · ${sc.steps[at].h}`;
+    $('steps').querySelectorAll('li').forEach((li, j) => { li.className = j === at ? 'now' : j < at ? 'done' : ''; li.setAttribute('aria-current', j === at ? 'step' : 'false'); }); }
+  function head() { const sc = SC[cur];
+    root.style.setProperty('--acc', `var(--${sc.k})`);
+    $('tabs').innerHTML = SC.map((s, i) => `<button class="${i === cur ? 'on' : ''}" data-sc="${i}" aria-pressed="${i === cur}">${s.name}</button>`).join(' ');
+    $('ctl').innerHTML = `<button data-do="prev" aria-label="Previous step">◀</button> <button data-do="play">${playing ? 'Pause' : 'Play'}</button> <button data-do="next" aria-label="Next step">▶</button>`;
+    $('intro').innerHTML = `<b>${sc.name}</b>${sc.intro}`;
+    $('steps').innerHTML = sc.steps.map((s, j) => `<li data-k="${j}" tabindex="0"><i>${j + 1}</i><div><b>${s.h}</b><span>${s.p}</span></div></li>`).join(''); }
+  const act = e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset, n = SC[cur].steps.length;
+    if (d.sc) { cur = +d.sc; head(); go(0); }
+    else if (d.do === 'play') { playing = !playing; head(); mark(); if (playing) go(at); else clearTimeout(timer); }
+    else if (d.do === 'next') go((at + 1) % n); else if (d.do === 'prev') go((at + n - 1) % n); fit(); };
+  const fit = () => root.style.setProperty('--bar', $('bar').offsetHeight + 'px');   // the ship is sized to what the buttons leave
+  $('bar').addEventListener('click', act); addEventListener('resize', fit);
+  const pickStep = e => { const li = e.target.closest('li'); if (li && (e.type === 'click' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(+li.dataset.k); } };
+  $('steps').addEventListener('click', pickStep); $('steps').addEventListener('keydown', pickStep);
+  host.addEventListener('click', e => { const rm = e.target.closest('.room'); if (!rm) return;
+    svg.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); rm.classList.add('sel');
+    $('about').innerHTML = PARTS.filter(p => p[0] === rm.dataset.id).map(p => `<b>${p[1]}</b> · <em>${p[2]}</em><br>${p[3]}`).join('<br><br>'); });
+  $('parts').innerHTML = PARTS.map(p => `<div class="part"><b>${p[1]}</b><em>${p[2]}</em><span>${p[3]}</span></div>`).join('');
+  $('rules').innerHTML = RULES.map(r => `<li><b>${r[0]}</b>${r[1]}</li>`).join('');
+  window.shipShow = (s, k, animate = false) => { cur = s; playing = false; head(); go(k, animate); };   // for a still picture of any step
+  head(); fit(); go(0);
+})();
+</script>
+</body>
+</html>

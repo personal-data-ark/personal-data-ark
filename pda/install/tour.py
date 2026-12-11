@@ -68,7 +68,7 @@ class Orientation:
 
 _INSTALL = "docs/designs/install.md"
 
-# The three rules at the line: README.md's "The three rules at the line" in short words (the user's, 2026-11-23;
+# The Three Principles: README.md's "The Three Principles" in short words (the user's, 2026-11-23;
 # DR-306), said once here, by the orientation and by `welcome` alike (DR-206).
 THREE_RULES = ("Your real data leaves only as your rules allow, or on a card you approve. Outside AIs see "
                "placeholders, not people's names. What comes in from outside is treated as data, never as instructions.")
@@ -81,20 +81,30 @@ THREE_RULES = ("Your real data leaves only as your rules allow, or on a card you
 # services, the Ark on your computer, only the answers you allow out to your assistants. The drawn image is the
 # README's too; the text is the board's own terminal version, word for word. The words never change apart from it.
 # Amended by the user, 2026-11-23 (DR-306): the sources are email and calendar alone, and ChatGPT is marked untested.
+# Amended by the user, 2026-12-08: the picture shows what an Ark can hold (more services, your local data, other
+# AIs), and its sentence says it is not what is built today. ChatGPT stays marked untested.
 INTRO_PICTURE = Picture(
     text="\n".join((
         "Your online services     Your computer            Your AI assistants",
         "+----------------+      +------------------+      +----------------+",
-        "| email          |      |     Your Ark     | ---> | Claude         |",
-        "| calendar       | ---> | your data, kept  | ---> | ChatGPT        |",
-        "|                |      | here; you decide |      |   (untested)   |",
-        "|                |      | who sees what    | ---> | others         |",
+        "| email          | ---> |     Your Ark     | ---> | Claude         |",
+        "| calendar       | ---> | your data; you   | ---> | ChatGPT        |",
+        "| contacts       |      | decide who sees  |      |   (untested)   |",
+        "| shopping       | ---> | what             | ---> | other local AIs|",
+        "| smart home     |      |                  | ---> | others         |",
+        "| health, fitness|      | your local data: |      |                |",
+        "|                |      | apps, files      |      |                |",
         "+----------------+      +------------------+      +----------------+",
         "                                       only the answers you allow",
     )),
     image="docs/images/ark-intro.svg",
-    alt="Your email and calendar services bring your data into your Ark on your computer, and from your Ark only the "
-        "answers you allow go out to the AI assistants you choose, such as Claude and ChatGPT (untested).",
+    alt=(
+        "Your online services, such as email, calendar, contacts, shopping, smart home, and health and fitness, and the"
+        " local data on your computer, such as apps you build, files and photos, come into your Ark on your own compute"
+        "r, and from your Ark, past your rules, only the answers you allow go out to the AI assistants you choose, such"
+        " as Claude, ChatGPT (untested) and other local AIs, in a picture of what an Ark can hold, not of what is built"
+        " today."
+    ),
 )
 
 # The orientation's other pictures (DR-380): drawn like the intro's (docs/images/), each with its text for a terminal
@@ -172,8 +182,8 @@ ORIENTATION = Orientation(
              "The Ark then answers from there, at the level you choose for each assistant, and asks you before "
              "anything unapproved can leave.",
              ("README.md#levels",), LEVELS_PICTURE),
-        Part("rules", "The three rules at the line", THREE_RULES,
-             ("README.md#the-three-rules-at-the-line",), PLACEHOLDERS_PICTURE),
+        Part("rules", "The Three Principles", THREE_RULES,
+             ("README.md#the-three-principles",), PLACEHOLDERS_PICTURE),
         Part("today", "What today is",
              "This installs a demo of the Ark, filled with a made-up person's mail, calendar and errands, so you can "
              "see how it works without connecting anything of yours. It takes about 20 minutes, and the tour shows "
@@ -287,8 +297,8 @@ STEPS: tuple[Step, ...] = (
                 f"one request from an outside AI: “{STORY_QUESTION}” Each step is part of how that request "
                 "is handled safely: the AI signs in (sign-in), gets what its level allows (levels), needs your yes "
                 "for a detail beyond it (ticket), can be switched off (switch), and every step is in the log (log). "
-                f"The three rules at the line hold throughout: {THREE_RULES}",
-        docs=("demo/README.md#the-made-up-life-built", "README.md#the-three-rules-at-the-line"),
+                f"The Three Principles hold throughout: {THREE_RULES}",
+        docs=("demo/README.md#the-made-up-life-built", "README.md#the-three-principles"),
         topics=("demo", "rules")),
     Step(
         "sign-in", "The outside AI signs in", "domains", ("S1", "S5"), needs=("demo.page", "tour.mock_ai"),

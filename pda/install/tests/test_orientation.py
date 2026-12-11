@@ -153,7 +153,7 @@ def test_its_documents_resolve():
     for m in tour.ORIENTATION.more:
         for passage in m.passages:
             assert docs.passage_text(passage).strip(), (m.id, passage)
-    readme = docs.passage_text(docs.Passage("README.md", "The three rules at the line"))
+    readme = docs.passage_text(docs.Passage("README.md", "The Three Principles"))
     assert "rule" in readme.lower()
 
 
@@ -189,18 +189,20 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
     raw = (root / picture["image"]).read_text(encoding="utf-8")
     svg = ET.fromstring(raw)
     ns = "{http://www.w3.org/2000/svg}"
-    assert svg.tag == f"{ns}svg" and svg.get("role") == "img" and svg.get("viewBox") == "0 0 660 260"
+    assert svg.tag == f"{ns}svg" and svg.get("role") == "img" and svg.get("viewBox") == "0 0 830 340"
     assert " ".join(svg.find(f"{ns}desc").text.split()) == alt
     tags = {el.tag.removeprefix(ns) for el in svg.iter()}
     assert tags <= {"svg", "title", "desc", "style", "rect", "g", "path", "circle", "line", "text"}, tags
     assert not re.search(r"https?:(?!//www\.w3\.org/2000/svg\")|@import|@font-face|url\(|href", raw)
     assert "prefers-color-scheme:dark" in raw.replace(" ", "")
     texts = [" ".join(el.text.split()) for el in svg.iter(f"{ns}text")]
-    assert texts == ["Your online services", "Email", "Calendar", "Your computer", "Your Ark", "your data, kept here",
-                     "you decide who sees what", "Your AI assistants", "Claude", "ChatGPT", "untested",
-                     "others you choose", "only the answers you allow"], "the board's words, word for word"
+    assert texts == ["Your online services", "Email", "Calendar", "Contacts", "Shopping", "Smart home", "devices, sensors",
+                     "Health and fitness", "watch, scale", "Your computer", "Your Ark", "your data, you decide who sees what",
+                     "Your local data", "Apps you build", "Files", "Photos", "your rules", "Your AI assistants", "Claude", "ChatGPT",
+                     "Other Local AIs", "Duet, Muse, Grokbot, etc", "only the answers you allow"], "the board's words, word for word"
     # the sources v0.1 reads, and ChatGPT marked untested as everywhere else (the user, 2026-11-23; DR-306)
-    assert "smart home" not in (picture["text"] + alt + raw).lower() and "ChatGPT (untested)" in alt
+    # the picture shows what an Ark can hold, and says so (the user, 2026-12-08); ChatGPT stays marked untested
+    assert "what an Ark can hold" in alt and "ChatGPT (untested)" in alt
 
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert f"![{alt}]({picture['image']})" in readme

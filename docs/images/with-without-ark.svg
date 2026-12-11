@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 398" width="830" height="398" role="img" aria-labelledby="t d">
+<title id="t">One question, without an Ark and with one</title>
+<desc id="d">An example question, "Which airline do I fly the most?", answered two ways. Without an Ark, an AI connected straight to your inbox reads a sample of your messages, with names, dates, booking references and prices on them, and guesses from the sample: an answer that may be wrong. With an Ark, code on your computer counts across all your mail, and only the answer, Delta, goes out to the AI. Made-up records.</desc>
+<style>
+:root{--card:#ffffff;--edge:#e2e1db;--ink:#1b1b1a;--muted:#55554f;--box:#fbfbf9;--box-line:#c9c8c1;--row:#f3f2ec;--dash:#8a8a82;--accent:#0f5e57;--soft:#e6f2f0;--on:#ffffff;--hold:#9a5b00;--hold-soft:#fbefd6}
+@media (prefers-color-scheme:dark){:root{--card:#1d2526;--edge:#3a4644;--ink:#e8ece9;--muted:#a9b4b2;--box:#263031;--box-line:#55625f;--row:#222b2c;--dash:#8a9693;--accent:#5fb3ad;--soft:#24403d;--on:#10201f;--hold:#e3a94a;--hold-soft:#3d3220}}
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;fill:var(--ink);font-size:12px}
+.muted{fill:var(--muted)}.accent{fill:var(--accent)}.warn{fill:var(--hold)}
+.cap{font-size:10.5px;font-weight:700;letter-spacing:.08em;fill:var(--muted)}
+.q{font-size:18px;font-weight:700}.h{font-size:14px;font-weight:700}.pt{font-size:13px;font-weight:600}.sm{font-size:11px}.ans{font-size:16px;font-weight:700}
+.row{fill:var(--row);stroke:var(--edge)}
+.box{fill:var(--card);stroke:var(--box-line)}
+.msg{fill:var(--box-line)}.msg.s{fill:var(--hold)}
+.leak{fill:var(--hold-soft);stroke:var(--hold)}
+.wline{fill:none;stroke:var(--hold);stroke-width:1.6}
+.aline{fill:none;stroke:var(--accent);stroke-width:2}
+.on{fill:var(--accent)}.ontx{fill:var(--on);font-weight:700}
+.softc{fill:var(--soft);stroke:var(--accent)}.warnc{fill:var(--hold-soft);stroke:var(--hold)}
+</style>
+<rect x="0.5" y="0.5" width="829" height="397" rx="10" style="fill:var(--card);stroke:var(--edge)"/>
+<text x="20" y="31" class="cap">EXAMPLE</text>
+<text x="415" y="33" class="q" text-anchor="middle">“Which airline do I fly the most?”</text>
+
+<!-- without an Ark -->
+<rect x="12" y="52" width="806" height="160" rx="12" class="row"/>
+<text x="28" y="77" class="h">Without an Ark</text>
+<text x="28" y="94" class="sm muted">an AI connected straight to your inbox</text>
+<text x="262" y="77" class="pt warn">✕ it reads your mail to answer</text>
+<text x="524" y="77" class="pt warn">✕ only a sample, so it may be wrong</text>
+
+<rect x="28" y="106" width="150" height="92" rx="8" class="box"/>
+<text x="38" y="122" class="sm muted">Your inbox</text>
+<g aria-hidden="true">
+  <rect class="msg" x="38" y="131" width="130" height="7" rx="3"/>
+  <rect class="msg s" x="38" y="143" width="130" height="7" rx="3"/>
+  <rect class="msg" x="38" y="155" width="130" height="7" rx="3"/>
+  <rect class="msg s" x="38" y="167" width="130" height="7" rx="3"/>
+  <rect class="msg s" x="38" y="179" width="130" height="7" rx="3"/>
+</g>
+<path class="wline" d="M178,152 H204"/>
+<path d="M210,152 l-8,-4.500 v9 z" style="fill:var(--hold)"/>
+<text x="212" y="103" class="sm muted">a sample of your messages crosses, with everything on them</text>
+<rect x="212" y="110" width="356" height="24" rx="6" class="leak"/>
+<text x="222" y="126" class="sm">Northwind Air · 2 Jun · Rowan Pike · ref K7QP-2M · $318</text>
+<rect x="212" y="140" width="356" height="24" rx="6" class="leak"/>
+<text x="222" y="156" class="sm">Delta · 14 Mar · Rowan Pike · ref T4WX-9B · $242</text>
+<rect x="212" y="170" width="356" height="24" rx="6" class="leak"/>
+<text x="222" y="186" class="sm">Northwind Air · 9 Sep · Rowan Pike · ref M2HD-6L · $407</text>
+<path class="wline" d="M568,152 H598"/>
+<path d="M606,152 l-8,-4.500 v9 z" style="fill:var(--hold)"/>
+<rect x="610" y="106" width="196" height="92" rx="8" class="box"/>
+<text x="622" y="122" class="sm muted">An outside AI guesses</text>
+<text x="622" y="150" class="ans">“Northwind Air”</text>
+<rect x="622" y="162" width="98" height="22" rx="6" class="warnc"/>
+<text x="671" y="177" class="sm warn" text-anchor="middle" font-weight="700">may be wrong</text>
+
+<!-- with an Ark -->
+<rect x="12" y="224" width="806" height="162" rx="12" class="row"/>
+<text x="28" y="249" class="h">With an Ark</text>
+<text x="28" y="266" class="sm muted">the AI asks your Ark</text>
+<text x="262" y="249" class="pt accent">✓ counted over all your mail</text>
+<text x="524" y="249" class="pt accent">✓ only the answer leaves your computer</text>
+
+<rect x="28" y="278" width="370" height="94" rx="10" stroke-width="1.5" stroke-dasharray="6 5" style="fill:none;stroke:var(--dash)"/>
+<text x="40" y="294" class="sm muted">Your computer</text>
+<g transform="translate(40 298) scale(.5)" aria-hidden="true">
+  <path fill="#7FBFB6" d="M60 14 L84 40 H36 Z"/>
+  <rect x="24" y="48" width="72" height="16" rx="5" fill="#2E8A80"/>
+  <path fill="#0F5E57" d="M8 72 H112 C108 98 86 110 60 110 C34 110 12 98 8 72 Z"/>
+</g>
+<text x="112" y="314" class="pt">Your Ark counts across all your mail</text>
+<rect x="112" y="326" width="68" height="24" rx="6" class="on"/>
+<text x="146" y="342" class="sm ontx" text-anchor="middle">Delta 14</text>
+<rect x="186" y="326" width="112" height="24" rx="6" class="box"/>
+<text x="242" y="342" class="sm" text-anchor="middle">Northwind Air 9</text>
+<rect x="304" y="326" width="80" height="24" rx="6" class="box"/>
+<text x="344" y="342" class="sm" text-anchor="middle">Skyline 3</text>
+
+<text x="502" y="303" class="sm muted" text-anchor="middle">one answer crosses</text>
+<path class="aline" d="M398,325 H598"/>
+<path d="M606,325 l-8,-4.500 v9 z" style="fill:var(--accent)"/>
+<rect x="468" y="312" width="68" height="26" rx="7" class="on"/>
+<text x="502" y="329.500" class="pt ontx" text-anchor="middle">Delta</text>
+<rect x="610" y="278" width="196" height="94" rx="8" class="box"/>
+<text x="622" y="294" class="sm muted">An outside AI answers</text>
+<text x="622" y="322" class="ans">“Delta”</text>
+<rect x="622" y="334" width="140" height="22" rx="6" class="softc"/>
+<text x="692" y="349" class="sm accent" text-anchor="middle" font-weight="700">counted, not guessed</text>
+</svg>

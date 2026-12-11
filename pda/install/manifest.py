@@ -416,7 +416,7 @@ _TOPIC_ROWS = (
         Passage("demo/README.md", "The made-up life (built)", "last-paragraph"),
         Passage("demo/README.md", "What you will be able to do"))),
     (("gateway", "rules"), (
-        Passage("README.md", "The three rules at the line"),
+        Passage("README.md", "The Three Principles"),
         Passage("docs/architecture.md", "The components", "row:| **Gateway** |"))),
     (("levels", "placeholders", "tickets", "cards"), (
         Passage("README.md", "Levels"),
