@@ -65,6 +65,75 @@ What the Ark does with one question from an outside AI, step by step: who it let
 
 *An example, on a loop of about a minute, with made-up people. The parts that do this work, and the doors between them, are in the diagram below.*
 
+### One question, stage by stage
+
+**The gate: the MCP connector.** The question arrives at the Ark's one public door. The connector is a
+remote MCP server, reached at a public HTTPS address that Tailscale Funnel gives it, so no port is open on
+your router. It checks the caller's access token and applies size and rate limits before anything else, then
+forwards the call to the gateway's internal port with a shared secret. It reaches nothing else, keeps no
+personal data, and has a kill switch held in the gateway that shuts it at once.
+
+**Sign-in.** Only an AI you have let in can ask. The first time, the AI signs in with OAuth (claude.ai by
+its client metadata document, with PKCE), inside an enrolment window you open yourself and bound to you
+by a pairing code. Then a consent card on your phone asks "Allow this AI?". After that the AI presents a
+short-lived token, kept by the Ark only as a hash. A refresh token used twice ends every token of that sign-in.
+
+**Contract.** The gateway looks up what this caller may get. A contract, such as `claude@1`, sets a
+level for each domain (summary, basics or full), what happens to a detail beyond that level (ask you, or
+never), and a budget. Contracts live in the gateway's tables and only you change them, on the Domains page.
+A caller that is switched off, or unknown, is refused here.
+
+**Budget.** Every request must say why it is asking (a purpose, such as "catching up on replies") and stay
+within the caller's budget: a number of requests per period, set in its contract. Code checks both against
+the log. Without a purpose the answer is `no-purpose`, and over the budget it is `over-budget`. Either way
+the visit ends here, before any data is read.
+
+**The counter: the Ark's assistant.** A question asked in words (`ask`) goes to the Ark's own assistant:
+Hermes Agent on a local model that Ollama runs on your computer. The outside AI never talks to it
+directly. While the question is open, the gateway answers the assistant's reads as the caller who asked,
+at that caller's levels and with its purpose, one question at a time. The assistant can read nothing more
+than the caller could. (A caller that asks for records with `get_details` skips the assistant: code alone
+answers, with no model on the path.)
+
+**The data store.** The records are read by code from the data store, Postgres on your own disk. The sources
+have already turned your mail and calendar into clean records in its gold layer, and the gateway's database
+role can read gold and nothing below it. At this point the records still hold real names and addresses, but
+they are inside your computer and nothing has left.
+
+**Level.** Each record is cut down to the caller's level for its domain. Summary gives counts, basics adds
+the headlines (who, when, about what, whether you replied), and full gives the records with their words.
+This is done by code with a fixed list of fields per level, so a field a level does not include, such as a
+thread's internals below full, is never part of the answer, however the answer is later worded. Basics and
+full begin with the same counts summary gives, so the numbers agree at every level.
+
+**Scrub.** Below full, people's names become placeholders, such as Person A and Person B, and the same
+person keeps the same placeholder for the whole session. Only your own page turns them back into names. Phone
+numbers, addresses and other contact details in the text are masked (`[a phone]`), and passwords and one-time
+codes are removed at every level, full included. The scrubber is code, working from the people the store
+knows and from patterns, not from a model.
+
+**Approval.** A detail beyond the caller's level, where its contract says "ask me", is held back. The gateway
+puts a ticket in its place, and a card appears on your page with a notification on your phone, in fixed
+words: "Send once" or "Not this time". The rest of the answer carries on without the detail. The caller can
+collect the detail with the ticket later, once only, and only if you said yes. A card left alone lapses.
+
+**The answer: worded, then checked.** For `ask`, the assistant writes the answer from what passed the
+level, scrub and approval stations. Code then checks the words before they can leave. Every placeholder
+must come from the reads, no other name may appear, and every number is held against code's own counts; a
+number the records do not hold is marked. The model can word an answer, but it cannot widen what the reads
+gave it.
+
+**The log.** Every answer is logged before it leaves: the question, its purpose, what was read and at which
+level, the answer as sent, and its status. If the log entry cannot be written, nothing is sent. The log is
+yours to read on your page.
+
+**Back out the gate.** The answer goes back through the connector the way it came. Its footer, written by
+code, says the status (here `partial`, with one ticket waiting), the level, the ticket and how fresh the data
+is. The caller gets placeholders and headlines, and your people's names stay home.
+
+**Later: your phone.** When you answer the card, the ticket changes. Tap "Send once" and the caller can
+collect the detail one time, and that collection is logged. Tap "Not this time" and the ticket says declined, so the detail never leaves.
+
 ![The Ark's parts and doors: an outside AI comes in through the Funnel sidecar and the connector, your phone through the page sidecar and the page server, both to the gateway; inside, on internal networks with no route out, the data store, the sources, the assistant and the local model behind its door](docs/images/architecture-core.svg)
 
 The full picture, with every part, the networks, the paths an answer takes, a text drawing and a Mermaid
