@@ -10,7 +10,8 @@
   appear as placeholders only through structured fields: a message's sender and recipients, an
   event's people (an invite's people counted, never placed, DR-75). Organisations appear as
   `Organisation A`, unless the user named their domain as safe to name.
-- `full`: the records with real names, addresses and their words (notes, descriptions).
+- `full`: the records with real names, addresses and their words (notes, descriptions, a message's text:
+  its plain-text body, DR-390).
 A basics or full result begins with the summary's lines for the same records (`counts`: the period's, and the
 person's where one is given), worked out exactly as summary works them out, with summary's definitions at every
 level (G2, GF6): the same question gives the same counts whatever the level, but for one person's, which count the
@@ -296,6 +297,10 @@ class Lines:
         f["when"] = periods.moment(r["sent_at"], self.zone)
         f["subject"] = self.words(r["subject"])
         f["state"] = (("replied" if r["answered"] else "no reply yet") if r["direction"] == "in" else "sent") + thread
+        if self.level == "full" and r.get("body"):
+            # the message's text at full alone, as an event's description: on one line, credentials removed
+            # (DR-390). Below full a row carries no body (`records.at_level`), and no layout reads one.
+            f["text"] = self.words(r["body"])
         return f
 
     def calendar(self, r: dict) -> dict:
@@ -456,7 +461,10 @@ class Lines:
             if "who" in f:
                 return f'{f["who"]} - {f["when"]} - "{f["subject"]}" - {f["state"]}'
             parts = [f"From: {f['from']}", f"To: {f['to']}"] + ([f"Cc: {f['cc']}"] if "cc" in f else [])
-            return " - ".join(parts + [f["when"], f'"{f["subject"]}"', f["state"]])
+            line = " - ".join(parts + [f["when"], f'"{f["subject"]}"', f["state"]])
+            if "text" in f:
+                line += f' - text: "{f["text"]}"'
+            return line
         if domain == "calendar":
             line = f'{f["when"]} - "{f["summary"]}"' + (" (moved)" if "moved" in f else "")
             if "location" in f:

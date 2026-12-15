@@ -574,8 +574,8 @@ def test_one_message_that_still_cannot_be_read_is_skipped_and_counted(monkeypatc
         def flags(self, uids):
             return []
 
-        def headers(self, uids):
-            return [f for f in [*good, bad] if f.uid in uids]
+        def messages(self, uids):
+            return [[f for f in [*good, bad] if f.uid in uids]]
 
     class Cursor:
         rowcount = 0
@@ -630,8 +630,8 @@ class _Box:
     def flags(self, uids):
         return []
 
-    def headers(self, uids):
-        return [f for f in self.fetched if f.uid in uids]
+    def messages(self, uids):
+        return [[f for f in self.fetched if f.uid in uids]]
 
 
 class _AdaptingCursor:

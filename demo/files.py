@@ -159,9 +159,32 @@ def _json(value) -> bytes:
 
 def header_block(data: bytes) -> bytes:
     """A message's header block, up to and including the blank line: what IMAP's BODY[HEADER]
-    gives, and all a mail source fetches (bronze's sha256 is of these bytes; the body never leaves)."""
+    gives (bronze's sha256 is of these bytes)."""
     end = data.find(b"\r\n\r\n")
     return data[:end + 4] if end >= 0 else data
+
+
+BODY_MAX = 4_000                                     # sources.mail_imap.bronze.BODY_MAX (DR-390)
+_BODY_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_BLANK_LINES = re.compile(r"\n{3,}")
+
+
+def body(msg) -> str:
+    """A made-up message's body as the mail source keeps it (sources.mail_imap.bronze.body_text, DR-390): its
+    text/plain part decoded, line feeds, no control character but the tab and line feed, at most two blank
+    lines in a row, trimmed, its first `BODY_MAX` characters cut at a word's end. The rule is written again
+    here, not imported: the demo's container mounts this folder alone (a test holds the two to the same
+    bodies)."""
+    part = msg.get_body(preferencelist=("plain",))
+    text = part.get_content() if part is not None else ""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = _BLANK_LINES.sub("\n\n", _BODY_CONTROL.sub("", text)).strip()
+    if len(text) > BODY_MAX:                      # cut at a word's end, a split word dropped whole
+        cut = text[:BODY_MAX]
+        if not text[BODY_MAX].isspace() and not cut[-1].isspace():
+            cut = cut[:len(cut) - len(cut.split()[-1])]
+        text = cut
+    return text.rstrip()
 
 
 def mail_rows(life: Life, files: dict[str, bytes], loaded_at: dt.datetime) -> list[dict]:
@@ -186,6 +209,7 @@ def mail_rows(life: Life, files: dict[str, bytes], loaded_at: dt.datetime) -> li
                 # no made-up message carries a list header (sources' is_list agrees: test_patterns);
                 # the demo's container mounts this folder alone, so the rule is not imported here
                 "list_mail": False,
+                "body": body(msg),
             })
     return rows
 

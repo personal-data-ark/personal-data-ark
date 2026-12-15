@@ -11,11 +11,12 @@ datasets:
     kind: table
     lifecycle: rebuilt
     read_by: [sources]
-    grain: One message in one mailbox folder, as the mailbox gave its headers.
+    grain: One message in one mailbox folder, as the mailbox gave its headers and text.
     description: >
-      The headers of every message the mail source read (IMAP, read-only), exactly as given.
-      Only the header block is fetched (BODY.PEEK[HEADER]): the body never leaves the mail
-      server, so none is kept. Rebuilt from the mailbox: nothing here exists only here.
+      The headers of every message the mail source read (IMAP, read-only), exactly as given, and
+      its plain-text body (DR-390). The header block and the first 64 KB of the message's text are
+      fetched, both with PEEK (BODY.PEEK[HEADER], BODY.PEEK[TEXT]<0.65536>), so nothing is marked
+      read. Rebuilt from the mailbox: nothing here exists only here.
     refresh: >
       Brought in step with each configured mailbox by the pipeline runner (python -m sources
       run): new messages added, changed flags rewritten, vanished ones deleted, unchanged rows
@@ -76,6 +77,15 @@ datasets:
           Precedence list, bulk or junk, or a From whose display name a list rewrote ("via"). The
           sender writes these: they only ever make the message less trusted (DR-88).
         null_means: Read before this column was kept; the mail source reads the row again once.
+      - name: body
+        description: >
+          The message's plain-text body (DR-390): its first text/plain part (a message with HTML alone,
+          that text with the tags taken out), transfer encoding and charset decoded, line ends as line
+          feeds, control characters but the tab and line feed taken out, cut to its first 4000
+          characters at a word's end. Empty when the message has no text, or its text could not be read
+          (a MIME field over 2 KB is never parsed).
+        null_means: Read before this column was kept; the mail source reads the row again once.
+        personal: true
 
   - id: silver.mail
     kind: table
@@ -154,6 +164,10 @@ datasets:
           flag the user's own mail client sets. Below full "replied" and every "no reply yet" count
           come from it alone, never from a header a sender writes (DR-104). Always false for a sent
           message.
+      - name: body
+        description: The kept copy's plain-text body (bronze.mail_messages.body, DR-390).
+        null_means: It has no text (or was read before bodies were kept).
+        personal: true
 
   - id: gold.mail_messages
     kind: table
@@ -223,3 +237,10 @@ datasets:
           bulk sender sent (DR-88). Decided at build from the settings' own addresses (sources.mail[].addresses)
           and the sent folders; below full it decides how a message's people are shown (an outsider's sender is
           placed without the store).
+      - name: body
+        description: >
+          Its plain-text body (silver.mail.body, DR-390), at most 4000 characters. Read at full alone, as an
+          event's description is, its credentials removed; below full no layout reads it. A stranger wrote it:
+          it reaches a connected AI at full unguarded against prompt injection (docs/roadmap.md, Known limits).
+        null_means: It has no text (or was read before bodies were kept).
+        personal: true

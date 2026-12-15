@@ -1,7 +1,7 @@
 """The mail client reads and never writes: it sends only the read-only commands (a full read of the
-made-up mailbox proves it on the fake server's record), refuses every other command before a byte
-leaves, refuses a folder the server will not open read-only, and refuses plaintext and an
-unchecked certificate."""
+made-up mailbox proves it on the fake server's record), fetches each message's headers and the start of
+its text with PEEK alone (DR-390), refuses every other command before a byte leaves, refuses a folder the
+server will not open read-only, and refuses plaintext and an unchecked certificate."""
 
 from __future__ import annotations
 
@@ -31,9 +31,11 @@ def test_reading_the_whole_mailbox_sends_only_read_only_commands(fake, manifest)
         for folder in ("INBOX", "Sent"):
             assert box.examine(folder) == 1
             uids = box.uids()
-            got = box.headers(uids)
+            got = [f for batch in box.messages(uids) for f in batch]
             assert [f.uid for f in got] == uids
             assert all(f.header.endswith(b"\r\n\r\n") and f.size > len(f.header) for f in got)
+            # the text after the header block, whole (every made-up message is under the 64 KB fetched)
+            assert all(f.text and len(f.header) + len(f.text) == f.size for f in got)
             assert len(box.flags(uids)) == len(uids)
             total += len(uids)
     assert total == manifest["counts"]["messages"]
@@ -41,7 +43,9 @@ def test_reading_the_whole_mailbox_sends_only_read_only_commands(fake, manifest)
     assert verbs <= READ_VERBS, verbs - READ_VERBS
     assert fake.refused == []
     fetches = [c for c in fake.commands if c.startswith("UID FETCH")]
-    assert fetches and all(c.endswith(client.HEADER_ITEMS) or c.endswith(client.FLAG_ITEMS) for c in fetches)
+    assert fetches and all(c.endswith(client.MESSAGE_ITEMS) or c.endswith(client.FLAG_ITEMS) for c in fetches)
+    # every section is fetched with PEEK, so nothing is marked read (the server refused nothing, above)
+    assert all("BODY[" not in c for c in fetches) and any("BODY.PEEK[TEXT]<0.65536>" in c for c in fetches)
 
 
 @pytest.mark.parametrize("attempt", [
@@ -58,7 +62,9 @@ def test_reading_the_whole_mailbox_sends_only_read_only_commands(fake, manifest)
     lambda imap: imap.close(),
     lambda imap: imap.uid("FETCH", "1", "(BODY[])"),          # would mark the message read
     lambda imap: imap.uid("FETCH", "1", "(RFC822)"),
-    lambda imap: imap.uid("FETCH", "1", "(BODY.PEEK[])"),     # the body: never fetched
+    lambda imap: imap.uid("FETCH", "1", "(BODY.PEEK[])"),     # the whole message: not one of the two lists
+    lambda imap: imap.uid("FETCH", "1", "(BODY[TEXT])"),      # the text without PEEK: would mark it read
+    lambda imap: imap.uid("FETCH", "1", "(UID BODY.PEEK[TEXT])"),   # the text without the cap
 ])
 def test_every_other_command_is_refused_before_it_is_sent(fake, attempt):
     with client.ReadOnlyMailbox(account(fake.port)) as box:
@@ -105,6 +111,20 @@ def test_parse_fetch_reads_a_literal_with_attributes_on_either_side():
     assert (first.uid, first.flags, first.size, first.header) == (7, ["\\Seen"], 99, b"a\r\n\r")
     assert first.internaldate.isoformat() == "2026-10-05T08:00:00-07:00"
     assert (second.uid, second.flags, second.header) == (9, [], None)
+
+
+def test_parse_fetch_reads_the_header_and_the_text_in_either_order():
+    """Two literals in one FETCH response (DR-390): imaplib gives a tuple for each, the second's text going
+    on the same message; each is the section its text names, whichever comes first."""
+    data = [(b'1 (UID 7 FLAGS () RFC822.SIZE 20 BODY[HEADER] {4}', b"a\r\n\r"), (b" BODY[TEXT]<0> {5}", b"hello"),
+            b' INTERNALDATE " 5-Oct-2026 08:00:00 -0700")',
+            (b"2 (UID 9 BODY[TEXT]<0> {3}", b"bye"), (b" BODY[HEADER] {2}", b"h\n"), b")",
+            b"3 (UID 11 FLAGS ())"]
+    first, second, third = client.parse_fetch(data)
+    assert (first.uid, first.header, first.text, first.size) == (7, b"a\r\n\r", b"hello", 20)
+    assert first.internaldate.isoformat() == "2026-10-05T08:00:00-07:00"
+    assert (second.uid, second.header, second.text) == (9, b"h\n", b"bye")
+    assert (third.uid, third.header, third.text) == (11, None, None)
 
 
 def test_tls_with_the_demos_own_authority_checks_the_certificate(certs, life_dir):

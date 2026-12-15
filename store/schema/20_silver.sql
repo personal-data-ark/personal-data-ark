@@ -32,4 +32,7 @@ alter table silver.mail drop column if exists thread_proven;
 -- summary read. An older store's rows read "no reply yet" below full until the sources' next run
 -- rebuilds silver from bronze, which sets it.
 alter table silver.mail add column if not exists answered_flag boolean not null default false;
+-- body came with the demo's mail bodies (DR-390): the kept copy's plain-text body, null on an older store's
+-- rows until the sources' next run rebuilds silver from bronze.
+alter table silver.mail add column if not exists body text;
 create index if not exists mail_thread on silver.mail (thread_key, sent_at);

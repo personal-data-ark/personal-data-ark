@@ -43,7 +43,8 @@ def _mail(i, direction, sender, to=(), cc=(), *, flag=False, answered=False, siz
             "direction": direction, "from_address": sender, "from_name": "xyzzy plugh" if sender else None,
             "to_addresses": list(to), "cc_addresses": list(cc), "subject": "xyzzy plugh", "sent_at": _at(i),
             "answered": answered, "answered_flag": flag, "thread_key": f"t{i}", "list_mail": False,
-            "sha256": f"{i:064x}", "thread_size": size, "own_side": own}
+            "sha256": f"{i:064x}", "thread_size": size, "own_side": own,
+            "body": "xyzzy plugh" if i == 1 else None}        # a message's text at full (DR-390)
 
 
 MAIL = [
@@ -138,7 +139,7 @@ def test_every_term_a_layout_writes_is_defined_in_the_catalog():
     for state in ("no reply yet", "replied", "in the thread", "the user", "others", "someone", "nobody",
                   "all day", "moved", "organiser", "attendees", "overdue", "due today", "no date", "dropped",
                   "By week (from Monday)", "By day", "The busiest day", "correspondents", "to 1 other",
-                  "with 1 other"):
+                  "with 1 other", ' - text: "'):
         assert state in joined, f"the records reach no line with {state!r}"
 
 

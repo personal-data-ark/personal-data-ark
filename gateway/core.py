@@ -406,7 +406,9 @@ class Gateway:
         entry.update(rule=f"{domain}: {allowed}, beyond {beyond}", level=given)
 
         zone = self.config.zone
-        found = (records.mail(conn, period, zone, self._order_key) if domain == "mail" else
+        # a message's body only for a read given at full or asked there (a ticket's detail), never below (DR-390)
+        bodies = "full" in (given, asked)
+        found = (records.mail(conn, period, zone, self._order_key, bodies=bodies) if domain == "mail" else
                  records.calendar(conn, period, zone, self._order_key) if domain == "calendar"
                  else records.errands(conn, period, self._order_key))
         directory = (records.directory(conn, self.config.named_organisations, self.config.own)

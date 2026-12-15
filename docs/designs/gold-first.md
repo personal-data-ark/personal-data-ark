@@ -47,7 +47,7 @@ G3.
 
 | # | Decision |
 |---|---|
-| GF1 | **Every reader of the user's data reads gold.** A writer reads what it writes: the sources their own bronze and silver, the page the errands table it keeps. The gateway's own tables (callers, levels, log, cards, tickets) are its state, not a data layer. Bronze or silver is read by a reader only on a path a decision names (none in v0.1: no body is kept). |
+| GF1 | **Every reader of the user's data reads gold.** A writer reads what it writes: the sources their own bronze and silver, the page the errands table it keeps. The gateway's own tables (callers, levels, log, cards, tickets) are its state, not a data layer. Bronze or silver is read by a reader only on a path a decision names (none in v0.1: a message's body too is read from gold, at full alone, DR-390). |
 | GF2 | **Gold holds records, not only aggregates**: one curated row per message, per calendar occurrence, per errand, per person, with the rules decided once, at build, by the sources. |
 | GF3 | **Summaries are code's count over gold's records for the period** (not sums of pre-made aggregates: a count of distinct correspondents cannot be summed over days). A gold aggregate table is kept only where a reader reads it; the two unread ones are dropped. |
 | GF4 | **The wall is a grant.** The gateway's role may select gold alone (and write its own `gateway.*`); it has no privilege on bronze or silver. A test fails if one comes back. |
@@ -114,5 +114,6 @@ from its files), `CHANGELOG.md` (run migrate).
   person's counts: the threat model's "Left over: inference"), and placeholders and DR-96/DR-104 are
   held over fixed shapes.
 - Message bodies: v0.1 keeps none. When a later stage keeps them, they are read through gold's key on a
-  path of their own (GF1's named case).
+  path of their own (GF1's named case). *Since DR-390* the demo keeps a message's plain-text body as a column of
+  `gold.mail_messages`, read at full alone; the protected reader's own path is still the plan.
 - Loading the catalog into the database (DR-13 stands: the gateway reads the YAML it ships with).

@@ -1,5 +1,5 @@
-"""The fake IMAP server serves the made-up Maildir by the made-up life's rules, and refuses every
-command that could write or mark a message read."""
+"""The fake IMAP server serves the made-up Maildir by the made-up life's rules (a message's header block
+and its text, with PEEK: DR-390), and refuses every command that could write or mark a message read."""
 
 from __future__ import annotations
 
@@ -64,13 +64,34 @@ def test_flags_size_and_internaldate_come_from_the_files(fake, raw, life_dir):
     assert f"RFC822.SIZE {len(first)}".encode() in reply
     assert b'INTERNALDATE "' in reply and b"-0700" in reply
     header = first[:first.index(b"\r\n\r\n") + 4]
-    assert header in reply and first[len(header):].strip() not in reply  # the body never leaves
+    assert header in reply and first[len(header):].strip() not in reply  # the header block alone was asked
+
+
+def test_the_text_is_served_with_peek_whole_or_in_part(fake, raw, life_dir):
+    """BODY.PEEK[TEXT] (DR-390): the bytes after the header block, whole or from <offset.length>, and the
+    message stays as it was: nothing refused, no flag changed."""
+    raw(f'LOGIN {fake_server.USER} "{fake_server.PASSWORD}"')
+    raw('EXAMINE "INBOX"')
+    names = sorted(p.name for p in (life_dir / "mail" / "INBOX" / "cur").iterdir())
+    first = (life_dir / "mail" / "INBOX" / "cur" / names[0]).read_bytes()
+    text = first[first.index(b"\r\n\r\n") + 4:]
+    reply = b"".join(raw("UID FETCH 1 (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.65536>)"))
+    assert f"BODY[TEXT]<0> {{{len(text)}}}".encode() in reply and reply.count(text) >= 1
+    part = b"".join(raw("UID FETCH 1 (UID BODY.PEEK[TEXT]<2.5>)"))
+    assert b"BODY[TEXT]<2> {5}\r\n" + text[2:7] + b")" in part
+    whole = b"".join(raw("UID FETCH 1 (UID BODY.PEEK[TEXT])"))
+    assert f"BODY[TEXT] {{{len(text)}}}".encode() in whole
+    flags = b"".join(raw("UID FETCH 1 (UID FLAGS)"))
+    expected_flags = " ".join(sorted(fake_server.MAILDIR_FLAGS[c] for c in names[0].rsplit("!2,", 1)[1]))
+    assert f"FLAGS ({expected_flags})".encode() in flags
+    assert fake.refused == []
 
 
 @pytest.mark.parametrize("command", [
     'SELECT "INBOX"', "UID STORE 1 +FLAGS (\\Seen)", "STORE 1 +FLAGS (\\Deleted)", "EXPUNGE", "UID EXPUNGE 1",
     'APPEND "INBOX" {3}', 'UID COPY 1 "Sent"', 'UID MOVE 1 "Sent"', 'CREATE "New"', 'DELETE "Sent"',
     'RENAME "Sent" "Old"', "CLOSE", "UID FETCH 1 (BODY[])", "UID FETCH 1 (RFC822)", "UID FETCH 1 (BODY[HEADER])",
+    "UID FETCH 1 (BODY[TEXT])", "UID FETCH 1 (BODY[TEXT]<0.65536>)", "UID FETCH 1 (RFC822.TEXT)",
 ])
 def test_every_write_and_every_fetch_without_peek_is_refused(fake, raw, command):
     raw(f'LOGIN {fake_server.USER} "{fake_server.PASSWORD}"')

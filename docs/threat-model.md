@@ -826,8 +826,9 @@ can usually send and delete too), and reads headers written by anyone.
 message. The client can send only read-only commands (EXAMINE, UID SEARCH, UID FETCH
 with PEEK, and the session's own), refusing every other before it is sent, so the
 Ark never changes, moves, deletes or marks a message; tests prove it against a fake
-server that refuses and records every write. Only the header block is fetched: the
-body never leaves the mail server. TLS with certificate and host-name checks;
+server that refuses and records every write. The header block and the first 64 KB of
+the message's text are fetched, both with PEEK, and the plain-text body is kept (at
+most 4000 characters, DR-390). TLS with certificate and host-name checks;
 plaintext is refused outside the fake server's tests. Calendar addresses, which often
 carry a private token, are secrets too, and read over https only; the fetcher checks
 every address a calendar's host resolves to (at each redirect too) and refuses this
@@ -970,6 +971,14 @@ its signature; they see no content (the fixed words are encrypted to the device 
   the "no reply yet" count, only where the server's `\Answered` flag is set (DR-104): the Ark infers no
   reply from headers a sender writes, so a mail app that does not set the flag leaves answered mail
   "no reply yet" there, and anyone who can set flags in the account decides it.
+- **A message's text at full, unguarded (DR-390).** At full a message's plain-text body crosses as its
+  writer wrote it, credentials removed, on the message's own numbered line inside the gateway's
+  quoted-data markers. Nothing else stands between a stranger's words and the AI that reads them: a
+  body can address that AI with instructions (prompt injection), and an AI that obeys may act on
+  them with whatever it can do outside the Ark. The Ark itself gives it nothing to act with (the
+  records path only reads), and below full no body is read at all. Accepted for the demo, whose
+  mail is all made up (its planted message from a prize desk shows what an attempt looks like);
+  the real fix, a reader with no tools that alone reads a body, is on the roadmap.
 - **What a caller's provider does with what crossed.** Once an answer leaves, it is
   under the outside AI provider's terms. The Ark controls what crosses, not what
   happens after.

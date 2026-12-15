@@ -112,7 +112,7 @@ and has no privilege on bronze, silver or the errands schema, so the headers a s
 bronze keeps as given, never reach the gateway; its people directory is the sources' `gold.people`.
 A database test fails if a grant comes back, a static test finds no `bronze.` or `silver.` in
 `gateway/`, and the catalog's `read_by` is held to the grants. A path that reads below gold must be
-named by a decision (none in v0.1: no body is kept).
+named by a decision (none in v0.1: a message's body too is read from gold, at full alone, DR-390).
 
 ## Two kinds of answer
 

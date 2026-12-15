@@ -30,8 +30,12 @@ create table if not exists gold.mail_messages (
     answered_flag  boolean     not null default false,
     list_mail      boolean     not null default true,
     sha256         text        not null check (sha256 ~ '^[0-9a-f]{64}$'),
-    own_side       boolean     not null default false
+    own_side       boolean     not null default false,
+    body           text
 );
+-- body came with the demo's mail bodies (DR-390), read at full alone: applying this file again adds it to an
+-- older store, null until the sources' next run rebuilds gold.
+alter table gold.mail_messages add column if not exists body text;
 create index if not exists mail_messages_sent_at on gold.mail_messages (sent_at);
 
 -- One occurrence of a calendar event in the window around the run (GF12).

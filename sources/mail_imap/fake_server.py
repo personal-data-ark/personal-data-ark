@@ -7,7 +7,8 @@ order, UIDVALIDITY is 1, INTERNALDATE is its Date header, and the IMAP flags com
 Maildir flags (`S` is \\Seen, `R` is \\Answered; `!` or `:` before `2,`).
 
 It answers CAPABILITY, LOGIN, LIST, EXAMINE, UID SEARCH ALL, UID FETCH (flags, size, arrival
-time, `BODY.PEEK[HEADER]`), NOOP and LOGOUT. It refuses every command that could write (SELECT,
+time, `BODY.PEEK[HEADER]`, and `BODY.PEEK[TEXT]`, the message's text after its header block, whole or
+from a partial `<offset.length>`: DR-390), NOOP and LOGOUT. It refuses every command that could write (SELECT,
 STORE, EXPUNGE, APPEND, COPY, MOVE, CREATE, DELETE, RENAME, CLOSE...) and any FETCH without PEEK
 (which would mark a message read), and records them in `refused`; every command it is sent is
 recorded in `commands` (the sign-in's arguments never), so a test can prove what a client did
@@ -33,6 +34,7 @@ WRITES = frozenset({"SELECT", "STORE", "EXPUNGE", "APPEND", "COPY", "MOVE", "CRE
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|(\S+)')
 _PEEK = re.compile(r"BODY\.PEEK\[HEADER\]")
+_PEEK_TEXT = re.compile(r"BODY\.PEEK\[TEXT\](?:<(\d+)\.(\d+)>)?")
 
 
 def tokens(text: str) -> list[str]:
@@ -180,11 +182,18 @@ class _Session(socketserver.StreamRequestHandler):
             parts.append(f"RFC822.SIZE {len(data)}")
         if "INTERNALDATE" in items:
             parts.append(f'INTERNALDATE "{_internaldate(data, name)}"')
-        head = f"* {seq} FETCH ({' '.join(parts)}"
-        if not _PEEK.search(items):
-            return (head + ")\r\n").encode("utf-8")
-        literal = _header(data)
-        return f"{head} BODY[HEADER] {{{len(literal)}}}\r\n".encode("utf-8") + literal + b")\r\n"
+        out = f"* {seq} FETCH ({' '.join(parts)}".encode("utf-8")
+        if _PEEK.search(items):
+            literal = _header(data)
+            out += f" BODY[HEADER] {{{len(literal)}}}\r\n".encode("utf-8") + literal
+        text = _PEEK_TEXT.search(items)
+        if text:
+            literal, origin = data[len(_header(data)):], ""
+            if text.group(1) is not None:              # a partial fetch: <offset.length> (RFC 3501 6.4.5)
+                start, length = int(text.group(1)), int(text.group(2))
+                literal, origin = literal[start:start + length], f"<{start}>"
+            out += f" BODY[TEXT]{origin} {{{len(literal)}}}\r\n".encode("utf-8") + literal
+        return out + b")\r\n"
 
 
 class _Server(socketserver.ThreadingTCPServer):

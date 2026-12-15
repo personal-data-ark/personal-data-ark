@@ -4,7 +4,7 @@
 
 create schema if not exists bronze;
 
--- One message's headers, as the mailbox gave them. No body is kept in v0.1.
+-- One message's headers, as the mailbox gave them, and its plain-text body (DR-390).
 create table if not exists bronze.mail_messages (
     account      text        not null,
     folder       text        not null,
@@ -24,11 +24,15 @@ create table if not exists bronze.mail_messages (
     sha256       text        not null check (sha256 ~ '^[0-9a-f]{64}$'),
     loaded_at    timestamptz not null,
     list_mail    boolean,
+    body         text,
     primary key (account, folder, uidvalidity, uid)
 );
 -- list_mail came with the second round of the whole-system review (DR-88): applying this file again
 -- adds it to an older store, null on the rows already read (the mail source reads those again once).
 alter table bronze.mail_messages add column if not exists list_mail boolean;
+-- body came with the demo's mail bodies (DR-390): applying this file again adds it to an older store, null on
+-- the rows already read (the mail source reads those again once; a message without text keeps '').
+alter table bronze.mail_messages add column if not exists body text;
 
 -- One calendar event (a VEVENT) as the calendar file gave it; a recurring event is one row
 -- with its rule, an overridden occurrence another row with its recurrence id.

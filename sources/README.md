@@ -10,7 +10,7 @@ domain the Ark owns, come in stage D. The design is in the [README](../README.md
 
 | Folder or file | What it is |
 |---|---|
-| `mail_imap/client.py` | the only code that talks to a mail server: read-only, headers only, TLS checked |
+| `mail_imap/client.py` | the only code that talks to a mail server: read-only, headers and the start of the text with PEEK, TLS checked |
 | `mail_imap/bronze.py` | a mailbox into `bronze.mail_messages`, incrementally |
 | `mail_imap/patterns.py` | `silver.mail` from bronze: message keys, direction, threads, replies |
 | `people.py` | the user's own side (who the user is, whom the user wrote to or invited, which message and event are the user's) and the people the records give, decided once (DR-75, DR-86 to DR-88, DR-241) |
@@ -68,8 +68,10 @@ Nothing prints or logs a secret, a subject or an address: the runner reports cou
 
 - **Mail**: each configured folder is opened with `EXAMINE` (read-only; a server that does not
   answer `READ-ONLY` is not read), its UIDs listed, and for new messages only the flags, the
-  size, the arrival time and `BODY.PEEK[HEADER]`: the header block, with `PEEK`, so nothing is
-  marked read and **the body never leaves the mail server**. `client.py` can send CAPABILITY,
+  size, the arrival time, `BODY.PEEK[HEADER]` and `BODY.PEEK[TEXT]<0.65536>`: the header block
+  and the first 64 KB of the message's text, both with `PEEK`, so **nothing is marked read**.
+  Bronze keeps the plain-text body (the first text/plain part, decoded; HTML alone, its text
+  untagged; at most 4000 characters) and the header block's SHA-256 (DR-390). `client.py` can send CAPABILITY,
   LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH, NOOP and LOGOUT, and refuses everything else
   before a byte is sent: **never** SELECT, STORE, EXPUNGE, APPEND, COPY, MOVE, CREATE, DELETE,
   RENAME or CLOSE, and no FETCH without PEEK. Tests run a full read against the fake server,

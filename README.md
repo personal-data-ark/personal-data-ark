@@ -86,7 +86,7 @@ Five words used from here on:
 | Part | What it does | Folder |
 |---|---|---|
 | **Data store** | Postgres in three layers: what a source gave (bronze), clean records (silver), and the records every reader reads (gold). The gateway may read nothing below gold. A catalog entry for every table says who reads it and where it comes from | [`store/`](store/README.md) |
-| **Sources** | Read your mail (IMAP, read-only, headers only: a message's body never leaves the mail server) and your calendar (ICS) into the data store; your errands are kept there by the web page | [`sources/`](sources/README.md) |
+| **Sources** | Read your mail (IMAP, read-only: a message's headers and its plain text, never marked read) and your calendar (ICS) into the data store; your errands are kept there by the web page | [`sources/`](sources/README.md) |
 | **Gateway** | Holds the rules in code: callers, contracts, levels per domain, placeholders, tickets, approval cards and the log; offers the caller's tools | [`gateway/`](gateway/README.md) |
 | **Connector** | The internet-facing door: remote MCP with OAuth sign-in, guards and a kill switch, reaching only the gateway's internal port. It stores no personal data (answers pass through it), and the threat model treats it as a trusted position | [`connector/`](connector/README.md), [docs](docs/connector.md) |
 | **Tunnel** | Tailscale Funnel, in a container beside the connector: a public HTTPS address with no open port on your router | [`deploy/`](deploy/README.md) |
@@ -110,7 +110,9 @@ For each caller and each domain you choose a level, and what happens beyond it.
 | **basics** | one line per record: headlines and times, people as placeholders, no contact details | "Person A, Tuesday, no reply yet" |
 | **full** | the records in full, with real names | "Dana Whitlock, 'Thursday's plan', Tuesday 14:05, no reply yet" |
 
-The Ark reads mail headers only, so for Email even **full** has no body text to give.
+For Email, **full** also gives each message's text, with passwords and codes removed; below full a message's
+text never appears. At full a connected AI reads that text as a stranger wrote it, unguarded against prompt
+injection: safe in the demo, whose mail is all made up ([known limits](docs/roadmap.md#known-limits-of-the-demo)).
 
 **Beyond the level**, a domain is set to **ask** (a placeholder and a ticket come
 back, and a card waits for you) or **never** (refused in fixed words, no card).
@@ -280,7 +282,7 @@ The picture at the top shows what an Ark can hold. This is what the repository d
 
 | In the picture | Today |
 |---|---|
-| **Email** | Built: read from your mailboxes over IMAP, read-only, a message's headers alone. Reading mail in full is designed and comes first after v0.1, and writing after it ([roadmap](docs/roadmap.md#where-it-can-go)) |
+| **Email** | Built: read from your mailboxes over IMAP, read-only, a message's headers and text (the text shown at full alone). Reading mail through a protected reader is designed and comes first after v0.1, and writing after it ([roadmap](docs/roadmap.md#where-it-can-go)) |
 | **Calendar** | Built: read from ICS calendars, read-only. Writing to calendars is designed and comes after v0.1 ([roadmap](docs/roadmap.md#where-it-can-go)) |
 | **Apps you build** | Your Ark is the one place, on your own computer, where an app you build finds your personal data: it builds on what the Ark already holds, with no sign-in to each account of its own, and what it adds becomes part of your Ark. One example ships, Errands (below). A kit for building your own comes after v0.1 |
 | **To-do list** (Errands; not in the picture) | Built: a local list the Ark keeps |
@@ -302,9 +304,10 @@ These are left out on purpose. Where the demo falls short of a finished product 
 have, the roadmap lists it: [known limits of the demo](docs/roadmap.md#known-limits-of-the-demo).
 
 - **Your own data.** Only the demo is supported in this release.
-- **Reading mail in full, and writing to your mail or calendars.** v0.1 reads a message's headers
-  and a calendar's events, and never writes. Both are designed, not built: reading in full comes
-  first after v0.1, writing after it ([roadmap](docs/roadmap.md#where-it-can-go)).
+- **A protected reader for mail, and writing to your mail or calendars.** v0.1 reads a message's
+  headers and text and a calendar's events, and never writes; at full a message's text reaches a
+  connected AI unguarded against prompt injection. Both are designed, not built: the reader with no
+  tools comes first after v0.1, writing after it ([roadmap](docs/roadmap.md#where-it-can-go)).
 - **Tested callers other than Claude.** ChatGPT can be switched on and is untested; other AIs with
   MCP connectors come later.
 - **A kit for adding domains**, and so for building your own apps on the Ark.

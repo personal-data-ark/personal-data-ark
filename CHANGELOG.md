@@ -10,6 +10,25 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The demo reads mail bodies, at full alone
+
+- **A message's text, always on** (DR-390, amending DR-15 and DR-16): the mail source fetches, with each new
+  message's headers, the first 64 KB of its text (`BODY.PEEK[TEXT]<0.65536>`, with PEEK: nothing is marked read,
+  nothing written), and keeps its plain-text body: the first text/plain part, decoded (HTML alone: its text
+  untagged), cut to 4000 characters at a word's end. No setting and no switch. New messages are fetched and
+  stored 200 at a time, and a MIME field over 2 KB is never parsed (an empty body instead of a stalled run). The fake IMAP server serves the text, and still
+  refuses every write and any fetch without PEEK.
+- **A `body` column** in bronze, silver and gold, added by `python -m store migrate`; a row read before it is read
+  again once. The header's SHA-256, and so every listing's order, is unchanged.
+- **At full alone**: a message's line gives `text: "..."`, as an event's description, on one line with passwords and
+  codes `[removed]`; summary and basics are byte for byte what they were, and a read below full never selects a
+  body. A secret that runs on past `!` in its own word (`is: Abc!2345`) is now removed whole at every level, and at
+  full a link that signs in or acts for someone (a reset, verify or magic link, a token parameter, a JWT) is
+  `[removed]` whole. A new term, `text`, in the catalog.
+- **Unguarded against prompt injection**: at full a connected AI reads a body as a stranger wrote it. Safe in the
+  demo, whose mail is all made up (the planted prize-desk message shows what an attempt looks like); the roadmap's
+  known limits, the README and the threat model say so, and the reader with no tools stays the fix on the roadmap.
+
 ### The demo page without Node.js: built in Docker
 
 - **No Node.js, still a page** (DR-389; `pda/install/page_build.py`): the page's server always ran in Docker, but its

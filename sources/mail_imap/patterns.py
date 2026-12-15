@@ -38,6 +38,8 @@ Rules, in one place (the catalog says the same column by column):
   own mail client sets on the server, on any copy kept as this message. Below full "replied" and
   every "no reply yet" count come from it alone (DR-104, the user's decision of 2026-11-18): no
   Message-ID, References or In-Reply-To a sender writes moves them.
+- **Body** (`body`): the kept copy's plain-text body as bronze keeps it (DR-390), or null when it has none.
+  It serves `full` alone: below full the gateway never reads it.
 """
 
 from __future__ import annotations
@@ -51,7 +53,7 @@ from sources.mail_imap.bronze import read_sender
 UTC = dt.timezone.utc
 SILVER = ("message_key", "account", "folder", "direction", "from_address", "from_name", "to_addresses",
           "cc_addresses", "subject", "sent_at", "thread_key", "in_reply_to", "answered", "sha256", "list_mail",
-          "answered_flag")
+          "answered_flag", "body")
 _ID = re.compile(r"<[^<>\s]+>")
 
 
@@ -167,6 +169,8 @@ def silver_rows(bronze: list[dict], sent_folders: dict[str, set[str]], own: dict
             "list_mail": r.get("list_mail") is not False,
             # the server's flag alone, what basics and summary read (DR-104); a sent row answers nothing
             "answered_flag": "\\Answered" in flags and not in_sent(r),
+            # the kept copy's plain-text body, read at full alone (DR-390); none kept: null
+            "body": r.get("body") or None,
             "_refs": refs, "_arrived": r["received_at"].astimezone(UTC),
         })
     keys = {r["message_key"] for r in rows}
@@ -226,7 +230,7 @@ def rebuild(conn, sent_folders: dict[str, set[str]], own: dict[str, set[str]], t
     `sources.gold`). `timezone` is no longer read (G1: no week is counted here); kept for its callers."""
     cur = conn.cursor()
     cur.execute("select account, folder, uid, message_id, in_reply_to, refs, header_from, header_to, header_cc, "
-                "header_date, subject, received_at, flags, sha256, list_mail from bronze.mail_messages "
+                "header_date, subject, received_at, flags, sha256, list_mail, body from bronze.mail_messages "
                 "order by account, folder, uidvalidity, uid")
     names = [d.name for d in cur.description]
     bronze = [dict(zip(names, rec)) for rec in cur.fetchall()]

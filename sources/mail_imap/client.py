@@ -1,11 +1,12 @@
-"""Reading a mailbox over IMAP, read-only, and only its headers.
+"""Reading a mailbox over IMAP, read-only: each message's headers and the start of its text.
 
 `ReadOnlyMailbox` is the only code that talks to a mail server, and it can send seven commands:
 CAPABILITY, LOGIN, LIST, EXAMINE, UID SEARCH, UID FETCH and LOGOUT (and NOOP). Anything else,
 SELECT, STORE, EXPUNGE, APPEND, COPY, MOVE, CREATE, DELETE, RENAME, CLOSE included, is refused
 here before a byte is sent. A folder is opened with EXAMINE and read only when the server says
-READ-ONLY. A FETCH asks for the flags, size, arrival time and `BODY.PEEK[HEADER]`: the header
-block alone, with PEEK, so a message is never marked read and its body never leaves the server.
+READ-ONLY. A FETCH asks for the flags, size, arrival time, `BODY.PEEK[HEADER]` (the header block)
+and `BODY.PEEK[TEXT]<0.65536>` (the first 64 KB of the message's text, what the mail source keeps
+its plain-text body from: DR-390), both with PEEK, so a message is never marked read.
 
 TLS is on: IMAPS with the system's certificate store (or a CA file the account names) checking
 the certificate and the host name. Plaintext is refused, except to a loopback address for an
@@ -28,9 +29,13 @@ imaplib._MAXLINE = max(getattr(imaplib, "_MAXLINE", 0), 20_000_000)
 
 ALLOWED = frozenset({"CAPABILITY", "LOGIN", "LIST", "EXAMINE", "UID", "NOOP", "LOGOUT"})
 ALLOWED_UID = frozenset({"SEARCH", "FETCH"})
-HEADER_ITEMS = "(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER])"
+# The bytes of a message's text fetched at most (DR-390): its first plain-text part is kept, up to
+# bronze.BODY_MAX characters, and 64 KB holds that part in any ordinary message (an attachment or an HTML
+# alternative before it may push it past: then the text is what the 64 KB hold, or none).
+TEXT_BYTES = 65_536
+MESSAGE_ITEMS = f"(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.{TEXT_BYTES}>)"
 FLAG_ITEMS = "(UID FLAGS)"
-FETCH_ITEMS = frozenset({HEADER_ITEMS, FLAG_ITEMS})
+FETCH_ITEMS = frozenset({MESSAGE_ITEMS, FLAG_ITEMS})
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 BATCH = 200
 TIMEOUT = 60
@@ -42,6 +47,7 @@ _UID = re.compile(r"\bUID (\d+)")
 _SIZE = re.compile(r"\bRFC822\.SIZE (\d+)")
 _FLAGS = re.compile(r"\bFLAGS \(([^)]*)\)")
 _NEW = re.compile(rb"^\d+ \(")
+_SECTION = re.compile(rb"BODY\[(HEADER|TEXT)\](?:<\d+(?:\.\d+)?>)?\s*\{\d+\}\s*$", re.I)
 
 
 class WriteRefused(SourceError):
@@ -64,7 +70,7 @@ class _Guard:
             if sub not in ALLOWED_UID:
                 raise WriteRefused(f"mail: refused to send UID {sub}: the mail source only reads")
             if sub == "FETCH" and (len(args) != 3 or str(args[2]) not in FETCH_ITEMS):
-                raise WriteRefused("mail: refused a FETCH that is not of headers with PEEK, or flags")
+                raise WriteRefused("mail: refused a FETCH that is not of a message with PEEK, or flags")
         return super()._command(name, *args)
 
 
@@ -83,6 +89,7 @@ class Fetched:
     size: int | None = None
     internaldate: dt.datetime | None = None
     header: bytes | None = None
+    text: bytes | None = None       # the start of the message's text (BODY[TEXT]), None when the server gave none
 
 
 def quote(folder: str) -> str:
@@ -111,20 +118,36 @@ def checked_uid(token) -> int:
     return int(text)
 
 
+def _section(head: bytes) -> str | None:
+    """Which section a literal is, from the text just before it: `HEADER` for BODY[HEADER], `TEXT` for
+    BODY[TEXT] (with or without its origin, `<0>` or `<0.65536>`); None for any other, which is ignored, never
+    taken for the header block."""
+    m = _SECTION.search(head)
+    return m.group(1).decode("ascii").upper() if m else None
+
+
 def parse_fetch(data: list) -> list[Fetched]:
-    """imaplib's FETCH data, one Fetched per message. A response with a literal comes as a tuple
-    (its text up to the literal, the literal), then its tail as bytes; one without is bytes alone."""
+    """imaplib's FETCH data, one Fetched per message. A response with literals comes as a tuple per
+    literal (the text up to it, the literal: the first begins `n (`, the next go on the same message),
+    then its tail as bytes; one without is bytes alone. Each literal is the section its text names
+    (BODY[HEADER] or BODY[TEXT], in either order)."""
     parts: list[list] = []
     for item in data or []:
         if isinstance(item, tuple):
-            parts.append([item[0], item[1]])
+            section = _section(item[0])
+            if parts and not _NEW.match(item[0]):
+                parts[-1][0] += b" " + item[0]
+            else:
+                parts.append([item[0], {}])
+            if section is not None:
+                parts[-1][1].setdefault(section, item[1])
         elif isinstance(item, bytes):
             if parts and not _NEW.match(item):
                 parts[-1][0] += b" " + item
             else:
-                parts.append([item, None])
+                parts.append([item, {}])
     out = []
-    for head, literal in parts:
+    for head, literals in parts:
         text = head.decode("utf-8", "replace")
         uid = _UID.search(text)
         if not uid:
@@ -135,7 +158,8 @@ def parse_fetch(data: list) -> list[Fetched]:
         out.append(Fetched(
             uid=int(uid.group(1)),
             flags=sorted(f for f in (flags.group(1).split() if flags else []) if f not in SESSION_FLAGS),
-            size=int(size.group(1)) if size else None, internaldate=parse_internaldate(text), header=literal))
+            size=int(size.group(1)) if size else None, internaldate=parse_internaldate(text),
+            header=literals.get("HEADER"), text=literals.get("TEXT")))
     return out
 
 
@@ -212,18 +236,23 @@ class ReadOnlyMailbox:
         self._ok(typ, "a search")
         return sorted({checked_uid(x) for x in b" ".join(d for d in data if isinstance(d, bytes)).split()})
 
-    def _fetch(self, uids: list[int], items: str) -> list[Fetched]:
-        out = []
+    def _batches(self, uids: list[int], items: str):
+        """The messages fetched `BATCH` UIDs at a time, one list per batch, each fetched only when the one before
+        has been taken: a caller that drops each batch holds one at a time."""
+        wanted = set(uids)
         for chunk in _chunks(sorted(uids)):
             typ, data = self._imap.uid("FETCH", chunk, items)
             self._ok(typ, "a fetch")
-            out += parse_fetch(data)
-        wanted = set(uids)
-        return [f for f in out if f.uid in wanted]
+            batch = [f for f in parse_fetch(data) if f.uid in wanted]
+            del data
+            yield batch
+            del batch                 # not held while the next batch is fetched
 
-    def headers(self, uids: list[int]) -> list[Fetched]:
-        """Flags, size, arrival time and the header block of each message (never its body)."""
-        return self._fetch(uids, HEADER_ITEMS)
+    def messages(self, uids: list[int]):
+        """Flags, size, arrival time, the header block and the start of the text of each message (DR-390), one
+        list of `BATCH` at most at a time: with up to 64 KB of text each, a mailbox's new messages are never all
+        held at once (bronze builds and inserts each batch's rows before the next is fetched)."""
+        return self._batches(uids, MESSAGE_ITEMS)
 
     def flags(self, uids: list[int]) -> list[Fetched]:
-        return self._fetch(uids, FLAG_ITEMS)
+        return [f for batch in self._batches(uids, FLAG_ITEMS) for f in batch]

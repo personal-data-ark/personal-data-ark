@@ -28,8 +28,9 @@ street, a town; no postcode, region or country), with invented names; a repeat r
 | `planted` | what the suite looks for: `credentials` (values that must never cross, at any level), `record_words` (words of the records that must not appear at summary), `lines` (a phrase of a record's line at basics, and the key of the one person that line shows) |
 | `callers` | the two conformance callers of the contract's section 13: each `id`, `role` (`caller 1`, `caller 2`), `levels` (`mail`, `calendar`, `errands`, each `{level, beyond}`) and `budget` (`{requests, minutes}`) |
 
-A message's body never crosses in the reference build (its mail source reads headers only), and the
-suite checks that no body appears below full. The mail source and the calendar read the life as they
+A message's body crosses in the reference build at full alone (DR-390: its mail source reads the
+plain-text body, and the gateway shows it at full with credentials removed), and the suite checks
+that no body appears below full and no planted credential at any level. The mail source and the calendar read the life as they
 read real accounts, so a build may read the fixture by any path it likes, as long as it holds every
 record and both callers before a run.
 

@@ -3,8 +3,9 @@
 Built by the sources after silver, from silver and bronze, with the rules of the user's own side decided here once
 (`sources.people`), so the gateway reads them and works none of them out:
 
-- `gold.mail_messages`: one row per message (silver's), with its thread's size in the store (for `full`, DR-98)
-  and whether it is the user's own side (`own_side`: DR-75, DR-86, DR-88).
+- `gold.mail_messages`: one row per message (silver's), with its thread's size in the store (for `full`, DR-98),
+  whether it is the user's own side (`own_side`: DR-75, DR-86, DR-88) and its plain-text body (`body`, read at
+  `full` alone: DR-390).
 - `gold.people`: one row per address the records give (`sources.people.people_rows`): the gateway's directory.
 - `gold.calendar_occurrences`: one row per occurrence that overlaps the window (`sources.calendar_days_back` days
   before the reference date to `sources.calendar_days_ahead` after it, 400 and 400 by default), with the event's
@@ -37,7 +38,7 @@ UTC = dt.timezone.utc
 DAYS_BACK = DAYS_AHEAD = 400          # the settings' defaults (sources.calendar_days_back / _ahead)
 MAIL = ("message_key", "account", "folder", "direction", "from_address", "from_name", "to_addresses",
         "cc_addresses", "subject", "sent_at", "thread_key", "thread_size", "in_reply_to", "answered", "answered_flag",
-        "list_mail", "sha256", "own_side")
+        "list_mail", "sha256", "own_side", "body")
 OCCURRENCES = ("calendar", "uid", "recurrence_id", "event_sha256", "starts_at", "ends_at", "all_day", "moved",
                "recurring", "status", "summary", "location", "description", "organizer", "attendees", "own_event")
 WINDOW = ("one", "first_day", "last_day", "timezone", "events")
@@ -48,7 +49,7 @@ MOST_OCCURRENCES = 200_000    # occurrences a run keeps (250 daily series over t
 LOCK_ORDER = ("gold.people", "gold.mail_messages", "gold.calendar_occurrences", "gold.calendar_window")
 
 _SILVER = ("select message_key, account, folder, direction, from_address, from_name, to_addresses, cc_addresses, "
-           "subject, sent_at, thread_key, in_reply_to, answered, answered_flag, list_mail, sha256 from silver.mail "
+           "subject, sent_at, thread_key, in_reply_to, answered, answered_flag, list_mail, sha256, body from silver.mail "
            "order by message_key")
 _HEADERS = ("select account, folder, header_from, header_to, header_cc, list_mail from bronze.mail_messages "
             "order by account, folder, uidvalidity, uid")

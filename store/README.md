@@ -7,7 +7,7 @@ brings bronze in step with each source and rebuilds silver and gold from it.
 
 | Schema | Lifecycle | Tables | What it holds |
 |---|---|---|---|
-| `bronze` | rebuilt | `mail_messages`, `calendar_events` | what a source gave, as given: a message's headers (the body is never fetched), a calendar's events |
+| `bronze` | rebuilt | `mail_messages`, `calendar_events` | what a source gave, as given: a message's headers and its plain-text body (DR-390), a calendar's events |
 | `silver` | rebuilt | `mail` | clean records: one message, its thread, whether it was answered |
 | `gold` | rebuilt | `mail_messages`, `calendar_occurrences`, `calendar_window`, `people`, `source_runs`; the view `errands` | what every reader reads (G1, DR-240): one curated row per message, per calendar occurrence in the window, per person, per errand (a view of the page's table), with the user's own side decided by the sources at build; each source's last run |
 | `errands` | durable | `errands` | the user's own to-do list (stage D builds its page) |

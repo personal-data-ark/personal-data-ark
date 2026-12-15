@@ -405,6 +405,7 @@ _FUNCTION = frozenset("""
     the a an and or to of on in at by with without it this that these those you your our their his her its
     my if when here there please again has have had will would can could must should may might is are was
     were be been being do does did now then so as from into via up out""".split())
+_CLOSING = ".,;:!?)]}\"'\u201d\u2019\u00bb"     # what may close a secret's word without being part of it
 KEY_SHAPED = re.compile(
     r"\b(?:sk|pk|rk|ghp|gho|ghs|xox[abpr]|AKIA|ASIA|glpat|AIza)[-_A-Za-z0-9]{12,}\b"   # known key prefixes
     r"|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"                   # a JWT
@@ -436,12 +437,23 @@ def _credentials(text: str) -> tuple[str, int]:
                 at = found.end("k")    # about a credential, not one: read on after the word
                 continue
             at = found.end()
+            end = m.end()
+            if found.group("strong") is not None and at < len(folded) and folded[at] in "!?;)]":
+                # the clause stopped inside the value's own word ("is: Abc!2345", "pass=hunter2!x"): after a word
+                # that names a secret, the secret runs to the next space, less its closing quote or punctuation
+                stop = at
+                while stop < len(folded) and not folded[stop].isspace():
+                    stop += 1
+                stop = at + len(folded[at:stop].rstrip(_CLOSING))
+                if stop > at:
+                    at, end = stop, ends[stop - 1]
+            value = text[m.start("v"):end]
             kept = value.rstrip()
             replaced = text[m.start():m.start("v")] + REMOVED + value[len(kept):]
         count += 1
         out.append(text[last:m.start()])
         out.append(replaced)
-        last = m.end()
+        last = end if found.group("nf") is None else m.end()
     out.append(text[last:])
     out = "".join(out)
 
@@ -885,7 +897,9 @@ class Directory:
         side's words name (the subjects of `gold.mail_messages` on the user's own side, the words of the
         occurrences in `gold.calendar_occurrences` of events the user made) with other words that may name streets
         (`texts`: the errands' words, which gateway.records reads from `gold.errands`). Nothing here reads a layer
-        below gold, nor a header a sender wrote."""
+        below gold, nor a header a sender wrote. A message's body is never read here (DR-390): the streets it
+        names would become places below full, where the body itself is never read, so basics and summary are
+        the same with bodies or without."""
         def rows(sql: str) -> list[dict]:
             cur = conn.execute(sql)
             names = [d.name for d in cur.description]
@@ -1325,7 +1339,39 @@ class Scrubber:
         return "".join(out)
 
 
+# A link that signs someone in or acts for them (DR-390, a message's text at full): a path or query naming a
+# reset, a verification, a sign-in, a magic link, a token, a confirmation or an unsubscribe; a query parameter that
+# carries one (t, token, code, key, sig, auth, otp...); a token-like part (16 letters and digits or more); or a
+# JWT. Removed whole: its secret may be a short token no other rule knows.
+_ACTING = re.compile(r"(?i)reset|verif|confirm|activat|magic|token|log[-_]?in|sign[-_]?in|signon|auth|otp|"
+                     r"unsubscribe|passw|one[-_]?time|invite|accept")
+_ACTING_PARAM = re.compile(r"(?i)[?&;](?:t|tk|tok|token|code|key|sig|signature|auth|otp|hash|access_token|id_token"
+                           r"|session|sid|ticket|nonce)=")
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+# A path segment or value of 16 letters and digits or more, both in it: a token, not a word or a date
+_TOKEN_PART = re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{16,}(?![A-Za-z0-9])")
+_URL = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"'\u201c\u201d]+")
+
+
+def acting_links(text: str) -> tuple[str, int]:
+    """`text` with every link that signs someone in or acts for them `[removed]` whole (`_ACTING`), and how many."""
+    count = 0
+
+    def one(m: re.Match) -> str:
+        nonlocal count
+        link = m.group(0).rstrip(_CLOSING)
+        rest = link.split("//", 1)[-1]
+        after = rest[rest.find("/"):] if "/" in rest else (rest[rest.find("?"):] if "?" in rest else "")
+        if _ACTING.search(after) or _ACTING_PARAM.search(after) or _TOKEN_PART.search(after) or _JWT.search(link):
+            count += 1
+            return REMOVED + m.group(0)[len(link):]
+        return m.group(0)
+    return _URL.sub(one, text), count
+
+
 def full_text(value: str | None) -> tuple[str, int]:
-    """Record text at full: real names and contact details, credentials removed (PDA-16)."""
-    text, n = without_credentials(value or "")
-    return text or "", n
+    """Record text at full: real names and contact details, credentials removed (PDA-16): a link that signs in or
+    acts for someone first (`acting_links`), then every credential."""
+    text, links = acting_links(normalise(value or "")) if value else ("", 0)
+    text, n = without_credentials(text)
+    return text or "", n + links

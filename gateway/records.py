@@ -79,23 +79,26 @@ def in_mail_order(rows: list[dict], key: bytes | None = None) -> list[dict]:
     return in_order(rows, when="sent_at", ident=lambda r: r.get("sha256") or "", newest_first=True, key=key)
 
 
-def mail(conn, period: Period, zone, order_key: bytes | None = None) -> list[dict]:
+def mail(conn, period: Period, zone, order_key: bytes | None = None, *, bodies: bool = False) -> list[dict]:
     """Messages sent in the period, newest first (`in_mail_order`), each with its thread's size in the
     store and "replied" as the importer worked them out (for `full`), the server's \\Answered flag
-    alone (`answered_flag`, for below full: `at_level`), and whether it is the user's own side
-    (`own_side`, the sources' decision)."""
+    alone (`answered_flag`, for below full: `at_level`), whether it is the user's own side
+    (`own_side`, the sources' decision), and, with `bodies` (a read given or asked at full alone), its
+    plain-text body (`body`; `at_level` leaves it out below full too, DR-390): a read below full never selects one."""
     start, end = period.bounds(zone)
-    return in_mail_order(_rows(conn, """
+    body = ", body" if bodies else ""
+    return in_mail_order(_rows(conn, f"""
         select message_key, direction, folder, from_address, from_name, to_addresses, cc_addresses,
-               subject, sent_at, answered, answered_flag, thread_key, list_mail, sha256, thread_size, own_side
+               subject, sent_at, answered, answered_flag, thread_key, list_mail, sha256, thread_size, own_side{body}
           from gold.mail_messages
-         where sent_at >= %s and sent_at < %s""", (start, end)), order_key)
+         where sent_at >= %s and sent_at < %s""", (start, end)), order_key)  # nosec B608  # the column list is the module's own constant; the period is bound
 
 
 # What a message is below full (DR-104, the user's decision of 2026-11-18): its own fields and the
 # server's \Answered flag, nothing a thread or a header a sender writes (Message-ID, References,
 # In-Reply-To) decides: no key, no thread, no thread size, and "replied" is the flag alone. (The
-# order, newest first with a keyed tie-break, is made before: `in_mail_order`, DR-103.)
+# order, newest first with a keyed tie-break, is made before: `in_mail_order`, DR-103.) Nor its body
+# (DR-390): a message's text is read at full alone, as an event's description is.
 MAIL_BELOW_FULL = ("direction", "folder", "from_address", "from_name", "to_addresses",
                    "cc_addresses", "subject", "sent_at", "list_mail", "account", "own_side")
 
@@ -216,7 +219,7 @@ def _names_person(text: str | None, directory: Directory, key: str) -> bool:
 
 def involving(domain: str, records: list[dict], key: str, directory: Directory, level: str = "full") -> list[dict]:
     """The records a person (by the gateway's key) is in. At `full`: a sender or recipient, an
-    organiser or attendee, or named in any of the record's words. At `basics`, only what the
+    organiser or attendee, or named in any of the record's words (a message's subject and body, DR-390). At `basics`, only what the
     basics layout shows: the sender (a message received), the first three recipients (one sent),
     the first five people of an event, never people the line does not show (PDA-27), never an
     invite's people (DR-75: counted, never placed), and never by a record's words: below full free
@@ -241,7 +244,7 @@ def involving(domain: str, records: list[dict], key: str, directory: Directory, 
         return []
     if domain == "mail":
         return [r for r in records if key in lowered([r["from_address"], *r["to_addresses"], *r["cc_addresses"]])
-                or _names_person(r["subject"], directory, key)]
+                or any(_names_person(r.get(f), directory, key) for f in ("subject", "body"))]
     if domain == "calendar":
         return [r for r in records if key in lowered([r["organizer"], *r["attendees"]])
                 or any(_names_person(r[f], directory, key) for f in ("summary", "location", "description"))]
