@@ -117,9 +117,9 @@ def v_s1():
 
 
 def v_s2():
-    rows = ''.join(an(1.3 + i * .4, tx(160, 31.5 + i * 20, n, '') + ''.join(chip(222 + [0, 62, 118][j], 20 + i * 20, [58, 52, 40][j], lv, 'on' if j == on else 'off')
-                                                                             for j, lv in enumerate(['summary', 'basics', 'full'])))
-                   for i, (n, on) in enumerate([('mail', 1), ('calendar', 0)]))
+    rows = ''.join(an(1.3 + i * .4, tx(160, 31.5 + i * 20, n, '') + ''.join(chip(222 + [0, 44, 106, 162][j], 20 + i * 20, [40, 58, 52, 40][j], lv, 'on' if j == on else 'off')
+                                                                             for j, lv in enumerate(['none', 'summary', 'basics', 'full'])))
+                   for i, (n, on) in enumerate([('mail', 2), ('calendar', 1)]))
     return (an(.2, chip(0, 34, 122, 'signed in as claude', 'ph')) + ln(126, 148, 42, .6) + an(.9, box(152, 0, 304, 88) + tx(160, 13, 'contract claude@1', 'b') + tx(372, 13, 'yours to set'))
             + rows + chip(160, 64, 138, 'below full: placeholders', 'ph', 2.1) + chip(302, 64, 90, 'beyond: ask me', 'ph', 2.4))
 

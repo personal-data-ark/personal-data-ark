@@ -1,4 +1,4 @@
-"""get_details under the levels: P6 (errands cross only as the level allows, summary by default:
+"""get_details under the levels: P6 (errands cross only as the level allows, the demo's callers at summary:
 a test per level over the made-up errands), the lower of asked and allowed (PDA-12), beyond never
 and ask (PDA-17, PDA-18), purpose first (PDA-20, PDA-21), unknown domains and bad arguments
 (PDA-15), fixed refusals (PDA-3), the footer (PDA-2, PDA-8), quoted data (PDA-4), credentials
@@ -65,7 +65,9 @@ def test_errands_at_full_carry_their_notes(gateway, caller, made):
     assert result.text.count('notes: "Ask for the receipt."') == sum(1 for e in made.errands if e.notes)
 
 
-def test_a_new_caller_gets_errands_at_summary_by_default(gateway, connect, tmp_path):
+def test_the_examples_demo_callers_get_errands_at_summary(gateway, connect, tmp_path):
+    """claude and desktop are set at summary in the example (the demo uses them); a caller's own default is none
+    (DR-391, test_no_access.py)."""
     from gateway import rules
     settings = settings_module.load(settings_module.EXAMPLE_FILE)
     with connect() as conn:

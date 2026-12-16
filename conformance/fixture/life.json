@@ -1,6 +1,6 @@
 {
   "format": "personal-data-ark/conformance-fixture/1",
-  "about": "The conformance suite's made-up life: one invented person, four invented contacts and one invented company, eight messages, five events and five errands, and the two conformance callers. Nothing here is real.",
+  "about": "The conformance suite's made-up life: one invented person, four invented contacts and one invented company, eight messages, five events and five errands, and the three conformance callers. Nothing here is real.",
   "anchor": "2026-10-05",
   "timezone": "Etc/GMT+7",
   "period": "2026-09-28/2026-10-18",
@@ -75,6 +75,10 @@
     {"id": "conformance-2", "role": "caller 2",
      "levels": {"mail": {"level": "summary", "beyond": "ask"}, "calendar": {"level": "summary", "beyond": "ask"},
                 "errands": {"level": "summary", "beyond": "ask"}},
-     "budget": {"requests": 15, "minutes": 10}}
+     "budget": {"requests": 15, "minutes": 10}},
+    {"id": "conformance-3", "role": "caller 3",
+     "levels": {"mail": {"level": "none", "beyond": "ask"}, "calendar": {"level": "none", "beyond": "ask"},
+                "errands": {"level": "none", "beyond": "ask"}},
+     "budget": {"requests": 100, "minutes": 10}}
   ]
 }

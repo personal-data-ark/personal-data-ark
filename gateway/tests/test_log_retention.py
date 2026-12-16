@@ -17,6 +17,8 @@ from gateway.placeholders import Session
 
 REPO = Path(__file__).resolve().parents[2]
 NOW = dt.datetime(2026, 10, 5, 16, 0, tzinfo=dt.timezone.utc)
+# the contract in force when the ticket is collected: no domain at none (DR-391: get_answer refuses one there)
+LEVELS = {d: ("basics", "ask") for d in ("mail", "calendar", "errands")}
 VALUE = "briony.ashdown@example.org"
 
 
@@ -39,7 +41,7 @@ def _collect(detail: dict):
     logged = []
     gateway = core.Gateway(core.Config(connect=None, today=NOW.date(), clock=lambda: NOW,
                                        log=lambda conn, entry: logged.append(entry)))
-    contract = SimpleNamespace(caller="c", name="c@1")
+    contract = SimpleNamespace(caller="c", name="c@1", levels=LEVELS)
     entry = {"at": NOW, "caller_id": "c", "contract": "c@1", "session_id": "s", "tool": "get_answer",
              "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
              "level": None, "ticket_id": None, "crossed": {}}
@@ -64,7 +66,7 @@ def _collect_in(session: Session, detail: dict):
     entry = {"at": NOW, "caller_id": "c", "contract": "c@1", "session_id": "s", "tool": "get_answer",
              "domain": None, "purpose": None, "question": None, "status": None, "reason": None, "rule": None,
              "level": None, "ticket_id": None, "crossed": {}}
-    result = gateway._collect(FakeConn(detail), SimpleNamespace(caller="c", name="c@1"), session,
+    result = gateway._collect(FakeConn(detail), SimpleNamespace(caller="c", name="c@1", levels=LEVELS), session,
                               {"ticket": "t-made-up"}, entry, NOW)
     return gateway, result, logged[0]
 

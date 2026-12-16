@@ -139,6 +139,8 @@ def _read(gateway, identity: str, lease, arguments: dict) -> str:
         lease.shown.extend(result.shown)       # whom a read at full gave in clear: the scrubber's people (DR-39)
     if fields.get("ticket"):
         lease.tickets.append(fields["ticket"])
+    if fields.get("reason") == "no-access":     # a domain at none (DR-391): not a period to write again
+        return words.NO_ACCESS_READ.format(domain=args["domain"]) + "\n" + result.text
     return _other_dates(lease, result) + result.text
 
 

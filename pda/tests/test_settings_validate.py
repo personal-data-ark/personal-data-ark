@@ -62,10 +62,26 @@ def test_validate_refuses_what_is_not_a_mapping():
     assert "must be a mapping" in _error(lambda: settings.validate(["not", "a", "mapping"]))
 
 
-def test_the_example_serves_claude_ai_alone_and_gives_chatgpt_claudes_starting_values():
+def test_the_example_serves_claude_ai_alone_and_starts_chatgpt_at_none():
+    """DR-391: ChatGPT has no part in the demo, so its caller starts at the default, none, in every domain;
+    claude and desktop, which the demo uses, keep summary, set in the file."""
     example = settings.validate({})
     assert example.get("connector.clients") == ["claude.ai"]
-    assert example.get("callers.chatgpt") == example.get("callers.claude")
+    assert example.get("callers.chatgpt") == {}
+    assert all(example.start_level("chatgpt", d) == {"level": "none", "beyond": "ask"} for d in settings.DOMAINS)
+    for caller in ("claude", "desktop"):
+        assert all(example.start_level(caller, d) == {"level": "summary", "beyond": "ask"} for d in settings.DOMAINS)
+
+
+def test_a_caller_or_domain_left_out_starts_at_none_and_none_is_a_level():
+    """DR-391: the default is none; a settings file may set none, and nothing below it."""
+    s = settings.validate({"callers": {"mine": {"mail": {"level": "basics"}, "calendar": {"level": "none"}}}})
+    assert s.start_level("mine", "mail") == {"level": "basics", "beyond": "ask"}
+    assert s.start_level("mine", "calendar") == {"level": "none", "beyond": "ask"}
+    assert s.start_level("mine", "errands") == {"level": "none", "beyond": "ask"}
+    assert s.start_level("unlisted", "mail") == {"level": "none", "beyond": "ask"}
+    assert "must be one of none, summary, basics, full" in _error(
+        lambda: settings.validate({"callers": {"mine": {"mail": {"level": "nothing"}}}}))
 
 
 def test_chatgpts_caller_is_seeded_only_while_it_is_chosen(tmp_path):

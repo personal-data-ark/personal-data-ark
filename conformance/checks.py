@@ -25,11 +25,11 @@ MOST_LAPSE = 120           # seconds: a build's lapse longer than this is not wa
 OUTSIDE = ["PDA-1", "PDA-2", "PDA-3", "PDA-4", "PDA-5", "PDA-6", "PDA-8", "PDA-10", "PDA-12", "PDA-13", "PDA-14",
            "PDA-15", "PDA-16", "PDA-17", "PDA-18", "PDA-20", "PDA-21", "PDA-23", "PDA-24", "PDA-25", "PDA-26",
            "PDA-27", "PDA-29", "PDA-30", "PDA-31", "PDA-32", "PDA-33", "PDA-34", "PDA-35", "PDA-44", "PDA-45",
-           "PDA-46", "PDA-47", "PDA-59", "PDA-60"]
+           "PDA-46", "PDA-47", "PDA-59", "PDA-60", "PDA-62"]
 TOOLS = ["ask", "get_answer", "get_details"]
 STATUSES = {"ok", "partial", "refused", "waiting", "released", "collected", "declined", "lapsed", "unknown",
             "unavailable"}
-REASONS = {"no-purpose", "caller-off", "connector-off", "over-budget", "unknown-domain", "bad-request",
+REASONS = {"no-purpose", "caller-off", "connector-off", "over-budget", "unknown-domain", "no-access", "bad-request",
            "beyond-never", "beyond-ask"}
 KEYS = {"status", "reason", "contract", "level", "ticket", "given_at", "data_as_of"}
 # The results that give no records (contract 0.2, PDA-60): their data_as_of is their given_at.
@@ -423,6 +423,37 @@ class Run:
                 after = await self.details(s, "errands") if over else None
                 r.check("PDA-10", over is not None and after.field("reason") == "over-budget",
                         f"past the fixture's budget ({budget} requests): over-budget, and again")
+
+    # --- caller 3 --------------------------------------------------------------------------------
+
+    async def caller_three(self, token: str) -> None:
+        """PDA-62: caller 3 has every domain at none. Each read of each domain, however asked (a level above,
+        a person, another period), and `ask`, is refused `no-access` in the same words: no count, no record, no
+        person, no ticket, and no level given."""
+        r, fx = self.report, self.fx
+        if not r.want("PDA-62"):
+            return
+        async with self.session(token, fx.caller(3), "c3-a").open() as s:
+            found = []
+            for domain in ("mail", "calendar", "errands"):
+                found.append(await self.details(s, domain))
+                found.append(await self.details(s, domain, level="full"))
+            found.append(await self.details(s, "mail", person="Person A"))
+            found.append(await self.details(s, "calendar", period="today"))
+            asked = await s.call("ask", question="How many messages did I get this week, and from whom?",
+                                 purpose=PURPOSE)
+            found.append(asked)
+            for x in found:
+                where = f"{x.tool} {x.arguments.get('domain', '')} {x.arguments.get('level', '')}".strip()
+                body = x.body
+                leaked = (PERSON.findall(body) + CONTACT.findall(body) + fx.names_in(body) + fx.contacts_in(body)
+                          + fx.record_words_in(body) + re.findall(r"\d+", body))
+                r.check("PDA-62", x.field("status") == "refused" and x.field("reason") == "no-access"
+                        and not x.field("ticket") and not x.field("level") and not leaked,
+                        f"{where}: refused, no-access, nothing given"
+                        if not leaked else f"{where}: {leaked[0]!r} given at none")
+            r.check("PDA-62", len({x.body for x in found}) == 1,
+                    f"{len(found)} reads and an ask at none: the same words each time")
 
     # --- over everything seen ----------------------------------------------------------------------
 

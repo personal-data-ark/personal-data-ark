@@ -153,3 +153,27 @@ def test_migrate_brings_a_pre_g1_store_to_gold_first(test_store, capsys):
         assert conn.execute("select title from gold.errands where errand_id = %s", (errand,)).fetchone() == (
             "Kept through G1",)
         conn.execute("delete from errands.errands where errand_id = %s", (errand,))
+
+
+def test_migrate_gives_a_store_made_before_none_the_level_none(test_store, capsys):
+    """DR-391: a store whose gateway.levels holds summary, basics and full alone, summary by default, takes none and
+    defaults to it once migrated; the levels its contracts hold are kept as they are."""
+    database = test_store.settings.get("store.database")
+    with test_store.connect(database, autocommit=True) as conn:
+        conn.execute("alter table gateway.levels drop constraint if exists levels_level_check")
+        conn.execute("alter table gateway.levels add constraint levels_level_check "
+                     "check (level in ('summary', 'basics', 'full'))")
+        conn.execute("alter table gateway.levels alter column level set default 'summary'")
+        before = conn.execute("select caller_id, version, domain, level, beyond from gateway.levels "
+                              "order by 1, 2, 3").fetchall()
+    assert main(["migrate", "--test"]) == 0
+    capsys.readouterr()
+    with test_store.connect(database) as conn:
+        check = conn.execute("select pg_get_constraintdef(oid) from pg_constraint "
+                             "where conname = 'levels_level_check'").fetchone()[0]
+        default = conn.execute("select column_default from information_schema.columns where table_schema = 'gateway' "
+                               "and table_name = 'levels' and column_name = 'level'").fetchone()[0]
+        after = conn.execute("select caller_id, version, domain, level, beyond from gateway.levels "
+                             "order by 1, 2, 3").fetchall()
+    assert "'none'" in check and default.startswith("'none'")
+    assert after == before, "no contract's levels change"

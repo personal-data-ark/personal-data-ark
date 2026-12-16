@@ -43,9 +43,9 @@ ENV_FILE = REPO / "deploy" / ".env"
 PATH_VARIABLE = "PDA_SETTINGS"
 
 DOMAINS = ("mail", "calendar", "errands")
-LEVELS = ("summary", "basics", "full")
+LEVELS = ("none", "summary", "basics", "full")   # none: nothing of the domain (DR-391)
 BEYOND = ("ask", "never")
-START = {"level": "summary", "beyond": "ask"}  # PDA-11: a caller not listed starts here
+START = {"level": "none", "beyond": "ask"}     # PDA-11: a caller not listed, or a domain left out, starts here
 CALLER_KINDS = ("outside", "local")             # the assistant (stage G) is the gateway's own, not set here
 RESERVED_CALLERS = ("assistant",)               # the gateway's own caller for the user's chat (DR-35)
 MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}(?::[a-z0-9][a-z0-9._-]{0,63})?$")
@@ -1051,7 +1051,7 @@ class Settings:
         return quality_folder(self.data["quality"]["cards_dir"])
 
     def start_level(self, caller: str, domain: str) -> dict:
-        """The level and beyond a caller starts at in a domain (summary and ask unless set)."""
+        """The level and beyond a caller starts at in a domain (none and ask unless set: DR-391)."""
         rule = self.data["callers"].get(caller, {}).get(domain, {})
         return {"level": rule.get("level", START["level"]), "beyond": rule.get("beyond", START["beyond"])}
 

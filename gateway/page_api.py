@@ -62,6 +62,8 @@ from typing import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+import psycopg
+
 from gateway import ask, cards, outside, rules
 from gateway.core import Gateway
 from pda import deadlines
@@ -352,10 +354,15 @@ class _Handler(BaseHTTPRequestHandler):
                 if rules.contract(conn, caller) is None:
                     raise _Refused(404, "not-found")
                 if levels:
-                    rules.change(conn, caller, levels=levels)
+                    closed = []
+                    rules.change(conn, caller, levels=levels, now=now, closed=closed)
                     found = rules.contract(conn, caller)
                     rule = "; ".join(f"{d}: {lv}, beyond {bd}" for d, (lv, bd) in found.levels.items())
                     log(conn, _entry(now, caller, found.name, "levels", "changed", rule, {"levels": levels}))
+                    for each in closed:     # a domain lowered to none: its waiting cards declined with it (DR-391)
+                        entry = _entry(now, caller, found.name, "card", "declined", f"{each['domain']}: none",
+                                       {"card": each["card"], "answer": "level none"})
+                        log(conn, {**entry, "domain": each["domain"], "ticket_id": each["ticket"]})
                 if on is not None:
                     rules.switch(conn, caller, on)
                     found = rules.contract(conn, caller)
@@ -364,6 +371,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return domains(conn, only=caller)["callers"][0]
         except rules.RuleError:
             raise _Refused(400, "bad-request") from None
+        except psycopg.errors.CheckViolation:
+            # a store made before the level none, not migrated yet (DR-391): said, never a crash
+            raise _Refused(409, "migrate-needed") from None
 
 
 def _entry(now, caller, contract, tool, status, rule, crossed) -> dict:

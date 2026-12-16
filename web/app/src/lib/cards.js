@@ -3,7 +3,8 @@
 // shown as quoted text by the page, never as markup and never as part of a sentence here.
 
 export const DOMAINS = ['mail', 'calendar', 'errands'];
-export const LEVELS = ['summary', 'basics', 'full'];
+// a contract's levels, lowest first: at none a caller gets nothing of the domain (DR-391)
+export const LEVELS = ['none', 'summary', 'basics', 'full'];
 export const BEYOND = ['ask', 'never'];
 
 export function callerName(names, id) {

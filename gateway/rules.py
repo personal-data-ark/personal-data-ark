@@ -4,8 +4,8 @@ Each caller has exactly one contract in force; a change makes a new version and 
 ones, so every log entry can be read against the contract it was answered under (PDA-7). The
 gateway reads the contract in force at every call, so a change takes effect on the caller's next
 call (PDA-19). The settings' `callers` block gives each listed caller its STARTING contract, copied
-in the first time the gateway starts with it (`seed`); a caller not listed starts at summary with
-beyond ask in every domain (PDA-11). After that only the user changes a caller (PDA-9): `change`
+in the first time the gateway starts with it (`seed`); a caller not listed, and a domain a listed
+caller leaves out, starts at none (beyond ask, which none leaves unused: PDA-11, DR-391). After that only the user changes a caller (PDA-9): `change`
 is for the user's own interface (the page, stage F), never on a path a caller can reach.
 """
 
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from gateway import DOMAINS, LEVELS
 
-START = {"level": "summary", "beyond": "ask"}          # PDA-11
+START = {"level": "none", "beyond": "ask"}             # PDA-11: nothing until the user gives more (DR-391)
 START_BUDGET = {"requests": 500, "minutes": 1440}
 KINDS = ("outside", "local", "assistant")
 
@@ -117,10 +117,15 @@ def contract(conn, caller: str) -> Contract | None:
     return Contract(caller, kind, is_on, version, requests, period, levels)
 
 
-def change(conn, caller: str, *, levels: dict | None = None, budget: dict | None = None) -> int:
+def change(conn, caller: str, *, levels: dict | None = None, budget: dict | None = None,
+           now: dt.datetime | None = None, closed: list | None = None) -> int:
     """A new contract version for `caller`: the one in force with `levels` ({domain: {level?,
     beyond?}}) and `budget` ({requests?, minutes?}) changed. The old version stays, out of force.
-    For the user's own interface alone (PDA-9). Returns the new version."""
+    For the user's own interface alone (PDA-9). Returns the new version.
+
+    A domain lowered to none takes with it, in the same transaction, the caller's waiting tickets of that
+    domain and their cards: declined, the held detail dropped (DR-391), so no card can still send what none
+    withholds. Each is added to `closed` ({"ticket", "card", "domain"}) for the caller to log."""
     with conn.transaction():
         current = contract(conn, caller)
         if current is None:
@@ -138,7 +143,29 @@ def change(conn, caller: str, *, levels: dict | None = None, budget: dict | None
         cur.execute("update gateway.contracts set in_force = false where caller_id = %s and in_force", (caller,))
         version = current.version + 1
         _insert_contract(cur, caller, version, new_budget, merged)
+        lowered = [d for d in DOMAINS if merged[d]["level"] == "none" and current.levels[d][0] != "none"]
+        found = close_at_none(conn, caller, lowered, now or dt.datetime.now(dt.timezone.utc))
+        if closed is not None:
+            closed.extend(found)
     return version
+
+
+def close_at_none(conn, caller: str, domains: list, now: dt.datetime) -> list[dict]:
+    """Decline the caller's waiting tickets of `domains` (now at none) and their waiting cards, the detail
+    dropped: locks in the one order every writer takes, the ticket's then the card's (cards.answer, the sweep).
+    Inside the caller's transaction."""
+    closed = []
+    for domain in domains:
+        tickets = conn.execute("select ticket_id from gateway.tickets where caller_id = %s and domain = %s "
+                               "and state = 'waiting' order by ticket_id for update", (caller, domain)).fetchall()
+        for (ticket,) in tickets:
+            conn.execute("update gateway.tickets set state = 'declined', detail = null "
+                         "where ticket_id = %s and state = 'waiting'", (ticket,))
+            cards = conn.execute("update gateway.cards set state = 'declined', answered_at = %s "
+                                 "where ticket_id = %s and state = 'waiting' returning card_id",
+                                 (now, ticket)).fetchall()
+            closed.append({"ticket": ticket, "card": cards[0][0] if cards else None, "domain": domain})
+    return closed
 
 
 def switch(conn, caller: str, on: bool) -> None:

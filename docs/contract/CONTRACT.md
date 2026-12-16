@@ -71,7 +71,7 @@ content.
 | Key | When | Values |
 |---|---|---|
 | `status` | always | `ok`, `partial` (some of it is beyond the level), `refused`, `waiting`, `released`, `collected`, `declined`, `lapsed`, `unknown`, `unavailable` |
-| `reason` | when `refused` or `partial` | `no-purpose`, `caller-off`, `connector-off`, `over-budget`, `unknown-domain`, `bad-request`, `beyond-never`, `beyond-ask` |
+| `reason` | when `refused` or `partial` | `no-purpose`, `caller-off`, `connector-off`, `over-budget`, `unknown-domain`, `no-access`, `bad-request`, `beyond-never`, `beyond-ask` |
 | `contract` | always, once signed in | `<caller>@<version>` |
 | `level` | when records or an answer were given | the highest level given in this result |
 | `ticket` | when one was issued | the ticket's id |
@@ -113,21 +113,24 @@ content.
   action agent can reach does so.
 - **PDA-10** (outside) A caller over its budget (requests per period, set in its
   contract) is refused (`over-budget`) until the period ends.
-- **PDA-11** (operator) A new caller starts at `summary` in every domain, with
-  beyond set to `ask`, until the user sets otherwise.
+- **PDA-11** (operator) A new caller starts at `none` in every domain, until the
+  user sets otherwise: it gets nothing until the user gives it a level.
 
 ## 5. Levels
 
-Each caller and domain has a level and a beyond setting.
+Each caller and domain has a level and a beyond setting. The levels, lowest first, are
+`none`, `summary`, `basics` and `full`; beyond applies to `summary` and above (at `none`
+nothing is given, so nothing is beyond it).
 
 | Level | A caller may see | A caller never sees |
 |---|---|---|
+| `none` | nothing of the domain: a request for it is refused (PDA-62) | anything of the domain: no count, no record, no ticket, no card |
 | `summary` | counts, totals, bands and dates in aggregate ("12 messages from 5 senders; 3 wait on a reply") | any person (by name or placeholder), any contact detail, any words of a record |
 | `basics` | first, the `summary` lines for the same records (PDA-59); then one line per record: its headline (subject, title), time and state (for mail, "replied" only from the mail account's own answered flag), with people as placeholders through the record's structured fields (sender, recipients, an event's people); the headline's own words placed without the data store (a name as `[a person]`, a contact detail as a placeholder of no one) | a person's real name, any contact detail, any body text, a mail thread |
 | `full` | first, the `summary` lines for the same records (PDA-59); then the records, with real names and their text | credentials (PDA-16) |
 
 - **PDA-12** (outside) Each record is given at the lower of the level asked and the
-  level allowed. The footer's `level` is the highest level given in the result.
+  level allowed (a caller asks for `summary`, `basics` or `full`). The footer's `level` is the highest level given in the result.
 - **PDA-13** (outside) At `summary`, a result holds no person's name, no placeholder
   for a person, no contact detail and no words of any record. A count of mail waiting
   on a reply counts the mail account's own answered flag (IMAP `\Answered`) alone.
@@ -152,6 +155,12 @@ Each caller and domain has a level and a beyond setting.
   level, with `status: partial`, `reason: beyond-ask` and a ticket for what is
   beyond (§8). The answer never waits on the user.
 - **PDA-19** (operator) A change of level takes effect on the caller's next call.
+- **PDA-62** (outside) Where a domain is at `none`, a `get_details` request for it is
+  refused (`no-access`) in fixed words before any record is read, whatever else it asks
+  (a level, a period, a person) and whatever beyond says: no count, no record, no
+  ticket, no card, and no `level` in the footer. An `ask` reads nothing of such a
+  domain; where every domain is at `none`, `ask` is refused (`no-access`) in the same
+  words.
 - **PDA-59** (outside) A `basics` or `full` result of `get_details` begins, within its
   records, with the lines a `summary` result gives for the same records (the same
   period, and, where one is given, the same person's), worked out as `summary` works
@@ -327,9 +336,10 @@ inside the container; never by a port another container can reach.
 
 The conformance suite speaks MCP to a build's connector by its address and tests
 every **outside** requirement. It loads a small made-up fixture life into the build
-first; the fixture also sets two conformance callers: caller 1 with `mail` at
+first; the fixture also sets three conformance callers: caller 1 with `mail` at
 `basics` (beyond `ask`), `calendar` at `basics` (beyond `never`) and `errands` at
-`summary` (beyond `ask`), and caller 2 with every domain at `summary`. Approving or
+`summary` (beyond `ask`), caller 2 with every domain at `summary`, and caller 3 with
+every domain at `none`. Approving or
 declining a card, switching a caller or the connector off, and a short lapse time
 need the user's side: the build offers a conformance mode for them, off by default
 and refused for anyone's real data. What a build must offer to be tested (the fixture
@@ -374,6 +384,7 @@ mode is DR-46, and what the suite cannot check from outside is DR-47.
 | PDA-47 | an oversized request: 413; a burst past the rate limit: 429 |
 | PDA-59 | caller 1's mail and calendar at `basics` (a page past the first too) begin with the lines caller 2's `summary` gives for the same period; a result for one person counts the records it lists |
 | PDA-60 | every footer has `data_as_of`, RFC 3339 or `none`, never after `given_at`; errands and results giving no records: `given_at` |
+| PDA-62 | caller 3 (every domain at `none`): each domain's `get_details`, asked at `full`, for a person or another period, and `ask`: refused `no-access` in the same words, with no count, fixture word, ticket or `level` |
 
 ## 14. Not in this version
 

@@ -59,7 +59,8 @@ datasets:
     read_by: [gateway]
     grain: One domain of one contract version.
     description: >
-      The level a caller sees a domain at, and what happens beyond it (PDA-11, PDA-17, PDA-18).
+      The level a caller sees a domain at, and what happens beyond it (PDA-11, PDA-17, PDA-18); at
+      none the caller gets nothing of the domain and beyond is unused (PDA-62, DR-391).
     refresh: Changed only by the user, as part of a new contract version.
     fields:
       - name: caller_id
@@ -70,8 +71,8 @@ datasets:
         description: The domain.
         values: [mail, calendar, errands]
       - name: level
-        description: The level the caller sees it at.
-        values: [summary, basics, full]
+        description: The level the caller sees it at (none, the default, gives nothing).
+        values: [none, summary, basics, full]
       - name: beyond
         description: What happens to a request for more than the level.
         values: [ask, never]

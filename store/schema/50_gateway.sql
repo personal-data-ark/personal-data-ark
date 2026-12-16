@@ -33,11 +33,19 @@ create table if not exists gateway.levels (
     caller_id  text    not null,
     version    integer not null,
     domain     text    not null check (domain in ('mail', 'calendar', 'errands')),
-    level      text    not null default 'summary' check (level in ('summary', 'basics', 'full')),
+    level      text    not null default 'none'
+                       constraint levels_level_check check (level in ('none', 'summary', 'basics', 'full')),
     beyond     text    not null default 'ask' check (beyond in ('ask', 'never')),
     primary key (caller_id, version, domain),
     foreign key (caller_id, version) references gateway.contracts
 );
+-- `none` (DR-391) came after the first stores were made, whose check holds summary, basics and full
+-- alone and whose default is summary: applying this file again puts the check and the default above
+-- in place there. No row changes: a contract keeps the levels the user gave it. On a fresh store this
+-- sets what is already set.
+alter table gateway.levels drop constraint if exists levels_level_check;
+alter table gateway.levels add constraint levels_level_check check (level in ('none', 'summary', 'basics', 'full'));
+alter table gateway.levels alter column level set default 'none';
 
 -- One crossing: an answer or a refusal to a caller. Written before the answer leaves
 -- (PDA-40); append-only, which the trigger below holds (PDA-43).

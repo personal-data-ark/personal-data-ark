@@ -9,10 +9,14 @@ footer), `core` (the tools: `get_details`, and `ask` and `get_answer` until stag
 """
 
 DOMAINS = ("mail", "calendar", "errands")
-LEVELS = ("summary", "basics", "full")
+# A contract's levels, lowest first. At `none` the caller gets nothing of the domain: a read is refused
+# (`no-access`) before any record is read (PDA-62, DR-391). A new caller starts there (PDA-11).
+LEVELS = ("none", "summary", "basics", "full")
+# The levels a read gives, and so the levels a caller may ask for (`get_details`' `level`): none gives nothing.
+READ_LEVELS = LEVELS[1:]
 TOOLS = ("ask", "get_details", "get_answer")
 
 
 def rank(level: str) -> int:
-    """summary < basics < full."""
+    """none < summary < basics < full."""
     return LEVELS.index(level)

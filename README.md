@@ -79,9 +79,9 @@ by a pairing code. Then a consent card on your phone asks "Allow this AI?". Afte
 short-lived token, kept by the Ark only as a hash. A refresh token used twice ends every token of that sign-in.
 
 **Contract.** The gateway looks up what this caller may get. A contract, such as `claude@1`, sets a
-level for each domain (summary, basics or full), what happens to a detail beyond that level (ask you, or
-never), and a budget. Contracts live in the gateway's tables and only you change them, on the Domains page.
-A caller that is switched off, or unknown, is refused here.
+level for each domain (none, summary, basics or full), what happens to a detail beyond that level (ask you,
+or never), and a budget. Contracts live in the gateway's tables and only you change them, on the Domains page.
+A caller that is switched off, or unknown, is refused here, and so is a request for a domain at none.
 
 **Budget.** Every request must say why it is asking (a purpose, such as "catching up on replies") and stay
 within the caller's budget: a number of requests per period, set in its contract. Code checks both against
@@ -175,7 +175,8 @@ For each caller and each domain you choose a level, and what happens beyond it.
 
 | Level | A caller sees | Example (Email) |
 |---|---|---|
-| **summary** (the default) | counts and bands; no names, no words of a record | "41 messages this week from 12 senders; 3 wait on a reply" |
+| **none** (the default) | nothing of the domain, not even a count: refused in fixed words | "This request was refused: the user gives this caller no access to these records." |
+| **summary** | counts and bands; no names, no words of a record | "41 messages this week from 12 senders; 3 wait on a reply" |
 | **basics** | one line per record: headlines and times, people as placeholders, no contact details | "Person A, Tuesday, no reply yet" |
 | **full** | the records in full, with real names | "Dana Whitlock, 'Thursday's plan', Tuesday 14:05, no reply yet" |
 
@@ -183,8 +184,11 @@ For Email, **full** also gives each message's text, with passwords and codes rem
 text never appears. At full a connected AI reads that text as a stranger wrote it, unguarded against prompt
 injection: safe in the demo, whose mail is all made up ([known limits](docs/roadmap.md#known-limits-of-the-demo)).
 
+A new caller starts at none in every domain, until you give it more; the demo's callers are set at summary.
+
 **Beyond the level**, a domain is set to **ask** (a placeholder and a ticket come
-back, and a card waits for you) or **never** (refused in fixed words, no card).
+back, and a card waits for you) or **never** (refused in fixed words, no card). At none there is nothing to
+go beyond, so the setting does not apply.
 Passwords and one-time codes are removed at every level. Each level is defined
 precisely in the [contract](docs/contract/CONTRACT.md#5-levels).
 

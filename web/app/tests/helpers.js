@@ -6,7 +6,7 @@ import { flushSync } from 'svelte';
 
 const KEYS = ['app.title', 'app.short_title', 'assistant.name', 'assistant.greeting', 'pages.approvals',
   'pages.domains', 'pages.errands', 'pages.chat', 'pages.log', 'pages.connector', 'pages.quality', 'domains.mail',
-  'domains.calendar', 'domains.errands', 'levels.summary', 'levels.basics', 'levels.full', 'beyond.ask',
+  'domains.calendar', 'domains.errands', 'levels.none', 'levels.summary', 'levels.basics', 'levels.full', 'beyond.ask',
   'beyond.never', 'cards.send_once', 'cards.not_this_time', 'callers.claude', 'action_agent.label'];
 
 export function testNames() {

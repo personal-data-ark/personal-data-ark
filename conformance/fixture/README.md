@@ -26,7 +26,7 @@ street, a town; no postcode, region or country), with invented names; a repeat r
 | `events` | each event: `key`, `summary`, `start` and `end` (times with their offset, or dates for an all-day event), optional `location`, `description`, `organizer` and `attendees` (person keys), `rrule` (RFC 5545), `recurrence_id` (one occurrence of a repeating event before it with the same key, moved: it falls on one of that event's occurrences, and each occurrence is moved once), `status` (`CONFIRMED`, `TENTATIVE` or `CANCELLED`), `sequence` |
 | `errands` | each errand: `title`, `state` (`open`, `done`, `dropped`), `created_at`, optional `notes`, `due_on`, `done_at` (for a done one) |
 | `planted` | what the suite looks for: `credentials` (values that must never cross, at any level), `record_words` (words of the records that must not appear at summary), `lines` (a phrase of a record's line at basics, and the key of the one person that line shows) |
-| `callers` | the two conformance callers of the contract's section 13: each `id`, `role` (`caller 1`, `caller 2`), `levels` (`mail`, `calendar`, `errands`, each `{level, beyond}`) and `budget` (`{requests, minutes}`) |
+| `callers` | the three conformance callers of the contract's section 13: each `id`, `role` (`caller 1`, `caller 2`, `caller 3`), `levels` (`mail`, `calendar`, `errands`, each `{level, beyond}`, a level one of `none`, `summary`, `basics`, `full`) and `budget` (`{requests, minutes}`) |
 
 A message's body crosses in the reference build at full alone (DR-390: its mail source reads the
 plain-text body, and the gateway shows it at full with credentials removed), and the suite checks
@@ -39,4 +39,4 @@ record and both callers before a run.
 `python -m demo generate --fixture conformance/fixture/life.json` writes it as the made-up life's
 files (the demo's loader, `demo/fixture.py`), and `python -m demo load --fixture ...` loads them into
 the demo database; in compose, `deploy/compose.conformance.yaml` does both, and the gateway's
-conformance mode adds the two callers (see [the suite's README](../README.md)).
+conformance mode adds the three callers (see [the suite's README](../README.md)).

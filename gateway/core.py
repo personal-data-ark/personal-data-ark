@@ -53,7 +53,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from gateway import DOMAINS, LEVELS, ask, cards, outside, rank, records, rules, words
+from gateway import DOMAINS, READ_LEVELS, ask, cards, outside, rank, records, rules, words
 from gateway.layouts import beyond as held_beyond, lay, release
 from gateway.periods import BadPeriod, parse as parse_period
 from gateway.placeholders import Session, Sessions
@@ -365,6 +365,10 @@ class Gateway:
                 if not isinstance(question, str) or not question.strip() or len(question) > QUESTION_MAX:
                     raise Refusal("bad-request")
                 entry["question"] = question
+                if all(contract.levels[d][0] == "none" for d in DOMAINS):
+                    # nothing the model could read: refused before it runs, as each read would be (PDA-62)
+                    entry["rule"] = "every domain: none"
+                    raise Refusal("no-access")
                 if self.config.assistant is None:
                     return self._finish(conn, entry, session, None, words.ASK_UNAVAILABLE, "unavailable", contract,
                                         now)
@@ -384,8 +388,13 @@ class Gateway:
         domain = domain.strip().lower()
         entry["domain"] = domain
         allowed, beyond = contract.levels[domain]
+        if allowed == "none":
+            # nothing of this domain for this caller: refused in fixed words before anything is read or
+            # checked, whatever beyond says (no count, no ticket, no card: PDA-62, DR-391)
+            entry["rule"] = f"{domain}: none"
+            raise Refusal("no-access")
         asked = args.get("level") or allowed
-        if not isinstance(asked, str) or asked.strip().lower() not in LEVELS:
+        if not isinstance(asked, str) or asked.strip().lower() not in READ_LEVELS:
             raise Refusal("bad-request")
         asked = asked.strip().lower()
         page = args.get("page")
@@ -506,6 +515,11 @@ class Gateway:
             return self._finish(conn, entry, session, None, words.TICKET["unknown"], "unknown", contract, now)
         state, detail, domain = row
         entry["ticket_id"], entry["domain"] = ticket, domain
+        if contract.levels[domain][0] == "none":
+            # the domain was lowered to none since the ticket was issued: nothing of it is given, released or not,
+            # whatever the ticket's state (DR-391); the same words as a read of it
+            entry["rule"] = f"{domain}: none"
+            raise Refusal("no-access")
         if state != "released" or detail is None:
             shown = "collected" if state == "released" else state
             return self._finish(conn, entry, session, None, words.TICKET[shown], shown, contract, now)

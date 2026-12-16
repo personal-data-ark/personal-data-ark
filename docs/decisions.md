@@ -11181,3 +11181,107 @@ unchanged, full's text with credentials removed, the shapes and links the review
 body names), `gateway/tests/test_terms.py`.
 With Docker: `sources/tests/test_runner.py` (the rows read over IMAP equal the generator's) and
 `store/tests/test_migrate.py`.
+
+## DR-391: A fourth level, none, below summary; a new caller starts there
+
+**Status:** accepted, 2026-12-15, the user's decision. Amends PDA-11 (a new caller started at summary) and DR-35's
+list of levels; the contract's 0.2 draft is amended in place (it was never released), with a new outside
+requirement, PDA-62. Summary was the least a caller could be given, and every caller the user had not set yet got
+it: counts of the user's mail, calendar and errands crossed to an AI the user had never thought about. Now the
+least is nothing.
+
+- **The level.** `none` is a level of its own, below summary (`gateway.LEVELS` = none, summary, basics, full;
+  `rank` orders them), set per caller and per domain like the others, on the Domains page. At none the caller gets
+  nothing of that domain: no count, no record, no ticket, no card, whatever beyond says. Beyond (ask, never) is
+  unchanged and still means what happens past summary, basics or full; at none there is nothing past which to go,
+  so the page greys it out ("does not apply") and the gateway never reads it. "never" stays the beyond choice; the
+  level is "none" so the two words never meet in one sentence.
+- **Refused before anything is read.** `core._details` refuses a domain at none as soon as it knows the domain,
+  before the level asked, the period, the person or the page are read or checked and before any record is read
+  (`no-access`); the log gives the rule `<domain>: none`. A caller may still ask only for summary, basics or full
+  (`READ_LEVELS`): asking for `none` is a `bad-request` where the domain is open. An unknown domain stays
+  `unknown-domain`, and the checks before the domain (switch, budget, purpose) are unchanged.
+- **A new reason, `no-access`.** None of the existing reasons fits. `caller-off` says the caller is switched off,
+  which it is not (its other domains answer, and `ask` may too); `unknown-domain` says the domain is not one of
+  mail, calendar or errands, which is false and would tell a caller to fix its request; `beyond-never` is a
+  `partial` answer at the allowed level, where none gives no answer at all; `bad-request` blames an argument. So
+  the contract's reason list gains `no-access`, in one fixed text that names no domain ("This request was refused:
+  the user gives this caller no access to these records."), the same for every domain and every request (PDA-3).
+- **`ask` and the assistant.** The assistant reads for an outside caller as that caller (DR-36), so its reads of a
+  domain at none are refused alike. The assistant's profile says a refused read means a wrongly written period;
+  for this refusal alone the assistant's door puts a fixed note before the refusal (`words.NO_ACCESS_READ`: reading
+  again gives the same; answer from the other reads), so the model does not spend its reads, and the tuned profile
+  is untouched. Where every domain is at none, `ask` is refused `no-access` before the model runs: there is nothing
+  it could read. The Ark's own assistant stays at full everywhere (`ASSISTANT_LEVELS`); the user may lower it to
+  none like any caller, and the Domains page then says Chat gets nothing from that domain.
+- **New callers start at none.** `rules.START` and `pda/settings.py`'s `START` are none (beyond ask, unused): a
+  caller the settings do not list, a domain a listed caller leaves out, and a caller added in a test with no levels
+  start there; a contract with a domain missing from its rows reads it as none (fail closed). The store's
+  `gateway.levels` takes none and defaults to it: `50_gateway.sql` drops and adds its check constraint
+  (`levels_level_check`) and sets the default, so an existing store gets both when the file is applied again:
+  on a fresh volume's first start, or by `python -m store migrate` (not at every start); no row changes, so every
+  contract keeps the levels the user gave.
+- **An Ark not migrated yet is told, never stopped.** Until migrate runs, its old check refuses none. Choosing None
+  on the Domains page then answers 409 `migrate-needed` (`page_api._change` catches the check violation; the page
+  says "run python -m store migrate, then choose it again") and nothing changes. The gateway's start seeds no new
+  caller there rather than fail (a new caller would start at none): it prints one line naming the migrate and
+  serves the callers it has, so it cannot crash-loop over it; the next start after the migrate seeds them. That
+  is the simplest of the choices (a doctor check of the constraint would need its own probe and still leave the
+  start to fail); a fresh volume gets the new check at once.
+- **A domain lowered to none takes its waiting cards with it.** A ticket of a domain the user has since set to
+  none must not send what none withholds (review of #124, M1). Two gates: `get_answer` refuses `no-access` (rule
+  `<domain>: none`) for a ticket whose domain is at none now, before its state is read, released or not, the
+  ticket left as it is; and `rules.change`, when it lowers a domain to none, declines that caller's waiting
+  tickets of the domain and their cards in the same transaction, their held detail dropped
+  (`rules.close_at_none`), and the page's change logs each (tool `card`, status `declined`, rule `<domain>: none`),
+  so Approvals no longer offers them and a Send once on one is refused as answered. Raised again later, the
+  declined ticket stays declined.
+- **A domain at none beside full ones.** `ask.place` and the figures' `clear` treat a domain at none as at full for
+  the choice of path: it reads nothing, so a caller at full wherever it reads is placed as at full (review L2);
+  every domain at none never gets there (refused before the model).
+- **The demo keeps every level it uses, set explicitly.** No demo step changes:
+  - `claude` (the mock AI's caller, the tour, the connector's own) and `desktop` (the local entry, the walk-through's
+    S6, connecting Claude Code) keep summary everywhere, beyond ask, written in `settings.example.yaml`.
+  - `chatgpt` has no demo role (switched off, untested, seeded only once ChatGPT is chosen): its entry is now `{}`,
+    so it shows none everywhere, the new default, as the user asked.
+  - The assistant: full everywhere, beyond never (`ASSISTANT_LEVELS`).
+  - The conformance fixture's callers 1 and 2 and the walk-through (S1 to S6, which signs in as caller 1) keep
+    their levels; the fixture's loader already required a level for each domain, and now accepts none. A third
+    caller is added, `conformance-3` with every domain at none, for the new check (below); the connector's
+    conformance clients (`deploy/compose.conformance.yaml`) name it.
+  - The red team's and the model-quality nights' callers are given every domain in their fixtures (the loader
+    requires it), so they keep their levels. Quality's truth functions (`quality/truth.py`, `quality/life.py`)
+    keep summary, basics and full alone: none gives no answer to grade.
+  - The gateway's, the page's and the narration's test helpers that make a caller with some domains alone fill the
+    rest at summary, the levels those tests were written for; the tests of none give none.
+- **Seen, not demonstrated.** The Domains page's level picker lists None first (the names file's new
+  `levels.none`: "None" in the plain default, "Dark" in the lighthouse sample; a theme that leaves it out falls
+  back to the default). The tour's levels step says in one sentence that none gives nothing and that a new caller
+  starts there; a user who picks None there sees the narration's own words for it (`demo/narrate.py`: a
+  `no-access` answer is the change the step waits for, "mail at summary, then at none: nothing given"). The
+  installer's ChatGPT question and docs/connector.md say a connected ChatGPT gets nothing until its levels are
+  raised. The README's animated visit (`scripts/ark_visit_svg.py`) shows none in the contract's row, and its
+  PNG is rendered again.
+- **The contract** (0.2 draft, amended in place; docs/contract/CHANGELOG.md): §5's table gains the none row and
+  says beyond applies from summary up; PDA-11 now says a new caller starts at none; PDA-12 names the levels a
+  caller may ask for; **PDA-62** (outside): a domain at none is refused `no-access` in fixed words before any record
+  is read, whatever is asked and whatever beyond says, with no count, record, ticket, card or `level`; `ask` reads
+  nothing of it, and is refused alike where every domain is at none. §13's fixture gains caller 3, and the suite
+  checks PDA-62 with it: each domain as allowed and asked at full, mail for a person, the calendar for another
+  period, and `ask`, each refused `no-access` in the same words, with no digit, fixture word, placeholder, ticket
+  or level; its footer check knows `no-access`.
+- **Not done here.** The Domains screenshot (`docs/images/screens/domains.png`, `scripts/screenshots.py`) and the
+  orientation's levels picture (`levels-ladder.svg`, the email at summary, basics and full) are unchanged: the
+  first needs the page built, the second shows what a level gives, and none gives nothing.
+
+Tested without Docker: `conformance/tests/test_no_access.py` (the suite's PDA-62 check on results made by hand:
+passes on refusals alike, fails on a count, a ticket, a level, other words or a name), `test_fixture.py`,
+`test_counts_freshness.py` (the contract's table and the suite's list), `pda/tests/test_settings_validate.py`
+(none the default, chatgpt at none, claude and desktop at summary), `pda/tests/test_names.py`,
+`web/app/tests/approvals.test.js` (None in the picker, beyond greyed at none, the assistant's note). With Docker:
+`gateway/tests/test_no_access.py` (refused however asked, nothing given, the log's rule, the other domains
+unchanged, a new caller's default, `ask`, the assistant's note, a ticket released before the change and a card
+answered after it), `gateway/tests/test_page_api.py` (the page's change to none declines the waiting card and logs
+it), `gateway/tests/test_rules.py` (the default, none as a change, the store's check and default) and
+`store/tests/test_migrate.py` (a store made before none). Without Docker too: `gateway/tests/test_none_gates.py`
+(`get_answer`'s gate, `ask.place` with none beside full), `demo/tests/test_narrate.py` (None in the levels step).

@@ -614,7 +614,7 @@ def place(conn, config, contract, fork, answer: str, lease: Lease, question: str
         counts["removed"] += n
         first.append(clean or "")
     answer = "\n".join(first)
-    if all(level == "full" for level in levels.values()):
+    if all(level in ("full", "none") for level in levels.values()):   # none: nothing read there (DR-391)
         # No scrubber: nothing is asked of the store. Where nothing past summary was read, the
         # question's words still go as at summary (PDA-13), and come back after the credentials.
         answer, kept = mask_question(answer, question) if summary else (answer, [])
@@ -825,7 +825,7 @@ def complete(gateway, pending: Pending, caller: str, session_id: str, session, c
             fork = session.fork()
             placed, level, counts = place(conn, config, current, fork, answer, lease, pending.question)
             # what the answer says of itself (DR-386): working notes are no answer; a promise to act is marked
-            clear = all(current.levels[d][0] == "full" for d in DOMAINS)
+            clear = all(current.levels[d][0] in ("full", "none") for d in DOMAINS)   # none reads nothing (DR-391)
             placed, notes, acted = checked(placed, bool(distinct_figures(lease.figures, clear, fork)))
             ticket = lease.tickets[0] if lease.tickets else None
             note = words.ASK_TICKETS.format(tickets=", ".join(lease.tickets)) if lease.tickets else None

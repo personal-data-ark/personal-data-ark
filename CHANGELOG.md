@@ -10,6 +10,28 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### A fourth level, none; a new caller starts there
+
+- **None, below summary** (DR-391, the user's decision): per caller and per domain, on the Domains page. At none the
+  caller gets nothing of that domain: a read is refused in fixed words before any record is read (`no-access`, a new
+  reason), with no count, record, ticket or card, whatever beyond says; the page greys beyond out there. `ask`
+  reads nothing of such a domain, and is refused alike where every domain is at none; the assistant reading for a
+  caller is told so in fixed words.
+- **New callers default to none** in every domain (was summary). The demo keeps every level it uses, now set
+  explicitly: `claude` and `desktop` at summary, the assistant at full, the conformance, red-team and quality
+  fixtures as before. ChatGPT's entry, which has no part in the demo, starts at none.
+- **The store** takes none and defaults to it (`gateway.levels`' check and default, put in place again on an
+  existing store by `python -m store migrate`, not at a start; no contract changes). Until it is migrated, None on
+  the Domains page is refused with words naming the migrate, and the gateway starts without seeding new callers,
+  saying why in one line.
+- **A domain lowered to none takes its waiting cards with it**: declined with the change, their held detail
+  dropped and logged; and `get_answer` refuses a ticket of a domain at none, even one already released.
+- **The contract** (0.2 draft, amended in place): the none row in its section 5, PDA-11 (a new caller starts at
+  none), PDA-62 (a domain at none gives nothing); the conformance fixture's caller 3, every domain at none, and the
+  suite's check.
+- The names file's `levels.none` ("None"; "Dark" in the lighthouse sample), the README's levels, the tour's levels
+  step and the README's animated visit.
+
 ### The demo reads mail bodies, at full alone
 
 - **A message's text, always on** (DR-390, amending DR-15 and DR-16): the mail source fetches, with each new

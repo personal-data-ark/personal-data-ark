@@ -3,8 +3,8 @@
 The Ark has three layers of names, kept apart on purpose:
 
 1. **Generic terms, fixed in code and in the contract**: data store, source,
-   domain, assistant, gateway, caller, contract, level (`summary`, `basics`,
-   `full`), placeholder, ticket, approval card, connector, action agent, log;
+   domain, assistant, gateway, caller, contract, level (`none`, `summary`,
+   `basics`, `full`), placeholder, ticket, approval card, connector, action agent, log;
    bronze, silver and gold for the data store's layers. They are what the code,
    the API, the log, the tests and these documents use. They never change with a
    theme.
@@ -33,7 +33,7 @@ assistant:
 app:      { title: Personal Data Ark, short_title: Ark }
 pages:    { approvals: Approvals, domains: Domains, errands: Errands, chat: Chat, log: Log, connector: Outside access }
 domains:  { mail: Email, calendar: Calendar, errands: Errands }
-levels:   { summary: Summary, basics: Basics, full: Full }
+levels:   { none: None, summary: Summary, basics: Basics, full: Full }
 beyond:   { ask: Ask me, never: Never }
 cards:    { send_once: Send once, not_this_time: Not this time }
 action_agent: { label: Outside tasks }
@@ -53,7 +53,7 @@ callers:  { claude: Claude }
 | `app.short_title` | under the home-screen icon | at most 12 characters |
 | `pages.*` | the page's navigation | one per page: `approvals`, `domains`, `errands`, `chat`, `log`, `connector` |
 | `domains.*` | the Domains page, cards, the log page | one per domain: `mail`, `calendar`, `errands` |
-| `levels.*` | the Domains page | display words for `summary`, `basics`, `full` |
+| `levels.*` | the Domains page | display words for `none`, `summary`, `basics`, `full` |
 | `beyond.*` | the Domains page | display words for `ask`, `never` |
 | `cards.*` | the buttons on an approval card | `send_once`, `not_this_time` |
 | `action_agent.label` | where the action agent's work is shown | the action agent never speaks in its own name: what it needs reaches the user in the assistant's voice, so it has a label, not a persona |

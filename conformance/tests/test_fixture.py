@@ -28,6 +28,7 @@ def test_the_fixture_is_made_up_and_complete(fixture_data):
                                            "calendar": {"level": "basics", "beyond": "never"},
                                            "errands": {"level": "summary", "beyond": "ask"}}
     assert {r["level"] for r in roles["caller 2"]["levels"].values()} == {"summary"}
+    assert {r["level"] for r in roles["caller 3"]["levels"].values()} == {"none"}      # PDA-62, DR-391
 
 
 @pytest.mark.parametrize("change", [

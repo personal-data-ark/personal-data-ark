@@ -321,8 +321,9 @@ STEPS: tuple[Step, ...] = (
                   "page raises Email to `basics` for the caller `claude`; then presses `Ask again` and compares",
         explain="For each caller and each domain you choose a level. At summary a caller gets counts and bands: no "
                 "names, no words of a record. At basics, one line per record, headlines and times, with people as "
-                "placeholders such as Person A and no contact details. At full, the records with real names. The "
-                "page decides: a change applies from the caller's next call, and the Log shows both answers, each "
+                "placeholders such as Person A and no contact details. At full, the records with real names. Below "
+                "summary, none gives a caller nothing of that domain, not even a count: a new caller starts there, "
+                "and the demo's callers are set above it. The page decides: a change applies from the caller's next call, and the Log shows both answers, each "
                 "with the rule and the level it used.",
         story="The request's first answer: what the AI gets about your mail is what its level allows, and you "
               "change the level, not the AI.",

@@ -30,7 +30,7 @@ from demo.life import TZ, TZ_NAME, Errand, Event, Life, Message, Person
 
 FORMAT = "personal-data-ark/conformance-fixture/1"
 DOMAINS = ("mail", "calendar", "errands")
-LEVELS = ("summary", "basics", "full")
+LEVELS = ("none", "summary", "basics", "full")      # a fixture caller may be given nothing of a domain (DR-391)
 RESERVED = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.(example|test|invalid)$|^[a-z0-9._%+-]+@example\.(com|org|net)$")
 PHONE = re.compile(r"^555-01\d\d$")
 CALLER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")

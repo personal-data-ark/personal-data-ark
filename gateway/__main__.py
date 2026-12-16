@@ -201,6 +201,8 @@ def terms_refusal() -> str | None:
 
 
 def serve(args) -> int:
+    import psycopg
+
     from pda import settings as settings_module
     from store import db
     from gateway import api, conformance, core, rules
@@ -234,7 +236,15 @@ def serve(args) -> int:
             if fixture_file:
                 conformance.check(reported)       # the made-up life alone, before anything is written (DR-46)
                 fixture_callers = conformance.load(fixture_file)
-            added = rules.seed(conn, settings)
+            try:
+                added = rules.seed(conn, settings)
+            except psycopg.errors.CheckViolation:
+                # a store made before the level none, not migrated (DR-391): the gateway serves the callers it
+                # has, says why in one line, and never stops over it (no restart loop)
+                added = []
+                print("gateway: the data store was made before the level none (DR-391): run `python -m store "
+                      "migrate`; the settings' new callers are added at the next start after it", file=sys.stderr,
+                      flush=True)
             seeded = rules.seed_assistant(conn) if args.assistant_bind else None
             if seeded == "added":
                 added.append(rules.ASSISTANT)

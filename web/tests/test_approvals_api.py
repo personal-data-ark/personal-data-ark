@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from gateway import core, page_api, rules
+from gateway import DOMAINS, core, page_api, rules
 from push import __main__ as push_main
 from push import sender
 from push.tests import fakepush
@@ -66,6 +66,7 @@ def client(listener, tmp_path):
 def caller(gateway):
     def make(**levels):
         name = "w-" + secrets.token_hex(5)
+        levels = {**{d: ("summary", "ask") for d in DOMAINS}, **levels}   # summary where left out (DR-391: none)
         with gateway.config.connect() as conn:
             rules.add_caller(conn, name, kind="outside",
                              levels={d: {"level": lv, "beyond": bd} for d, (lv, bd) in levels.items()})

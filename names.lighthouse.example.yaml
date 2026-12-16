@@ -31,6 +31,7 @@ domains:
   errands: Watch list
 
 levels:
+  none: Dark
   summary: Glimmer
   basics: Lantern
   full: Floodlight

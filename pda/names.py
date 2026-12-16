@@ -38,7 +38,7 @@ KEYS: dict[str, dict[str, str]] = {
     "app": {"title": LINE, "short_title": SHORT},
     "pages": {k: LINE for k in ("approvals", "domains", "errands", "chat", "log", "connector", "quality")},
     "domains": {k: LINE for k in ("mail", "calendar", "errands")},
-    "levels": {k: LINE for k in ("summary", "basics", "full")},
+    "levels": {k: LINE for k in ("none", "summary", "basics", "full")},
     "beyond": {k: LINE for k in ("ask", "never")},
     "cards": {k: LINE for k in ("send_once", "not_this_time")},
     "action_agent": {"label": LINE},

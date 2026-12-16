@@ -66,8 +66,8 @@ def test_named_organisations_map_a_domain_to_its_label(tmp_path):
 def test_callers_starting_levels(tmp_path):
     s = settings.load(user_file(tmp_path, "callers:\n  scout:\n    mail: {level: basics, beyond: never}\n"))
     assert s.start_level("scout", "mail") == {"level": "basics", "beyond": "never"}
-    assert s.start_level("scout", "errands") == {"level": "summary", "beyond": "ask"}
-    assert s.start_level("unknown", "calendar") == {"level": "summary", "beyond": "ask"}
+    assert s.start_level("scout", "errands") == {"level": "none", "beyond": "ask"}   # DR-391: a domain left out starts at none
+    assert s.start_level("unknown", "calendar") == {"level": "none", "beyond": "ask"}
     example = settings.load(settings.EXAMPLE_FILE)
     for domain in settings.DOMAINS:
         assert example.start_level("claude", domain) == {"level": "summary", "beyond": "ask"}

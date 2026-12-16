@@ -121,8 +121,9 @@ describe('domains (S2)', () => {
     const mail = target.querySelector('[data-domain="mail"] select.level');
     expect(mail.value).toBe('basics');
     expect([...mail.options].map((o) => o.textContent)).toEqual(
-      ['summary', 'basics', 'full'].map((l) => names[`levels.${l}`]));
+      ['none', 'summary', 'basics', 'full'].map((l) => names[`levels.${l}`]));
     expect(target.querySelector('[data-domain="errands"] select.beyond').value).toBe('never');
+    expect(target.querySelector('[data-beyond-unused]')).toBeNull();      // no domain at none: every beyond applies
     mail.value = 'summary';
     mail.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
@@ -132,6 +133,36 @@ describe('domains (S2)', () => {
     expect(change.headers['X-Ark-Request']).toBe('page');
     expect(target.querySelector('[data-domain="mail"] select.level').value).toBe('summary');
     expect(target.querySelector('.hint').textContent).toContain('claude@2');
+  });
+
+  test('DR-391: a caller at none in a domain shows none there, its beyond greyed as not applying', async () => {
+    const nothing = { level: 'none', beyond: 'ask' };
+    const chatgpt = { caller: 'chatgpt', kind: 'outside', on: false, contract: 'chatgpt@1',
+      levels: { mail: nothing, calendar: nothing, errands: { level: 'summary', beyond: 'ask' } } };
+    const server = await open('#/domains', { callers: [chatgpt] });
+    const row = (d) => target.querySelector(`[data-caller="chatgpt"] [data-domain="${d}"]`);
+    expect(row('mail').querySelector('select.level').value).toBe('none');
+    expect(row('mail').querySelector('select.beyond').disabled).toBe(true);
+    expect(row('mail').querySelector('[data-beyond-unused]')).not.toBeNull();
+    expect(row('errands').querySelector('select.beyond').disabled).toBe(false);
+    expect(row('errands').querySelector('[data-beyond-unused]')).toBeNull();
+    const errands = row('errands').querySelector('select.level');
+    errands.value = 'none';
+    errands.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(server.requests.at(-1)).toMatchObject({ method: 'PATCH', path: '/api/callers/chatgpt',
+      body: { levels: { errands: { level: 'none' } } } });
+    expect(row('errands').querySelector('select.beyond').disabled).toBe(true);
+  });
+
+  test("DR-391: the Ark's own assistant at none somewhere says Chat gets nothing there", async () => {
+    const own = { caller: 'assistant', kind: 'assistant', on: true, contract: 'assistant@2',
+      levels: { mail: { level: 'none', beyond: 'never' }, calendar: { level: 'full', beyond: 'never' },
+        errands: { level: 'full', beyond: 'never' } } };
+    await open('#/domains', { callers: [CALLER, own] });
+    const folded = target.querySelector('[data-own-assistant]');
+    expect(folded.querySelector('[data-below-full]')).toBeNull();          // none is not "placeholders"
+    expect(folded.querySelector('[data-at-none]').textContent).toContain(names['domains.mail']);
   });
 
   test("S5: the connector's switch turns off and on, the window opens, a spike close reopens", async () => {

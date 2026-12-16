@@ -18,7 +18,9 @@ PDA_GATEWAY_MODE=demo docker compose -f deploy/compose.yaml up -d gateway
 
 (or `gateway.mode: demo` in your `settings.yaml`, then `python -m pda.settings env --write`).
 At its start it copies each caller of the settings' `callers` block that it does not know yet
-into its tables, with its starting levels, kind and budget; after that only you change them.
+into its tables, with its starting levels, kind and budget; after that only you change them. A caller
+not listed there, and a domain a listed caller leaves out, starts at `none`: nothing of that domain until
+you give it more (PDA-11, DR-391).
 
 **A client on this machine** (a desktop app, a coding tool) uses the local stdio entry as its
 MCP server command:
@@ -49,8 +51,15 @@ after a start and refuses anything but `demo` (docs/designs/install.md, section 
 `gateway/core.py`, in this order: the caller's contract in force is read now (a level change
 applies from the next call, PDA-19); a caller unknown or switched off is refused (`caller-off`);
 over its budget, `over-budget` (`get_answer` counts against none); no purpose, `no-purpose`,
-before any data is read; an unknown domain or an argument that cannot be read, `unknown-domain`
-or `bad-request`. Then the records are read by code from gold alone (`records.py`, no model; G1: the gateway's role may
+before any data is read; an unknown domain, `unknown-domain`; a domain at `none` for this caller,
+`no-access`, before anything else of the request is read or checked and whatever beyond says (no count, no
+ticket, no card: PDA-62, DR-391); an argument that cannot be read, `bad-request`. An `ask` where every domain
+is at `none` is refused `no-access` before the model runs, and an assistant's read of a domain at `none` comes
+back with a fixed note (`words.NO_ACCESS_READ`) that reading again gives the same. `get_answer` refuses
+`no-access` a ticket whose domain is at `none` now, released or not; and a change that lowers a domain to `none`
+declines the caller's waiting tickets of it and their cards in the same transaction (`rules.close_at_none`),
+each logged by the page's change. On a store made before `none` and not migrated, the page's change to it
+answers 409 `migrate-needed`, and the start seeds no new caller, saying so in one line. Then the records are read by code from gold alone (`records.py`, no model; G1: the gateway's role may
 read nothing below gold, DR-243) and laid out
 (`layouts.py`) at the lower of the level asked and the level allowed, on a fork of the session's
 placeholders (`placeholders.py`, `scrub.py`). Below full, no record's free text is read against
@@ -402,8 +411,10 @@ agent's listener in the VM, which the VM's port ACLs open to this machine alone.
 switched off, budgets. `test_placeholders.py`: P2's level half over the whole made-up life (no
 person's name, address, phone or email at summary or basics), summary holding no placeholder and
 no record's words, placeholders in order of first appearance, stable within a session and fresh
-in a new one, selectors, contact placeholders. `test_details.py`: P6 (errands at each level,
-summary by default), the lower of asked and allowed, beyond never and ask, purpose first,
+in a new one, selectors, contact placeholders. `test_no_access.py`: the level none (DR-391) refused
+`no-access` however asked, with no count, ticket, card or level, the other domains unchanged, a new caller's
+default, `ask` with every domain at none, the assistant's note. `test_details.py`: P6 (errands at each level,
+the example's demo callers at summary), the lower of asked and allowed, beyond never and ask, purpose first,
 refusals in fixed words, the footer, credentials at every level, a forged footer kept inside its
 line, `ask` and `get_answer`. `test_log.py`: P8 (the log write fails: nothing goes out, no
 ticket, no placeholder kept), refusals logged, the log append-only. `test_stdio.py`: the SDK's

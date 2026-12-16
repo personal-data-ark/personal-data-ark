@@ -28,6 +28,14 @@ PDA-61 gives the terms in every entry's `get_details` description, the internet-
 no longer allows an entry to leave them out); PDA-60's "never later than `given_at`" is unchanged and the reference
 build now holds it when its sources' clock runs ahead. §1 and §14 say "this version" for "v0.1".
 
+Amended in the same draft before release (the user's decision of 2026-12-15, DR-391; 0.2 was never released, so
+the version stays): a fourth level, `none`, below `summary`. §5's table gives its row and says beyond applies from
+`summary` up; **PDA-62** (outside, §5) is new: a domain at `none` is refused (`no-access`, a new reason in §3.2) in
+fixed words before any record is read, with no count, record, ticket or card whatever beyond says, and `ask` reads
+nothing of it (refused alike where every domain is at `none`). **PDA-11** changes meaning: a new caller starts at
+`none` in every domain, not `summary`. PDA-12 says the levels a caller may ask for. §13's fixture adds caller 3,
+every domain at `none`, and the suite checks PDA-62 with it; its footer check knows `no-access`.
+
 ## 0.1, amended before release (the user's decision of 2026-11-20, "gold first", DR-245)
 
 §5: a calendar result covers the days the data store keeps the calendar's occurrences for; a period

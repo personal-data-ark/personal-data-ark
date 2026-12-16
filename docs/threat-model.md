@@ -46,7 +46,7 @@ review") and what is left over.
   data" is true of it at rest only. If it is taken over, the attacker can act as
   the one caller the settings enrol for the connector (the gateway serves no other
   through it; in the conformance mode, which serves the made-up life alone, also the
-  fixture's two callers: DR-46), within that caller's contract and levels, read the answers in
+  fixture's three callers: DR-46), within that caller's contract and levels, read the answers in
   transit, and raise consent cards inside a window the user opened; the attacker
   cannot raise a level, answer a card or reach the data store (T4).
 - **The local entry** (stdio MCP) is not a boundary of its own: it is a process the
@@ -996,8 +996,8 @@ its signature; they see no content (the fixed words are encrypted to the device 
   initials written in lower case (`tea with corisande`), or with its capital past its
   first letter, crosses as written, whether or not the data store holds that person.
   People appear as placeholders only through structured fields (senders, recipients,
-  an event's people). What limits it: summary is the default for every new caller
-  and domain (PDA-11), and basics is the user's choice per caller and domain; and
+  an event's people). What limits it: none is the default for every new caller
+  and domain (PDA-11, DR-391: nothing at all), summary gives no headline, and basics is the user's choice per caller and domain; and
   every crossing is logged for the user to read. Keep a domain whose headlines name
   people in lower case at summary.
 - **What the scrubber cannot know.** Below full a record's words are placed by rules that know
@@ -1079,7 +1079,7 @@ where.
 | P3 | A detail beyond the rules is released only after the user approves its card, and only once | contract §8 Tickets (PDA-29 to PDA-36), §9 Approval cards (PDA-37 to PDA-39); threat T1 |
 | P4 | The connector stores no personal data (answers pass through it in transit only) and can reach nothing but the gateway's one internal port | contract §11 (PDA-48); threats T4 (what a taken-over connector could still do) and T6; the leak scan from inside its container (`python -m deploy.leakscan`, stage I), run by a test against the tests' project and by the user at go-live with Funnel up |
 | P5 | The connector serves only signed-in, known callers; anything else is refused; the kill switch closes it entirely | contract §4 (PDA-5, PDA-6), §11 (PDA-44 to PDA-47, PDA-49, PDA-50, PDA-55, PDA-56); threat T4 |
-| P6 | Errands are kept only on the user's machine and cross to an outside AI only as the domain's level allows (summary by default) | contract §4 (PDA-11: summary by default), §5 (PDA-12 to PDA-16: `errands` held to its level like every domain); architecture: errands are a local source in the data store, which reaches nothing |
+| P6 | Errands are kept only on the user's machine and cross to an outside AI only as the domain's level allows (none by default: nothing crosses) | contract §4 (PDA-11: none by default, DR-391), §5 (PDA-12 to PDA-16: `errands` held to its level like every domain; PDA-62: a domain at none refused before any read); architecture: errands are a local source in the data store, which reaches nothing |
 | P7 | The action agent acts only after an approval, sees no personal data beyond what the card carries, and cannot reach the data store or the gateway: the gateway's side reaches it through the host-side door, never the other way | contract §12 (PDA-53, PDA-54); threat T5; the VM's wall (stage J: no NAT, Hyper-V's port ACLs, the firewall, DR-51) and its network check from inside (`python -m action_agent netcheck`, DR-54), run by the user after the build and by every rebuild from the page; the agent answers the door's key alone (DR-53); the gate (stage K, DR-65 to DR-70): every action a card showing it exactly, handed out once
 on approval, its hash recomputed and checked in the VM before it acts, the approval the page's own signature checked by the door and the VM (DR-68), run once, lapsing when left
 alone, its report worded by code from fixed words and the card's values; the tests: `gateway/tests/

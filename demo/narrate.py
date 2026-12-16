@@ -128,6 +128,7 @@ SAID = {
     "released": "Released on your Send once: this detail, this once.",
     "collected": "Asked again: collected. A released detail is given once.",
     "connector-off": "Refused in fixed words: Outside access is off, for every outside caller at once.",
+    "no-access": "At none the caller gets nothing of this domain: refused in fixed words, not even a count.",
     "answered": "Answered again: Outside access is back on.",
     "ask": "The words are the assistant's, from what the caller's levels allow, checked by the gateway before "
            "they left.",
@@ -275,6 +276,8 @@ def check_answer(step_id: str, answer, answers: dict) -> tuple[bool, str]:
         return answered and held, f"mail at {c['level']}"
     if step_id == "s2.after":
         before = answers["s2.before"].field("level")
+        if c["reason"] == "no-access":     # Email set to None on the page (DR-391): a change, and nothing given
+            return c["status"] == "refused" and not c["made_up"], f"mail at {before}, then at none: nothing given"
         return answered and held and c["level"] not in (None, before), f"mail at {before}, then at {c['level']}"
     if step_id == "s1.beyond":
         return (c["ticket"] and c["reason"] == "beyond-ask" and held and (c["placeholders"] or c["contacts"]) > 0,
@@ -297,8 +300,8 @@ def check_answer(step_id: str, answer, answers: dict) -> tuple[bool, str]:
 def said_of(step_id: str, answer) -> str:
     """Its own line after an answer: what the answer shows and what was held back."""
     status, level, reason = answer.field("status"), answer.field("level"), answer.field("reason")
-    if reason == "connector-off":
-        return SAID["connector-off"]
+    if reason in ("connector-off", "no-access"):
+        return SAID[reason]
     if step_id == "s5.answered":
         return SAID["answered"]
     if reason == "beyond-ask":
@@ -318,6 +321,8 @@ def seen(act: script.Act, answer, answers: dict) -> bool:
         return answer.field("status") == "released"
     if act.seen == "level":
         level = answer.field("level")
+        if answer.field("reason") == "no-access":      # lowered to none: a change, though no level is given
+            return True
         return level is not None and level != answers["s2.before"].field("level")
     if act.seen == "connector-off":
         return answer.field("reason") == "connector-off"

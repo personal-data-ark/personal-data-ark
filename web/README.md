@@ -156,7 +156,9 @@ Approvals at one card, marked.
   that text shows field names alone, no hash, and Do it once cannot be pressed; once it ran, the report the
   gateway worded, line by line. The chat links to an action card the assistant raised. Below them, this device's notifications: on or off.
 - **Domains**: each caller, its contract version and its switch; for Email, Calendar and Errands
-  what it may see (summary, basics, full) and what happens beyond (ask: a card for you; never).
+  what it may see (none, summary, basics, full) and what happens beyond (ask: a card for you; never).
+  At none the caller gets nothing of that domain, so its beyond setting is greyed as not applying
+  (DR-391); a new caller starts there, the demo's callers above it.
   A change is saved at once and in force from the caller's next call. **Outside access** (stage H,
   the connector): its kill switch (Off refuses every call through it, in fixed words; On serves
   again; both logged), **Open sign-ins** (the enrolment window, five minutes, which a new sign-in

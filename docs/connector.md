@@ -301,7 +301,8 @@ How the connector holds it, whatever the settings say:
   revocation, of every outside client's every sign-in at both ends, is **Sign every outside client
   out** on the Domains page. Use it whenever you take a client off because you no longer trust it.
 - **A caller of its own.** Its sign-in enrols `chatgpt`, never `claude`: its own levels on the
-  Domains page (`callers.chatgpt` starts at `claude`'s values, seeded only while it is chosen),
+  Domains page (`callers.chatgpt` starts at none in every domain, so it gets nothing until you raise
+  its levels there, DR-391; seeded only while it is chosen),
   its own budget, its own lines in the Log. The gateway's connector door accepts that caller only
   while the client is chosen (403 `not-the-connectors-caller` otherwise; DR-176).
 - **Its own origins, computed.** The guard takes an `Origin` from the connector itself and from
@@ -389,7 +390,7 @@ the signed-in caller a call is for, and carries callers' live tokens and every a
 in transit. The gateway serves through it only the caller(s) the settings enrol for
 the connector (`connector.caller`, and the own caller of each other listed client
 `connector.clients` chooses, DR-176; in the conformance mode, for the made-up life alone, also the
-conformance fixture's two callers, DR-46), refusing any other, and serves only a sign-in
+conformance fixture's three callers, DR-46), refusing any other, and serves only a sign-in
 it registered itself from a consent card the user allowed, after the user's last sign-out
 (DR-43). So a taken-over connector could act as that one caller, within its contract and
 levels, in the sign-ins the user allowed; read the answers passing through; and raise a

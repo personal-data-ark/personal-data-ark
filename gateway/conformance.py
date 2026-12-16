@@ -9,7 +9,7 @@ mode gives those to a test run on this machine, and nothing more:
   which only the dev override deploy/compose.conformance.yaml sets. The gateway refuses it unless the
   database it serves carries the made-up life's mark (`demo`), exactly as a development page is
   refused beside a gateway serving the user's own store (DR-33): it never reaches the user's data.
-- **The fixture's callers** (two outside callers, contract section 13) are added from the fixture
+- **The fixture's callers** (three outside callers, contract section 13) are added from the fixture
   file, the connector listener serves them beside `connector.caller` while the mode is on, and a
   ticket's card lapses after LAPSE (seconds, not an hour: PDA-33 is testable).
 - **The controls** listen on the gateway container's own loopback alone (127.0.0.1:7415, as the

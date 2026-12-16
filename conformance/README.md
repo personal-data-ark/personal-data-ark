@@ -51,7 +51,7 @@ python -m conformance --url https://your-connector.example --controls "YOUR COMM
 
 `--url` is the connector's address (local, or behind a tunnel). What a build must offer:
 
-1. **The fixture loaded**, every record of `fixture/life.json` and its two callers with the levels
+1. **The fixture loaded**, every record of `fixture/life.json` and its three callers with the levels
    and budgets it gives, with the fixture's anchor as "today".
 2. **Its connector**: MCP over streamable HTTP at `<url>/mcp`, OAuth 2.1 with PKCE S256 at
    `<url>/authorize` and `<url>/token`, and the authorization server metadata at
@@ -119,6 +119,7 @@ not complete: what was checked until then is still reported).
 | PDA-47 | a 70 KB request: 413; a burst of 90: 429 (last, since it holds the rate for a minute) |
 | PDA-59 | caller 1's mail and calendar at basics (and a mail page past the first) begin with the lines (between the result's markers) caller 2's summary gives for the same period, before any placeholder; caller 1's results for one person begin with counts of as many records as they list (no fixture caller is allowed full, so full is not checked from outside) |
 | PDA-60 | every footer's `data_as_of`: an RFC 3339 time or `none`, never after `given_at`; for errands and for a result that gives no records, its `given_at` |
+| PDA-62 | caller 3, every domain at `none`: each domain's `get_details` (as allowed, asked at `full`, for a person, for another period) and `ask` refused `no-access`, all in the same words, with no count, digit, fixture word, placeholder, ticket or `level` |
 
 What it cannot test from outside, or only in part, is in [DR-47](../docs/decisions.md).
 

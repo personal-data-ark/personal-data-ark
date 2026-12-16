@@ -17,7 +17,7 @@
 #   demo-generate  writes the suite's fixture (conformance/fixture/life.json) instead of the generated
 #                  life, by the same loader (demo/fixture.py), into the same volume; the demo's load,
 #                  fake mail server and sources then read it as they read the made-up life
-#   gateway        the conformance mode: the fixture's two callers, a card lapses after 30 s, and the
+#   gateway        the conformance mode: the fixture's three callers, a card lapses after 30 s, and the
 #                  suite's controls on the container's own loopback (127.0.0.1:7415, no port
 #                  published: reached by `docker compose exec` alone). It refuses to start in this
 #                  mode unless it serves the made-up life's database (--mode demo, the demo's mark)
@@ -42,4 +42,4 @@ services:
 
   connector:
     environment:
-      PDA_CONNECTOR_CONFORMANCE_CALLERS: conformance-1,conformance-2
+      PDA_CONNECTOR_CONFORMANCE_CALLERS: conformance-1,conformance-2,conformance-3

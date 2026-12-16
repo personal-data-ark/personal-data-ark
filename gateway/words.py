@@ -16,8 +16,8 @@ NO_RECORDS = "No records."
 
 STATUSES = ("ok", "partial", "refused", "waiting", "released", "collected", "declined", "lapsed", "unknown",
             "unavailable")
-REASONS = ("no-purpose", "caller-off", "connector-off", "over-budget", "unknown-domain", "bad-request",
-           "beyond-never", "beyond-ask")
+REASONS = ("no-purpose", "caller-off", "connector-off", "over-budget", "unknown-domain", "no-access",
+           "bad-request", "beyond-never", "beyond-ask")
 
 REFUSED = {
     "no-purpose": "This request was refused: every question needs a purpose.",
@@ -25,6 +25,9 @@ REFUSED = {
     "connector-off": "This request was refused: outside access is switched off.",
     "over-budget": "This request was refused: this caller is over its budget for now; try again when the period ends.",
     "unknown-domain": "This request was refused: the domain is not one of mail, calendar or errands.",
+    # a domain at none (PDA-62, DR-391), or `ask` where every domain is: the same words whichever domain,
+    # whatever the records
+    "no-access": "This request was refused: the user gives this caller no access to these records.",
     "bad-request": "This request was refused: one of its arguments could not be read.",
 }
 UNAVAILABLE = "The gateway could not answer just now, and nothing was given. Try again later."
@@ -70,6 +73,10 @@ ASK_TICKETS = ("Some of what the assistant read is beyond this caller's level: t
                "the user's approval (all of them: {tickets}). Collect it later with get_answer.")
 # The assistant's own reads through the gateway (assistant_api.py): fixed words, never a record.
 NO_QUESTION = "No question is open for the assistant just now; nothing was read."
+# To the assistant alone, before a read refused because its domain is at none for the caller (assistant_api.py,
+# DR-391): the profile's "a refused read means the period was written wrongly" is not so here.
+NO_ACCESS_READ = ("Note from the gateway: the user's rules give nothing from {domain} to the caller you answer; "
+                  "reading it again gives the same. Answer from your other reads, or say you can't share that.")
 READS_SPENT = "Enough was read for this question; nothing more is read for it. Answer from what you have."
 PROPOSED = ("The errand was shown to the user, who decides whether to add it; nothing is added until they "
             "confirm on the page.")

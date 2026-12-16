@@ -128,14 +128,18 @@ model is on the path.
   same numbers at every level; every word a result uses is defined in the catalog's
   `store/catalog/terms.yaml`, which the gateway reads from its own code; and every
   footer says how fresh the records are (`data_as_of`, from the sources' last good
-  runs in `gold.source_runs`; errands are live) (G2, DR-258 to DR-262).
+  runs in `gold.source_runs`; errands are live) (G2, DR-258 to DR-262). A domain at
+  `none`, the level below summary and every new caller's default, is refused
+  (`no-access`) before any record is read: not even a count (PDA-62, DR-391).
 - **The worded path (`ask`)**: the assistant answers a question in words, using the
   gateway's read tools, which apply the caller's levels. Then the gateway runs its
   placeholder and level checks over the answer, by code, before it is logged and
   sent. The model can word an answer; it cannot widen what the tools gave it, and
   its words pass the same checks. It takes tens of seconds. While a question is open the
   gateway answers the assistant's reads **as the caller who asked**, at its levels and with
-  its purpose, one question at a time (stage G, DR-36).
+  its purpose, one question at a time (stage G, DR-36). A read of a domain at `none` is
+  refused for the assistant as for the caller; with every domain at `none`, `ask` is refused
+  before the model runs (DR-391).
 
 ## One question, end to end
 
@@ -307,7 +311,8 @@ Nothing a model says can raise a level, answer a card, or skip the log.
 
 ## Settings and names
 
-Ports, paths, the tunnel and the callers' starting levels live in one settings
+Ports, paths, the tunnel and the callers' starting levels (a caller or domain not
+listed starts at `none`, DR-391) live in one settings
 file, `settings.yaml` over the committed example values of `settings.example.yaml`
 (read by `pda/settings.py`); none is fixed in code. What you see on screen
 (the assistant's name, page titles) comes from one file, `names.yaml`; code, logs,

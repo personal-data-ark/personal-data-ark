@@ -153,7 +153,8 @@ def test_the_conformance_mode_is_the_overrides_alone_and_publishes_no_control():
     assert "PDA_CONNECTOR_CONFORMANCE_CALLERS" not in (plain["connector"].get("environment") or {})
     tested = _config(*base, "compose.conformance.yaml")
     assert tested["gateway"]["environment"]["PDA_GATEWAY_CONFORMANCE"] == "/conformance/life.json"
-    assert tested["connector"]["environment"]["PDA_CONNECTOR_CONFORMANCE_CALLERS"] == "conformance-1,conformance-2"
+    assert tested["connector"]["environment"]["PDA_CONNECTOR_CONFORMANCE_CALLERS"] == \
+        "conformance-1,conformance-2,conformance-3"
     assert "--fixture" in tested["demo-generate"]["command"]
     assert not tested["gateway"].get("ports") and set(tested["gateway"]["networks"]) == set(plain["gateway"]["networks"])
 

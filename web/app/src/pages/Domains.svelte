@@ -85,7 +85,9 @@
   // The outside callers first; the Ark's own assistant (kind `assistant`, gateway/rules.py) apart, below (DR-323).
   const outsiders = $derived(callers.filter((c) => c.kind !== 'assistant'));
   const own = $derived(callers.filter((c) => c.kind === 'assistant'));
-  const below = (caller) => DOMAINS.filter((d) => caller.levels[d].level !== 'full');
+  const below = (caller) => DOMAINS.filter((d) => !['full', 'none'].includes(caller.levels[d].level));
+  // at none the caller gets nothing of the domain, so its beyond setting does not apply (DR-391)
+  const nothing = (caller) => DOMAINS.filter((d) => caller.levels[d].level === 'none');
 
   const level = (caller, domain, event) => change(caller, { levels: { [domain]: { level: event.currentTarget.value } } });
   const beyond = (caller, domain, event) => change(caller, { levels: { [domain]: { beyond: event.currentTarget.value } } });
@@ -112,10 +114,13 @@
                 </select>
               </td>
               <td>
+                <!-- greyed at none, where nothing is given and so nothing is beyond it (DR-391) -->
                 <select class="beyond" aria-label={`${names[`domains.${domain}`]}: beyond that`}
+                        disabled={caller.levels[domain].level === 'none'}
                         value={caller.levels[domain].beyond} onchange={(e) => beyond(caller, domain, e)}>
                   {#each BEYOND as bd (bd)}<option value={bd}>{names[`beyond.${bd}`]}</option>{/each}
                 </select>
+                {#if caller.levels[domain].level === 'none'}<span class="quiet small" data-beyond-unused>does not apply</span>{/if}
               </td>
             </tr>
           {/each}
@@ -155,6 +160,10 @@
         {#if below(caller).length}
           <p class="problem" data-below-full>Below full in {below(caller).map((d) => names[`domains.${d}`]).join(', ')}:
             {names['pages.chat']} then shows placeholders such as "Person B" there, not names.</p>
+        {/if}
+        {#if nothing(caller).length}
+          <p class="problem" data-at-none>{names['levels.none']} in {nothing(caller).map((d) => names[`domains.${d}`]).join(', ')}:
+            {names['pages.chat']} then gets nothing from there.</p>
         {/if}
         {@render levels(caller)}
       </details>

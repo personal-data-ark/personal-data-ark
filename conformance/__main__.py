@@ -47,6 +47,9 @@ async def run_all(run: Run) -> None:
     if r.want("PDA-10", "PDA-13", "PDA-27", "PDA-34"):
         await run.caller_two(await anyio.to_thread.run_sync(wire.sign_in, run.base, run.raw, run.controls,
                                                             fx.caller(2)))
+    if r.want("PDA-62"):
+        await run.caller_three(await anyio.to_thread.run_sync(wire.sign_in, run.base, run.raw, run.controls,
+                                                              fx.caller(3)))
     run.every_result()
     await anyio.to_thread.run_sync(run.limits, token)
 

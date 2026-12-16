@@ -298,7 +298,8 @@ QUESTIONS = (
                 "guide says; if it fails, nothing of yours is at risk (the made-up life alone), and you can "
                 "remove it here; please report what happened in an issue. Each other AI signs in as a caller of "
                 "its own (`chatgpt`), with its own levels on the Domains page and its own lines in the Log, "
-                "never with claude.ai's.",
+                "never with claude.ai's. A connected ChatGPT gets nothing until you raise its levels on the "
+                "Domains page: it starts at none in every domain.",
         docs=("docs/designs/install.md#45-what-the-connectors-code-says-about-signing-in-a-client",),
         downstream=("env:PDA_CONNECTOR_CLIENTS", "restart:connector", "restart:gateway")),
 )

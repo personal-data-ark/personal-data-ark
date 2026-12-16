@@ -34,18 +34,21 @@ def test_the_settings_seed_new_callers_and_leave_existing_ones_as_the_user_set_t
         assert name in rules.seed(conn, settings)
         c = rules.contract(conn, name)
         assert (c.kind, c.version, c.budget_requests, c.budget_period) == ("local", 1, 7, dt.timedelta(hours=1))
-        assert c.levels == {"mail": ("basics", "never"), "calendar": ("summary", "ask"), "errands": ("summary", "ask")}
+        assert c.levels == {"mail": ("basics", "never"), "calendar": ("none", "ask"), "errands": ("none", "ask")}
         rules.change(conn, name, levels={"mail": {"level": "full"}})
         assert name not in rules.seed(conn, settings), "a caller already there is the user's to change"
         assert rules.contract(conn, name).levels["mail"] == ("full", "never")
 
 
-def test_a_caller_not_listed_starts_at_summary_with_ask_everywhere(connect):
+def test_a_caller_not_listed_starts_at_none_everywhere(connect):
+    """PDA-11, DR-391: nothing until the user gives more."""
     with connect() as conn:
         with conn.transaction():
             rules.add_caller(conn, "unlisted-caller", kind="local")
         c = rules.contract(conn, "unlisted-caller")
-    assert all(level == ("summary", "ask") for level in c.levels.values())
+        stored = conn.execute("select distinct level from gateway.levels where caller_id = 'unlisted-caller'").fetchall()
+    assert all(level == ("none", "ask") for level in c.levels.values())
+    assert stored == [("none",)]
     assert c.name == "unlisted-caller@1" and c.budget_requests == rules.START_BUDGET["requests"]
 
 
@@ -112,3 +115,19 @@ def test_changes_are_refused_for_a_caller_or_level_that_does_not_exist(connect):
         with pytest.raises(rules.RuleError):
             rules.change(conn, "change-check", levels={"mail": {"level": "everything"}})
         assert rules.contract(conn, "change-check").version == 1
+        assert rules.change(conn, "change-check", levels={"mail": {"level": "summary"}}) == 2
+        assert rules.change(conn, "change-check", levels={"mail": {"level": "none"}}) == 3, "none is a level (DR-391)"
+        assert rules.contract(conn, "change-check").levels["mail"] == ("none", "ask")
+
+
+def test_the_store_takes_none_and_defaults_to_it(connect):
+    """DR-391: the levels table's check holds none, and its default is none (50_gateway.sql, on a store made before
+    none too: the file applied again puts both in place)."""
+    with connect() as conn:
+        found = conn.execute(
+            "select pg_get_constraintdef(oid) from pg_constraint where conname = 'levels_level_check'").fetchone()
+        default = conn.execute(
+            "select column_default from information_schema.columns where table_schema = 'gateway' "
+            "and table_name = 'levels' and column_name = 'level'").fetchone()
+    assert "'none'" in found[0] and "'summary'" in found[0]
+    assert default[0].startswith("'none'")

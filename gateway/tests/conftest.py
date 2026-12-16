@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from demo import files, life
-from gateway import core, rules
+from gateway import DOMAINS, core, rules
 from gateway.scrub import Own
 from pda import names
 from sources import gold
@@ -99,9 +99,12 @@ def gateway(connect):
 
 @pytest.fixture
 def caller(connect):
-    """Make a caller with fresh id: caller(mail=("basics", "ask"), ...)."""
+    """Make a caller with fresh id: caller(mail=("basics", "ask"), ...). A domain left out is at summary with
+    beyond ask, the levels these tests were written for, set here: a new caller's own default is none (DR-391),
+    which a test of it gives as ("none", "ask")."""
     def make(kind: str = "outside", budget: dict | None = None, **levels):
         name = "t-" + secrets.token_hex(5)
+        levels = {**{d: ("summary", "ask") for d in DOMAINS}, **levels}
         with connect() as conn:
             with conn.transaction():
                 rules.add_caller(conn, name, kind=kind, budget=budget,

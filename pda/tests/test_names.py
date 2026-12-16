@@ -28,6 +28,7 @@ def test_the_plain_default_loads_complete():
     assert shown["assistant.name"] == "Assistant"
     assert shown["app.short_title"] == "Ark"
     assert shown["levels.summary"] == "Summary"
+    assert shown["levels.none"] == "None"            # DR-391: the Domains page's fourth level
     assert shown.notification() == "Assistant needs you"
     assert shown.caller("claude") == "Claude"
     assert shown.warnings == ()
@@ -42,6 +43,7 @@ def test_the_lighthouse_sample_loads():
     assert shown["assistant.name"] == "Keeper"
     assert shown["pages.connector"] == "Harbour gate"
     assert shown["levels.full"] == "Floodlight"
+    assert shown["levels.none"] == "Dark"
     assert shown["cards.send_once"] == "Let it through"
     assert shown.notification() == "Keeper is signalling"
     assert shown.warnings == ()

@@ -196,3 +196,32 @@ def test_chats_have_slots_of_their_own_and_the_other_pages_are_answered_meanwhil
         release.set()
         for chat in chats:
             chat.join(30)
+
+
+def test_lowering_a_domain_to_none_declines_its_waiting_cards_and_logs_it(gateway, caller, connect, listener):
+    """DR-391: Email at basics, beyond ask; asked at full: a ticket and a card wait. Email set to None on the page:
+    in the same transaction the ticket and its card are declined, the held detail dropped, and each is logged;
+    Approvals no longer offers it, and the caller's get_answer is refused no-access."""
+    from gateway import cards
+
+    name = caller(mail=("basics", "ask"))
+    held = details(gateway, name, domain="mail", level="full", period="week", purpose="catching up")
+    ticket = held.fields["ticket"]
+    with connect() as conn:
+        card = conn.execute("select card_id from gateway.cards where ticket_id = %s", (ticket,)).fetchone()[0]
+    status, _ = call(listener, "PATCH", f"/v1/page/callers/{name}", {"levels": {"mail": {"level": "none"}}})
+    assert status == 200
+    with connect() as conn:
+        assert conn.execute("select state, detail from gateway.tickets where ticket_id = %s",
+                            (ticket,)).fetchone() == ("declined", None)
+        assert cards.view(conn, card)["state"] == "declined"
+        with pytest.raises(cards.CardError):
+            cards.answer(conn, card, True, gateway.config.clock(), gateway.config.log)
+    waiting = call(listener, "GET", "/v1/page/cards?state=waiting")[1]
+    assert card not in json.dumps(waiting)
+    entries = [e for e in call(listener, "GET", "/v1/page/log?most=200")[1]["entries"] if e["caller_id"] == name]
+    assert (entries[0]["tool"], entries[0]["status"], entries[0]["rule"], entries[0]["ticket_id"]) == (
+        "card", "declined", "mail: none", ticket)
+    assert entries[1]["tool"] == "levels"
+    refused = gateway.call(name, "s-default", "get_answer", {"ticket": ticket})
+    assert (refused.status, refused.fields["reason"]) == ("refused", "no-access")

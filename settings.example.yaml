@@ -192,15 +192,15 @@ action_agent:
     release: https://releases.ubuntu.com/26.04    # the release's folder, ending in its version (the ISO's name must carry it)
     match: live-server-amd64.iso
 
+# Each caller's starting levels, copied into the gateway once (the Domains page changes them after that).
+# A level is none, summary, basics or full; a caller not listed, or a domain left out, starts at none:
+# nothing of that domain (DR-391). claude and desktop are set as the demo uses them.
 callers:
   claude:
     mail: {level: summary, beyond: ask}
     calendar: {level: summary, beyond: ask}
     errands: {level: summary, beyond: ask}
-  chatgpt:                      # ChatGPT through the connector (untested): added only once connector.clients names it
-    mail: {level: summary, beyond: ask}
-    calendar: {level: summary, beyond: ask}
-    errands: {level: summary, beyond: ask}
+  chatgpt: {}                   # ChatGPT through the connector (untested): added only once connector.clients names it; none
   desktop:                      # a client on this machine, through the local stdio entry
     kind: local
     mail: {level: summary, beyond: ask}

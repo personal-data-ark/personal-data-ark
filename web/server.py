@@ -124,6 +124,8 @@ _CALLER = re.compile(r"^/api/callers/([a-z][a-z0-9_-]{0,31})$")
 GATEWAY_WORDS = {"no-gateway": "the page cannot reach the gateway just now", "answered": "this card was answered already",
                  "lapsed": "this card lapsed before it was answered", "not-found": "no such card or caller",
                  "bad-request": "the gateway could not take that change",
+                 "migrate-needed": ("the data store was made before the level None: run python -m store migrate, "
+                                    "then choose it again"),
                  "no-assistant": "the assistant is not set up (deploy/README.md, \"The assistant\")",
                  "assistant-unavailable": "the assistant could not answer just now",
                  "busy": "the assistant is answering something else; try again in a minute",

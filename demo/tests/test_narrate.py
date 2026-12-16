@@ -983,3 +983,18 @@ def test_a_callback_port_held_is_callback_taken_and_nothing_opened(tmp_path, mon
         held.close()
     env = json.loads(out)
     assert code == 1 and [f["code"] for f in env["findings"]] == ["narrate.callback-taken"] and opened == []
+
+
+def test_email_set_to_none_in_the_levels_step_is_a_change_said_in_fixed_words():
+    """DR-391: the tour's levels step with Email lowered to None: the next answer is refused no-access, which the
+    narration takes as the change it waits for and passes, in its own fixed words, never "at None"."""
+    from demo.tests.fake_ark import Answer, footer
+
+    before = Answer("claude", "get_details", {"domain": "mail"}, "12 messages.\n" + footer(
+        status="ok", contract="claude@1", level="summary"))
+    after = Answer("claude", "get_details", {"domain": "mail"}, "This request was refused.\n" + footer(
+        status="refused", reason="no-access", contract="claude@2"))
+    ok, shown = narrate.check_answer("s2.after", after, {"s2.before": before})
+    assert ok and shown == "mail at summary, then at none: nothing given"
+    assert narrate.said_of("s2.after", after) == narrate.SAID["no-access"]
+    assert narrate.seen(SimpleNamespace(seen="level"), after, {"s2.before": before})

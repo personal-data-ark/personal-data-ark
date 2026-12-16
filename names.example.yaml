@@ -35,6 +35,7 @@ domains:
   errands: Errands
 
 levels:
+  none: None
   summary: Summary
   basics: Basics
   full: Full
