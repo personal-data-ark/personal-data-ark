@@ -8,7 +8,7 @@ The Ark is the middle setting. It holds your data on your own computer and gives
 
 An outside AI, such as Claude or ChatGPT, asks through one door. The Ark answers within rules you set per AI and per kind of data (a summary, the basics, or the full records), puts placeholders where people's names would be, and logs every answer before it leaves. Anything beyond your rules waits on an **approval card** on your phone and is released only once you approve it. The design is not tied to one kind of data: this release reads mail, calendars and a to-do list, and the same gate can stand in front of any personal data you bring to it. The same Ark serves your own life directly: a local assistant answers your questions, and you can build new workflows inside it, such as a grocery assistant. The **Personal Data Ark contract** says what any such system must do, so it can be built more than once; this repository is its reference implementation, with conformance benchmarks to test any build against it.
 
-![Your online services, such as email, calendar, contacts, smart home, and health and fitness, and the local data on your computer, such as apps you build, files and photos, come into your Ark on your own computer, and from your Ark, past your rules, only the answers you allow go out to the AI assistants you choose, such as Claude, ChatGPT (untested) and other local AIs, in a picture of what an Ark can hold, not of what is built today.](docs/images/ark-intro.svg)
+![The Personal Data Ark in three beats, on a loop of nine seconds. One: your AI asks, "Who is waiting on a reply from me?", and the question goes to the Ark. Two: the Ark checks, by rules you set on your own computer, while it looks at your data: who is asking (they are authorized), what it can see (mail and calendar only) and how much it may see (the basics only, names as placeholders). Three: your data stays home, and the AI gets an answer, "Two people wait: Person A and the library", never the records. Your data, you decide who sees it.](docs/images/ark-in-three-beats.gif)
 
 **Status:** v0.1 is built as a reference architecture, not a hardened product. It is presented with a demo that shows one way to build a personal data ark, with tests, so others can study it, run it on made-up data and build their own. Read the [threat model](docs/threat-model.md) before pointing it at anything real. Maintained on a best-effort basis. See [what is built and tested today](#what-is-tested-and-supported-today) and the [roadmap](docs/roadmap.md).
 
@@ -40,6 +40,8 @@ Everything in the design serves three principles about what crosses between your
 What holds these principles is **code**: the gateway's levels, placeholders, tickets and
 log, the connector's sign-in and guards. Models interpret
 and word answers; they never decide what may cross.
+
+![Your online services, such as email, calendar, contacts, smart home, and health and fitness, and the local data on your computer, such as apps you build, files and photos, come into your Ark on your own computer, and from your Ark, past your rules, only the answers you allow go out to the AI assistants you choose, such as Claude, ChatGPT (untested) and other local AIs, in a picture of what an Ark can hold, not of what is built today.](docs/images/ark-intro.svg)
 
 ## Consistent and accurate, not approximate
 

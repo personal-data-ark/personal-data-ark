@@ -206,7 +206,10 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
 
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert f"![{alt}]({picture['image']})" in readme
-    assert readme.index(picture["image"]) < readme.index("**Status:**"), "near the top, before the status"
+    # the top carries the Ark in three beats; the intro picture closes The Three Principles (the user, 2026-12-17)
+    assert readme.index("docs/images/ark-in-three-beats.gif") < readme.index("**Status:**"), "the beats near the top"
+    principles = readme.index("## The Three Principles")
+    assert principles < readme.index(picture["image"]) < readme.index("\n## ", principles + 1), "in The Three Principles"
 
 
 def _renderer():
