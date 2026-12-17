@@ -196,7 +196,7 @@ def test_what_an_ark_is_carries_the_intro_picture_and_the_readme_the_same_image(
     assert not re.search(r"https?:(?!//www\.w3\.org/2000/svg\")|@import|@font-face|url\(|href", raw)
     assert "prefers-color-scheme:dark" in raw.replace(" ", "")
     texts = [" ".join(el.text.split()) for el in svg.iter(f"{ns}text")]
-    assert texts == ["Your online services", "Email", "Calendar", "Contacts", "Shopping", "Smart home", "devices, sensors",
+    assert texts == ["Your online services", "Email", "Calendar", "Contacts", "Smart home", "devices, sensors",
                      "Health and fitness", "watch, scale", "Your computer", "Your Ark", "your data, you decide who sees what",
                      "Your local data", "Apps you build", "Files", "Photos", "your rules", "Your AI assistants", "Claude", "ChatGPT",
                      "Other Local AIs", "Duet, Muse, Grokbot, etc", "only the answers you allow"], "the board's words, word for word"

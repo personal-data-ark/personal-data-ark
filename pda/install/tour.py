@@ -90,16 +90,16 @@ INTRO_PICTURE = Picture(
         "| email          | ---> |     Your Ark     | ---> | Claude         |",
         "| calendar       | ---> | your data; you   | ---> | ChatGPT        |",
         "| contacts       |      | decide who sees  |      |   (untested)   |",
-        "| shopping       | ---> | what             | ---> | other local AIs|",
-        "| smart home     |      |                  | ---> | others         |",
-        "| health, fitness|      | your local data: |      |                |",
+        "| smart home     | ---> | what             | ---> | other local AIs|",
+        "| health, fitness|      |                  | ---> | others         |",
+        "|                |      | your local data: |      |                |",
         "|                |      | apps, files      |      |                |",
         "+----------------+      +------------------+      +----------------+",
         "                                       only the answers you allow",
     )),
     image="docs/images/ark-intro.svg",
     alt=(
-        "Your online services, such as email, calendar, contacts, shopping, smart home, and health and fitness, and the"
+        "Your online services, such as email, calendar, contacts, smart home, and health and fitness, and the"
         " local data on your computer, such as apps you build, files and photos, come into your Ark on your own compute"
         "r, and from your Ark, past your rules, only the answers you allow go out to the AI assistants you choose, such"
         " as Claude, ChatGPT (untested) and other local AIs, in a picture of what an Ark can hold, not of what is built"
