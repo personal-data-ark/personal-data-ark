@@ -31,6 +31,12 @@ here names the contract version a code release implements.
 - **Outside access in the order it is used** (DR-397): Open sign-ins, the switch, Sign every outside client out, then
   the guide, now called **Connect your actual AI**. Without a public address the guide could only stop at its second
   step, so its button is greyed out, and the page says what is missing (Tailscale Funnel) and how to add it.
+### The mock AI's Switch step
+
+- **The Switch step works on the mock AI's page** (DR-395; DR-330 amended): with Outside access off, the connector
+  refuses before a question's session opens, and the page showed nothing. It now shows the connector's own words as the
+  answer, and the step can pass. What went wrong with an action stays on the page until the next one: it was wiped
+  as soon as the page read its state again.
 
 ### A fourth level, none; a new caller starts there
 

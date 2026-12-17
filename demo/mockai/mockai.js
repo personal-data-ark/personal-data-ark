@@ -50,10 +50,15 @@
     return node;
   }
 
+  let stateProblem = false;       // the problem shown is the state's own (refresh's), not an action's
+
+  // What went wrong with what the user just pressed: shown until their next action, and brought into view.
   function problem(text) {
     const p = $("problem");
     p.textContent = text || "";
     p.hidden = !text;
+    stateProblem = false;
+    if (text) p.scrollIntoView({ block: "nearest" });
   }
 
   function refusal(found) {
@@ -71,9 +76,12 @@
       state = await api("GET", "/api/state");
     } catch (e) {
       problem(e.message);
+      stateProblem = true;
       return;
     }
-    problem("");
+    // A state read well clears its own problem alone: every action reads the state again once it is over, and a
+    // refusal it had just shown was wiped at once (DR-395).
+    if (stateProblem) problem("");
     render();
   }
 
@@ -190,6 +198,9 @@
       compare.textContent = "Since the last answer to this question: " + out.compare;
       compare.hidden = false;
     }
+    if (out.from === "connector") {
+      card.querySelector(".answer-head").textContent = "The answer, in the connector's own words:";
+    }
     card.querySelector(".text").replaceChildren(...marked(out.answer, out.marks || []));
     card.querySelector(".said-text").textContent = out.said || "";
     if (out.step) {
@@ -239,6 +250,7 @@
       }
     });
     $("start-again").addEventListener("click", async () => {
+      problem("");
       try {
         await api("POST", "/api/start-again", { step: $("step").value });
       } catch (e) {
@@ -260,8 +272,12 @@
       }
       await refresh();
     });
-    $("refresh").addEventListener("click", refresh);
+    $("refresh").addEventListener("click", () => {
+      problem("");
+      refresh();
+    });
     $("sign-out").addEventListener("click", async () => {
+      problem("");
       try {
         await api("POST", "/api/sign-out", {});
       } catch (e) {

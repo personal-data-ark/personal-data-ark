@@ -108,6 +108,10 @@ STILL = {
     "switch": {"s5.refused": script.SEEN["connector-off"], "s5.answered": script.SEEN["answered"]},
 }
 FIRST = {"levels": "s2.before", "ticket": "s1.beyond", "plate": "s3.plate", "ask": "s1.ask"}
+# The connector's own words while Outside access is off (connector/guard.py's OFF, held equal by a test): its guard
+# answers anything but a tool call with them, so a question's session does not open and the gateway is never asked.
+SWITCHED_OFF = ("This connector is switched off: its owner turned outside access off. Nothing is answered through it "
+                "until they turn it on again.")
 SAY = {
     "start": "The mock AI's page: open it in your browser, beside the Ark's page.",
     "again": "If the browser did not open, open the address above yourself. Keep this window open for the tour; "
@@ -290,6 +294,33 @@ def compare(before: dict | None, now: dict) -> str | None:
     return "; ".join(changed) if changed else "the same as the last answer"
 
 
+class SwitchedOff:
+    """The connector's refusal while Outside access is off, read as an answer is (conformance.wire.Result): its own
+    words whole, and the reason the gateway gives a tool call it refuses for the same switch."""
+
+    def __init__(self, tool: str, arguments: dict):
+        self.tool, self.arguments, self.text, self.body = tool, arguments, SWITCHED_OFF, SWITCHED_OFF
+
+    def field(self, key: str) -> str | None:
+        return {"status": "refused", "reason": "connector-off"}.get(key)
+
+
+def switched_off(raw, connector: str, token: str) -> bool:
+    """Whether the connector says, now and in its own words, that Outside access is off. Asked only once a question
+    went unanswered, with a `ping` outside any session: refused either way, so nothing is opened by asking."""
+    found = raw.send("POST", connector + "/mcp", headers={
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream"},
+        body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode(),
+        paced=False, wait_429=False, retry_dropped=False)
+    if found.status != 503:
+        return False
+    try:
+        return json.loads(found.body)["error"]["message"] == SWITCHED_OFF
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def _run(fn, *args):
     import anyio
 
@@ -449,11 +480,17 @@ class Page:
             answer, ms = asked["answer"], asked["ms"]
             now = crossed(answer, ms)
             out = {"call": narrate.shown_call(tool, arguments), "crossed": now, "answer": answer.text,
-                   "marks": marks(answer.text), "compare": compare(self.last.get(key), now)}
+                   "marks": marks(answer.text), "compare": compare(self.last.get(key), now),
+                   "from": "connector" if isinstance(answer, SwitchedOff) else "gateway"}
             self.last[key] = now
             if step is None:
                 out["said"] = narrate.said_of("free", answer)
                 count_free(self.clone, narrate.counts(answer))
+                return 200, out
+            if isinstance(answer, SwitchedOff) and step != "switch":
+                # the switch's refusal is the Switch step's answer alone: another step's question asked while
+                # off is shown refused and keeps no verdict, as before DR-395 (the review)
+                out["said"] = narrate.said_of("free", answer)
                 return 200, out
             role = self._role(step, call, answer)
             calls = self.calls.setdefault(step, [])
@@ -521,6 +558,8 @@ class Page:
             if narrate._within(exc, lambda e: isinstance(e, narrate.Lapsed) or narrate._status(e) == 401):
                 self.sign_in = {"state": "signed-out", "tools": None, "error": None}
                 return refused("narrate.lapsed", step=step)
+            if switched_off(raw, connector, token):      # refused before a session opened: an answer too (DR-395)
+                return {"answer": SwitchedOff(tool, arguments), "ms": int((narrate.clock() - started) * 1000)}
             return refused("narrate.unanswered", address=connector, why=narrate._why(exc))
         return {"answer": answer, "ms": int((narrate.clock() - started) * 1000)}
 

@@ -11385,3 +11385,36 @@ it), `gateway/tests/test_rules.py` (the default, none as a change, the store's c
 - **Tested**: `web/app/tests/connect.test.js` (the order, the greyed button and its words with and without the mock
   AI, an address lost in the guide), `approvals.test.js` (signing out, right after the switch and apart from it).
   By eye, the built page.
+## DR-395: The mock AI's page shows the switch's refusal, and keeps a problem on screen (the demo's second tour)
+
+**Status:** accepted, 2026-12-17 (found on the user's second tour). Amends DR-330.
+
+- **What happened**: with Outside access off, the Switch step's question did nothing, however often it was pressed,
+  and the step could not pass. Two faults in the page, one hiding the other:
+  - The page opens an MCP session for each question. While the switch is off, the connector's guard answers anything
+    but a tool call (`initialize` among them) with 503 in fixed words (DR-41), so the session never opened, the
+    question never went, and the gateway's `connector-off` never came. The page took it for a connector that does not
+    answer (`narrate.unanswered`), which keeps no verdict. The terminal narration held one session open across the
+    switch, and so never met it.
+  - The page said even that for an instant only: every action reads the state again when it is over, and a state
+    read well cleared whatever problem was shown.
+- **The change**:
+  - When a question goes unanswered, the page asks the connector once, with a `ping` outside any session (refused
+    either way, so it opens nothing). A 503 in the switch's own words is an answer: shown whole, with status `refused`
+    and reason `connector-off`, and kept as the step's refusal. Any other 503, or no connector, stays
+    `narrate.unanswered`. The words are held equal to the connector's by a test.
+  - A state read well clears only its own problem. An action's stays until the next action, and is scrolled into view.
+- **What differs from a tool call refused by the gateway**: the connector refuses first, so the gateway's log holds the
+  switch going off and on but no refused call. Holding one session open for the page's whole life would log it, for a
+  session to own across threads and to mend after each lapse, sign-out or restart; not taken.
+- **The connector's one change (the review)**: refusing `initialize` while off is right, and stays. But the guard gave
+  the switch's words also when the gateway could not be asked (a restart, a fault), so the page took a fault for the
+  user's choice, and the Switch step could pass with the switch never off. The guard now refuses then in words of its
+  own (`guard.UNASKED`, 503, every request, tool calls too: still fail closed), and the switch's words mean the
+  switch alone, as DR-41 says.
+- **The switch's refusal is the Switch step's answer alone (the review)**: another step's question asked while off is
+  shown refused and keeps no verdict, as before; it never fails that step.
+- **Tested**: `demo/tests/test_mockai_switch.py`, the page against the connector itself with its guard, in this process:
+  the step passes (answered, refused, answered), a typed question shows the refusal, another 503, no connector and a
+  gateway that cannot be asked are not called the switch, and another step's question while off keeps no verdict. `demo/tests/test_mockai_browser.py` (Chromium and Firefox): the refusal shows as an answer, and
+  a problem stays on screen after the state is read again.

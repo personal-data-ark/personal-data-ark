@@ -103,6 +103,10 @@ CLOSED = ("This connector is closed: the user closed it after many refused sign-
           "through it until the user reopens it.")
 OFF = ("This connector is switched off: its owner turned outside access off. Nothing is answered through it "
        "until they turn it on again.")
+# The gateway could not be asked (a restart, a fault): refused as while off, fail closed, but never in the switch's
+# words, which mean the user's choice alone (DR-41; the review of DR-395).
+UNASKED = ("This connector cannot reach its gateway just now: nothing is answered through it until it can. Try again "
+           "in a minute.")
 # A token or code as the store makes them (secrets.token_urlsafe(32)): a refusal of anything else is
 # junk, not a guess, and is not counted toward the spike close.
 TOKEN_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -427,6 +431,10 @@ def off_answer() -> Response:
     return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": OFF}}, 503)
 
 
+def unasked_answer() -> Response:
+    return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": UNASKED}}, 503)
+
+
 def closed_answer(path: str) -> Response:
     if path == "/token":
         return JSONResponse({"error": "temporarily_unavailable"}, 503, headers={"Cache-Control": "no-store"})
@@ -594,7 +602,9 @@ class Guard:
                 # gateway refuses it `connector-off` in fixed words and logs it, PDA-46): anything
                 # else (initialize, tools/list, the event stream) gets 503 in fixed words.
                 state = await self.door.follow()
-                if (state is None or not state.get("on")) and not only_tool_calls(scope["method"], body):
+                if state is None:
+                    return await unasked_answer()(scope, receive, sent)
+                if not state.get("on") and not only_tool_calls(scope["method"], body):
                     return await off_answer()(scope, receive, sent)
             await self.app(scope, receive, sent)
         finally:

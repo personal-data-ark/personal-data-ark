@@ -607,7 +607,8 @@ and its state: `passed` once each of the step's script calls has an answer that 
 `in-progress` while some are missing (`narrate.on-the-page`, info); `failed` when an answer failed its check. It also
 keeps the step's verdicts in `last.json`, so `--last` says the last thing the mock AI did. **Start again** on the
 page clears a step's verdicts. Free questions are counted (how many, at which levels, how many refused), never
-listed, and decide no step. `python -m demo.narrate --last --json --step STEP` prints one step's verdicts, the newer
+listed, and decide no step. With Outside access off, the connector refuses before a question's session opens: the page
+shows its words as the answer, `refused` with `connector-off` (DR-395). `python -m demo.narrate --last --json --step STEP` prints one step's verdicts, the newer
 of the page's and the window's, with `data.page` saying whether the page runs (`running`, `stopped`, `none`); it runs
 nothing, opens no connection and asks Docker nothing. The tour's gate reads the same through
 `narrate.verdicts_of` (DR-325). Exit codes: 0 the step passed, 1 not (in progress, failed, none).

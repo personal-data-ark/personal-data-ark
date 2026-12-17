@@ -137,3 +137,46 @@ def test_the_sign_in_from_the_page_through_the_connectors_form(browser, clone, t
             context.close()
             server.shutdown()
             server.server_close()
+
+
+def test_with_the_switch_off_the_refusal_shows_and_a_problem_stays_on_screen(browser, clone, tmp_path,  # noqa: F811
+                                                                            monkeypatch):
+    """DR-395: against the connector's own guard. Off, the question's refusal shows as an answer; with no connector to
+    ask, the problem is still there once the page has read its state again, until the next action."""
+    from connector import guard
+    from connector.tests.conftest import Running, sign_in
+
+    with Running(tmp_path / "connector") as r:
+        address = {"now": r.public}
+        monkeypatch.setattr(narrate, "ready", lambda c: address["now"])
+        narrate.keep_tokens(clone, sign_in(r))
+        server, _ = _serve(clone)
+        context = browser.new_context()
+        try:
+            page = context.new_page()
+            page.goto(f"http://127.0.0.1:{server.server_address[1]}/#key={KEY}")
+            page.wait_for_selector("text=Signed in as claude.")
+            page.select_option("#step", "switch")
+            r.link.on = False
+            page.click("text=What's on my calendar this week?")
+            card = page.locator(".answer").first
+            card.wait_for()
+            assert guard.OFF in card.locator(".text").inner_text()
+            assert "Reason: connector-off" in card.locator(".crossed").inner_text()
+            assert "in the connector's own words" in card.locator(".answer-head").inner_text()
+            r.link.on = True
+            address["now"] = "http://127.0.0.1:9"
+            with page.expect_response("**/api/send"), page.expect_response("**/api/state") as read:
+                page.click("#step-questions button")
+            read.value.finished()
+            page.locator("#problem").wait_for(state="visible")
+            page.wait_for_timeout(300)
+            assert "did not answer the mock AI" in page.locator("#problem").inner_text()
+            address["now"] = r.public
+            page.click("#step-questions button")
+            page.locator(".answer").nth(1).wait_for()
+            page.locator("#problem").wait_for(state="hidden")
+        finally:
+            context.close()
+            server.shutdown()
+            server.server_close()
