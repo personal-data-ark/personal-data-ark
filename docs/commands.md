@@ -392,7 +392,9 @@ with `tour.step-unfinished` (exit 1), which says what the verdicts say and offer
 window's `last.json` today), so the gate holds however the verdicts come to be kept. A mock AI step past sign-in,
 given while the mock AI holds no sign-in (its tokens' file's presence alone, as `doctor` reads it), and a step whose
 verdicts say it is not signed in, name the sign-in step first (`tour.sign-in-first`). A step given by `--repeat` is
-marked done by the next `tour` once its verdicts pass (a told step at once); `--skip` still goes on without them.
+marked done by the next `tour` once its verdicts pass (a told step at once); `--skip` still goes on without them. A
+mock AI step whose verdicts passed while the tour was paused (the 30 minutes below, `--end`) is done: the next `tour`
+gives the step after it (DR-394).
 
 | The user says | The guide runs | The engine |
 |---|---|---|

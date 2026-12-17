@@ -479,6 +479,7 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
         raise engine.Refusal("tour.demo-down", exit=1, why=seen.why or tour.WORDS["demo_down"])
     passed: list = []
     resumed, repeat, kept = False, control == "repeat", False     # kept: a step held back by its verdicts
+    stood = False       # back at the step the tour stood at, after another was skipped or repeated: its time stays
     now = _now()
     if control in ("step", "repeat"):
         # given aside: never marked done by it (DR-207); the tour still stands where it stood
@@ -494,8 +495,8 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
             if skipped not in state["skipped"]:
                 state["skipped"].append(skipped)
             state["done"] = [s for s in state["done"] if s != skipped]
-            target = (next_of(state, chosen, passed) if state["current"] in (None, skipped)
-                      else tour.BY_ID[state["current"]])
+            stood = state["current"] not in (None, skipped)
+            target = tour.BY_ID[state["current"]] if stood else next_of(state, chosen, passed)
         elif state.get("repeat") and state["aside"] == state["repeat"]:
             again = tour.BY_ID[state["repeat"]]
             if gated(again, chosen) and held(clone, again, state.get("aside_given"), r):
@@ -503,9 +504,15 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
             else:
                 _mark_done(state, again.id)
                 target = tour.BY_ID[state["current"]] if state["current"] else next_of(state, chosen, passed)
-                resumed = target is not None and target.id == state["current"]
+                resumed = stood = target is not None and target.id == state["current"]
         elif _resumes(state, now):
             target, resumed = tour.BY_ID[state["current"]], True
+            # A mock AI step finished in the pause is done: giving it again would stamp it anew, and the gate would
+            # then take its verdicts for an earlier attempt's (DR-394)
+            if (gated(target, chosen) and _stamp(state["given"]) is not None
+                    and unfinished(clone, target, state["given"]) is None):
+                _mark_done(state, target.id)
+                target, resumed = next_of(state, chosen, passed), False
         else:
             current_step = tour.BY_ID[state["current"]] if state["current"] else None
             if (current_step is not None and current_step.id not in state["done"] and gated(current_step, chosen)
@@ -517,7 +524,8 @@ def run(args, clone: engine.Clone, draft: engine.Draft, current: engine.Settings
                 target = next_of(state, chosen, passed)
         if not kept:
             state["aside"], state["aside_given"], state["repeat"] = None, None, None
-            state["given"] = now.isoformat() if target is not None else None
+            if not stood:        # stamped anew, verdicts that passed since it was given would not count (DR-394)
+                state["given"] = now.isoformat() if target is not None else None
     state["paused"] = False
     passed_over = []
     for s in passed:

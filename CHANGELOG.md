@@ -16,6 +16,12 @@ here names the contract version a code release implements.
   digest, which carries zlib's fix (CVE-2026-85091 leaves `.trivyignore`). Five advisories Debian fixed after 13.8
   (glibc, OpenSSL's QUIC, zstd, shadow-utils) are kept, each with why it is not reached, until the official image is
   rebuilt with them; the hash-locked requirements are unchanged.
+### The tour after a pause
+
+- **A mock AI step finished while the tour was paused is done** (DR-394; DR-207 and DR-325 amended): coming back more
+  than 30 minutes after a step was given, after `--end`, or after skipping or repeating another step, the tour
+  stamped the step as given just now, and so took verdicts that had already passed for an earlier attempt's. It now
+  counts them from when the step was last given by the tour itself.
 
 ### A fourth level, none; a new caller starts there
 

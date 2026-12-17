@@ -11315,3 +11315,26 @@ it), `gateway/tests/test_rules.py` (the default, none as a change, the store's c
 - **Checked**: the gateway's, page's, sources' and connector's images built from the new base, and Trivy 0.76.1 over
   each, as CI runs it (`--severity HIGH,CRITICAL --ignore-unfixed`), found these five advisories alone (eleven
   package rows, the same in all four images) and no secret.
+## DR-394: A mock AI step finished while the tour was paused is done (the demo's second tour)
+
+**Status:** accepted, 2026-12-17 (found on the user's second tour). Amends DR-207 and DR-325.
+
+- **What happened**: the tour gave the sign-in step, the user came back hours later, signed in on the mock AI's page
+  (its verdicts passed) and said so. More than 30 minutes (`RESUME_AFTER`) after a step was given, a plain `tour`
+  gives it again (DR-207), and that stamped the step as given just now. The gate (DR-325) counts only verdicts kept
+  since the step was given, so the pass from the pause became an earlier attempt's: the next `tour` said
+  `tour.step-unfinished`, "none yet", and only a second sign-in or `--skip` went on. DR-207's reason for resuming,
+  that giving a step again loses nothing, stopped being true when DR-325 made the stamp count.
+- **The change**: where a plain `tour` would give a mock AI step again (after the 30 minutes, after `--end`, after
+  another step given aside), it first asks the gate with the time the step was last given (a resume that finds no pass gives it again, and
+  stamps it then; verdicts are stamped when a step completes, so a pass after any giving still counts). Verdicts that passed
+  since then mark it done and the tour gives the next step. Anything else (none, failed, still running, or a pass
+  older than the step) gives it again as before. A step without a mock AI part resumes as before: nothing says
+  whether the user did it.
+- **The same loss by another way**: skipping or repeating a step other than the one the tour stands at gave the
+  current one back stamped anew too. It now keeps the time it was last given.
+- **Not changed**: verdicts kept before a step was given do not count (DR-325), so steps done ahead of the tour are
+  still held when the tour reaches them. Whether they should count is the user's decision, not taken here.
+- **Tested**: `pda/install/tests/test_tour_resume.py`: a pass in the pause goes on; none, a failure and a pass from
+  before the step was given resume; a pass after `--end`, and one kept before another step is skipped or
+  repeated, goes on. `test_tour.py`'s walks through the controls now say when a step is not finished yet.

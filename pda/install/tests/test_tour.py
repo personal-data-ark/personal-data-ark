@@ -381,7 +381,13 @@ def test_ins36_whatever_was_chosen_the_tour_ends_with_real_use_then_end(changes,
 
 # --- the controls --------------------------------------------------------------------------------------------------
 
-def test_the_controls(running, capsys, verdicts_pass):
+def test_the_controls(running, capsys, monkeypatch, verdicts_pass):
+    from demo import narrate
+    passing = narrate.verdicts_of
+
+    def none_yet(clone, step):              # a step not finished yet: one that is, is gone past (DR-394)
+        return narrate.Verdict(step, "none")
+
     first = agent(capsys, "tour")
     assert first["exit"] == 0 and first["data"]["step"]["id"] == "welcome"
     assert first["data"]["step"]["user_does"].endswith("`http://127.0.0.1:7403` in a browser on this computer")
@@ -394,6 +400,7 @@ def test_the_controls(running, capsys, verdicts_pass):
     assert {s["id"]: s["state"] for s in agent(capsys, "tour", "--list")["data"]["steps"]}["errands"] == "skipped"
     assert agent(capsys, "tour", "--step", "errands")["data"]["step"]["id"] == "errands"
     # a step given aside is not gone past in order: the tour gives back the step it stood at (DR-207)
+    monkeypatch.setattr(narrate, "verdicts_of", none_yet)
     after = agent(capsys, "tour")
     assert after["data"]["step"]["id"] == "sign-in" and after["data"]["resumed"] is True
     assert after["data"]["done"] == ["welcome"] and after["data"]["skipped"] == ["errands"]
@@ -403,14 +410,17 @@ def test_the_controls(running, capsys, verdicts_pass):
     assert agent(capsys, "tour")["data"]["step"]["id"] == "sign-in"
     # again, of the step it stands at: shown again, so the next tour goes past it
     assert agent(capsys, "tour", "--repeat", "sign-in")["data"]["step"]["id"] == "sign-in"
+    monkeypatch.setattr(narrate, "verdicts_of", passing)
     assert agent(capsys, "tour")["data"]["step"]["id"] == "levels"
     # done for today: the closing words; the next tour resumes at the step it stopped at
     end = agent(capsys, "tour", "--end")
     assert end["data"]["step"]["id"] == "end" and end["data"]["reminders"] == []
     assert _tour_json(running)["paused"] is True
+    monkeypatch.setattr(narrate, "verdicts_of", none_yet)
     resumed = agent(capsys, "tour")
     assert resumed["data"]["step"]["id"] == "levels" and resumed["data"]["resumed"] is True
     assert tour.WORDS["resumed"] in resumed["data"]["step"]["notes"]
+    monkeypatch.setattr(narrate, "verdicts_of", passing)
     assert agent(capsys, "tour")["data"]["step"]["id"] == "ticket"
     # start over: tour.json alone
     draft = (running / "build" / "install" / "draft.yaml").read_bytes()
@@ -736,16 +746,20 @@ def test_with_the_demo_down_tour_end_says_so_and_names_no_address(clone, docker,
 # --- "stop, later" and a step given aside (DR-207) ------------------------------------------------------------------
 
 def test_stopping_during_ticket_resumes_at_ticket_next_time(running, capsys, monkeypatch, verdicts_pass):
+    from demo import narrate
     for expected in ("welcome", "sign-in", "levels", "ticket"):
         assert agent(capsys, "tour")["data"]["step"]["id"] == expected
-    # "stop, later": the guide runs nothing; the next tour comes later than RESUME_AFTER
+    # "stop, later": the guide runs nothing; the next tour comes later than RESUME_AFTER, the ticket step not
+    # finished (finished in the pause, it is done: test_tour_resume.py, DR-394)
+    monkeypatch.setattr(narrate, "verdicts_of", lambda clone, step: narrate.Verdict(step, "none"))
     later = datetime.datetime.now(datetime.timezone.utc) + tour_run.RESUME_AFTER + datetime.timedelta(minutes=1)
     monkeypatch.setattr(tour_run, "_now", lambda: later)
     back = agent(capsys, "tour")["data"]
     assert back["step"]["id"] == "ticket" and back["resumed"] is True and "ticket" not in back["done"]
     assert "lowers Email back to `summary`" in back["step"]["user_does"]
     assert tour.WORDS["resumed"] in back["step"]["notes"]
-    # within RESUME_AFTER of being given again, "next" goes past it
+    # within RESUME_AFTER of being given again, "next" goes past it, once its verdicts pass
+    monkeypatch.setattr(narrate, "verdicts_of", lambda clone, step: narrate.Verdict(step, "passed", at=10 ** 12))
     went_on = agent(capsys, "tour")["data"]
     assert went_on["step"]["id"] == "errands" and "ticket" in went_on["done"] and went_on["resumed"] is False
 
