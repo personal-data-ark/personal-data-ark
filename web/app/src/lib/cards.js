@@ -11,6 +11,17 @@ export function callerName(names, id) {
   return names[`callers.${id}`] || id;
 }
 
+// Whether the caller is the demo's mock AI: the server says so while it alone signs in under that id (DR-396).
+export function isMockAi(names, id) {
+  return Boolean(id) && names['demo.mock_ai'] === id;
+}
+
+// A caller's contract as the page shows it: its id and version (`claude@10`), but for the mock AI, which borrows
+// Claude's id, its version alone, so the page never names Claude for it.
+export function contractName(names, id, contract) {
+  return isMockAi(names, id) ? `contract ${String(contract).split('@').pop()}` : contract;
+}
+
 export function cardHeading(card, names) {
   const who = callerName(names, card.caller);
   const domain = names[`domains.${card.domain}`] || card.domain;
@@ -49,9 +60,12 @@ export function outsideAbout(card, names) {
   }
   return `This sign-in carried the pairing code your page showed when you opened sign-ins. Compare the code `
     + `below with the one on the sign-in page you opened. Allow it only if they match `
-    + `and you are connecting ${callerName(names, card.caller)} yourself just now, from your own Claude `
-    + 'settings, in the browser tab where you typed the pairing code: this card cannot tell your own account '
-    + "from someone else's, and a sign-in link someone sent you would connect their account. It may then ask "
+    + `and you are connecting ${callerName(names, card.caller)} yourself just now, from `
+    + (isMockAi(names, card.caller)
+      ? 'its own page, in the browser tab where you typed the pairing code. It may then ask '
+      : 'your own Claude settings, in the browser tab where you typed the pairing code: this card cannot tell your '
+        + "own account from someone else's, and a sign-in link someone sent you would connect their account. It may "
+        + 'then ask ')
     + 'under its contract and levels. If you did not start this sign-in moments ago, refuse it (Not this '
     + 'time): someone else may be trying to get in. The window takes this one card; answering it closes the '
     + 'window.';

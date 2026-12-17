@@ -110,8 +110,8 @@ CONTACT = re.compile(r"\[(?:(?:email|phone|address)(?: \d+)? of (?:Person [A-Z]{
 # Its own words: what the user does (the page and the control), and what an answer shows. Fixed text.
 DO = {
     "s1.card": "Now open the card on Approvals: it shows what would leave, to whom and why. Tap Send once.",
-    "s2.level.raise": "Now raise Email to basics for the caller claude on the Domains page.",
-    "s2.level.other": "Now change Email's level for the caller claude on the Domains page (it is {level} now).",
+    "s2.level.raise": "Now raise Email to basics for Mock AI on the Domains page.",
+    "s2.level.other": "Now change Email's level for Mock AI on the Domains page (it is {level} now).",
     "s3.errands": "The errands step had you add “Pick up dry cleaning” for Friday and tick another errand off on the "
                   "Errands page; this asks how the caller sees them.",
     "s5.off": "Now turn Outside access off on the Domains page.",

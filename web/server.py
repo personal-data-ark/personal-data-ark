@@ -91,6 +91,8 @@ from web.notices import Invalid as BadSubscription
 IDENTITY_HEADER = "Tailscale-User-Login"
 REQUEST_HEADER = "X-Ark-Request"      # the page's own header on every write
 REQUEST_VALUE = "page"
+MOCK_AI_NAME = "Mock AI"               # how the demo page names the caller the mock AI signs in as (DR-396)
+MOCK_AI_CALLER = "claude"              # demo.narrate.CALLER, held equal by a test
 DEMO_OWNER = "demo-owner"             # the demo page's fixed owner (--demo-local): a request with no identity header
 MAX_BODY = 16_384
 SOCKET_TIMEOUT = 10                   # seconds a connection may stay silent
@@ -751,9 +753,14 @@ def manifest(names: dict) -> bytes:
     }, ensure_ascii=False).encode("utf-8")
 
 
-def page_names(shown) -> dict:
+def page_names(shown, mock_ai: bool = False) -> dict:
     """The display names the page needs, from the loader: every value but the persona, and the
-    callers' names under `callers.<id>`."""
+    callers' names under `callers.<id>`. `mock_ai`: the demo page beside the mock AI's connector, where the mock
+    AI alone signs in under Claude's id, so that caller shows as the mock AI whatever the theme calls Claude, and
+    `demo.mock_ai` names the id (DR-396)."""
     out = {k: v for k, v in shown.values.items() if k != "assistant.persona"}
     out.update({f"callers.{k}": v for k, v in shown.callers.items()})
+    if mock_ai:
+        out[f"callers.{MOCK_AI_CALLER}"] = MOCK_AI_NAME
+        out["demo.mock_ai"] = MOCK_AI_CALLER
     return out

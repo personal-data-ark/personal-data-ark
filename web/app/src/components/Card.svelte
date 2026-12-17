@@ -13,7 +13,7 @@
 <script>
   import { ACTION, actionAbout, codeOf, actionHeading, cardAbout, cardHeading, changedSince, clock, codePoints, hashGroups,
     OUTSIDE, outsideAbout, outsideHeading, provenanceWords, readsWords, runWords, STATE_WORDS,
-    wipedWords } from '../lib/cards.js';
+    contractName, wipedWords } from '../lib/cards.js';
 
   let { card, names, focused = false, busy = false, onanswer } = $props();
   // The hash this page first showed for the card, when the one shown now differs (Part K's third fix round).
@@ -142,7 +142,7 @@
   {/if}
 
   <dl class="facts">
-    <dt>Contract</dt><dd>{card.contract}</dd>
+    <dt>Contract</dt><dd>{contractName(names, card.caller, card.contract)}</dd>
     <dt>Ticket</dt><dd><code>{card.ticket}</code></dd>
     <dt>Raised</dt><dd>{clock(card.created_at)}</dd>
     {#if card.state === 'waiting'}<dt>Lapses</dt><dd>{clock(card.lapses_at)}</dd>{/if}

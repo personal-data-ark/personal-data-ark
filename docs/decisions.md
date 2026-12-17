@@ -11338,3 +11338,27 @@ it), `gateway/tests/test_rules.py` (the default, none as a change, the store's c
 - **Tested**: `pda/install/tests/test_tour_resume.py`: a pass in the pause goes on; none, a failure and a pass from
   before the step was given resume; a pass after `--end`, and one kept before another step is skipped or
   repeated, goes on. `test_tour.py`'s walks through the controls now say when a step is not finished yet.
+## DR-396: The demo page names the mock AI, and wears the Ark's ship (the demo's second tour)
+
+**Status:** accepted, 2026-12-17 (the user's decisions, on their second tour). Amends DR-209's and DR-330's words.
+
+- **The mock AI under its own name.** The mock AI signs in under the caller id `claude`, as claude.ai would, so the
+  Domains page headed its levels "Claude", and the user could take them for Claude's own. On the demo page, while the
+  mock AI's connector is the one up, that caller now shows as **Mock AI**: on Domains, on its cards and in the Log. Its
+  contract shows by version alone ("contract 10", not `claude@10`), and its sign-in card says it comes from its own
+  page, not from "your own Claude settings". The mock AI's and the tour's instructions say "for Mock AI" to match.
+- **How the page knows.** `deploy/compose.connector-dev.yaml`, the one file whose connector the mock AI signs in to,
+  sets `PDA_PAGE_MOCK_AI` on the page's server; only the demo page (`--demo-local`) heeds it. Funnel's line, where
+  Claude itself signs in, lacks that file, so there the caller is Claude again. After `connect --off funnel`, which
+  brings back the connector alone, the page says Claude until the next `start`.
+- **A name on the page alone.** The id stays `claude` in the gateway, its log, its contracts and the API, and in the
+  verdicts ("signed in as claude"): the mock AI goes through the same door, contract and levels as Claude, which is
+  what the tour shows. "Mock AI" is not a theme's to change: it names the repository's own client.
+- **The ship.** The header's mark was a plain rounded square. It is now the ship of the README's first picture
+  (`docs/images/ark-intro.svg`), the same three shapes, in lighter tones on the dark page. The home-screen and tab
+  icons (`web/app/public/icons`) are unchanged.
+- **Left open**: the screens in `docs/images/screens/` show the old square and "Claude" until `scripts/screenshots.py`
+  is next run.
+- **Tested**: `web/app/tests/mock-ai.test.js` (Domains, Log and cards with and without the mock AI; the mark),
+  `web/tests/test_mock_ai_name.py` (the names given, the demo page alone, the one compose file, the ship's shapes
+  equal to the picture's). By eye, the built page in light and dark.

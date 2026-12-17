@@ -20,6 +20,11 @@ services:
       - "127.0.0.1:${PDA_CONNECTOR_DEV_PORT:-7405}:7440"
     networks:
       connector-dev: {}
+  # While this connector is the one up, the demo's mock AI is who signs in under Claude's id: the demo page names that
+  # caller "Mock AI" (DR-396). Any other page ignores it, and Funnel's line, where Claude itself signs in, lacks it.
+  page:
+    environment:
+      PDA_PAGE_MOCK_AI: "1"
 
 networks:
   connector-dev: {}

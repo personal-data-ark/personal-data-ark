@@ -318,7 +318,7 @@ STEPS: tuple[Step, ...] = (
         "levels", "What its level allows", "domains", ("S2",), needs=("demo.page", "tour.mock_ai"), also=("log",),
         mock_ai="levels",
         user_does="on the mock AI's page picks `Levels` and sends its question (mail at `summary`); on the Domains "
-                  "page raises Email to `basics` for the caller `claude`; then presses `Ask again` and compares",
+                  "page raises Email to `basics` for `Mock AI`; then presses `Ask again` and compares",
         explain="For each caller and each domain you choose a level. At summary a caller gets counts and bands: no "
                 "names, no words of a record. At basics, one line per record, headlines and times, with people as "
                 "placeholders such as Person A and no contact details. At full, the records with real names. Below "

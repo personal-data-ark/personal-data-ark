@@ -244,7 +244,11 @@ def serve(args) -> int:
     model = _env("PDA_PAGE_MODEL") or settings.get("assistant.model")     # compose: the settings' assistant.model
     quality_dir = quality.folder_for(mode, args.quality_dir or (Path(_env("PDA_PAGE_QUALITY_DIR"))
                                                                  if _env("PDA_PAGE_QUALITY_DIR") else None), model)
-    config = server.Config(owner=owner or None, names=server.page_names(shown), connect=connect, mode=mode,
+    # Set by deploy/compose.connector-dev.yaml alone, the connector only the mock AI signs in to; a page that is not
+    # the demo page ignores it (DR-396)
+    mock_ai = demo_local and _env("PDA_PAGE_MOCK_AI") == "1"
+    config = server.Config(owner=owner or None, names=server.page_names(shown, mock_ai=mock_ai), connect=connect,
+                           mode=mode,
                            today=today.isoformat() if today else None, trusted_peers=peers, dev=dev,
                            dist=args.dist or server.DIST, hosts=hosts, gateway=client, push_key=push_key,
                            subscriptions=subscriptions, vm=vm_control, approver=approver, quality_dir=quality_dir,

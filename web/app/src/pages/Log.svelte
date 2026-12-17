@@ -4,7 +4,7 @@
 <script>
   import { onMount } from 'svelte';
   import { loadLog } from '../lib/api.js';
-  import { callerName, clock } from '../lib/cards.js';
+  import { callerName, clock, contractName } from '../lib/cards.js';
 
   let { names } = $props();
 
@@ -55,7 +55,7 @@
             <span class="status">{entry.status}{entry.reason ? ` (${entry.reason})` : ''}</span>
           </div>
           <div class="quiet small">
-            {clock(entry.at)}{entry.contract ? ` · ${entry.contract}` : ''}{entry.level ? ` · given at ${names[`levels.${entry.level}`] || entry.level}` : ''}
+            {clock(entry.at)}{entry.contract ? ` · ${contractName(names, entry.caller_id, entry.contract)}` : ''}{entry.level ? ` · given at ${names[`levels.${entry.level}`] || entry.level}` : ''}
           </div>
           {#if entry.crossed?.sign_in}<div class="small">Refused: <code>{entry.crossed.sign_in}</code>{entry.crossed.address ? `, from ${entry.crossed.address}` : ''}</div>{/if}
           {#if entry.rule}<div class="rule small">Rule: <code>{entry.rule}</code></div>{/if}

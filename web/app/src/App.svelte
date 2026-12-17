@@ -3,6 +3,7 @@
      from the server's session, which takes it from the names file; none is written here. -->
 <script>
   import { onMount } from 'svelte';
+  import ArkMark from './components/ArkMark.svelte';
   import { loadSession } from './lib/api.js';
   import { PAGES, pageFor } from './lib/pages.js';
 
@@ -31,7 +32,7 @@
   {@const Page = current.component}
   <div class="shell">
     <header class="top">
-      <span class="mark" aria-hidden="true"></span>
+      <ArkMark />
       <h1>{session.names['app.title']}</h1>
       {#if session.mode === 'demo'}
         <span class="badge" title="The demo: everything here is made up">made-up life</span>

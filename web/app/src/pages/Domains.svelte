@@ -8,7 +8,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { changeCaller, changeConnector, loadDomains } from '../lib/api.js';
-  import { BEYOND, callerName, DOMAINS, LEVELS } from '../lib/cards.js';
+  import { BEYOND, callerName, contractName, DOMAINS, LEVELS } from '../lib/cards.js';
   import AgentVm from '../components/AgentVm.svelte';
   import ConnectAi from '../components/ConnectAi.svelte';
   import SignOutAll from '../components/SignOutAll.svelte';
@@ -66,7 +66,7 @@
     try {
       const changed = await changeCaller(caller.caller, body);
       callers = callers.map((c) => (c.caller === changed.caller ? changed : c));
-      saved = `Saved: ${callerName(names, changed.caller)} is now under ${changed.contract}.`;
+      saved = `Saved: ${callerName(names, changed.caller)} is now under ${contractName(names, changed.caller, changed.contract)}.`;
     } catch (error) {
       problem = error.message;
       await load(); // show what is in force, not the choice that was refused
@@ -132,7 +132,7 @@
       <div class="caller" data-caller={caller.caller}>
         <div class="caller-head">
           <h3>{callerName(names, caller.caller)}</h3>
-          <span class="quiet">{caller.contract}</span>
+          <span class="quiet">{contractName(names, caller.caller, caller.contract)}</span>
           <button class="switch" aria-pressed={caller.on} onclick={() => change(caller, { on: !caller.on })}>
             {caller.on ? 'On' : 'Off'}
           </button>

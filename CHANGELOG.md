@@ -22,6 +22,12 @@ here names the contract version a code release implements.
   than 30 minutes after a step was given, after `--end`, or after skipping or repeating another step, the tour
   stamped the step as given just now, and so took verdicts that had already passed for an earlier attempt's. It now
   counts them from when the step was last given by the tour itself.
+### The demo page's name for the mock AI, and its mark
+
+- **The mock AI is called Mock AI on the demo page** (DR-396), not Claude, whose caller id it signs in under: on
+  Domains, its cards and the Log, and in the tour's and its own instructions. With Funnel, where Claude itself signs
+  in, the caller is Claude as before. The id, the gateway's log and the contracts are unchanged.
+- **The page's header wears the Ark's ship**, from the README's first picture, where a plain square was.
 
 ### A fourth level, none; a new caller starts there
 
