@@ -85,7 +85,7 @@ def argv(app: Path, env: dict | None = None, name: str = "ark-page-build") -> li
             "--user", user(env), "--env", "HOME=/tmp", "--env", "npm_config_cache=/tmp/npm-cache",
             "--env", "npm_config_update_notifier=false", *proxies,
             "--mount", _mount(app, "/src", True), "--mount", _mount(app / "dist", "/out", False),
-            "--workdir", "/tmp", "--entrypoint", "sh", IMAGE, "-c", SCRIPT]
+            "--workdir", "/tmp", "--entrypoint", "sh", IMAGE, "-c", SCRIPT]  # nosec B108  # the build container's own /tmp, not this machine's
 
 
 def build(app: Path, env: dict | None = None) -> str | None:

@@ -3065,7 +3065,8 @@ sender's, on the internal `push` network and its own `push-egress`, an ordinary 
 bridge address can reach the listener (no port is published; it answers the page's server alone, by its
 trusted-peer check); B608 on
 eleven queries whose column or table names are the module's own constants, every value a bound parameter;
-B108 the page's VM-link token in a folder its own container makes with mode 0700. pip-audit:
+B108 on two: the page's VM-link token in a folder its own container makes with mode 0700, and the page's build's
+working folder, `/tmp` inside the build's own container (`pda/install/page_build.py`, DR-389), never this machine's. pip-audit:
 **PYSEC-2026-1845** (pytest 8.3.5, CVE-2025-71176: a predictable `/tmp/pytest-of-<user>` folder lets another
 local user of the same UNIX machine interfere): pytest is a development dependency, never in an image, and CI's
 runner has no other user; upgrading the test runner to 9.0.3 is its own change, with the whole suite run.

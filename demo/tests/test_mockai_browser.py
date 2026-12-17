@@ -125,8 +125,11 @@ def test_the_sign_in_from_the_page_through_the_connectors_form(browser, clone, t
             r.link.cards[card["card"]] = "approved"           # the user's Allow, on the page
             sign_in.wait_for_selector("text=Signed in as claude", timeout=20_000)
             page.bring_to_front()                             # back on the page's tab: it reads its state again
-            if page.locator("#refresh").is_visible():
-                page.click("#refresh")                        # (a headless tab may get no focus event)
+            # A headless tab may get no focus event, so the test also presses "I have finished signing in". Where the
+            # focus event does come (Firefox), the page reads its state first and hides the sign-in section, button
+            # and all, between a visibility check and a click: so the press is dispatched, not clicked, and a second
+            # read of the state is harmless either way.
+            page.locator("#refresh").dispatch_event("click")
             page.wait_for_selector("text=Signed in as claude.")
             assert "tools offered" in page.locator("#sign-in-state").inner_text()
             assert narrate.read_tokens(clone)["access_token"] not in page.content()
