@@ -427,7 +427,7 @@ PUBLISHED_EXCEPTIONS = {             # service -> the one ordinary network of it
     "page": "page-demo",                         # the installer's demo page (deploy/compose.page-demo.yaml)
     "connector": "connector-dev",                # the mock AI's connector (deploy/compose.connector-dev.yaml)
 }
-PROBE_IMAGE = ("python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b")
+PROBE_IMAGE = ("python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016")
 
 
 def ordinary_networks(found: list[dict]) -> set[str]:

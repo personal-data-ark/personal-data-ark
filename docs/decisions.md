@@ -3073,11 +3073,19 @@ runner has no other user; upgrading the test runner to 9.0.3 is its own change, 
 npm audit: **GHSA-fc5q-39xc-vjpf** (picomatch, a ReDoS in glob matching, no fixed version yet): only in the
 page's build and test tools (vite, vitest), matching the repository's own glob patterns; nothing of it is in
 the built page (web/app/audit-allow.json; the script reports an entry that is no longer needed). Trivy:
-**CVE-2026-85091** (zlib1g in the pinned `python:3.12.16-slim` base, Debian 13.7, fixed in `+deb13u1`: a heap
-overflow in `gz_vacate()`, part of zlib's gzFile API): the images run Python, whose `zlib` and `gzip` modules use
-zlib's deflate and inflate streams alone and write the gzip format themselves, so the flaw is not reached; kept
-(`.trivyignore`) until the base image's digest is next refreshed, one change for every image with its locks
-rebuilt in it (a new version, so not taken here). The
+five advisories in the pinned `python:3.12.16-slim` base (Debian 13.8 since DR-392, which took zlib's
+CVE-2026-85091 fix), each fixed in trixie-security but not yet in a rebuilt official image, none reached in the
+Ark's images, all kept (`.trivyignore`, each with its reason) until the digest is next refreshed onto a rebuilt
+image: **CVE-2026-136270** (glibc: `OUTPUT_CHARSET` passed to setuid programs; local, and every long-running
+service runs unprivileged with `no-new-privileges`, so a setuid program raises nothing; the demo's root jobs
+gain nothing: `demo-generate` and `demo-certs` have no network and are root already, `fake-imap` has no
+capabilities and no new privileges); **CVE-2026-107494** and
+**CVE-2026-124709** (OpenSSL: two denials of service in its QUIC stack alone; Python's `ssl` has no QUIC and nothing
+in the images speaks it); **CVE-2026-124851** (zstd: crafted data exposes a buffer in the decompressed output to an
+attacker who sees that output; libcrypto may decompress a TLS server's certificate with it, but the client only
+parses that certificate and never sends it back); **CVE-2026-150246** (shadow-utils: `usermod` misreads a
+`--prefix=` argument passed by a privileged caller such as AccountsService; the images have none, and run `useradd`
+once, at build, with fixed arguments). The
 assistant's image is scanned by Trivy and **reported, not failing**: it is Hermes's own installer's output,
 fetched unpinned beyond its commit (T6 says so), and what it pulls in is not the Ark's to fix.
 
@@ -11286,3 +11294,24 @@ answered after it), `gateway/tests/test_page_api.py` (the page's change to none 
 it), `gateway/tests/test_rules.py` (the default, none as a change, the store's check and default) and
 `store/tests/test_migrate.py` (a store made before none). Without Docker too: `gateway/tests/test_none_gates.py`
 (`get_answer`'s gate, `ask.place` with none beside full), `demo/tests/test_narrate.py` (None in the levels step).
+
+## DR-392: The images' base refreshed to Debian 13.8; five advisories kept until the next rebuild
+
+**Status:** accepted, 2026-12-17 (CI's first full run after weeks without one: Trivy failed on the gateway's image).
+
+- **What changed**: `python:3.12.16-slim` is pinned to its current digest (`sha256:5b5fe805…`, Debian 13.8) in every
+  place it is named: the five Dockerfiles, `deploy/compose.yaml`, the test probes, the stand-in's compose file, the
+  leak scan's probe and the lock script. The Python is the same 3.12.16 and the C library the same 2.41, so the
+  hash-locked requirements (`requirements.lock`, `connector/requirements.lock`, `push/requirements.lock`) are
+  unchanged: each image built from the new base installs them with `--require-hashes` as before.
+- **What it fixes**: zlib's CVE-2026-85091 (Debian 13.8 carries `+deb13u1`), so its `.trivyignore` entry is gone.
+- **What it does not fix yet**: five advisories that Debian fixed in trixie-security after 13.8, which the official
+  image has not been rebuilt with (glibc CVE-2026-136270, OpenSSL CVE-2026-107494 and CVE-2026-124709, zstd
+  CVE-2026-124851, shadow-utils CVE-2026-150246). Each is kept in `.trivyignore` with its reason, recorded in DR-73:
+  none is reached in the Ark's images. Installing Debian's fixes in each Dockerfile (`apt-get upgrade`) would have
+  cleared them now, but an image would then hold whatever Debian served on the day it was built; the pinned digest
+  keeps every build the same, so the fixes come in with the next refresh onto a rebuilt image, which also drops the
+  five entries.
+- **Checked**: the gateway's, page's, sources' and connector's images built from the new base, and Trivy 0.76.1 over
+  each, as CI runs it (`--severity HIGH,CRITICAL --ignore-unfixed`), found these five advisories alone (eleven
+  package rows, the same in all four images) and no secret.

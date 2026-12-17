@@ -10,6 +10,13 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The images' base refreshed
+
+- **Debian 13.8 under every image** (DR-392; DR-73 amended): the pinned `python:3.12.16-slim` moves to its current
+  digest, which carries zlib's fix (CVE-2026-85091 leaves `.trivyignore`). Five advisories Debian fixed after 13.8
+  (glibc, OpenSSL's QUIC, zstd, shadow-utils) are kept, each with why it is not reached, until the official image is
+  rebuilt with them; the hash-locked requirements are unchanged.
+
 ### A fourth level, none; a new caller starts there
 
 - **None, below summary** (DR-391, the user's decision): per caller and per domain, on the Domains page. At none the

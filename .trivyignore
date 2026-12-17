@@ -1,9 +1,30 @@
 # Trivy findings kept on purpose (stage L, DR-73): one advisory id a line, each with its reason in DR-73.
 # CI fails at HIGH or CRITICAL with a fixed version; an entry here must say why that fix is not taken.
 
-# zlib1g in the pinned python:3.12.16-slim base (Debian 13.7; fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1): a heap
-# overflow in gz_vacate(), part of zlib's gzFile API (gzwrite and friends). Python's zlib and gzip modules use
-# zlib's deflate and inflate streams alone and write the gzip format themselves, and no service of the Ark runs a
-# program that calls the gzFile API, so the flaw is not reached. Kept until the base image's digest is next
-# refreshed (one change for every image, its locks rebuilt in it): DR-73.
-CVE-2026-85091
+# The five below are in the pinned python:3.12.16-slim base (Debian 13.8, refreshed in DR-392). Debian fixed each in
+# trixie-security, but the official image has not been rebuilt with those fixes yet: none is reached in the Ark's
+# images (each reason in DR-73), and all five go when the digest is next refreshed onto a rebuilt image.
+
+# glibc (libc6, libc-bin; fixed in 2.41-12+deb13u6): OUTPUT_CHARSET is not sanitised for AT_SECURE (setuid) programs.
+# Local alone, and it needs a setuid program to raise privileges: every long-running service of the Ark runs as an
+# unprivileged user with no-new-privileges and every capability dropped, so a setuid program raises nothing; the
+# demo's root jobs gain nothing (demo-generate and demo-certs: no network, root already; fake-imap: no capabilities,
+# no new privileges).
+CVE-2026-136270
+
+# OpenSSL (libssl3t64, openssl, openssl-provider-legacy; fixed in 3.5.10-1~deb13u1): two denials of service in
+# OpenSSL's QUIC stack alone (unbounded RETIRE_CONNECTION_ID queueing; a server's stream state kept after a reset).
+# Python's ssl module has no QUIC, and nothing in the images speaks QUIC.
+CVE-2026-107494
+CVE-2026-124709
+
+# zstd (libzstd1; fixed in 1.5.7+dfsg-1+deb13u1): crafted compressed data can expose a 64 KiB buffer in the
+# decompressed output, to an attacker who submits the data and observes that output. libcrypto links libzstd for TLS
+# certificate compression, so a TLS client here may decompress a server's certificate with it; that output is parsed
+# by the client and never sent back, so the attacker sees nothing. No service decompresses zstd it would return.
+CVE-2026-124851
+
+# shadow-utils (login.defs, passwd; fixed in 1:4.17.5-0+deb13u1): usermod reads an attacker's "--prefix=" argument,
+# through a privileged caller that passes attacker-controlled text (AccountsService), with a symlink race. The images
+# have no AccountsService and run useradd once, at build, with fixed arguments.
+CVE-2026-150246
