@@ -16,12 +16,14 @@ here names the contract version a code release implements.
   digest, which carries zlib's fix (CVE-2026-85091 leaves `.trivyignore`). Five advisories Debian fixed after 13.8
   (glibc, OpenSSL's QUIC, zstd, shadow-utils) are kept, each with why it is not reached, until the official image is
   rebuilt with them; the hash-locked requirements are unchanged.
+
 ### The tour after a pause
 
 - **A mock AI step finished while the tour was paused is done** (DR-394; DR-207 and DR-325 amended): coming back more
   than 30 minutes after a step was given, after `--end`, or after skipping or repeating another step, the tour
   stamped the step as given just now, and so took verdicts that had already passed for an earlier attempt's. It now
   counts them from when the step was last given by the tour itself.
+
 ### The demo page's name for the mock AI, and its mark
 
 - **The mock AI is called Mock AI on the demo page** (DR-396), not Claude, whose caller id it signs in under: on
@@ -31,6 +33,7 @@ here names the contract version a code release implements.
 - **Outside access in the order it is used** (DR-397): Open sign-ins, the switch, Sign every outside client out, then
   the guide, now called **Connect your actual AI**. Without a public address the guide could only stop at its second
   step, so its button is greyed out, and the page says what is missing (Tailscale Funnel) and how to add it.
+
 ### The mock AI's Switch step
 
 - **The Switch step works on the mock AI's page** (DR-395; DR-330 amended): with Outside access off, the connector
@@ -241,6 +244,7 @@ a real Python behind them, and with the shortcuts alone; the four fail on the sc
   fails when an SVG changes and its PNG is not rendered again.
 - **The guide shows the image**: the orientation's picture names its PNG (`image_png`), and the guides say to
   attach or open it, keep the fixed-width text for a chat that can show no image, and draw no picture of their own.
+
 ### The release's pictures
 
 - **Pictures in the orientation and the tour** (DR-380): diagrams of the levels, placeholders and tickets, the outside
@@ -273,6 +277,7 @@ a real Python behind them, and with the shortcuts alone; the four fail on the sc
   not ship. The user's `pda-assistant` image is never built or retagged by a night.
 - **A setup not read whole is refused**: model quality's night refuses before any case when the Hermes commit or
   the model's digest cannot be read; the red team's canary segment says it and counts it, and its rounds go on.
+
 ### The rename (DR-311)
 
 - **The projects, images and names say Ark** (DR-360): the installer's demo runs in the compose project `ark-demo`,
@@ -601,6 +606,7 @@ a real Python behind them, and with the shortcuts alone; the four fail on the sc
   through the engine's docker. An option's ack is bound to the explanation `explain` handed out for this draft, and
   Funnel's carries design section 9.4 in full. A failed write of the key leaves no `.new` file, and a leftover is said
   as `secrets.partial` (new). The prompt takes the connector's machine name too, as personal.
+
 ### The installer (Part 7.2: the untested clients)
 
 - **ChatGPT, untested** (DR-223): `CHATGPT` joins the connector's fixed list (`connector/oauth.py`), written from
@@ -1352,6 +1358,7 @@ No runner, page or night yet (the design's parts 3 to 7).
 - The page's errand rules spell their invisible characters as `\u` escapes (the same sets); the boot
   ISO's checksum list hashes with `usedforsecurity=False`; each finding a scanner raised and the code
   keeps is marked where it is, with its reason (DR-73).
+
 ### Fixed (Round 1 fixes (A))
 
 - Below full, the words an outsider wrote into a record (the subject of mail from an address the user
