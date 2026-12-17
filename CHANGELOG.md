@@ -10,6 +10,15 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### The final security round
+
+- **Mail bodies are the demo's alone** (DR-398; DR-390 amended): a gateway serving your own mail
+  (`gateway.mode: own`) gives no message's text at any level until bodies have a reader with no tools.
+- **Every long MIME field refused** (DR-398): a top-level `message/rfc822` and a folded part type no longer reach
+  the parser's slow path; a stranger's message costs its own body, never the mailbox's run.
+- **A demo installed before v0.1.0 and updated in place** stops at `demo-load` (`column "body" ... does not
+  exist`): run `python -m store migrate` once, then start it again. A fresh install needs nothing.
+
 ### The images' base refreshed
 
 - **Debian 13.8 under every image** (DR-392; DR-73 amended): the pinned `python:3.12.16-slim` moves to its current

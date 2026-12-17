@@ -331,23 +331,14 @@ def _mime_header(header: bytes) -> bytes | None:
 
 
 def _long_part_field(text: bytes) -> bool:
-    """Whether a part's header block inside the text (after a line that begins `--`, a boundary, up to its blank
-    line; and after that, the next block too when the part holds a message) has a field longer than
-    `MIME_FIELD_MAX`, continuations counted. Read line by line, in one pass."""
-    state, field, nested = None, 0, False       # state: None (text), "head" (a part's header block)
-    for line in text.splitlines(keepends=True):
-        if state == "head":
-            if not line.strip():
-                state, field = ("head", 0) if nested else (None, 0)
-                nested = False
-                continue
-            field = field + len(line) if line[:1] in (b" ", b"\t") else len(line)
-            if field > MIME_FIELD_MAX:
-                return True
-            if line[:13].lower() == b"content-type:" and b"message/" in line.lower():
-                nested = True
-        elif line.startswith(b"--"):
-            state, field, nested = "head", 0, False
+    """Whether any Content-* field anywhere in the text, continuations joined, is longer than `MIME_FIELD_MAX`:
+    a part's header block, a nested message's, or one the parser would reach by a shape no boundary marks (a
+    top-level message/rfc822, a part's type folded onto its next line). Read in one pass, whatever the state
+    (the final security round, DR-398): a line of the body itself that begins so is counted too, and the body is
+    given up for it, never a run."""
+    for field in _fields(text.splitlines(keepends=True)):
+        if len(field) > MIME_FIELD_MAX and field[:8].lower() == b"content-":
+            return True
     return False
 
 
@@ -363,7 +354,7 @@ def body_text(header: bytes, text: bytes | None) -> str:
         mime = _mime_header(header)
         if mime is None:                               # a field the parser would take seconds over: no body
             return ""
-        if (b"multipart/" in mime.lower() or b"message/" in mime.lower()) and _long_part_field(text):
+        if _long_part_field(text):                     # whatever the type says (DR-398)
             return ""
         msg = _PARSER.parsebytes(mime + text)
         part = msg.get_body(preferencelist=("plain",))

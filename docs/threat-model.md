@@ -976,9 +976,10 @@ its signature; they see no content (the fixed words are encrypted to the device 
   quoted-data markers. Nothing else stands between a stranger's words and the AI that reads them: a
   body can address that AI with instructions (prompt injection), and an AI that obeys may act on
   them with whatever it can do outside the Ark. The Ark itself gives it nothing to act with (the
-  records path only reads), and below full no body is read at all. Accepted for the demo, whose
-  mail is all made up (its planted message from a prize desk shows what an attempt looks like);
-  the real fix, a reader with no tools that alone reads a body, is on the roadmap.
+  records path only reads), and below full no body is read at all. Accepted for the demo alone, whose
+  mail is all made up (its planted message from a prize desk shows what an attempt looks like): a
+  gateway serving the user's own mail (`gateway.mode: own`) gives no body at any level, the assistant
+  included (DR-398). The real fix, a reader with no tools that alone reads a body, is on the roadmap.
 - **What a caller's provider does with what crossed.** Once an answer leaves, it is
   under the outside AI provider's terms. The Ark controls what crosses, not what
   happens after.

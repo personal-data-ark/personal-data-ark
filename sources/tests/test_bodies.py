@@ -139,7 +139,12 @@ MULTI = b"Content-Type: multipart/mixed; boundary=\"zz\"\r\n\r\n"
     (MULTI, b"--zz\r\nContent-Type: message/rfc822\r\n\r\nContent-Type: text/plain; a=" + QUOTES + b"\r\n\r\nhi\r\n"),
     # the message's own Content-Type of 16 KB, which the header cap lets through (3 s before)
     (b"Content-Type: text/plain; a=" + b'"' * 16_000 + b"\r\n\r\n", b"hi"),
-], ids=["part", "part-folded", "many-parts", "nested-message", "top-level"])
+    # the final security round (DR-398): a top-level message/rfc822, whose inner header no boundary marks (11 s
+    # before), and a part whose message/ type is folded onto its next line (15 s before)
+    (b"Content-Type: message/rfc822\r\n\r\n", b"Content-Type: text/plain; a=" + b'""""' * 10_000 + b"\r\n\r\nhi\r\n"),
+    (MULTI, b"--zz\r\nContent-Type:\r\n message/rfc822\r\n\r\nContent-Type: text/plain; a=" + QUOTES
+     + b"\r\n\r\nhi\r\n--zz--\r\n"),
+], ids=["part", "part-folded", "many-parts", "nested-message", "top-level", "top-level-message", "folded-message"])
 def test_a_mime_field_a_stranger_made_slow_is_refused_in_time(header, text):
     """A MIME field longer than 2 KB, top-level or in a part, is never parsed: the body is empty, at once (DR-390,
     review M2)."""

@@ -184,7 +184,8 @@ For each caller and each domain you choose a level, and what happens beyond it.
 
 For Email, **full** also gives each message's text, with passwords and codes removed; below full a message's
 text never appears. At full a connected AI reads that text as a stranger wrote it, unguarded against prompt
-injection: safe in the demo, whose mail is all made up ([known limits](docs/roadmap.md#known-limits-of-the-demo)).
+injection: safe in the demo, whose mail is all made up, and so the demo's alone: an Ark serving your own mail
+gives no message's text at any level until it has a reader with no tools ([known limits](docs/roadmap.md#known-limits-of-the-demo)).
 
 A new caller starts at none in every domain, until you give it more; the demo's callers are set at summary.
 
@@ -382,7 +383,7 @@ have, the roadmap lists it: [known limits of the demo](docs/roadmap.md#known-lim
 - **A protected reader for mail, and writing to your mail or calendars.** v0.1 reads a message's
   headers and text and a calendar's events, and never writes; at full a message's text reaches a
   connected AI unguarded against prompt injection. Both are designed, not built: the reader with no
-  tools comes first after v0.1, writing after it ([roadmap](docs/roadmap.md#where-it-can-go)).
+  tools comes first after v0.1 (until then an Ark of your own gives no message's text at all), writing after it ([roadmap](docs/roadmap.md#where-it-can-go)).
 - **Tested callers other than Claude.** ChatGPT can be switched on and is untested; other AIs with
   MCP connectors come later.
 - **A kit for adding domains**, and so for building your own apps on the Ark.

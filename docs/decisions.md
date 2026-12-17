@@ -11418,3 +11418,35 @@ it), `gateway/tests/test_rules.py` (the default, none as a change, the store's c
   the step passes (answered, refused, answered), a typed question shows the refusal, another 503, no connector and a
   gateway that cannot be asked are not called the switch, and another step's question while off keeps no verdict. `demo/tests/test_mockai_browser.py` (Chromium and Firefox): the refusal shows as an answer, and
   a problem stays on screen after the state is read again.
+
+## DR-398: The final security round: mail bodies the demo's alone, and every long MIME field refused
+
+The last whole-system round before v0.1.0, on the frozen `9c67db6`, fixing medium and above alone (the user's
+decision of 2026-11-20). Two mediums, both in DR-390's mail bodies.
+
+- **Bodies served for an Ark of one's own.** DR-390 accepted unguarded bodies because the demo's mail is all made
+  up, but the same code fetched and served real bodies at full where `deploy/README.md` documents an Ark of the
+  user's own, and the assistant starts at full there. Now the gateway serves bodies only when told
+  (`core.Config.bodies`, off by default), and the served gateway tells it in `gateway.mode: demo` alone. In `own`
+  no body crosses at any level, through a read, a ticket's detail or the assistant; the sources still keep them,
+  for the reader with no tools on the roadmap. The README, the roadmap's known limit and the threat model say so.
+- **Two shapes past the MIME guard.** `_long_part_field` looked for a long field only after a boundary line or a
+  part typed `message/` on its first line, so a top-level `message/rfc822` (its inner header marked by no
+  boundary) and a part whose type was folded onto its next line reached the parser's quadratic parameter parsing:
+  11 and 15 s a message, and a mailbox of them could outlast the IMAP server's idle logout and roll every run
+  back. Now every unfolded `Content-*` field in the text is measured, whatever the type says; a body line that
+  begins so and runs past 2 KB costs that body, never a run.
+- **The Docker reviewer's runtime checks** matched the threat model: no published port but the page's on
+  127.0.0.1, every network internal, the connector reaching the gateway's one port alone, every service
+  unprivileged with no capabilities on a read-only root, secrets 0600, the store's roles as granted.
+- **Downgraded to a low, with a note**: a demo installed from a commit before DR-390 and updated in place stops
+  at `demo-load` until `python -m store migrate`, which neither `start` nor `demo.sh` runs. No v0.1.0 install
+  can be that old, so the CHANGELOG names the step; running migrate from `start` is in the cleanup batch.
+- **Kept as lows** (the cleanup batch): `acting_links` misses some link shapes at full (userinfo credentials, short
+  links, percent-encoded keywords, wrapped links); a released ticket survives a lowering to none until it lapses;
+  the sign-in card's warning for the mock AI's name; the no-scrubber branch of `ask.place` reading the contract at
+  completion; the multipart test by byte search; the page-build Docker test that cannot opt back into docker;
+  `connector.sqlite` at 0644 in its 0700 folder; PUBLIC's CONNECT on `postgres`; fake-imap as root; two
+  invalid-escape warnings in tests.
+- **Tested**: `sources/tests/test_bodies.py` (both shapes, refused at once), `gateway/tests/test_bodies_demo_only.py`
+  (the demo gives bodies at full, an Ark of one's own none; the default is off; the served gateway sets it by mode).

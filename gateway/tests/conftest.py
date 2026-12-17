@@ -94,7 +94,7 @@ def connect(life_store):
 @pytest.fixture
 def gateway(connect):
     # the demo's store: its one calendar is the made-up user's own events, as the demo mode says (DR-87)
-    return core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW, own=DEMO_OWN))
+    return core.Gateway(core.Config(connect=connect, today=ANCHOR, zone=ZONE, clock=lambda: NOW, own=DEMO_OWN, bodies=True))
 
 
 @pytest.fixture

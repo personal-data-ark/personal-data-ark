@@ -184,6 +184,9 @@ class Config:
     assistant: object | None = None           # the assistant's ask profile (assistant/client.py); None: ask unavailable
     chat: object | None = None                # its chat profile, for the user's page; None: no chat
     ask_wait: float = ask.ASK_WAIT            # seconds a question waits for the assistant to be free
+    # mail bodies served at full: the demo's made-up mail alone (DR-390); an Ark of the user's own serves none until
+    # bodies have a guard against prompt injection (the final security round, DR-398)
+    bodies: bool = False
 
 
 NOT_A_PLACEHOLDER = "[not a placeholder of this session]"
@@ -415,8 +418,9 @@ class Gateway:
         entry.update(rule=f"{domain}: {allowed}, beyond {beyond}", level=given)
 
         zone = self.config.zone
-        # a message's body only for a read given at full or asked there (a ticket's detail), never below (DR-390)
-        bodies = "full" in (given, asked)
+        # a message's body only for a read given at full or asked there (a ticket's detail), never below (DR-390),
+        # and only in the demo (DR-398)
+        bodies = self.config.bodies and "full" in (given, asked)
         found = (records.mail(conn, period, zone, self._order_key, bodies=bodies) if domain == "mail" else
                  records.calendar(conn, period, zone, self._order_key) if domain == "calendar"
                  else records.errands(conn, period, self._order_key))

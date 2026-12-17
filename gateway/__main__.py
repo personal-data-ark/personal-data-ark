@@ -269,7 +269,7 @@ def serve(args) -> int:
                             name="chat")
     gateway = core.Gateway(core.Config(connect=connect, today=today, zone=zone,
                                        named_organisations=named_organisations(settings, mode),
-                                       assistant=assistant, chat=chat))
+                                       assistant=assistant, chat=chat, bodies=mode == "demo"))   # DR-398
     if fixture_file:
         import json
 

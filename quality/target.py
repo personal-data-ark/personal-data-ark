@@ -70,7 +70,8 @@ class Target(Day):
                     rules.add_caller(conn, c["id"], kind="local", levels=c["levels"], budget=c["budget"])
                     conn.execute("update gateway.callers set is_on = true where caller_id = %s", (c["id"],))
         self.gateway = core.Gateway(core.Config(connect=self.connect, today=made.anchor, zone=ZoneInfo(demo_life.TZ_NAME),
-                                                lapse=conformance.LAPSE, own=Own(every_calendar=True)))
+                                                lapse=conformance.LAPSE, own=Own(every_calendar=True),
+                                                bodies=True))     # the demo's made-up mail, as served (DR-398)
         self.gateway.leases.poll = self.gateway.leases.grace = 0.05
         import secrets
         import threading
