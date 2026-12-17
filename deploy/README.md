@@ -777,7 +777,7 @@ for the first walk (`gateway.mode: demo`, `page.mode: demo`, `--profile demo`).
    resolved; a line `NOT TESTED` is an attempt the scan could not make (run it again; if it stays,
    the scan has not passed).
 6. **Connect Claude with the guide** (Part J2, DR-57; DR-388): on your page, Domains, Outside
-   access, **Connect an AI**, and follow its five steps. Choose Claude, then, on Line up, **Open
+   access, **Connect your actual AI**, and follow its five steps. Choose Claude, then, on Line up, **Open
    sign-ins** (if it says "not on the internet yet", step 3 of this checklist was missed). Nothing is
    given to Claude before the window is open.
 7. **Add the connector and pair**, in the guide's step 3, while it counts down the window's time: it

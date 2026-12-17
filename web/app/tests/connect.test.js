@@ -1,4 +1,4 @@
-// "Connect an AI" on Domains (Part J2, DR-57), in jsdom against a fake page's server: each step's
+// "Connect your actual AI" on Domains (Part J2, DR-57), in jsdom against a fake page's server: each step's
 // content; the real calls it makes (the page's existing ones) and none other; the countdown from the
 // real window; the sign-in followed from the real state (its consent card, Allow, the gateway's
 // signed-in entry); a failed sign-in backing off to step 3's start and saying why; the picture's
@@ -100,11 +100,12 @@ const pickAi = async (key) => {
 
 const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-describe('Connect an AI', () => {
+describe('Connect your actual AI', () => {
   test('Domains offers the guide in place of the bare button, and keeps the plain controls', async () => {
     await open();
     const entry = section().querySelector('[data-connect-ai]');
-    expect(entry.textContent).toBe('Connect an AI');
+    expect(entry.textContent).toBe('Connect your actual AI');
+    expect(entry.disabled).toBe(false);
     expect(button(section(), 'Open sign-ins')).toBeTruthy();
     await click(entry);
     expect(guide()).not.toBeNull();
@@ -143,9 +144,45 @@ describe('Connect an AI', () => {
     expect(guide().querySelector('[data-next]').disabled).toBe(false);
   });
 
-  test('Line up says plainly when the connector is not on the internet yet, and offers no window', async () => {
-    await open(connectorOf({ public_url: null }));
+  test('DR-397: Outside access in order: sign-ins, the switch, signing everyone out, then the guide', async () => {
+    await open();
+    const order = [button(section(), 'Open sign-ins'), button(section(), 'Turn outside access off'),
+      button(section(), 'Sign every outside client out'), button(section(), 'Connect your actual AI')];
+    expect(order.every(Boolean)).toBe(true);
+    expect([...section().querySelectorAll('button')]).toEqual(order);
+    await click(section().querySelector('[data-connect-ai]'));
+    expect(button(section(), 'Open sign-ins')).toBeFalsy();                    // the guide opens them itself
+    expect(after(button(section(), 'Sign every outside client out'), guide())).toBe(true);
+  });
+
+  test('DR-397: without a public address the guide is greyed out, and what is missing is named', async () => {
+    for (const public_url of [null, 'http://127.0.0.1:7405', undefined]) {
+      await open(connectorOf({ public_url }));
+      const entry = section().querySelector('[data-connect-ai]');
+      expect(entry.disabled).toBe(true);
+      const says = document.getElementById(entry.getAttribute('aria-describedby')).textContent;
+      expect(says).toContain('Tailscale Funnel, the part that gives your Ark a public https address');
+      expect(says).toContain('"The connector on the internet" in deploy/README.md');
+      expect(button(section(), 'Open sign-ins').disabled).toBe(false);         // the mock AI still signs in
+      await click(entry);
+      expect(guide()).toBeNull();
+      unmount(app);
+      app = undefined;
+    }
+  });
+
+  test('DR-397: beside the mock AI it says how the demo adds it, and what that stops', async () => {
+    await open(connectorOf({ public_url: 'http://127.0.0.1:7405' }), { names: { ...names, 'demo.mock_ai': 'claude' } });
+    const says = section().querySelector('[data-connect-needs]').textContent;
+    expect(says).toContain('python -m ark.install change connect.funnel');
+    expect(says).toContain('The mock AI stops while Funnel is on.');
+  });
+
+  test('Line up says plainly when the connector is not on the internet any more, and offers no window', async () => {
+    const server = await open();
     await toLineUp();
+    server.connector.public_url = null;                                        // lost while the guide is open
+    await click(section().querySelector('[data-switch-action]'));
     expect(guide().querySelector('[data-no-address]').textContent).toContain('Not on the internet yet');
     expect(guide().querySelector('[data-address]')).toBeNull();
     expect(guide().querySelector('[data-open]')).toBeNull();
@@ -360,7 +397,7 @@ describe('Connect an AI', () => {
 });
 
 // The dummy-proof round (DR-388): one test (or two) per point of the round, on the screen.
-describe('Connect an AI, dummy-proof (DR-388)', () => {
+describe('Connect your actual AI, dummy-proof (DR-388)', () => {
   test('1. sign-ins open first: Line up shows Open sign-ins alone; the address, the code and Copy come with the window; Copy is held while it is shut', async () => {
     const server = await open();
     const copied = [];
@@ -682,7 +719,7 @@ describe("the round's words and gating, as plain functions (DR-388)", () => {
 });
 
 // Part J2's review, 8: no reading and no frames while the tab is hidden; Leave with sign-ins open.
-describe('Connect an AI, hidden tabs and leaving', () => {
+describe('Connect your actual AI, hidden tabs and leaving', () => {
   let visibility = 'visible';
   beforeEach(() => {
     visibility = 'visible';

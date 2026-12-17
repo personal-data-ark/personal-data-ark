@@ -1,4 +1,4 @@
-// The docking drawing of "Connect an AI" (Part J2, DR-57), as plain functions: where the AI's port
+// The docking drawing of "Connect your actual AI" (Part J2, DR-57), as plain functions: where the AI's port
 // is, how far the locks are home and whether the two spins are matched, for each step's moments;
 // how the two ports turn; the drawing's numbers for a pose; and the words a screen reader hears.
 // Nothing here touches the page: components/Dock.svelte draws what these return.

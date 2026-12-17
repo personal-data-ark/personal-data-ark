@@ -111,7 +111,7 @@ listens for its sign-in's callback. It enrols the connector's own caller (`claud
 card as claude.ai; its card names its client id and loopback callback. That connector starts only beside a
 gateway serving the made-up life, and any other gateway refuses its every request (DR-43, DR-33's rule); an https
 connector (Funnel's, or the `.invalid` placeholder) never lists it, and `build_app` refuses it beside any address
-but plain http on 127.0.0.1 (DR-209). It is not in `PROVIDERS`, and the page's **Connect an AI** guide does not
+but plain http on 127.0.0.1 (DR-209). It is not in `PROVIDERS`, and the page's **Connect your actual AI** guide does not
 offer it. Any access token is honoured only while the connector lists the client it was issued to, so a mock AI's
 token is refused by a connector that does not list it (DR-216).
 

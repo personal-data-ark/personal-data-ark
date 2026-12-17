@@ -162,7 +162,7 @@ def test_the_fifth_wrong_code_closes_the_window_and_the_right_one_then_finds_it_
 
 
 def test_the_guides_drawing_of_the_pairing_form_says_what_the_form_says():
-    """DR-388: "Connect an AI" draws the sign-in tab's question before it is asked (web/app/src/lib/connect.js
+    """DR-388: "Connect your actual AI" draws the sign-in tab's question before it is asked (web/app/src/lib/connect.js
     `ASK`); its heading and its button must be the connector's own pairing form's words."""
     from pathlib import Path
 

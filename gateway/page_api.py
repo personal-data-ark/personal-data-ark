@@ -388,7 +388,7 @@ def connector(conn, gateway) -> dict:
     types it on the sign-in page), why the last window closed before its time (`window_ended`:
     "wrong-codes" when wrong pairing codes closed it, else null), when every sign-in was last ended,
     and the connector's public address from the settings (`public_url`, null while it has none: the
-    page's "Connect an AI" guide shows it to copy; read only, DR-57)."""
+    page's "Connect your actual AI" guide shows it to copy; read only, DR-57)."""
     found = outside.state(conn)
     return {"set_up": bool(getattr(gateway, "connector_set_up", False)), "switch": found["on"],
             "closed": found["closed"], "refused": found["refused"],

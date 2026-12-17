@@ -160,11 +160,12 @@ Approvals at one card, marked.
   At none the caller gets nothing of that domain, so its beyond setting is greyed as not applying
   (DR-391); a new caller starts there, the demo's callers above it.
   A change is saved at once and in force from the caller's next call. **Outside access** (stage H,
-  the connector): its kill switch (Off refuses every call through it, in fixed words; On serves
-  again; both logged), **Open sign-ins** (the enrolment window, five minutes, which a new sign-in
-  needs; it takes one sign-in's card, and answering that card closes it), **Reopen** after it closed itself on a burst of refused sign-ins, and **Sign every
-  outside client out**. **Connect an AI** (Part J2, DR-57) opens a five-step guide in their place
-  (the plain controls come back when you leave it): choose your AI (the one step with Next); line up
+  the connector), in this order (DR-397): **Open sign-ins** (the enrolment window, five minutes, which a new sign-in
+  needs; it takes one sign-in's card, and answering that card closes it), with **Reopen** above it after the connector
+  closed itself on a burst of refused sign-ins; its kill switch (Off refuses every call through it, in fixed words; On
+  serves again; both logged); **Sign every outside client out**; and **Connect your actual AI** (Part J2, DR-57),
+  greyed out until the connector has a public address, with what is missing said under it. It opens a five-step
+  guide, which opens sign-ins itself (that button comes back when you leave it): choose your AI (the one step with Next); line up
   (Open sign-ins alone, nothing to copy yet, or "not on the internet yet"); match the spin (the
   window's real time left, the sign-in tab's question drawn first, the public address with Copy,
   held while the window is shut, its pairing code and the acts to do now, numbered); lock (the card's

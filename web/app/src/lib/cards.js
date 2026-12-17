@@ -43,7 +43,7 @@ export const OUTSIDE = {
   spike: { yes: 'Reopen', no: 'Keep closed', approved: 'Reopened', declined: 'Kept closed' },
 };
 
-/** A consent card's short code, the one reader of it: the card shows it, and "Connect an AI"'s Lock draws it big
+/** A consent card's short code, the one reader of it: the card shows it, and "Connect your actual AI"'s Lock draws it big
  *  (DR-388), so the two can never differ. */
 export const codeOf = (card) => (typeof card?.code === 'string' ? card.code : '');
 

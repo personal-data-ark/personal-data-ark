@@ -1,4 +1,4 @@
-// "Connect an AI" (Part J2, DR-57): the guide's words and how it reads the real state. It wraps the
+// "Connect your actual AI" (Part J2, DR-57): the guide's words and how it reads the real state. It wraps the
 // doors the page already has (the enrolment window and its pairing code, the consent card, the log,
 // sign-out) and adds none: every read and change goes through lib/api.js's existing calls.
 
@@ -41,6 +41,21 @@ export const aiOf = (key) => AIS.find((a) => a.key === key) || AIS[0];
 export function mcpAddress(publicUrl) {
   if (typeof publicUrl !== 'string' || !publicUrl.startsWith('https://')) return null;
   return `${publicUrl.replace(/\/+$/, '')}/mcp`;
+}
+
+/** The button that opens the guide (DR-397: "Connect an AI" did not say it was for the user's own, not the mock AI). */
+export const CONNECT = 'Connect your actual AI';
+
+/** What an Ark without a public address still needs before an AI of the user's own can connect: the part by its name,
+ *  what it does, and how it is added. Beside the mock AI (the demo, DR-396), also what the demo gives up for it. */
+export function missingWords(names) {
+  const part = 'Not set up yet: this needs Tailscale Funnel, the part that gives your Ark a public https address. '
+    + 'Without it, an AI such as Claude has no way to reach your Ark.';
+  if (!names['demo.mock_ai']) {
+    return [part, 'To add it, follow "The connector on the internet" in deploy/README.md. Then reload this page.'];
+  }
+  return [part, 'To add it to the demo, run python -m ark.install change connect.funnel in your own terminal, or ask the '
+    + 'AI agent that set up the demo. You need a Tailscale account. The mock AI stops while Funnel is on.'];
 }
 
 export const pairingShown = (code) => (code ? `${code.slice(0, 4)} ${code.slice(4)}` : '');

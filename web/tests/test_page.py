@@ -95,7 +95,7 @@ def test_the_pages_own_tests_pass_unchanged_under_each_theme(theme, tmp_path):
 
 
 def test_the_guides_list_of_ais_that_sign_in_is_the_connectors():
-    """Part J2 (DR-57): "Connect an AI" lets an AI go on only when the connector's fixed list of
+    """Part J2 (DR-57): "Connect your actual AI" lets an AI go on only when the connector's fixed list of
     clients (connector/oauth.py PROVIDERS) takes it; the page's list must say the same."""
     import re
 

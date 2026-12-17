@@ -60,6 +60,7 @@ body {
 .mark-roof { fill: var(--mark-roof); }
 .mark-deck { fill: var(--mark-deck); }
 .mark-hull { fill: var(--mark-hull); }
+.apart { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .badge { font-size: 0.75rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); }
 
 .tabs {
@@ -99,6 +100,7 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 button.link { border: 0; background: none; color: var(--accent); padding: 0; min-height: 36px; }
 button.quiet { color: var(--muted); }
 button:disabled { opacity: 0.6; }
+button.primary:disabled { background: var(--line); color: var(--muted); border-color: var(--line); opacity: 1; cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 .errand-form { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }

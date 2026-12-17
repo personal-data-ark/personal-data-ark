@@ -1,4 +1,4 @@
-<!-- The docking picture at the head of each step of "Connect an AI" (Part J2, DR-57): the Ark's
+<!-- The docking picture at the head of each step of "Connect your actual AI" (Part J2, DR-57): the Ark's
      port end on, seen from behind, and the AI's port coming in. Drawn here in plain SVG from
      lib/dock.js; positions and locks play to the step's moment and hold, and the ports never stop
      turning (out of step until the spins are matched, together after). With reduced motion asked

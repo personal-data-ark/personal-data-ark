@@ -255,7 +255,7 @@ The script is for a clone that serves the made-up life alone: it refuses to star
 your settings say the Ark holds your own data.
 
 The page on your phone, notifications and the connector on the internet for Claude are the next
-steps, in [deploy/README.md](deploy/README.md). Once the connector is up, **Connect an AI** on the
+steps, in [deploy/README.md](deploy/README.md). Once the connector has its public address, **Connect your actual AI** on the
 Domains page walks an outside AI through its sign-in in five steps.
 
 ### Platforms

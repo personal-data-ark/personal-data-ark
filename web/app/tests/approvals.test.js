@@ -249,7 +249,8 @@ describe('domains (S2)', () => {
     const first = section.querySelector('[data-sign-out]');
     expect(head.contains(first)).toBe(false);                 // not beside the switch any more
     expect(first.classList.contains('danger')).toBe(true);
-    expect(section.lastElementChild.matches('[data-sign-out-all]')).toBe(true);   // the section's last control
+    const box = section.querySelector('[data-sign-out-all]');                     // under a line of its own, right
+    expect(box.previousElementSibling).toBe(head);                                // after the switch (DR-397's order)
     const before = server.requests.length;
     first.click();
     await settle();

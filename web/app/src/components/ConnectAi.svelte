@@ -1,4 +1,4 @@
-<!-- "Connect an AI" (Part J2, DR-57; made dummy-proof by DR-388): a five-step guide on Domains around the doors the
+<!-- "Connect your actual AI" (Part J2, DR-57; made dummy-proof by DR-388): a five-step guide on Domains around the doors the
      page already has: (1) choose the AI, the one step with Next; (2) line up: Open sign-ins alone, nothing to copy
      yet; (3) match the spin: the window's time left, the sign-in tab's question drawn before it is asked, the
      address with Copy (held while the window is shut) and the acts to do now, in order, each warning above its act;

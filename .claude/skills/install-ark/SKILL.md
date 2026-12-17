@@ -78,7 +78,7 @@ Code's `claude`), say "open a new terminal" in the same line. If the Ark's own t
 them uncalled: rule 5 covers them as it covers the store and the gateway. For Funnel, say first that it stays on until they turn it off, and say what
 "untested" means, in the engine's words, before they choose an untested AI. After `start`, run each fix it gives
 for the agent on their yes (the leak scan among them), pass on the reminder it gives, and point them to the demo
-page's **Connect an AI** guide for the pairing.
+page's **Connect your actual AI** guide for the pairing.
 
 Whenever they say they are done, leaving or finished for now, in the tour or not, run
 `python -m ark.install --agent tour --end` and pass on what it says: while Funnel is on, its reminder to close

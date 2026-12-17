@@ -11362,3 +11362,26 @@ it), `gateway/tests/test_rules.py` (the default, none as a change, the store's c
 - **Tested**: `web/app/tests/mock-ai.test.js` (Domains, Log and cards with and without the mock AI; the mark),
   `web/tests/test_mock_ai_name.py` (the names given, the demo page alone, the one compose file, the ship's shapes
   equal to the picture's). By eye, the built page in light and dark.
+
+## DR-397: Outside access in the order it is used, and the guide greyed out until an AI can reach the Ark (the demo's second tour)
+
+**Status:** accepted, 2026-12-17 (the user's decisions, on their second tour). Amends DR-57, DR-322 and DR-388.
+
+- **What happened**: the user pressed "Connect an AI" on the demo and was stopped at its second step: the demo's
+  connector is on this computer alone, so no AI outside can reach it. The button did not say so, nor that it was
+  for an AI of one's own and not for the mock AI.
+- **The name**: the button is "Connect your actual AI". The guide behind it is unchanged.
+- **Greyed out until it can work**: without a public https address the guide can only end at its second step, so the
+  button is disabled, and under it the page names what is missing (Tailscale Funnel), what it is for and how to add
+  it: beside the mock AI, `python -m ark.install change connect.funnel` or the agent, the account it needs, and that
+  the mock AI stops while Funnel is on; elsewhere, deploy/README.md's section. The page reads the address the
+  gateway already gives it (`public_url`); nothing new is sent. The guide keeps its own words for an address lost
+  while it is open.
+- **The order**: Open sign-ins; the switch; Sign every outside client out; Connect your actual AI. Reopen, after the
+  connector closed itself, stays above Open sign-ins, which it holds back. While the guide is open, Open sign-ins is
+  not shown: the guide opens them itself.
+- **DR-322 kept**: signing everyone out is no longer the last control, but it stays under a line of its own, not
+  beside the switch, marked as destructive, and still asks on the page before it acts.
+- **Tested**: `web/app/tests/connect.test.js` (the order, the greyed button and its words with and without the mock
+  AI, an address lost in the guide), `approvals.test.js` (signing out, right after the switch and apart from it).
+  By eye, the built page.

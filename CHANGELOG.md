@@ -28,6 +28,9 @@ here names the contract version a code release implements.
   Domains, its cards and the Log, and in the tour's and its own instructions. With Funnel, where Claude itself signs
   in, the caller is Claude as before. The id, the gateway's log and the contracts are unchanged.
 - **The page's header wears the Ark's ship**, from the README's first picture, where a plain square was.
+- **Outside access in the order it is used** (DR-397): Open sign-ins, the switch, Sign every outside client out, then
+  the guide, now called **Connect your actual AI**. Without a public address the guide could only stop at its second
+  step, so its button is greyed out, and the page says what is missing (Tailscale Funnel) and how to add it.
 
 ### A fourth level, none; a new caller starts there
 
