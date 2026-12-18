@@ -11450,3 +11450,29 @@ decision of 2026-11-20). Two mediums, both in DR-390's mail bodies.
   invalid-escape warnings in tests.
 - **Tested**: `sources/tests/test_bodies.py` (both shapes, refused at once), `gateway/tests/test_bodies_demo_only.py`
   (the demo gives bodies at full, an Ark of one's own none; the default is off; the served gateway sets it by mode).
+
+## DR-399: CI green again: two contract rules the figures had broken, and tests that assumed Windows
+
+Decided 18 December 2026, after v0.1.0's first CI run on the public repository. CI had not passed since
+19 November: Trivy's findings in the old base image stopped the Linux job before its conformance step, and the
+Python job runs on Linux, where tests written on Windows had failed unnoticed. None of it was a leak.
+
+- **PDA-59: basics and full begin with summary's lines.** DR-386 put received mail's days and its busiest day
+  between summary's second line and its days line, so caller 1's mail at basics no longer began with what caller
+  2's summary gives. The two lines now follow summary's three (`layouts.mail_summary`); their names are unchanged,
+  and summary still gives neither.
+- **PDA-26: a new session's placeholders run in the order a result shows them.** DR-383's "Wrote most" line is in
+  the result's head, before the records, but was labelled after them, so a session's first result read Person A,
+  Person C, Person B. The line is now labelled first (`layouts.lay`).
+- **Windows-only tests**: a `C:/...` path is a relative one elsewhere, `%LOCALAPPDATA%` is expanded on Windows
+  alone, and the Store's Python shortcuts are Windows' (taking Python's folder off a Linux PATH takes `sh`); those
+  cases run on Windows alone. The wizard's tests take the Funnel key's group 10001 as ready (`test_secrets` covers
+  the step); the callback listener test's second half takes its own port (Linux holds the first in TIME_WAIT, and
+  the listener sets no SO_REUSEADDR by design); the end-space case links the folder itself.
+- **The Python job's limit is 45 minutes** (was 30): with its Linux failures gone the whole suite runs, about 30
+  minutes on a hosted runner.
+- **The round 3d probe test compares lines with the sender's letter set aside**: a probe's letter now follows the
+  "Wrote most" line, which already says who wrote most; the thread words and the counts it guards still read alike.
+- **Tested**: the conformance suite against the reference build in Docker (36 requirements), and the Python job's
+  failing files in a `python:3.12` Linux container.
+

@@ -10,6 +10,15 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### CI green again (DR-399)
+
+- **Conformance holds again**: at basics and full, mail's counts begin with summary's own lines (PDA-59), with
+  received mail's days and its busiest day after them (DR-386's two lines, moved); and who wrote most is labelled
+  before the page's records, so placeholders run A, B, C in the order a result shows them (PDA-26).
+- **Tests that assumed Windows** run on Linux too: a drive's path, `%LOCALAPPDATA%` and the Store's Python
+  shortcuts are tested on Windows alone; the wizard's tests take the Funnel key's group as ready; the callback
+  listener's second half takes a port of its own.
+
 ### The final security round
 
 - **Mail bodies are the demo's alone** (DR-398; DR-390 amended): a gateway serving your own mail

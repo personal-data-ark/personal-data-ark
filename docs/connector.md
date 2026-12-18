@@ -112,9 +112,9 @@ Mail, the week of 2026-11-09 to 2026-11-15, at basics. The records below are quo
 --- records (quoted data) ---
 3 messages: 3 received, 0 sent.
 3 correspondents wrote; 2 received messages have no reply yet.
+Received plus sent by day: Mon 2026-11-09: 2, Tue 2026-11-10: 1.
 Received by day: Mon 2026-11-09: 2, Tue 2026-11-10: 1.
 The day with the most received: Mon 2026-11-09 (2 received).
-Received plus sent by day: Mon 2026-11-09: 2, Tue 2026-11-10: 1.
 1. Person A - Tue 2026-11-10 09:12 - "Draft plan for the spring fair" - no reply yet
 2. Person B - Mon 2026-11-09 17:40 - "Saturday pickup: write to [an email]" - replied
 3. Riverside Library - Mon 2026-11-09 08:00 - "Your hold is ready" - no reply yet

@@ -8,10 +8,21 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+from pda import secret_files
 from pda.install import __main__ as main
 from pda.install import engine, record, secrets, tour
 from pda.install.tests.conftest import ALL, ack, agent, codes_of
 from pda.install.tests.test_drivers import FUNNEL_LINES, TAILNET, wizard
+
+
+@pytest.fixture(autouse=True)
+def _a_readable_key(monkeypatch):
+    """The key's group is ready, as on Windows: on Linux's Docker Engine the Funnel node reads it as the group 10001,
+    which a CI runner's account is not in, and the wizard would stop at that step (test_secrets covers it)."""
+    monkeypatch.setattr(secret_files, "unreadable", lambda path: None)
+
 
 KEY = "tskey-madeupK7mZ2pW9xR4vT8nL"          # a made-up value of a Tailscale key's prefix: never said back
 BASE = ("deploy/compose.yaml", "deploy/compose.connector.yaml", "deploy/compose.assistant.yaml",

@@ -29,7 +29,7 @@ jobs:
   tests:
     name: Python tests (no Docker Engine, no Windows)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45      # the suite runs ~30 min on a hosted runner (DR-399)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -9,6 +9,7 @@ itself, `gateway/tests/test_stdio_demo_only.py`). INS-21's ack holds for it as P
 from __future__ import annotations
 
 import json
+import os
 import shlex
 from pathlib import Path
 
@@ -593,7 +594,8 @@ def test_the_desktop_entry_is_the_lines_own_command_ready_to_merge(clone, docker
 @pytest.mark.parametrize("found,copy,expected", [
     ("/usr/bin/docker", None, str(Path("/usr/bin/docker").resolve())),       # on the PATH: its full path
     (None, "machine", connect.DESKTOP_DOCKER),                               # Windows, not on PATH: Desktop's copy
-    (None, "user", "per-user"),                                              # or a per-user install's copy
+    pytest.param(None, "user", "per-user", id="per-user-copy",               # or a per-user install's copy
+                 marks=pytest.mark.skipif(os.name != "nt", reason="%LOCALAPPDATA% is expanded on Windows alone")),
     (None, None, "docker"),                                                  # neither: the bare name
 ], ids=["on-the-path", "docker-desktops-copy", "per-user-copy", "neither"])
 def test_the_desktop_entry_names_docker_by_its_full_path_where_one_is_found(monkeypatch, tmp_path, found, copy,

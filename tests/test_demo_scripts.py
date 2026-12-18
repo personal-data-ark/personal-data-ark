@@ -383,6 +383,8 @@ def test_sh_skips_a_store_shortcut_and_finds_the_python_behind_it(demo_tree, tmp
 
 
 @pytest.mark.skipif(NO_SH, reason="no sh here")
+@pytest.mark.skipif(os.name != "nt", reason="the Store's shortcuts are Windows' alone; elsewhere Python shares a "
+                                         "folder with sh, and taking it off PATH takes sh too")
 def test_sh_with_the_store_shortcuts_alone_says_python_was_not_found(tmp_path):
     # A tree of its own: one another test ran in holds a .venv, whose Python the script takes before PATH's.
     done, calls = _sh(tmp_path, OWN, "--down", root=_copy_tree(tmp_path / "tree"), shortcuts="only")

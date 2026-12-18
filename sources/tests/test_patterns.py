@@ -4,6 +4,8 @@ since G1 dropped gold.mail_patterns)."""
 
 from __future__ import annotations
 
+import re
+
 import datetime as dt
 from zoneinfo import ZoneInfo
 
@@ -465,9 +467,15 @@ def test_round_3d_probe_root_key_a_message_under_a_guessed_root_shows_alike():
                 refs=f"{ROOT7} {C7}", parent=C7)
     root = _at(ROOT7, "INBOX", "Tracker <notify@tracker.example>", "[acme/private] Salary bands (Issue #7)", 4, "00:30")
     probe = _at(ROOT7, "INBOX", "x <x@evil.example>", "hello", 40, "03:00")
-    seen = [_seen(base, [probe], "hello") for base in ([comment, reply], [root, comment, reply], [comment], [])]
+    # the sender's letter set aside: it follows the "Wrote most" line, labelled first (PDA-26, DR-399), which says
+    # openly who wrote most; what must read alike is the line's thread words and the counts
+    def alike(x):
+        return re.sub(r"Person [A-Z]+", "Person ?", x[0]), x[1]
+
+    seen = [alike(_seen(base, [probe], "hello")) for base in ([comment, reply], [root, comment, reply], [comment], [])]
     assert all(s == seen[0] for s in seen) and seen[0][0].endswith(" - no reply yet"), seen
-    assert _seen([comment, reply], [probe, again], "hello") == _seen([root, comment, reply], [probe, again], "hello")
+    assert (alike(_seen([comment, reply], [probe, again], "hello"))
+            == alike(_seen([root, comment, reply], [probe, again], "hello")))
 
 
 @pytest.mark.parametrize("probe_subject, reply_subject", [("", "Re: "), ("question", "R: question"),

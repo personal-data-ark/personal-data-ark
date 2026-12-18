@@ -927,7 +927,10 @@ def test_an_idle_connection_never_holds_the_listener_past_its_wait(monkeypatch):
         assert time.monotonic() - started < 6
     finally:
         idle.close()
-    # and with the read longer than the wait: the wait's end bounds it
+    # and with the read longer than the wait: the wait's end bounds it. A port of its own: the first half's closed
+    # connections hold theirs in TIME_WAIT on Linux, and the listener sets no SO_REUSEADDR (by design)
+    port = _free_port()
+    monkeypatch.setattr(narrate, "CALLBACK", f"http://127.0.0.1:{port}/ark-demo/callback")
     monkeypatch.setattr(narrate, "READ_S", 30)
     monkeypatch.setattr(narrate, "WAIT_S", 1.5)
     server = narrate.listen("st")

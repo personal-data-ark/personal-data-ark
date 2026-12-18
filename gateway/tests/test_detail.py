@@ -372,11 +372,13 @@ def test_a_records_own_words_cannot_pass_for_the_lines_structure():
     assert 9 not in laid.stated and {2, 1} <= set(laid.stated)
 
 
-def test_the_page_and_its_placeholders_are_as_they_were_without_the_line():
-    """The line is worked out after the page's own lines: the letters a page gives its people, in reading order,
-    do not change, and a sender the line names from a later page gets the next letter."""
+def test_the_placeholders_run_in_the_order_the_result_shows_them():
+    """The line stands before the page's records, so it is labelled first (PDA-26, DR-399): a new session's first
+    placeholder is the line's first sender, and the page's people follow in reading order, each keeping its letter
+    from the line."""
     rows = _senders(1, 1, 1) + [_mail(90 + i, "late@plugh.example") for i in range(25)]
     laid, _ = _lay("mail", "basics", rows)
+    assert laid.detail[0] == "Wrote most: Person A (25 messages). Then: Person B, Person C, Person D (1)."
     body = [line for line in laid.lines if re.match(r"\d+\. ", line)]
-    assert [PLACEHOLDER.search(line).group() for line in body[1:4]] == ["Person A", "Person B", "Person C"]
-    assert laid.detail[0].startswith("Wrote most: Person D (25 messages).")
+    assert [PLACEHOLDER.search(line).group() for line in body[1:5]] == ["Person B", "Person C", "Person D",
+                                                                        "Person A"]

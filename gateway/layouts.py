@@ -127,13 +127,14 @@ def mail_summary(records: list[dict], period, zone, today, apart: bool = False) 
         # each line under the name of what it counts (DR-386): a line that said only "By day" was read as the
         # inbox, and its numbers are received plus sent
         every = [r["sent_at"].astimezone(zone).date() for r in records]
+        lines.append(_per_day(every, period, "Received plus sent"))
         if apart:
+            # after summary's own lines, so basics and full begin with them (PDA-59)
             came = [r["sent_at"].astimezone(zone).date() for r in records if r["direction"] == "in"]
             lines.append(_per_day(came, period, "Received", every))
             most = _most_received(came)
             if most:
                 lines.append(most)
-        lines.append(_per_day(every, period, "Received plus sent"))
     return Laid(lines, total=len(records))
 
 
@@ -503,13 +504,14 @@ def lay(domain: str, level: str, records: list[dict], page: int, *, period, zone
     lines = Lines(level, directory, scrubber, zone, today)
     lines.period, lines.after = period, after
     summed = counts(domain, found, period=period, zone=zone, today=today, late_in_all=late_in_all, level=level)
+    # before the page's own lines, as the result shows it (`head` comes first): placeholders are given in the
+    # order a reader meets them, so a new session's first is A and the rest follow in reading order (PDA-26)
+    detail = lines.detail(domain, records)
     body, stated = [], []
     for i, r in enumerate(chosen):
         if scrubber is not None:
             scrubber.record = first + i
         body.append(f"{first + i}. {lines.line(domain, lines.fields(domain, r))}")
-    # after the page's own lines, so its placeholders keep the letters the page gives them in reading order
-    detail = lines.detail(domain, records)
     head = summed + detail + ([terms.full_line()] if domain == "mail" and level == "full" else [])
     placed = {}
     if domain == "mail" and level == "full" and detail:

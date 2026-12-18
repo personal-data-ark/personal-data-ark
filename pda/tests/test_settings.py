@@ -891,7 +891,8 @@ def test_r12_the_resolved_folder_is_checked_as_the_typed_value_is(tmp_path, name
     if name.endswith(" ") and os.name == "nt":
         pytest.skip("Windows strips a folder name's end space")
     _link(tmp_path / "link", tmp_path / name)
-    value = (tmp_path / "link" / "cards").as_posix()
+    # an end space is at the end of the resolved path only when the link itself is the folder
+    value = (tmp_path / "link" / ("" if name.endswith(" ") else "cards")).as_posix().rstrip("/")
     assert "resolves" in (settings.cards_dir_problem(value) or ""), value
     with pytest.raises(settings.SettingsError, match="resolves"):
         settings.load(_cards(tmp_path, value))
@@ -919,8 +920,12 @@ def test_r12_mail_spools_logs_and_backups_are_refused(tmp_path, value):
         settings.load(_cards(tmp_path, value))
 
 
+_WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="a drive's path is a relative one off Windows")
+
+
 @pytest.mark.parametrize("value", ["/home/someone", "/home/someone/cards", "/Users/someone/cards",
-                                   "C:/Users/someone", "C:/Users/someone/cards", "c:/users/Public/x"])
+                                   *(pytest.param(v, marks=_WINDOWS_ONLY)
+                                     for v in ("C:/Users/someone", "C:/Users/someone/cards", "c:/users/Public/x"))])
 def test_r12_another_users_home_is_refused(tmp_path, value):
     home = tmp_path / "me"
     home.mkdir()

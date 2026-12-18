@@ -251,9 +251,9 @@ Not in the records: 4.
 Mail, the week of 2026-10-05 to 2026-10-11:
 3 messages: 3 received, 0 sent.
 2 correspondents wrote; 2 received messages have no reply yet.
+Received plus sent by day: Mon 2026-10-05: 2, Wed 2026-10-07: 1.
 Received by day: Mon 2026-10-05: 2, Wed 2026-10-07: 1.
 The day with the most received: Mon 2026-10-05 (2 received).
-Received plus sent by day: Mon 2026-10-05: 2, Wed 2026-10-07: 1.
 --- end of figures ---
 -- pda --
 status: ok

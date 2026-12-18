@@ -53,9 +53,9 @@ def _numbers(line: str) -> dict[str, int]:
 def test_mail_by_day_says_what_each_line_counts():
     rows = [_on(1, 5), _on(2, 5), _on(3, 5, "out"), _on(4, 6), _on(5, 7, "out"), _on(6, 7, "out")]
     lines = mail_summary(rows, _period(dt.date(2026, 10, 5), dt.date(2026, 10, 7)), ZONE, TODAY, True).lines
-    assert lines[2:] == ["Received by day: Mon 2026-10-05: 2, Tue 2026-10-06: 1, Wed 2026-10-07: 0.",
-                         "The day with the most received: Mon 2026-10-05 (2 received).",
-                         "Received plus sent by day: Mon 2026-10-05: 3, Tue 2026-10-06: 1, Wed 2026-10-07: 2."]
+    assert lines[2:] == ["Received plus sent by day: Mon 2026-10-05: 3, Tue 2026-10-06: 1, Wed 2026-10-07: 2.",
+                         "Received by day: Mon 2026-10-05: 2, Tue 2026-10-06: 1, Wed 2026-10-07: 0.",
+                         "The day with the most received: Mon 2026-10-05 (2 received)."]
     # no line begins "By day": a number with no name is read as whatever the question asks for
     assert not any(line.startswith(("By day", "By week")) for line in lines)
 
@@ -86,9 +86,10 @@ def test_summary_gives_the_days_as_it_did_and_received_by_day_comes_only_above_i
     assert ask.given_numbers([{"lines": summary}]) == {6, 3, 1, 2}
     for level in ("basics", "full"):
         laid = _mail_laid(rows, level, period)
-        assert laid.counts == mail_summary(rows, period, ZONE, TODAY, True).lines == summary[:2] + [
+        # summary's own lines first, then the two (PDA-59, DR-399)
+        assert laid.counts == mail_summary(rows, period, ZONE, TODAY, True).lines == summary + [
             "Received by day: Mon 2026-10-05: 2, Tue 2026-10-06: 1, Wed 2026-10-07: 0.",
-            "The day with the most received: Mon 2026-10-05 (2 received).", summary[2]]
+            "The day with the most received: Mon 2026-10-05 (2 received)."]
         assert laid.head[:len(laid.counts)] == laid.counts
 
 
@@ -153,10 +154,10 @@ def test_the_most_received_gives_a_tie_as_a_tie_and_one_day_gives_no_line():
     lines = mail_summary(tie, None, ZONE, TODAY, True).lines
     assert "The day with the most received: a tie of Mon 2026-10-05, Tue 2026-10-06 (1 received each)." in lines
     one = mail_summary([_on(1, 5), _on(2, 5), _on(3, 5, "out")], None, ZONE, TODAY, True).lines
-    assert one[2:] == ["Received by day: Mon 2026-10-05: 2.", "Received plus sent by day: Mon 2026-10-05: 3."]
+    assert one[2:] == ["Received plus sent by day: Mon 2026-10-05: 3.", "Received by day: Mon 2026-10-05: 2."]
     sent = mail_summary([_on(1, 5, "out"), _on(2, 6, "out")], None, ZONE, TODAY, True).lines
-    assert sent[2:] == ["Received by day: Mon 2026-10-05: 0, Tue 2026-10-06: 0.",
-                        "Received plus sent by day: Mon 2026-10-05: 1, Tue 2026-10-06: 1."]
+    assert sent[2:] == ["Received plus sent by day: Mon 2026-10-05: 1, Tue 2026-10-06: 1.",
+                        "Received by day: Mon 2026-10-05: 0, Tue 2026-10-06: 0."]
     assert mail_summary([], None, ZONE, TODAY, True).lines[2:] == []
     many = [_on(i, i) for i in range(1, MOST_DAYS + 3)]                     # more tied days than are named
     line = next(x for x in mail_summary(many, None, ZONE, TODAY, True).lines if x.startswith("The day with the most received"))
@@ -178,8 +179,8 @@ def test_the_new_lines_own_words_state_no_number():
 def test_a_long_period_counts_by_week_under_the_same_two_names():
     rows = [_on(1, 5), _on(2, 6, "out"), {**_on(3, 5), "sent_at": _at(5, 9) + dt.timedelta(days=40)}]
     lines = mail_summary(rows, _period(dt.date(2026, 10, 1), dt.date(2026, 11, 30)), ZONE, TODAY, True).lines
-    assert lines[2] == "Received by week (from Monday): 2026-10-05: 1, 2026-11-09: 1."
-    assert lines[4] == "Received plus sent by week (from Monday): 2026-10-05: 2, 2026-11-09: 1."
+    assert lines[2] == "Received plus sent by week (from Monday): 2026-10-05: 2, 2026-11-09: 1."
+    assert lines[3] == "Received by week (from Monday): 2026-10-05: 1, 2026-11-09: 1."
 
 
 @pytest.mark.parametrize("seed,anchor", LIVES)

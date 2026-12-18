@@ -4,6 +4,7 @@ section 10; Part 8.1, DR-256, DR-257)."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -575,6 +576,7 @@ def test_node_fits_as_package_json_says(version, fits):
     assert check.node_fits(version) is fits
 
 
+@pytest.mark.skipif(os.name != "nt", reason="%LOCALAPPDATA% is expanded on Windows alone")
 def test_a_per_user_docker_desktop_is_found_too(tmp_path, monkeypatch):
     """Docker Desktop installed for one user (`%LOCALAPPDATA%\Programs\DockerDesktop`, as on the first outing's
     computer) is found as the machine-wide install is (DR-326), with the real list of places."""
