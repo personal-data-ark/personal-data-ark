@@ -65,9 +65,9 @@ _BLANK_LINES = re.compile(r"\n{3,}")
 
 def _cap(header: bytes) -> tuple[bytes, set[str]]:
     """The header block with every field (a line and its folded continuations) longer than HEADER_MAX
-    (a From longer than FROM_MAX) emptied, its name kept (a `List-*` header still marks list mail, a second
-    From still makes the From unknown), and the names (lower case) of the fields emptied: such a value is
-    never parsed, and its column is unknown (DR-162)."""
+    (a From longer than FROM_MAX, a MIME field longer than MIME_FIELD_MAX) emptied, its name kept (a `List-*`
+    header still marks list mail, a second From still makes the From unknown), and the names (lower case) of
+    the fields emptied: such a value is never parsed, and its column is unknown (DR-162)."""
     if len(header) <= FROM_MAX:
         return header, set()
     fields: list[list[bytes]] = []
@@ -79,7 +79,10 @@ def _cap(header: bytes) -> tuple[bytes, set[str]]:
     out, over = [], set()
     for field in fields:
         name, colon, _ = field[0].partition(b":")
-        most = FROM_MAX if name.strip().lower() == b"from" else HEADER_MAX
+        key = name.strip().lower()
+        # a MIME field has the body's cap here too: the parser reads the message's Content-Type as it closes even
+        # a header block alone, and its parameter reading is quadratic in quoting (16 KB took 0.4 s, DR-400)
+        most = FROM_MAX if key == b"from" else MIME_FIELD_MAX if key.startswith(_MIME_FIELDS) else HEADER_MAX
         if sum(len(line) for line in field) <= most:
             out.extend(field)
             continue

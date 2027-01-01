@@ -153,6 +153,17 @@ def test_a_mime_field_a_stranger_made_slow_is_refused_in_time(header, text):
     assert time.monotonic() - began < 1
 
 
+def test_the_header_row_never_parses_a_long_mime_field():
+    """The header row's own parse empties a MIME field over the body's cap, its name kept, so the parser never
+    reads its parameters (DR-400: a 16 KB top-level Content-Type took 0.4 s there); the other headers are read."""
+    long = b"Content-Type: text/plain; a=" + b'"' * 16_000 + b"\r\n"
+    capped, over = bronze._cap(HEAD + long + b"\r\n")
+    assert b"Content-Type:\r\n" in capped and b'""' not in capped
+    assert over == {"content-type"}
+    short = b"Content-Type: text/plain; charset=utf-8\r\n"
+    assert bronze._cap(HEAD + short + b"x" * 3000 + b": y\r\n\r\n")[0].count(short) == 1
+
+
 def test_ordinary_long_headers_and_lines_still_give_a_body():
     """A long To is no MIME field, and a long line of text is no header: the body is read."""
     to = b"To: " + b", ".join(b"p%d@example.invalid" % i for i in range(200)) + b"\r\n"

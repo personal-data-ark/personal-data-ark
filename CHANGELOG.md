@@ -10,6 +10,11 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### CI green again (DR-400)
+
+- **A long MIME field is never parsed for the header row either**: a Content-* field over 2 KB is emptied before the header block is parsed, as the body path already did (DR-390). A 16 KB top-level Content-Type of quotes took 0.4 s; it now takes milliseconds.
+- **The Linux job makes room on the runner's disk** before it scans the images: the runner had run out of space during Trivy's scan of the assistant's image.
+
 ### Two stale notes
 
 - `settings.example.yaml`: a caller not listed starts at none, and ask (PDA-11, DR-391), as the contract and the code say; the comment still said summary.

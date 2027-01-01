@@ -11476,3 +11476,20 @@ Python job runs on Linux, where tests written on Windows had failed unnoticed. N
 - **Tested**: the conformance suite against the reference build in Docker (36 requirements), and the Python job's
   failing files in a `python:3.12` Linux container.
 
+## DR-400: CI green again: the header row's slow MIME field, and room on the runner's disk
+
+Decided 1 January 2027, when CI failed on a comment-only change. Neither failure was in a test's logic.
+
+- **The header row never parses a long MIME field.** DR-390 gave up the body for a MIME field over 2 KB, but
+  `header_row` parses the whole header block on its own, and the parser reads the message's Content-Type as it
+  closes even a header block alone: a 16 KB top-level one of quotes took 0.4 s here and over 1 s on a hosted
+  runner, past the test's limit. `_cap` now empties a MIME field (`Content-*`, `MIME-Version`) over
+  `MIME_FIELD_MAX` as it empties a field over `HEADER_MAX`, its name kept; the header row reads none of them.
+  The case now takes milliseconds, and `test_the_header_row_never_parses_a_long_mime_field` checks the cap
+  itself, not a clock.
+- **Room on the runner's disk.** The Linux job's runner ran out of space while Trivy read the assistant's image
+  (Hermes's own Chromium), so the scan stopped before it reported. The job first removes toolchains it never uses
+  (.NET, Android, Haskell, CodeQL) and shows the space before and after. What Trivy scans and fails on is unchanged.
+- **Tested**: the sources tests (284), and the new test fails on the old code.
+
+---
