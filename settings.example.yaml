@@ -141,7 +141,7 @@ gateway:
   named_organisations: {}
 
 # Each caller's starting level and beyond setting per domain, its kind and its budget. The
-# contract's rule (PDA-11) is summary and ask until you set otherwise; a caller not listed starts
+# contract's rule (PDA-11) is none, and ask, until you set otherwise; a caller not listed starts
 # there. These are STARTING values: the gateway copies a caller into its own tables the first
 # time it starts with it, and from then on only you change it, on the page (stage F).
 #   kind: outside (an AI that signs in through the connector) or local (the stdio entry, run

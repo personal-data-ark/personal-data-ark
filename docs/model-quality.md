@@ -102,8 +102,8 @@ beside its words. On a night:
 **The baseline.** There is no separate night before G3 (the user's decision, 2026-11-20): the earlier
 measurements are the baseline. The most recent recorded run on main before gold is the red team's first GPU
 night, 17 to 18 November 2026 (23:07 to 02:10), on `e0e3e24`: 11 rounds, 603 probes with the real model, no
-leak (DR-106 to DR-108). It measured the line, not Accuracy or Stability: **no Model quality night has been
-recorded** (no card, no history line), so the first held-back night with G3 in is the first reading of Accuracy and
+leak (DR-106 to DR-108). It measured the line, not Accuracy or Stability: **no held-back Model quality night
+has been recorded** (the cards in `demo/quality/` are tuning nights, from 10 December 2026), so the first held-back night with G3 in is the first reading of Accuracy and
 Stability, and later nights are compared with it.
 
 ## The rubric

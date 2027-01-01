@@ -10,6 +10,11 @@ here names the contract version a code release implements.
 
 ## [Unreleased]
 
+### Two stale notes
+
+- `settings.example.yaml`: a caller not listed starts at none, and ask (PDA-11, DR-391), as the contract and the code say; the comment still said summary.
+- `docs/model-quality.md`: the baseline says no held-back night is recorded; the tuning nights of 10 December 2026 are in `demo/quality/`.
+
 ### CI green again (DR-399)
 
 - **Conformance holds again**: at basics and full, mail's counts begin with summary's own lines (PDA-59), with
